@@ -1,8 +1,8 @@
-# EditorAI 9.28-dev review release
+# EditorAI 9.29-dev review release
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.28-dev)
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.29-dev)
 
-Engine 9.28.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, session-only Telegram launcher, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. This release fixes interrupted setup and preserves bootstrap protocol 1. Use the [new launcher](UPDATES.md) for recovery.
+Engine 9.29.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 2 requires [one-time setup](UPDATES.md). It retains recovery and supports verified protocol 1 engines.
 
 ## Installation and verification
 
@@ -19,7 +19,7 @@ Use Python 3.12 from python.org and FFmpeg with ffprobe, libx264 and AAC from ff
     python evaluation/frame_tail.py
     python benchmark.py
 
-The offline benchmark generates temporary source video and music. See README.md for normal Windows setup and evaluation/README.md for optional experiments. For a fresh offline CPU diagnostic supply authorized local media and set EDITOR_AI=off. The Telegram bot requires a new private token from BotFather entered at the hidden prompt. No .env file is required. The sample lists optional process settings only.
+The offline benchmark generates temporary source video and music. See README.md for normal Windows setup and evaluation/README.md for optional experiments. For a fresh offline CPU diagnostic supply authorized local media and set EDITOR_AI=off. The Telegram bot requires a new private token from BotFather entered during explicit setup. No .env file is required. The sample lists optional process settings only.
 
 Normal AI use requires local Ollama from ollama.com and model downloads. Managed installation uses GitHub CLI, Git, PyPI and the official PyTorch CUDA wheel index. Deno from deno.com supports online discovery. See MODEL_REGISTRY.md for model integrity, storage, license and optional mirrors. Optional RTMPose requires rtmlib from PyPI and its OpenMMLab models under their terms. Use a separate compatible ONNX environment for this optional path. GPU, Windows, model provisioning and live messaging are unverified. Default music uses local synthesis. Bring only licensed media for real projects.
 

@@ -15,3 +15,7 @@ A private Windows workstation should receive one Telegram brief and deliver a po
 Local inference and editing, no mandatory paid API or GitHub runtime dependency. Internet use is for authorized discovery, downloads and Telegram. Isolate installations and credentials. Automate Windows setup, dependency resolution, verified model provisioning and safe version changes. Support diagnostics, resource quotas, a local dashboard, durable queues and stage checkpoints. Detect hardware, schedule models sequentially with CPU/GPU offload, disk caches and multi-GPU extensibility. Initial target is Windows 11, RTX 3080 Ti 12 GB and 12 GB host RAM. Confirm the CPU independently. Never assume that VRAM capacity guarantees a workload will fit.
 
 See IMPLEMENTATION_STATUS.md for the difference between goals and delivered behavior.
+
+## 9.29 Telegram supervisor
+
+Default startup is unattended after explicit configuration. Preserve existing pins. Only a paired private owner can change releases via Telegram. Continue version controls across engine changes without granting repository access to Telegram.

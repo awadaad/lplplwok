@@ -9,7 +9,7 @@ The original 9.23 Python file has 15,878 lines and 462 function definitions incl
 | Timeline, sound and effects | Improve in place | render_candidate retains planning, music windows, audio mix, titles, crop decisions, effects, FFmpeg and one QC repair pass. studio.timing allocates frames and adds bounded event corrections to ramps. |
 | Selection | New module | make_edit calls studio.competition.compete for both CLI and bot. Separate work directories prevent candidates overwriting each other. Candidate one uses the existing planner. Later trials change seed and may change pace when unspecified. |
 | Critic | Expand | FFmpeg decodes gray frames and stereo PCM. Rank by silence and duration errors, freezes and black shots, overload, continuity, softness and holds. Exact ties retain the earlier render unless a valid local visual comparison selects the challenger. |
-| Distribution | Replace | No original launcher, remote script installation, chat-initiated browser access or runtime pip repairs. launch.py supplies per-user storage and a hidden token prompt. studio.runtime validates model layers. |
+| Distribution | Replace | No original launcher, remote script installation, chat-initiated browser access or runtime pip repairs. updater.py owns setup and polling. launch.py supplies diagnostics. studio.runtime validates model layers. |
 | Future rebuild | Separate execution and creative decisions | Move global video format, model caches, job state and network access into per-job services. Replace single-plan data dictionaries with versioned layered timelines. |
 
 SQLite trials stores a job ID, zero-based trial, proposal, timeline, measurements and chosen flag. Dashboard regeneration reads the last 100 rows and escapes HTML. Winner publication uses a temporary file in the destination directory and atomic replacement. File publication and SQLite selection are separate operations. Existing crash recovery retries the job, without resuming partially encoded frames. Run one worker per data directory.
@@ -39,3 +39,7 @@ The independent Python 3.12 updater resolves authenticated private builds once a
 ## 9.28 installation recovery
 
 After release verification, reserve the exact requested commit path under the per-user lock. Reject registered slots and links. Move stale unregistered directories intact to unique sibling backups before creating the final runtime path. Rebuilding at the final path avoids relocating virtual environments. Only replace selection.json after successful checks.
+
+## 9.29 Telegram supervisor
+
+The stable supervisor is the sole poller. It persists update offsets before dispatch. Direct private owner text with a five-minute single-use challenge maps to fixed operations. Only the supervisor resolves GitHub versions. The child receives a bot token and edit updates through stdin and can only acknowledge readiness through stdout. It receives no GitHub credentials from the environment. The stable bridge intercepts historical poll calls, flushes albums and places a sentinel behind pending jobs on EOF. The supervisor waits for child exit, checks readiness and source integrity, then atomically commits the new selection. An activation failure restores the saved selection. Locks protect the supervisor and draining engine independently. This is process separation under one trusted local account, without an OS sandbox.

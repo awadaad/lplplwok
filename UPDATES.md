@@ -1,27 +1,33 @@
 # Installing and switching EditorAI builds
 
-Extract 9.28 once in a new folder and launch start_editor_bot.bat there. The 9.27 launcher never replaces its own updater.py. Selecting a newer engine through an older launcher leaves that launcher unchanged. Existing GitHub login and data paths still work. Do not copy it over your existing installation. Close any old bot before starting this one. Back up your editor data separately. Never use a launcher containing a token.
+## One-time Windows setup
 
-## Windows setup
+1. Close old launchers and wait for edits to finish. Extract 9.29 into a fresh user-writable folder and keep it. An older launcher cannot update itself to this supervisor. Keep your original EDITOR_DATA setting, Windows account and version store. The existing active version, previous version, installed builds and any earlier local pin carry over. Use /latest with a fresh code in Telegram to release a pin.
+2. Install Python 3.12 with the Windows py launcher, Git for Windows, GitHub CLI and FFmpeg including ffprobe. Use Ollama and Deno for AI and discovery. Keep your existing GitHub sign-in. For first access run `gh auth login --hostname github.com --web --git-protocol https` with private repository read access.
+3. In Command Prompt in the extracted folder run `start_editor_bot.bat setup`. Use a replacement bot token from BotFather if the original was ever exposed. Enter it at the hidden prompt. Setup verifies the bot and stores the token protected by Windows DPAPI for this Windows user. It can also import an existing process token. Never put secrets in a batch file. Non-Windows test hosts require TELEGRAM_BOT_TOKEN supplied by a trusted environment on every run.
+4. Setup keeps an existing paired private owner. For an unpaired installation it prints a five-minute /start command. Send that command privately to your bot. Protect that code. Run setup again only for configuration changes such as token rotation. Never share telegram.json or the editor configuration.
 
-1. Install Python 3.12 with the Windows py launcher, Git for Windows, GitHub CLI and FFmpeg including ffprobe. Check `py -3.12 -V`, `git --version`, `gh --version`, `ffmpeg -version` and `ffprobe -version` in a fresh terminal. See MODEL_REGISTRY.md for Ollama. Install Deno for online discovery.
-2. Run `gh auth login --hostname github.com --web --git-protocol https` once with an account that can read the private repository. Use browser login. No credentials go in scripts or Git URLs.
-3. Double-click start_editor_bot.bat. Press Enter to install and launch the latest compatible version. Allow disk space and time for a separate Python environment, including CUDA packages, per version. Enter your replacement Telegram token at the hidden prompt. Pair from Telegram as described in README.md.
+## Ordinary launch
 
-The menu shows available versions, current selection and previous activation. A follows latest, P asks for an exact version, R rolls back and pins, Q exits. Selection commands install and save, then exit. Reopen and press Enter to launch. From the launcher folder in Command Prompt you can also use
+Double-click start_editor_bot.bat. No prompts, menu or pause. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.
 
-    start_editor_bot.bat status
-    start_editor_bot.bat run
-    start_editor_bot.bat pin 9.26-dev
-    start_editor_bot.bat rollback
-    start_editor_bot.bat auto
-    start_editor_bot.bat doctor
+Local commands are limited to setup, run and the read-only status and doctor diagnostics. Run diagnostics with the bot closed. The separate editing CLI still handles local media. Only this launcher manages bot sessions.
 
-Only run starts Telegram. Doctor checks the active installation with temporary data. Auto checks on launch, tries up to five newer builds in descending numeric order and keeps the current verified copy if none passes. A pinned run and rollback need no GitHub connection. Offline startup requires a previously installed copy. Online features still require their own connections. For an unmanaged installation without GitHub use the manual environment in RELEASE.md and run python launch.py with the desired EDITOR_DATA.
+## Owner commands in a private Telegram chat
+
+Send `/versions` or `/version` to see the running build, mode, previous activation, installed versions and candidates. The response includes a single-use code and command templates. Substitute the current code for CODE below. Request a fresh code after every change or after five minutes.
+
+| Command | Effect |
+|---|---|
+| `/pin 9.28-dev CODE` | Select that exact version after verification and keep it across launches. Substitute another listed version as needed. |
+| `/rollback CODE` | Check and pin the previous local installation. |
+| `/latest CODE` | Follow the latest compatible build now and on later launches. |
+
+Only direct text from the paired private owner can request these changes. Edit permissions do not grant version access. The supervisor handles the same commands with older engines, including 9.27 and 9.28. It accepts no custom sources, file-based updates or callback buttons for releases. Wait for the verified activation message. A request can pause message processing while downloading, checking and waiting for running edits, queued jobs and pending media albums to finish. Telegram buffers new messages during that time. A stalled job can delay switching indefinitely. Process restart and shutdown commands are disabled in managed sessions.
 
 ## Storage and recovery
 
-The stable launcher stays in the extracted folder. Each commit has separate app and runtime directories under %LOCALAPPDATA%\EditorAI-versions. The launcher holds a single-user lock during setup and bot operation. It atomically replaces selection.json after verification. After interruption, close previous installers and retry from this launcher. Once the incoming package passes verification, the launcher checks its exact commit directory against all saved installations. It moves only an unregistered directory to a unique unfinished-*/<commit> folder in the version store. It never uses the old runtime for installation. Only a fresh health-checked copy becomes active. If Windows blocks the move, close processes using that directory, check write access and retry. A failed cleanup may leave files for the next retry. A failed switch preserves the saved selection. Use rollback for a verified previous copy.
+The stable launcher stays in the extracted folder. Each commit has separate app and runtime directories under %LOCALAPPDATA%\EditorAI-versions. The launcher holds a single-user lock during setup and bot operation. It atomically replaces selection.json after verification. After interruption, close previous installers and retry from this launcher. Once the incoming package passes verification, the launcher checks its exact commit directory against all saved installations. It moves only an unregistered directory to a unique unfinished-*/<commit> folder in the version store. It never uses the old runtime for installation. Only a fresh health-checked copy becomes active. If Windows blocks the move, close processes using that directory, check write access and retry. A failed cleanup may leave files for the next retry. A failed switch preserves the saved selection. Use the Telegram rollback command for a verified previous copy.
 
 Keep enough space for both the preserved and new runtime. No automatic backup pruning occurs. Do not delete selection.json, rename managed installations or run anything in preserved directories. If the selection file is damaged, restore a trusted backup of that file and its matching versions before retrying.
 

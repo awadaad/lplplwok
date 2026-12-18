@@ -12,6 +12,10 @@ Review the explicit source allowlist, dependency definitions, generators, local 
 
 ## 9.27 managed updates
 
-Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 1 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
+Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 2 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
 
 Keep installation recovery under launcher.lock. Protect every registered commit and user data. Test interrupted setup with disposable directories. Never log child output or credentials. Document when older extracted launchers must be replaced.
+
+## 9.29 Telegram supervisor
+
+Keep default launch noninteractive. No local version mutations or second bot poller. Preserve existing owner and pins. Test a real drain barrier, historical workers and replay rejection with disposable state and simulated Telegram only.

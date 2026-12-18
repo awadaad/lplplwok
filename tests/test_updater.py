@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import updater as u
 
 
@@ -57,23 +57,33 @@ class Updates(unittest.TestCase):
         self.enterContext(patch.dict(os.environ,EDITOR_DATA=str(self.data)))
         self.enterContext(patch.object(u,'provision',side_effect=provision))
         self.health=self.enterContext(patch.object(u,'health'))
-        self.start=self.enterContext(patch.object(u,'start',return_value=0))
+        self.start=Mock()
 
     def call(self,*args,ok=True):
-        self.assertEqual(u.main(args,self.source,self.home),0 if ok else 1)
+        # Exercise the internal manager under its normal lock. Local CLI authorization
+        # and Telegram dispatch are covered by test_supervisor.py.
+        try:
+            with u.locked(self.root):
+                u.manage(args[0],args[1] if len(args)>1 else None,self.source,self.root,
+                         self.data,self.start if args[0]=='run' else None)
+        except (u.Failure,OSError,KeyboardInterrupt) as err:
+            if ok:
+                raise
+            print(err if isinstance(err,u.Failure) else 'Interrupted')
+        else:
+            self.assertTrue(ok)
 
     def info(self):
         return json.loads(self.state.read_text())
 
-    def test_auto_pin_menu_rollback(self):
+    def test_auto_pin_rollback(self):
         self.call('run')
         self.source.add('10.2-dev')
         self.source.add('10.10-dev')
         self.source.add('11.1-dev',schema=2)
         self.call('run')
         self.assertEqual(self.info()['active'],'10.10-dev')
-        with patch('builtins.input',side_effect=['p','9.27-dev']):
-            self.call('menu')
+        self.call('pin','9.27-dev')
         self.call('run')
         self.assertEqual(self.info()['active'],'9.27-dev')
         self.call('auto')
@@ -185,8 +195,7 @@ class Updates(unittest.TestCase):
         self.source.add('9.28-dev')
         newer=self.orphan('9.28-dev')
         (newer/'runtime'/'torch').mkdir()
-        with patch('builtins.input',return_value=''):
-            self.call('menu')
+        self.call('run')
         self.assertTrue((older/'app'/'SHA256SUMS').exists())
         self.assertEqual(self.info()['active'],'9.28-dev')
         self.call('pin','9.27-dev')

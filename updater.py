@@ -1,5 +1,8 @@
 """Stable per-user bootstrap. Only verified Git blobs become executable files."""
-import argparse
+import time
+import secrets
+import urllib.request
+import urllib.error
 import contextlib
 import errno
 import hashlib
@@ -171,7 +174,10 @@ def verify(files,version,sha):
         check('compatibility.json' in files,'Missing compatibility declaration')
         cfg=json.loads(files['compatibility.json'])
         check(isinstance(cfg,dict) and cfg.get('version')==version,'Version mismatch')
-        check(cfg.get('bootstrap')==1 and cfg.get('python')=='3.12','Incompatible launcher or Python')
+        protocol=cfg.get('bootstrap')
+        check(protocol in (1,2) and cfg.get('python')=='3.12','Incompatible launcher or Python')
+        if protocol==2:
+            check({'engine_bridge.py','updater.py'}<=files.keys(),'Incomplete supervisor package')
         check(cfg.get('data_schema')==1,'Incompatible user data schema. Only schema 1 is supported.')
     engine='.'.join(map(str,number(version)))+'-dev'
     check(re.search(rb'^VERSION = "'+re.escape(engine.encode())+b'"',files['editor_ai.py'],re.M),'Engine mismatch')
@@ -304,16 +310,7 @@ def prepare(root,source,version,sha,installed):
     return record
 
 
-def start(slot,data):
-    env={k:v for k,v in os.environ.items() if not k.startswith(('GH_','GITHUB_', 'GIT_', 'PYTHON'))}
-    env.update(EDITOR_DATA=str(data),PYTHONUTF8='1')
-    while True:
-        rc=subprocess.call([str(python(slot)),'-B','launch.py'],cwd=slot/'app',env=env)
-        if rc!=3:
-            return 0 if rc==42 else rc
-
-
-def manage(action,version,source,root,data):
+def manage(action,version,source,root,data,activate=None):
     path=safe(root/'selection.json')
     try:
         state=json.loads(path.read_text(encoding='utf8'))
@@ -343,17 +340,9 @@ def manage(action,version,source,root,data):
               ' Previous:',state['previous'] or 'none')
         print('Available:',', '.join(sorted(set(available)|set(installed),key=number,reverse=True)) or 'none',
               '' if online else '(cached list)')
-    if action in ('status','menu'):
+    if action=='status':
         show()
-        if action=='status':
-            return 0
-        choice=input('[Enter] Start  [A] Follow latest  [P] Pin version  [R] Roll back  [Q] Quit > ').strip().lower()
-        if choice=='q':
-            return 0
-        action={'':'run','a':'auto','p':'pin','r':'rollback'}.get(choice)
-        check(action,'Unknown choice')
-        if action=='pin':
-            version=input('Version (e.g. 9.26-dev) > ').strip()
+        return state,available
     if action=='rollback':
         version=state['previous']
         check(version,'No previous verified build')
@@ -398,12 +387,15 @@ def manage(action,version,source,root,data):
         if not candidates:
             raise Failure('Connected to GitHub but no versioned builds were found.')
         raise Failure('Installation failed. Fix the stage reported above, then reopen the launcher to retry.')
-    if action=='auto' and selection!=state['selected'] and (not online or candidates and target==active):
-        raise Failure('Update check failed. Existing pin unchanged.')
+    if action=='auto' and (not online or not available or candidates and target==active):
+        raise Failure('Update check failed. Selection unchanged.')
     check(installed[target][0]==target,'Cached version mismatch')
     slot=local(root,installed[target])
     if active==target and selection=='auto' and action!='doctor':
         print('No newer compatible verified build activated. Keeping',active)
+    if activate:
+        activate(slot,target)
+        local(root,installed[target])
     if active!=target:
         state.update(active=target,previous=active)
     if active!=target or state['selected']!=selection:
@@ -414,19 +406,15 @@ def manage(action,version,source,root,data):
         health(slot)
         print('Startup health check passed for',target)
         return 0
-    if action=='run':
-        return start(slot,data)
-    print('Selection saved. Use run to launch.')
-    return 0
+    return state
 
 
 def main(argv=None,source=None,home=None):
-    cli=argparse.ArgumentParser(description='EditorAI version manager')
-    cli.add_argument('action',nargs='?',default='menu',choices=['menu','run','doctor','status','auto','pin','rollback'])
-    cli.add_argument('version',nargs='?')
-    args=cli.parse_args(argv)
-    if bool(args.version)!=(args.action=='pin'):
-        cli.error('Only pin requires a version')
+    argv=sys.argv[1:] if argv is None else argv
+    if len(argv)>1 or (argv and argv[0] not in ('run','setup','doctor','status')):
+        print('Use setup, run, status or doctor. Version changes are available only in Telegram.')
+        return 1
+    action=argv[0] if argv else 'run'
     try:
         check(sys.version_info[:2]==(3,12),'Python 3.12 required')
         home=Path(home or os.getenv('LOCALAPPDATA') or Path.home()).resolve()
@@ -434,7 +422,14 @@ def main(argv=None,source=None,home=None):
         root=safe(home/'EditorAI-versions')
         check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
         with locked(root):
-            return manage(args.action,args.version,source or Github(),root,data)
+            if action in ('doctor','status'):
+                manage(action,None,source or Github(),root,data)
+                return 0
+            with locked(safe(root/'engine-guard')):
+                pass
+            if action=='setup':
+                return setup(root,data)
+            return serve(root,data,source or Github())
     except Failure as err:
         print(err)
     except KeyboardInterrupt:
@@ -444,6 +439,285 @@ def main(argv=None,source=None,home=None):
     except (ValueError,TypeError,KeyError,EOFError,IndexError) as err:
         print('Could not verify local installation:',type(err).__name__)
     return 1
+
+
+# The supervisor owns the sole Telegram poll and the private repository client.
+# Tokens never go into the worker arguments, selection file or diagnostic output.
+def protect(raw, decrypt=False):
+    import ctypes as c
+    from ctypes import wintypes as w
+    class Blob(c.Structure):
+        _fields_=[('size',w.DWORD),('ptr',c.c_void_p)]
+    buf=c.create_string_buffer(raw)
+    src=Blob(len(raw),c.addressof(buf))
+    out=Blob()
+    fn=c.windll.crypt32.CryptUnprotectData if decrypt else c.windll.crypt32.CryptProtectData
+    check(fn(c.byref(src),None,None,None,None,1,c.byref(out)),
+          'Windows credential protection failed. Run setup under the installing Windows account.')
+    try:
+        return c.string_at(out.ptr,out.size)
+    finally:
+        c.windll.kernel32.LocalFree(c.c_void_p(out.ptr))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+
+class Telegram:
+    def __init__(self,token):
+        check(re.fullmatch(r'[1-9][0-9]{4,15}:[A-Za-z0-9_-]{20,128}',token),
+              'Missing or invalid bot configuration. Run start_editor_bot.bat setup.')
+        self.token=token
+        self.bot=int(token.split(':')[0])
+        self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+
+    def call(self,method,**payload):
+        req=urllib.request.Request('https://api.telegram.org/bot'+self.token+'/'+method,
+            json.dumps(payload).encode(),{'Content-Type':'application/json'})
+        try:
+            with self.client.open(req,timeout=35) as res:
+                result=json.load(res)
+                if result.get('ok'):
+                    return result['result']
+        except urllib.error.HTTPError as err:
+            if err.code in (401,404):
+                raise Failure('Bot authentication failed. Run setup again.') from None
+            if err.code==409:
+                raise Failure('Another poller or webhook is active. Stop it before running this launcher.') from None
+        except Exception:
+            pass
+        raise Failure('Telegram unavailable. Check connectivity and retry.')
+
+    def send(self,owner,text):
+        try:
+            self.call('sendMessage',chat_id=owner,text=text[:4000])
+        except Failure:
+            print('Telegram notification unavailable.')
+
+    def poll(self,offset):
+        return self.call('getUpdates',offset=offset,timeout=2,limit=1,
+                         allowed_updates=['message','callback_query'])
+
+
+def private_sender(msg):
+    sender=msg.get('from') or {}
+    chat=msg.get('chat') or {}
+    uid=sender.get('id')
+    if (type(uid) is int and uid>0 and sender.get('is_bot') is False and
+            chat.get('type')=='private' and chat.get('id')==uid and
+            not any(k in msg for k in ('forward_origin','forward_date','forward_from','sender_chat',
+                     'via_bot','business_connection_id','edit_date','document','caption','photo','video','audio'))):
+        return uid
+
+
+def setup(root,data):
+    import getpass
+    token=os.environ.get('TELEGRAM_BOT_TOKEN','')
+    if not token and os.name=='nt':
+        check(sys.stdin.isatty(),'Run setup from an interactive Windows terminal.')
+        token=getpass.getpass('Telegram bot token (hidden): ').strip()
+    api=Telegram(token)
+    check(api.call('getMe')['id']==api.bot,'Unexpected Telegram identity.')
+    cache=safe(data/'.editor_cache')
+    cache.mkdir(parents=True,exist_ok=True)
+    config=safe(cache/'config.json')
+    cfg=json.loads(config.read_text(encoding='utf8')) if config.exists() else {}
+    owner=cfg.get('owner')
+    check(owner is None or (type(owner) is int and owner>0 and cfg.get('owner_chat')==owner),
+          'Inconsistent existing owner. Restore the original paired configuration.')
+    binding=safe(root/'telegram.json')
+    old=json.loads(binding.read_text()) if binding.exists() else {}
+    check(not old or (old['data']==str(data) and old['owner']==owner),'Existing owner binding differs.')
+    offset=old.get('offset',cfg.get('offset',0)) if old.get('bot',api.bot)==api.bot else 0
+    if owner is None:
+        code=secrets.token_hex(12)
+        print('Send this private message to your bot within five minutes: /start '+code,flush=True)
+        until=time.monotonic()+300
+        while owner is None:
+            check(time.monotonic()<until,'Pairing expired. Run setup again.')
+            for update in api.poll(offset):
+                offset=update['update_id']+1
+                msg=update.get('message') or {}
+                if msg.get('text')=='/start '+code:
+                    owner=private_sender(msg)
+                    if owner:
+                        break
+    cfg.update(owner=owner,owner_chat=owner,offset=offset)
+    save(config,cfg)
+    info=dict(owner=owner,bot=api.bot,data=str(data),offset=offset)
+    if os.name=='nt':
+        info['protected']=protect(token.encode()).hex()
+    save(binding,info)
+    api.send(owner,'Setup complete. Start EditorAI, then send /versions for owner controls.')
+    print('Paired. Start start_editor_bot.bat normally.')
+    return 0
+
+
+class Engine:
+    """One child, with an inherited private pipe and a fixed acknowledgement protocol."""
+    def __init__(self,slot,data,token,owner):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith(
+            ('GH_','GITHUB_','GIT_','PYTHON','TELEGRAM_','SSH_'))}
+        env.update(EDITOR_DATA=str(data),GIT_TERMINAL_PROMPT='0',GIT_CONFIG_GLOBAL=os.devnull,
+                   GH_CONFIG_DIR=str(slot.parent/'no-github-credentials'))
+        bridge=Path(__file__).resolve().with_name('engine_bridge.py')
+        self.p=subprocess.Popen([str(python(slot)),'-I','-B',str(bridge)],cwd=slot/'app',
+            env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.exchange({'token':token,'owner':owner})
+
+    def exchange(self,request):
+        try:
+            self.p.stdin.write(json.dumps(request).encode()+b'\n')
+            self.p.stdin.flush()
+            if self.p.stdout.readline(32)==b'ready\n':
+                return
+        except OSError:
+            pass
+        self.close()
+        raise Failure('Editor worker unavailable. Verify dependencies and pairing with setup.')
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        result=self.p.wait()
+        self.p.stdout.close()
+        return result
+
+
+class Control:
+    def __init__(self,root,data,source,api,info):
+        self.root,self.data,self.source=root,data,source
+        self.api,self.info=api,info
+        self.owner=info['owner']
+        self.engine=self.slot=self.challenge=None
+
+    def send(self,text):
+        self.api.send(self.owner,text)
+
+    def close(self):
+        if self.engine:
+            old,self.engine=self.engine,None
+            result=old.close()
+            check(result in (None,0),'Worker exited unexpectedly. Version change stopped.')
+
+    def activate(self,slot,version):
+        if self.engine and slot==self.slot:
+            return
+        self.close()  # EOF flushes albums and drains the worker queue before exit.
+        self.engine=Engine(slot,self.data,self.api.token,self.owner)
+        self.slot=slot
+
+    def switch(self,action,version=None):
+        path=self.root/'selection.json'
+        marker=safe(self.data/'editor-schema.txt')
+        check(not marker.exists() or marker.read_text().strip()=='1','Incompatible user data schema.')
+        try:
+            return manage(action,version,self.source,self.root,self.data,self.activate)
+        except (Failure,OSError,ValueError,TypeError,KeyError):
+            if not path.exists():
+                raise
+            # A candidate may have failed to start, or the atomic state write failed.
+            state=json.loads(safe(path).read_text())
+            validate_selection(state)
+            check(state['data']==str(self.data) and state['schema']==1,'Storage mismatch.')
+            active=state['active']
+            if active and (not self.engine or self.slot.name!=state['installed'][active][1]):
+                slot=local(self.root,state['installed'][active])
+                self.activate(slot,active)
+            if action=='run' and self.engine:
+                print('Update unavailable. Running the verified saved selection.')
+                return state
+            raise
+
+    def describe(self,state):
+        return ('Active '+state['active']+' | mode '+state['selected']+
+                ' | previous '+(state['previous'] or 'none'))
+
+    def controls(self,msg):
+        if private_sender(msg)!=self.owner:
+            return
+        text=msg['text']
+        if text in ('/versions','/version'):
+            state,remote=manage('status',None,self.source,self.root,self.data)
+            installed=state['installed']
+            versions=sorted(set(remote)|set(installed),key=number,reverse=True)
+            code=secrets.token_hex(4)
+            self.challenge=(code,time.monotonic()+300)
+            self.send(self.describe(state)+'\nInstalled: '+', '.join(installed)+
+                      '\nCandidates checked on selection: '+', '.join(versions)+
+                      '\nUse one command within five minutes. Replace VERSION with an exact name.'+
+                      '\n/pin VERSION '+code+'\n/rollback '+code+'\n/latest '+code)
+            return
+        parts=text.split(' ')
+        action={'/pin':'pin','/rollback':'rollback','/latest':'auto'}.get(parts[0])
+        if (not action or len(parts)!=(3 if action=='pin' else 2) or
+                not self.challenge or self.challenge[1]<time.monotonic() or
+                parts[-1]!=self.challenge[0] or
+                (action=='pin' and not VERSION.fullmatch(parts[1]))):
+            self.send('Invalid or expired request. Send /versions for a new code.')
+            return
+        self.challenge=None
+        self.send('Checking this request. Any queued edits will finish before switching.')
+        try:
+            result=self.switch(action,parts[1] if action=='pin' else None)
+        except (Failure,OSError,ValueError,TypeError,KeyError):
+            if not self.engine:
+                self.send('Activation failed. Check the launcher diagnostics before restarting.')
+                raise
+            self.send('Change failed. The saved version remains active. Check availability and send /versions.')
+            return
+        self.send('Verified. '+self.describe(result))
+
+    def dispatch(self,update):
+        uid=update['update_id']
+        if type(uid) is not int or uid<self.info['offset']:
+            return
+        self.info['offset']=uid+1
+        save(safe(self.root/'telegram.json'),self.info)
+        msg=update.get('message') or {}
+        text=msg.get('text') or msg.get('caption') or ''
+        if re.match(r'^/(versions?|pin|rollback|latest)(?:\s|@|$)',text):
+            if msg.get('text'):
+                self.controls(msg)
+            return
+        if msg or update.get('callback_query'):
+            self.engine.exchange({'updates':[update]})
+
+    def run(self):
+        try:
+            state=self.switch('run')
+            self.send(self.describe(state)+'\nOwner controls: /versions')
+            while True:
+                try:
+                    updates=self.api.poll(self.info['offset'])
+                except Failure as err:
+                    if not str(err).startswith('Telegram unavailable'):
+                        raise
+                    time.sleep(5)
+                    updates=[]
+                if not updates:
+                    self.engine.exchange({'updates':[]})
+                for update in updates:
+                    self.dispatch(update)
+        finally:
+            self.close()
+
+
+def serve(root,data,source):
+    path=safe(root/'telegram.json')
+    check(path.is_file(),'Run start_editor_bot.bat setup once to configure Telegram.')
+    info=json.loads(path.read_text())
+    check(info['data']==str(data) and type(info['owner']) is int and info['owner']>0 and
+          type(info['offset']) is int,'Invalid binding. Check EDITOR_DATA and run setup.')
+    token=(protect(bytes.fromhex(info['protected']),True).decode() if os.name=='nt'
+           else os.getenv('TELEGRAM_BOT_TOKEN',''))
+    api=Telegram(token)
+    check(info['bot']==api.bot,'Bot identity changed. Run setup.')
+    return Control(root,data,source,api,info).run()
 
 
 if __name__=='__main__':

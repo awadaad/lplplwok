@@ -1,6 +1,6 @@
 # Known issues and release blockers
 
-- The original batch file exposed a Telegram credential. Revoke through BotFather. The private backup and original attachments remain sensitive. The replacement accepts a hidden prompt or an environment variable. Avoid placing tokens in shell history.
+- The original batch file exposed a Telegram credential. Revoke through BotFather. The private backup and original attachments remain sensitive. Only explicit setup accepts a hidden prompt. Avoid placing tokens in shell history.
 - No live Telegram, Windows installation, NVIDIA, Ollama or online discovery validation. Model availability, memory budgets, driver combinations and license terms are unverified. Dependency ranges are not a reproducible Windows lockfile.
 - Automated search cannot establish download or reuse rights. Restrict testing to authorized media. External URLs, legacy model-generated searches and file handlers need further security review before untrusted use. Avoid shared bot accounts. Public HQ serving requires explicit opt-in and may create an external tunnel.
 - Some underlying vision and speech integrations still degrade to alternatives after errors. Review logs. Missing verified optional assets can disable identity or matte features. Ollama initialization is required when AI is enabled, but later response failures can fall back to heuristics. No complete quality-preserving hardware policy exists yet.
@@ -31,3 +31,7 @@ The managed launcher requires manual prerequisites and authenticated access for 
 ## 9.28 installation recovery
 
 The original interruption cause remains unknown. Recovery retains unfinished folders and requires extra disk space. Windows file locking, batch execution, GPU dependencies and antivirus interference still need Windows validation.
+
+## 9.29 Telegram supervisor
+
+The supervisor pauses polling during synchronous setup, download and drain. Ordinary edit updates are acknowledged before dispatch, so a crash can lose a message. The drain covers render jobs and pending albums. Independent background research threads and transient in-memory options are outside this barrier. Local programs under the same OS identity are trusted. A compromised local account can circumvent these controls.

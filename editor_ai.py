@@ -48,7 +48,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.28.0-dev"                      # shown by /version and in the "online" message
+VERSION = "9.29.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -15617,11 +15617,8 @@ def main():
         print("selftest ok")
         return 0
     if a.bot:
-        token = os.environ.pop("TELEGRAM_BOT_TOKEN", "").strip()
-        if not token:
-            print("Set TELEGRAM_BOT_TOKEN in your environment or use the launcher.")
-            return 1
-        return Bot(token).run() or 0
+        print("Use start_editor_bot.bat for the single managed Telegram session.")
+        return 1
     if not a.inputs:
         ap.print_help()
         return 1

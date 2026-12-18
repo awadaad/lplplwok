@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/auto-ai-edit'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
-.gitignore .env.example updater.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
+.gitignore .env.example updater.py engine_bridge.py tests/test_supervisor.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
 IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py start_editor_bot.bat requirements.txt windows.txt

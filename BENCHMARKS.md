@@ -78,3 +78,7 @@ Run python -m unittest discover -s tests -p test_publication.py for disposable G
 ## 9.28 installation recovery
 
 The 9.27 menu reproduced two FileExistsError failures and incorrect sign-in advice without selection.json. The corrected Python entry point preserved both directories, installed 9.27 and 9.26, rolled back and retained a disposable data marker. Removing FFmpeg from PATH failed doctor without changing the saved selection. Run python -m unittest discover -s tests -p test_updater.py for failure injection.
+
+## 9.29 Telegram supervisor
+
+Run python -m unittest discover -s tests -p test_supervisor.py. Disposable tests simulate owner pairing, automatic setup boundaries, startup, upgrades, pinned restarts, invalid inputs, callbacks, replay, busy workers and failures. Separate CPU tests launched the actual 9.27 and 9.28 runtimes and exercised pin, rollback and latest using a substitute Telegram transport.

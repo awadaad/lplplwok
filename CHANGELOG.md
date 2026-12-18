@@ -35,3 +35,7 @@ Added atomic publication to main and an immutable version branch in the release 
 ## 9.28 installation recovery
 
 Preserve unfinished unregistered installations under the launcher lock, report setup stages and distinguish access failures from installation errors. Existing users need the new extracted launcher to get these fixes.
+
+## 9.29 Telegram supervisor
+
+Added a stable supervisor for automatic startup and Telegram-only changes, a separate setup action, Windows current-user DPAPI storage, replay protection and a queue drain before worker replacement. Bumped bootstrap protocol to 2.

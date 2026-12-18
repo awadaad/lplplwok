@@ -1,6 +1,6 @@
 # Implementation status
 
-**Development build 9.28.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.29.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -37,3 +37,7 @@ The publisher now validates main history, atomically creates new release pairs a
 ## 9.28 installation recovery
 
 The Linux menu reproduced the two-directory first-install failure against published GitHub builds. Fresh environments passed health checks after recovery of both directories. The stable extracted launcher needs one manual replacement.
+
+## 9.29 Telegram supervisor
+
+The supervisor starts verified engines and persists selection after their readiness signal. Existing 9.27 and 9.28 workers accepted the pipe protocol in Linux tests. Telegram transport was simulated. Native batch, DPAPI, Windows locks, GPU and live pairing remain unverified.

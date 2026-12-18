@@ -1,7 +1,7 @@
-# EditorAI 9.28 development build
+# EditorAI 9.29 development build
 [Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
 
-For interrupted installations, extract this release in a fresh folder and use its start_editor_bot.bat. Older launchers stay in their original folders. See [setup recovery](UPDATES.md#storage-and-recovery).
+[One-time setup and owner commands](UPDATES.md) explain the new launcher. After setup, double-click to update and start automatically. Use /versions in your private Telegram chat to pin, roll back or follow latest. Existing pins stay in effect.
 
 The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic scores use original local synthesis. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
 
@@ -12,8 +12,8 @@ The Telegram editor and local CLI now share a candidate comparison pipeline. Rea
 ## Windows 11
 
 1. Revoke the exposed bot token via BotFather's /revoke. Keep the replacement private. Never launch the original batch file.
-2. Follow [Windows setup and version switching](UPDATES.md). Extract the launcher once into a fresh user directory. Open start_editor_bot.bat and press Enter. Windows installation remains untested.
-3. Send the one-time pairing command printed on the PC in a private bot chat. Keep the code private. Send a subject or brief. Use /status and /cancel for jobs, /again to vary an edit, /feedback for history and /study for optional research.
+2. Extract this release into a new folder. Follow [Windows setup](UPDATES.md) and run `start_editor_bot.bat setup` once from Command Prompt. Keep the token and any pairing code private.
+3. Double-click start_editor_bot.bat for ordinary use. Send a subject or brief. Use /status and /cancel for jobs, /again to vary an edit, /feedback for history and /study for optional research.
 4. The default launcher data folder is %LOCALAPPDATA%\EditorAI. Find masters in edits and open .editor_cache\dashboard.html for trial history. Telegram receives the preview. HQ file transfer depends on size limits. Public links are disabled by default.
 
 Only process media you have permission to use. Discovery does not clear rights. Avoid public deployment until source licensing and authentication controls pass review.

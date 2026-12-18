@@ -1,0 +1,13 @@
+# Roadmap and exit criteria
+
+1. **Private pilot.** Validate installation in clean Windows profiles, resolve and lock CUDA and ONNX dependencies, measure peak RAM, VRAM and disk use. Exercise cancellation, restarts and Telegram delivery with a rotated private bot. Reject unauthorized sources and record rights evidence per asset.
+2. **Reliable execution.** Persist jobs, artifact hashes and restartable stages. Add model scheduling, unload and offload policies, device selection and disk budgets. Verify process-kill recovery and signed updates with rollback.
+3. **Grounded direction.** Benchmark reasoning, VLM, ASR, retrieval and action models on unfamiliar licensed scenes. Add semantic search, identity confidence and cross-source duplicate rejection. Generate competing story arcs with structured tool calls and distinct footage choices.
+4. **Timeline and sound.** Build a layered, nested timeline with rational presentation timestamps, Bézier tracks, masks, typography, colour management, optical flow, occlusion handling and depth. Evaluate stems, ambient beds, transient placement, automated ducking and true peak across playback devices.
+5. **Independent critique.** Decode every candidate for audio and visual event alignment, subject and continuity errors. Compare repaired segments with originals and retain only validated improvements. Calibrate on held-out human judgements.
+6. **Optional learning.** Run resource-bounded idle experiments, maintain negative results and versioned techniques. Test unfamiliar footage and protect a sealed benchmark. Promote only repeatable gains. Restore prior policies on regression.
+7. **Distribution.** Audit dependencies, asset terms, isolation and privacy. Test multi-user installations and publish blind preference results with uncertainty by genre and hardware.
+
+## Following 9.26
+
+Validate whether critic choices agree with blinded independent listeners and viewers. Include deliberate blur and flash controls, angle continuity and scene-integrated typography. Use new licensed material for tuning and preserve existing sealed cases. Keep an unmodified master in every comparison.

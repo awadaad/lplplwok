@@ -35,3 +35,7 @@ The original interruption cause remains unknown. Recovery retains unfinished fol
 ## 9.29 Telegram supervisor
 
 The supervisor pauses polling during synchronous setup, download and drain. Ordinary edit updates are acknowledged before dispatch, so a crash can lose a message. The drain covers render jobs and pending albums. Independent background research threads and transient in-memory options are outside this barrier. Local programs under the same OS identity are trusted. A compromised local account can circumvent these controls.
+
+## 9.30 Windows installation and startup
+
+Fresh 9.26–9.29 Windows installs lack a required GPU wheel. Windows DLL loading, native batch execution, DPAPI, actual CUDA inference and speech model downloads require local verification. Per-call speech workers may increase model reload time. The stage heartbeat indicates waiting, including possible network stalls. Package dependencies remain partly unpinned.

@@ -48,7 +48,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.29.0-dev"                      # shown by /version and in the "online" message
+VERSION = "9.30.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -70,7 +70,6 @@ STEP = 0.25                                     # analysis grid in seconds
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
 FONT = os.environ.get("EDITOR_FONT", "Arial Black")
-LANG = os.environ.get("EDITOR_LANG", "auto").strip() or "auto"
 HIGHLIGHT = os.environ.get("EDITOR_HIGHLIGHT", "FFFFFF").strip().lstrip("#")   # colour of the spoken word
 MAX_SOURCE_MIN = float(os.environ.get("EDITOR_MAX_MINUTES", "90"))
 NO_WIN = 0x08000000 if os.name == "nt" else 0
@@ -111,8 +110,7 @@ class UserError(Exception):
     """An error whose message can be shown to the user as is."""
 
 
-class Cancelled(Exception):
-    pass
+from studio.speech import Cancelled
 
 
 def log(*a):
@@ -1372,105 +1370,7 @@ def crop_center(an, s, e):
 
 
 # ----------------------------------------------------------------------------- speech
-_WHISPER = {}
-
-
-def get_whisper(force_cpu=False):
-    from faster_whisper import WhisperModel
-    if not force_cpu and "gpu" not in _WHISPER:
-        try:
-            import ctranslate2
-            if ctranslate2.get_cuda_device_count() > 0:
-                name = os.environ.get("EDITOR_GPU_MODEL", "large-v3")
-                m_ = WhisperModel(name, device="cuda", compute_type="float16")
-                list(m_.transcribe(np.zeros(16000, np.float32), beam_size=1)[0])   # missing CUDA libs only show here
-                _WHISPER["gpu"] = m_
-                log("Speech model on GPU:", name)
-        except Exception as e:
-            log("GPU speech model not available, using CPU:", e)
-            _WHISPER["gpu"] = None
-    if not force_cpu and _WHISPER.get("gpu") is not None:
-        return _WHISPER["gpu"], "cuda"
-    if "cpu" not in _WHISPER:
-        name = os.environ.get("EDITOR_CPU_MODEL", "small")
-        _WHISPER["cpu"] = WhisperModel(name, device="cpu", compute_type="int8")
-        log("Speech model on CPU:", name)
-    return _WHISPER["cpu"], "cpu"
-
-
-def _speech_audio(path):
-    """16 kHz mono float32 samples, decoded by ffmpeg. faster-whisper's own file reader goes through PyAV, and
-    PyAV 14+ removed an argument it still passes ('metadata_errors') -> every file failed. Samples avoid that."""
-    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-                       capture_output=True, creationflags=NO_WIN, timeout=600)
-    return np.frombuffer(r.stdout, np.float32).copy()
-
-
-def transcribe(path, dur, progress, prompt=None, vad=True):
-    try:
-        model, dev = get_whisper()
-    except Exception as e:
-        log("speech recognition unavailable:", e)
-        return [], [], None
-    try:
-        audio = _speech_audio(path)
-    except Exception as e:
-        log("could not read the audio for speech recognition:", e)
-        return [], [], None
-    if len(audio) < 1600:
-        return [], [], None
-
-    def go(model, dev):
-        o_ = dict(language=None if LANG == "auto" else LANG, word_timestamps=True, vad_filter=vad,
-                  vad_parameters=dict(min_silence_duration_ms=500), beam_size=5 if dev == "cuda" else 1,
-                  condition_on_previous_text=False, temperature=[0.0, 0.2, 0.4],
-                  hallucination_silence_threshold=2.0, multilingual=True)
-        if prompt:
-            o_["initial_prompt"] = prompt[:800]          # the real lyrics: Whisper hears what is actually sung
-        if not vad:
-            o_.pop("vad_parameters", None)
-        segs = info = None
-        for drop in ((), ("multilingual",), ("multilingual", "hallucination_silence_threshold")):  # older versions
-            try:
-                segs, info = model.transcribe(audio, **{k: v for k, v in o_.items() if k not in drop})
-                break
-            except TypeError:
-                continue
-        if segs is None:
-            segs, info = model.transcribe(audio, word_timestamps=True, vad_filter=True)
-        words, sents = [], []
-        for s in segs:
-            txt = (s.text or "").strip()
-            if txt:
-                sents.append({"start": float(s.start), "end": float(s.end), "text": txt})
-            for w in (s.words or []):
-                t = (w.word or "").strip()
-                if t:
-                    words.append({"s": float(w.start), "e": float(max(w.end, w.start + 0.05)), "w": t,
-                                  "p": float(getattr(w, "probability", 1.0) or 0.0)})
-            if progress and dur:
-                progress(None, frac=min(1.0, float(s.end) / dur))
-        return words, sents, info.language
-
-    try:
-        return go(model, dev)
-    except Cancelled:
-        raise
-    except Exception as e:
-        gpu_err = re.search(r"(?i)cuda|cublas|cudnn|out of memory|gpu|device", str(e))
-        if dev == "cuda" and gpu_err:
-            log("GPU transcription failed, retrying on CPU:", e)
-            _WHISPER["gpu"] = None
-            try:
-                model, dev = get_whisper(force_cpu=True)
-                return go(model, dev)
-            except Cancelled:
-                raise
-            except Exception as e2:
-                log("CPU transcription failed:", e2)
-        else:
-            log("transcription failed:", e)     # not a GPU problem: keep using the GPU for the next files
-    return [], [], None
+from studio.speech import release_whisper, transcribe
 
 
 # ----------------------------------------------------------------------------- local AI (Ollama on this PC)
@@ -1541,14 +1441,6 @@ def _start_ollama(progress=None):
         if _ollama_up():
             return True
     return False
-
-
-def release_whisper():
-    """Free the speech model's video memory before the vision AI starts (12 GB cards)."""
-    if _WHISPER.get("gpu") is not None:
-        _WHISPER.pop("gpu", None)
-        import gc
-        gc.collect()
 
 
 def ai_ready(progress=None):

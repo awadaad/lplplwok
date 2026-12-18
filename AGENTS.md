@@ -12,10 +12,14 @@ Review the explicit source allowlist, dependency definitions, generators, local 
 
 ## 9.27 managed updates
 
-Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 2 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
+Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 3 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
 
 Keep installation recovery under launcher.lock. Protect every registered commit and user data. Test interrupted setup with disposable directories. Never log child output or credentials. Document when older extracted launchers must be replaced.
 
 ## 9.29 Telegram supervisor
 
 Keep default launch noninteractive. No local version mutations or second bot poller. Preserve existing owner and pins. Test a real drain barrier, historical workers and replay rejection with disposable state and simulated Telegram only.
+
+## 9.30 Windows installation and startup
+
+Keep managed speech and editor wheels separate on Windows. Verify Windows CPython 3.12 x64 binary resolution and check both runtime environments. Test the launcher heartbeat with a silent child. Refuse unavailable historical dependencies without editing their manifests.

@@ -1,6 +1,6 @@
 # Implementation status
 
-**Development build 9.29.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.30.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -41,3 +41,7 @@ The Linux menu reproduced the two-directory first-install failure against publis
 ## 9.29 Telegram supervisor
 
 The supervisor starts verified engines and persists selection after their readiness signal. Existing 9.27 and 9.28 workers accepted the pipe protocol in Linux tests. Telegram transport was simulated. Native batch, DPAPI, Windows locks, GPU and live pairing remain unverified.
+
+## 9.30 Windows installation and startup
+
+The Windows 3.12 x64 wheel plans resolved. Linux editor and speech environments passed pip check and CPU probes. No Windows, NVIDIA, live Telegram or transcription model execution was available. Older installed engines keep their original packages.

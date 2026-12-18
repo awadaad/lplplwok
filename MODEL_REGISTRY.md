@@ -20,3 +20,7 @@ Check [Qwen model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), [Olla
 ## 9.26
 
 No new model dependency. The output critic is numerical and uses NumPy and SciPy on locally decoded frames and audio. No claim of multimodal model evaluation or human preference calibration. The two synthesized tracks contain only locally generated oscillator and noise signals.
+
+## 9.30 Windows installation and startup
+
+Managed Windows builds use CUDA 12.4 Torch 2.6.0 and torchvision 0.21.0, GPU ONNX Runtime 1.20.2, OpenCV contrib 4.12.0.88, MediaPipe 0.10.32 and PySceneDetect 0.6.7.1. The speech environment pairs Faster-Whisper 1.2.1 and CTranslate2 4.6.0 with CPU ONNX Runtime 1.20.1 for Silero VAD. Model choices are unchanged.

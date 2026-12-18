@@ -39,3 +39,7 @@ Preserve unfinished unregistered installations under the launcher lock, report s
 ## 9.29 Telegram supervisor
 
 Added a stable supervisor for automatic startup and Telegram-only changes, a separate setup action, Windows current-user DPAPI storage, replay protection and a queue drain before worker replacement. Bumped bootstrap protocol to 2.
+
+## 9.30 Windows installation and startup
+
+Repaired Windows GPU wheel selection, separated speech and editor environments and removed duplicate OpenCV packages. Added installation import and provider checks, seven-stage progress, quiet-operation heartbeats and bounded diagnostic output. Bootstrap protocol 3 requires a fresh launcher extraction.

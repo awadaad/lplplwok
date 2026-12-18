@@ -1,5 +1,6 @@
 """Stable per-user bootstrap. Only verified Git blobs become executable files."""
 import time
+import threading
 import secrets
 import urllib.request
 import urllib.error
@@ -72,12 +73,63 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
+LAUNCHER='9.30-dev'
+WINDOWS=os.name=='nt'
+
+
+@contextlib.contextmanager
+def phase(index,version,label,interval=None):
+    """Stage count tracks the workflow, never inferred download completion."""
+    start=time.monotonic()
+    stop=threading.Event()
+    interactive=sys.stdout.isatty()
+    prefix=f'[{index}/7] {version} | {label}'
+    def emit(status,final=False):
+        elapsed=int(time.monotonic()-start)
+        line=f'{prefix} | {elapsed//60:02d}:{elapsed%60:02d} {status}'
+        print(line,end='\r' if interactive and not final else '\n',flush=True)
+    def pulse():
+        delay=interval or (2 if interactive else 15)
+        tick=0
+        while not stop.wait(delay):
+            tick+=1
+            emit('waiting'+'.'*(1+tick%3))
+            if not interactive and not interval:
+                delay=min(120,delay*2)
+    emit('starting',True)
+    thread=threading.Thread(target=pulse,daemon=True)
+    thread.start()
+    status='failed'
+    try:
+        yield
+        status='done'
+    except KeyboardInterrupt:
+        status='cancelled'
+        raise
+    finally:
+        stop.set()
+        thread.join()
+        emit(status+'     ' if interactive else status,True)
+
+
 def execute(args, cwd, timeout=60, env=None, stage=None):
     tool=args[0]
     label=stage or ('GitHub release lookup' if tool=='gh' else 'Git download')
     try:
-        return subprocess.run(args,cwd=cwd,env=env or environment(args[0] in ('git','gh')),stdin=subprocess.DEVNULL,
-            capture_output=True,timeout=timeout,check=True).stdout
+        # File-backed capture avoids blocked pipes and keeps verbose pip output out of RAM.
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            result=subprocess.run(args,cwd=cwd,env=env or environment(tool in ('git','gh')),
+                stdin=subprocess.DEVNULL,stdout=out,stderr=err,timeout=timeout)
+            if result.returncode:
+                def tail(f):
+                    f.seek(max(0,f.tell()-8192))
+                    return f.read(8192)
+                raise subprocess.CalledProcessError(result.returncode,args,tail(out),tail(err))
+            if stage:
+                out.seek(max(0,out.tell()-8192))
+            else:
+                out.seek(0)
+            return out.read()
     except FileNotFoundError:
         hint={'gh':'Install GitHub CLI (gh) and reopen the terminal.',
               'git':'Install Git for Windows and reopen the terminal.'}.get(tool,
@@ -175,9 +227,12 @@ def verify(files,version,sha):
         cfg=json.loads(files['compatibility.json'])
         check(isinstance(cfg,dict) and cfg.get('version')==version,'Version mismatch')
         protocol=cfg.get('bootstrap')
-        check(protocol in (1,2) and cfg.get('python')=='3.12','Incompatible launcher or Python')
-        if protocol==2:
+        check(protocol in (1,2,3) and cfg.get('python')=='3.12','Incompatible launcher or Python')
+        if protocol>=2:
             check({'engine_bridge.py','updater.py'}<=files.keys(),'Incomplete supervisor package')
+        if protocol==3:
+            check({'speech.txt','cuda.txt','studio/speech.py','studio/runtime_smoke.py'}<=files.keys(),
+                  'Incomplete split runtime package')
         check(cfg.get('data_schema')==1,'Incompatible user data schema. Only schema 1 is supported.')
     engine='.'.join(map(str,number(version)))+'-dev'
     check(re.search(rb'^VERSION = "'+re.escape(engine.encode())+b'"',files['editor_ai.py'],re.M),'Engine mismatch')
@@ -205,26 +260,54 @@ def python(slot):
     return slot/'runtime'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
 
+def modern(slot):
+    return (slot/'app'/'speech.txt').is_file()
+
+
+def speech_python(slot):
+    return slot/'speech'/'Scripts'/'python.exe'
+
+
 def provision(slot):
-    print('Creating Python 3.12 environment...',flush=True)
-    execute([sys.executable,'-I','-m','venv',str(slot/'runtime')],slot,180,stage='Python environment creation')
-    pip=[str(python(slot)),'-I','-m','pip','--isolated','install','--only-binary=:all:']
-    if os.name=='nt':
-        print('Installing PyTorch CUDA wheels. Large downloads can take up to an hour.',flush=True)
-        execute(pip+['torch','torchvision','--index-url','https://download.pytorch.org/whl/cu124'],slot,3600,stage='PyTorch CUDA installation')
-    print('Installing editor dependencies...',flush=True)
-    execute(pip+['-r','windows.txt' if os.name=='nt' else 'requirements.txt'],slot/'app',3600,stage='Editor dependency installation')
+    cfg=slot/'app'/'compatibility.json'
+    version=json.loads(cfg.read_text())['version'] if cfg.exists() else '9.26-dev'
+    split=WINDOWS and modern(slot)
+    with phase(4,version,'Create Python 3.12 runtime'):
+        for name in (['runtime','speech'] if split else ['runtime']):
+            execute([sys.executable,'-I','-m','venv',str(slot/name)],slot,180,stage='Python environment creation')
+    def packages(exe,label,requirements,*extra):
+        with phase(5,version,label):
+            execute([str(exe),'-I','-m','pip','--isolated','install','--only-binary=:all:',
+                     '--disable-pip-version-check','--no-input','--progress-bar','off',*requirements,*extra],
+                    slot/'app',3600,stage=label)
+    if WINDOWS:
+        packages(python(slot),'Download and install PyTorch CUDA',
+                 ['-r','cuda.txt'] if split else ['torch','torchvision'],
+                 '--index-url','https://download.pytorch.org/whl/cu124')
+    packages(python(slot),'Download and install editor dependencies',
+             ['-r','windows.txt' if WINDOWS else 'requirements.txt'])
+    if split:
+        packages(speech_python(slot),'Download and install isolated speech dependencies',['-r','speech.txt'])
 
 
 def health(slot):
     with tempfile.TemporaryDirectory() as d:
         env=environment()
         env.update(EDITOR_DATA=d,EDITOR_AI='off',EDITOR_VISION='off')
-        for label,args in (('Dependency consistency check',['-m','pip','check']),
-                           ('Startup check (verify ffmpeg and ffprobe on PATH)',['launch.py','--doctor']),
-                           ('Editor self-test',['editor_ai.py','--selftest'])):
-            print(label+'...',flush=True)
-            execute([str(python(slot)),'-B',*args],slot/'app',180,env,stage=label)
+        def run(exe,label,*args):
+            print('  '+label,flush=True)
+            return execute([str(exe),'-B',*args],slot/'app',180,env,stage=label)
+        run(python(slot),'Dependency consistency check','-m','pip','check')
+        if WINDOWS and modern(slot):
+            run(speech_python(slot),'Speech dependency consistency check','-m','pip','check')
+            run(speech_python(slot),'Whisper import and voice detection','-I','studio/speech.py','--smoke')
+            status=run(python(slot),'Vision imports and ONNX execution','-I','studio/runtime_smoke.py')
+            last=status.strip().splitlines()[-1:]
+            check(last in ([b'CUDA_OK'],[b'CPU_ONLY']),'Provider result missing')
+            print('  CUDA computation verified.' if last==[b'CUDA_OK'] else
+                  '  WARNING: CUDA unavailable to PyTorch. Only CPU execution verified.',flush=True)
+        run(python(slot),'Startup check (verify ffmpeg and ffprobe on PATH)','launch.py','--doctor')
+        run(python(slot),'Editor self-test','editor_ai.py','--selftest')
 
 
 def save(path,state):
@@ -249,6 +332,9 @@ def local(root,record):
         files[f.relative_to(app).as_posix()]=f.read_bytes()
     check(verify(files,version,sha)==expected,'Cached release changed')
     check(safe(slot/'runtime').is_dir() and safe(python(slot).parent).is_dir() and python(slot).is_file(),'Missing runtime')
+    if WINDOWS and modern(slot):
+        check(safe(slot/'speech').is_dir() and safe(speech_python(slot).parent).is_dir() and
+              safe(speech_python(slot)).is_file(),'Missing speech runtime')
     return slot
 
 
@@ -289,8 +375,12 @@ def reserve_slot(root,sha,installed):
 
 
 def prepare(root,source,version,sha,installed):
-    files=source.files(sha)
-    record=[version,sha,verify(files,version,sha)]
+    with phase(2,version,'Fetch source from GitHub'):
+        files=source.files(sha)
+    with phase(3,version,'Verify commit package and compatibility'):
+        record=[version,sha,verify(files,version,sha)]
+        if WINDOWS and b'onnxruntime-gpu==1.20.1' in files['windows.txt'].splitlines():
+            raise Failure('Historical Windows GPU wheel unavailable. Choose 9.30-dev or newer.')
     slot=reserve_slot(root,sha,installed)
     try:
         for name,data in files.items():
@@ -299,8 +389,9 @@ def prepare(root,source,version,sha,installed):
             with dest.open('xb') as f:
                 f.write(data)
         provision(slot)
-        health(local(root,record))
-        local(root,record)
+        with phase(6,version,'Health checks'):
+            health(local(root,record))
+            local(root,record)
     except BaseException:
         try:
             shutil.rmtree(safe(slot))
@@ -329,7 +420,8 @@ def manage(action,version,source,root,data,activate=None):
     online=False
     if action not in ('rollback','doctor') and not (action=='run' and selection!='auto'):
         try:
-            available=source.releases()
+            with phase(1,LAUNCHER,'Launcher checking GitHub releases'):
+                available=source.releases()
             online=True
         except Failure as err:
             print(err,'Using verified local builds only.')
@@ -365,12 +457,13 @@ def manage(action,version,source,root,data,activate=None):
             if v in installed:
                 record=installed[v]
                 check(record[0]==v and available.get(v,record[1])==record[1],'Previously seen ref changed')
-                slot=local(root,record)
+                with phase(3,v,'Verify installed source'):
+                    slot=local(root,record)
                 if v!=active:
-                    health(slot)
+                    with phase(6,v,'Health checks'):
+                        health(slot)
             else:
                 check(v in available,'Version is not installed or available')
-                print('Fetching and verifying',v,flush=True)
                 record=prepare(root,source,v,available[v],installed)
             installed[v]=record
             target=v
@@ -390,12 +483,17 @@ def manage(action,version,source,root,data,activate=None):
     if action=='auto' and (not online or not available or candidates and target==active):
         raise Failure('Update check failed. Selection unchanged.')
     check(installed[target][0]==target,'Cached version mismatch')
-    slot=local(root,installed[target])
+    if active==target and selection=='auto':
+        with phase(3,target,'Verify installed source'):
+            slot=local(root,installed[target])
+    else:
+        slot=local(root,installed[target])
     if active==target and selection=='auto' and action!='doctor':
-        print('No newer compatible verified build activated. Keeping',active)
+        print('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
     if activate:
-        activate(slot,target)
-        local(root,installed[target])
+        with phase(7,target,'Launch editor and wait for readiness'):
+            activate(slot,target)
+            local(root,installed[target])
     if active!=target:
         state.update(active=target,previous=active)
     if active!=target or state['selected']!=selection:
@@ -403,7 +501,8 @@ def manage(action,version,source,root,data,activate=None):
         save(path,state)
     show()
     if action=='doctor':
-        health(slot)
+        with phase(6,target,'Health checks'):
+            health(slot)
         print('Startup health check passed for',target)
         return 0
     return state
@@ -607,7 +706,9 @@ class Control:
     def activate(self,slot,version):
         if self.engine and slot==self.slot:
             return
-        self.close()  # EOF flushes albums and drains the worker queue before exit.
+        if self.engine:
+            print('Waiting for current edits and queued jobs to finish before switching.',flush=True)
+            self.close()
         self.engine=Engine(slot,self.data,self.api.token,self.owner)
         self.slot=slot
 
@@ -627,7 +728,8 @@ class Control:
             active=state['active']
             if active and (not self.engine or self.slot.name!=state['installed'][active][1]):
                 slot=local(self.root,state['installed'][active])
-                self.activate(slot,active)
+                with phase(7,active,'Local fallback to saved editor'):
+                    self.activate(slot,active)
             if action=='run' and self.engine:
                 print('Update unavailable. Running the verified saved selection.')
                 return state
@@ -668,7 +770,8 @@ class Control:
             if not self.engine:
                 self.send('Activation failed. Check the launcher diagnostics before restarting.')
                 raise
-            self.send('Change failed. The saved version remains active. Check availability and send /versions.')
+            self.send('Change failed. The saved version remains active. Check availability and send /versions.'+
+                      (' New Windows installs need 9.30-dev or newer.' if os.name=='nt' else ''))
             return
         self.send('Verified. '+self.describe(result))
 

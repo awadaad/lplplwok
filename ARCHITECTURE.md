@@ -43,3 +43,7 @@ After release verification, reserve the exact requested commit path under the pe
 ## 9.29 Telegram supervisor
 
 The stable supervisor is the sole poller. It persists update offsets before dispatch. Direct private owner text with a five-minute single-use challenge maps to fixed operations. Only the supervisor resolves GitHub versions. The child receives a bot token and edit updates through stdin and can only acknowledge readiness through stdout. It receives no GitHub credentials from the environment. The stable bridge intercepts historical poll calls, flushes albums and places a sentinel behind pending jobs on EOF. The supervisor waits for child exit, checks readiness and source integrity, then atomically commits the new selection. An activation failure restores the saved selection. Locks protect the supervisor and draining engine independently. This is process separation under one trusted local account, without an OS sandbox.
+
+## 9.30 Windows installation and startup
+
+Windows deployment creates runtime and speech virtual environments per commit. The editor uses a fixed local script with JSON over pipes to retain word timings, voice detection, transcription prompts and progress. Speech loads CUDA libraries from the sibling Torch environment and exits after each transcription. Child setup output goes to temporary files. Only fixed diagnostic categories and a checked provider result reach the launcher. Heartbeats use monotonic elapsed time and a cancellable thread.

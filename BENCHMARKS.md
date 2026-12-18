@@ -82,3 +82,14 @@ The 9.27 menu reproduced two FileExistsError failures and incorrect sign-in advi
 ## 9.29 Telegram supervisor
 
 Run python -m unittest discover -s tests -p test_supervisor.py. Disposable tests simulate owner pairing, automatic setup boundaries, startup, upgrades, pinned restarts, invalid inputs, callbacks, replay, busy workers and failures. Separate CPU tests launched the actual 9.27 and 9.28 runtimes and exercised pin, rollback and latest using a substitute Telegram transport.
+
+## 9.30 Windows installation and startup
+
+The Windows x64 CPython 3.12 binary-only pip dry runs separately resolved windows.txt and speech.txt. Windows-target uv resolution included platform markers and confirmed one OpenCV distribution and one ONNX distribution per relevant environment. The cu124 index supplied Torch 2.6.0 and torchvision 0.21.0. Reproduce in a disposable checkout with
+
+    python -m pip --isolated install --dry-run --ignore-installed --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -r windows.txt
+    python -m pip --isolated install --dry-run --ignore-installed --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 -r speech.txt
+    uv pip compile --python-platform x86_64-pc-windows-msvc --python-version 3.12 --only-binary=:all: cuda.txt --default-index https://download.pytorch.org/whl/cu124
+    python -m unittest discover -s tests -p test_install.py
+
+Two fresh Linux virtual environments separately installed windows.txt and speech.txt, excluding CUDA Torch. Both passed pip check. The vision test imported MediaPipe, OpenCV, scikit-learn, Transformers, scene detection and GPU ONNX Runtime and evaluated a generated Add graph on CPU. The CUDA provider appeared in the list. Actual CUDA execution remains unverified. The speech test ran Faster-Whisper voice detection on one second of synthetic silence. Linux doctor and editor self-test passed. A redirected 300-second quiet fixture emitted a heartbeat at 15 seconds and stopped on SIGINT. No human footage or account credentials were used for these tests.

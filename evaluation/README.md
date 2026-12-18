@@ -1,0 +1,66 @@
+# Reproduce the comparison
+
+Use Python 3.12 with requirements.txt, FFmpeg and ffprobe. Run commands from the editor project. Use empty output directories. The archived 9.24 build must have SHA-256 590aeefcbd0d10b19f6ad004e49bc845e5abdbd7593766fc76fec741afb6b54c.
+
+    python -m zipfile -e EditorAI-9.24-dev.zip baseline924
+    python evaluation/fixture.py orbit
+    python evaluation/replay.py baseline924 orbit before
+    python evaluation/replay.py . orbit after
+    python evaluation/measure.py orbit/accents.json before after
+
+The two replays supply identical local media and the Telegram message `/local 1 8s fast from start`. This is the local-media Telegram route. Both runs enter Bot.handle and the real queue, then invoke Bot.run_job synchronously. An offline transport intercept checks the preview MP4 header. The master, two trial histories and selection come from the normal editor. Seeds 0 and 1, 640 × 360 at 30 fps, landscape montage and no external research, AI, captions or neural interpolation are deliberate controls. The normal worker loop, fetching by subject, GPU path, Windows and Telegram network are outside this test.
+
+## Blind review
+
+Keep the organizer apart from reviewers. Give each viewer only one assigned directory containing index.html and anonymous MP4s. Open the page locally with a browser, play in order with sound at fixed volume and save a JSON ballot. No services or uploads are involved. Keep private.json and all labelled editions away from viewers. Preserve original ballot filenames. The pilot has two counterbalanced orders. It is for checking playback and collection, excluded from the held-out study.
+
+    python evaluation/blind.py pilot pilot_inputs pilot_packets 2
+    python evaluation/blind.py tally pilot_packets/private.json pilot_ballots
+
+Pilot inputs are brief.txt, baseline.mp4 and challenger.mp4. For the supplied Orbit pilot use Orbit-organizer.json as the private key. The public ZIP contains two folders for two different viewers. Anyone who already saw a labelled render is ineligible for a blind comparison of that case.
+
+## Held-out evaluation
+
+Prism and Tide were generated after the editing changes were fixed. They were excluded from tuning and have independent footage, tracks and SHA-256 manifests. The two cases are procedural motion graphics. They do not represent unseen real sports, automotive or performance clips.
+
+1. For a fresh replication, generate new directories with `python evaluation/holdout.py cases orbit`, then run `python evaluation/paired.py baseline924 . cases/Prism` and repeat for Tide. The supplied case archive already includes both machine submissions. Re-encoding can change file hashes. Use the supplied inputs for comparisons against the supplied submissions.
+2. For additional real cases, place brief.txt, music.wav and one authorized MP4 under footage/ in a fresh directory. The supplied automated replay assumes an eight-second fast montage from track start and uses the short bot command documented above. For different briefs adapt both replays identically before freezing. Use `python evaluation/blind.py freeze CASE TUNING_DIRECTORY` and record the printed digest externally before editing. The check rejects identical files, not perceptually similar footage, so independently separate creators, subjects and source sessions. Never optimize on held-out votes.
+3. Independently recruit skilled short-form editors with verifiable portfolios. Give each only the identical brief, music and footage, never the existing renders. Record qualification, authorization, turnaround and input digest outside the viewer packet. Obtain human.mp4 and human.sha256 containing the exact frozen.json digest attested by that editor. This is a provenance declaration. Hashing alone cannot establish skill, authorship or actual source use. Check compliance, equal duration, no attribution overlays and comparable playback levels before enrollment. Do not substitute downloaded references or generated stand-ins.
+4. Allocate fresh reviewers at random in multiples of six per case, with equal counts for all presentation orders. Pre-register sample size, eligible viewers and exclusions before viewing. Use separate cases for different human editors. Example for 24 independent viewers per case
+
+       python evaluation/blind.py study cases/Prism prism_packets 24
+       python evaluation/blind.py tally prism_packets/private.json prism_ballots
+
+5. The tool strips metadata, re-encodes each entry once with common settings, creates neutral A/B/C files and records the assignment key privately. The organizer should collect one complete ballot per assigned code. The tally rejects missing forms and invalid labels. Keep engineering metrics hidden until voting closes.
+
+Primary outcome is a single replay choice among the three edits or tie. Secondary choices cover hook, transitions and music fit. Publish raw counts and ties per case, report missing data and qualification separately, and include uncertainty clustered by brief and viewer before generalizing. A three-way choice does not estimate a head-to-head win rate. Do not infer human parity from two generated cases or a technical score.
+
+### Frozen input digests for the supplied archive
+
+| Case | SHA-256 of frozen.json |
+|---|---|
+| Prism | 1c782d359ee4a5e7076cf03b05f69b3d51c5b7138a713c8d0b4f3dd5fe757f68 |
+| Tide | 21325a8b6cd472d91eb26dadd97c7d5ec54ae647704831bf294e751f006d8fe9 |
+
+The separate Prism-brief.zip and Tide-brief.zip contain the inputs and submission instructions only. Use these for editors. The organizer archive contains the full case directories including machine renders, reports and manifests. Never provide this archive to viewers or human editors.
+
+### Playback duration check
+
+The supplied Tide challenger master contains 239 frames (7.967 seconds) and eight seconds of audio. Its original master and metrics are preserved. The other three held-out masters have 240 frames. This is a technical defect in the held-out result. For playback only, the packet builder accepts 640 × 360 at 30 fps within one frame of eight seconds, holds the last video frame or trims the tail to 240 frames and pads or trims audio to eight seconds. Exclude cases outside this tolerance. The padding can itself be perceptible. Do not treat playback normalization as an editor fix.
+
+## 9.26 critique and soundtrack reproduction
+
+From the repository root, with the same environment as the 9.25 pilot, generate the Orbit fixture or extract the preserved Orbit-inputs.zip. Use fresh output folders. The commands below use POSIX shell syntax.
+
+    python evaluation/fixture.py orbit
+    python evaluation/creative.py . orbit runs/creative
+    SUBJECT=1 python evaluation/creative.py . orbit runs/auto
+    SUBJECT=1 EDITOR_ORIGINAL_SCORE=0 python evaluation/creative.py . orbit runs/degraded
+    python evaluation/audit_mix.py runs orbit
+    python evaluation/frame_tail.py
+
+The creative test sends the same fast eight-second local command and supplied Pulse WAV to both candidates. The second treatment attempts to hold through the pickup before an early strong hit. The final master is edit.mp4. The captured trial_0.mp4 and trial_1.mp4 are the original alternatives and revision.mp4 is the single repair attempt when warranted. history.json contains the trial journal. For blind replay use the pilot builder with the two alternatives and avoid showing labels or metrics to viewers.
+
+The subject run enters the ordinary message handler with “Orbit 8s fast”, an exact local subject match and no song attachment or stored track. A single candidate isolates soundtrack behavior. The negative control disables original synthesis. All runs intercept Telegram transport and block network calls. This tests routing, planning, real mixing, encoding, decoding and the preview handoff. It does not evaluate online search, autonomous research or delivery to a phone.
+
+The mix auditor recomposes the source WAV, checks the sample range and SHA-256 against the selected trial, then looks for the waveform in the decoded AAC. It also checks the explicit track and attempts the same test against the effects-only negative control. The separate frame-tail probe creates its own test pattern and AAC tone. Different FFmpeg versions may already fix the legacy behavior.

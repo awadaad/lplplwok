@@ -1,0 +1,31 @@
+# Implementation status
+
+**Development build 9.27.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+
+| Area | Current evidence |
+|---|---|
+| Intake | Three supplied files backed up, checked and audited. No raw reference videos or earlier archives supplied. |
+| Edit pipeline | Real analysis, planning, mixing, FFmpeg encoding, repair, selection, preview export and dashboard exercised with two trials. |
+| Timing | Cumulative frame allocation regression fixed. Bounded ramp correction tested with known timing. Real action detection accuracy unknown. |
+| Memory | SQLite trial history, existing ratings, reference features, study archives and footage library. No validated autonomous technique promotion. |
+| Local reasoning | Existing Ollama integration plus constrained alternate pace and contact-sheet comparison. Schema tests only. |
+| Deployment | Replacement launcher, hardware report, model digest validation and opt-in asset registry. Linux diagnostics and synthetic blob corruption tested. Windows, actual model stores and GPU untested. |
+| Network | Telegram pairing, queue, delivery, discovery and music retrieval retained. Offline Telegram /local dispatch and preview handoff exercised with generated media. No real credentials used or live jobs executed. |
+| Missing | Rights enforcement, durable stage resume, complete model scheduling, independent audio-semantic critique, full compositing engine, blind studies and safe update distribution. |
+
+Read BENCHMARKS.md before interpreting results and KNOWN_ISSUES.md before deployment.
+
+
+## 9.25 evidence
+
+- Fast montage planning now checks transients, compares opening frames and limits transition duration and stacked flashes. The existing per-trial repair, technical comparison, SQLite reports and preview handoff remain in use.
+- Orbit used two trials per version. The selected opening source moment stayed the same. Contrast appeared sooner and three additional cuts coincided with known accents.
+- Anonymous packet generation and tallying are implemented. The held-out inputs are generated, distinct from Orbit and hash-frozen. Human edits and real votes are absent. No artistic preference result exists.
+
+## 9.26 development update
+
+The current build includes bounded decoded-output critique and a single creative revision, distinct same-music treatments, local original scoring, a missing-music status, and a frame-tail regression fixture. Two actual repair attempts were accepted. Rejection conditions were unit tested. See BENCHMARKS.md and evaluation/README.md. Windows, GPU acceleration, online discovery, subject identity, learned aesthetic critique, real-world preference and new scene-integrated typography remain unverified or unfinished. Earlier sections refer to previous builds.
+
+## 9.27 managed updates
+
+The Linux launcher installed and health-checked the authenticated 9.26 snapshot with disposable data. The automated suite exercises version switching and failures with simulated repositories. Windows and live Telegram require separate testing.

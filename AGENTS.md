@@ -4,10 +4,14 @@ Read PROJECT_SPEC.md, IMPLEMENTATION_STATUS.md and KNOWN_ISSUES.md before change
 
 Run the unittest suite, reference benchmark and offline render from README.md after pipeline changes. Use separate temporary data directories and one worker per installation. Document hardware, data provenance, failures and limitations. Keep synthetic timing, semantic accuracy and human preference results separate. Update the status, roadmap, benchmarks, model registry and changelog as appropriate. Do not silently downgrade requested quality.
 
-## Versioned review releases
+## Dual publication
 
-After every successful new build in this project, automatically run the clean release gate and publish once with `python publish_review.py --publish` using the already authorized GitHub connection. Do not request routine approval for this exact scope. See RELEASE.md. Only a new builds/<version> branch in private awadaad/auto-ai-edit (ID 1500521373) is authorized. Never push to main, update or delete existing refs, force push, publish publicly, or send content to any other destination. Stop and report collisions, permission problems, failed tests, scanner findings or missing assets. Never add credentials. Update the explicit allowlist, dependency definitions, release notes and version for each new build. Review every intended source and generator for privacy, provenance and local imports. No original launcher, third-party reference data, weights, user content, archives or historical commits. Verify the remote SHA and tree before reporting success.
+For each complete new EditorAI build run `python publish_review.py --publish` automatically. The owner authorizes private awadaad/auto-ai-edit (ID 1500521373) only. Publish the tested source snapshot to a new builds/<version> and promote that identical tree onto main with its history intact. Do not ask for routine approval within this scope. Follow RELEASE.md. Never force, delete, rewrite an existing build, disable protections, publish publicly or send to any other destination. Stop and report unexpected refs, failed gates, scanner findings, permission problems or incomplete verification. Check both GitHub commits, their parents, shared tree and blobs before reporting success.
+
+Review the explicit source allowlist, dependency definitions, generators, local imports and release notes. Exclude credentials, historical project copies, the original launcher, third-party reference data, weights, user content and archives. Keep updater discovery and rollback on builds/* only. The 9.27 snapshot and its exact main promotion predate this policy. Use the dual publisher in this workspace or the latest verified release from 9.28 onward.
 
 ## 9.27 managed updates
 
 Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 1 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
+
+Keep installation recovery under launcher.lock. Protect every registered commit and user data. Test interrupted setup with disposable directories. Never log child output or credentials. Document when older extracted launchers must be replaced.

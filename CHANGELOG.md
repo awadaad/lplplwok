@@ -27,3 +27,11 @@ Original Python editor, Windows launcher and reference feature database preserve
 ## 9.27 managed updates
 
 Added managed install, numeric latest selection, exact pinning, offline cached launch, doctor and rollback. Corrected remote tree verification and added package compatibility checks. Rendering behavior is unchanged from 9.26.
+
+## Publication tooling after 9.27
+
+Added atomic publication to main and an immutable version branch in the release command. The tooling branch leaves all 9.27 runtime files unchanged.
+
+## 9.28 installation recovery
+
+Preserve unfinished unregistered installations under the launcher lock, report setup stages and distinguish access failures from installation errors. Existing users need the new extracted launcher to get these fixes.

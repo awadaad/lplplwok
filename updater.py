@@ -1,6 +1,7 @@
 """Stable per-user bootstrap. Only verified Git blobs become executable files."""
 import argparse
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -60,12 +61,47 @@ def environment(github=False):
     return env
 
 
-def execute(args, cwd, timeout=60, env=None):
+def file_issue(err):
+    if err.errno==errno.ENOSPC or getattr(err,'winerror',None)==112:
+        return 'Disk full. Free space on the installation and temporary drives, then retry.'
+    if isinstance(err,PermissionError) or getattr(err,'winerror',None) in (32,33):
+        return 'Access denied or files in use. Close other installers and check folder permissions.'
+    return 'Filesystem error. Check free space, write access and file locks, then retry.'
+
+
+def execute(args, cwd, timeout=60, env=None, stage=None):
+    tool=args[0]
+    label=stage or ('GitHub release lookup' if tool=='gh' else 'Git download')
     try:
         return subprocess.run(args,cwd=cwd,env=env or environment(args[0] in ('git','gh')),stdin=subprocess.DEVNULL,
             capture_output=True,timeout=timeout,check=True).stdout
-    except (OSError,subprocess.SubprocessError):
-        raise Failure('Command failed or timed out: '+Path(args[0]).name) from None
+    except FileNotFoundError:
+        hint={'gh':'Install GitHub CLI (gh) and reopen the terminal.',
+              'git':'Install Git for Windows and reopen the terminal.'}.get(tool,
+              'Python executable missing. Check Python 3.12 and the managed runtime.')
+    except subprocess.TimeoutExpired:
+        hint=f'Timed out after {timeout} seconds. Check connectivity and retry.'
+    except subprocess.CalledProcessError as err:
+        # Only match fixed signatures. Never echo commands, credentials, paths or child output.
+        detail=((err.stderr or b'')+(err.stdout or b'')).lower()
+        if tool=='gh' and any(x in detail for x in (b'gh auth login',b'http 401',b'bad credentials')):
+            hint='Sign in with gh auth login --hostname github.com --web --git-protocol https.'
+        elif tool in ('git','gh'):
+            hint='Check network access, gh auth status and private repository permissions.'
+        elif b'no space left' in detail or b'winerror 112' in detail:
+            hint='Free space on the installation and temporary drives before retrying.'
+        elif b'winerror 206' in detail or b'long path' in detail:
+            hint='Check the Windows long path setting and restart before retrying.'
+        elif b'permission denied' in detail or b'winerror 5]' in detail:
+            hint='Close other installers and check write permissions.'
+        elif b'no matching distribution' in detail or b'resolutionimpossible' in detail:
+            hint='Package resolution failed. Verify 64-bit Python 3.12 and compatible wheels.'
+        else:
+            hint='See the stage guidance in UPDATES.md and retry.'
+        hint=f'Exit {err.returncode}. '+hint
+    except OSError as err:
+        hint=file_issue(err)
+    raise Failure(label+' failed. '+hint) from None
 
 
 class Github:
@@ -164,19 +200,25 @@ def python(slot):
 
 
 def provision(slot):
-    execute([sys.executable,'-I','-m','venv',str(slot/'runtime')],slot,180)
+    print('Creating Python 3.12 environment...',flush=True)
+    execute([sys.executable,'-I','-m','venv',str(slot/'runtime')],slot,180,stage='Python environment creation')
     pip=[str(python(slot)),'-I','-m','pip','--isolated','install','--only-binary=:all:']
     if os.name=='nt':
-        execute(pip+['torch','torchvision','--index-url','https://download.pytorch.org/whl/cu124'],slot,3600)
-    execute(pip+['-r','windows.txt' if os.name=='nt' else 'requirements.txt'],slot/'app',3600)
+        print('Installing PyTorch CUDA wheels. Large downloads can take up to an hour.',flush=True)
+        execute(pip+['torch','torchvision','--index-url','https://download.pytorch.org/whl/cu124'],slot,3600,stage='PyTorch CUDA installation')
+    print('Installing editor dependencies...',flush=True)
+    execute(pip+['-r','windows.txt' if os.name=='nt' else 'requirements.txt'],slot/'app',3600,stage='Editor dependency installation')
 
 
 def health(slot):
     with tempfile.TemporaryDirectory() as d:
         env=environment()
         env.update(EDITOR_DATA=d,EDITOR_AI='off',EDITOR_VISION='off')
-        for args in (['-m','pip','check'],['launch.py','--doctor'],['editor_ai.py','--selftest']):
-            execute([str(python(slot)),'-B',*args],slot/'app',180,env)
+        for label,args in (('Dependency consistency check',['-m','pip','check']),
+                           ('Startup check (verify ffmpeg and ffprobe on PATH)',['launch.py','--doctor']),
+                           ('Editor self-test',['editor_ai.py','--selftest'])):
+            print(label+'...',flush=True)
+            execute([str(python(slot)),'-B',*args],slot/'app',180,env,stage=label)
 
 
 def save(path,state):
@@ -204,11 +246,46 @@ def local(root,record):
     return slot
 
 
-def prepare(root,source,version,sha):
+def validate_selection(state):
+    installed=state['installed']
+    check(isinstance(installed,dict),'Invalid selection file. Restore a known good selection before retrying.')
+    for key,record in installed.items():
+        number(key)
+        check(isinstance(record,list) and len(record)==3 and record[0]==key and
+              SHA.fullmatch(record[1]) and re.fullmatch('[a-f0-9]{64}',record[2]),
+              'Invalid installation record. No recovery attempted.')
+    for name in ('active','previous'):
+        check(state[name] is None or state[name] in installed,'Incomplete selection. No recovery attempted.')
+    check(state['selected']=='auto' or state['selected']==state['active'] in installed,
+          'Invalid pin. No recovery attempted.')
+
+
+def reserve_slot(root,sha,installed):
+    """Called under launcher.lock after validating the exact incoming package."""
+    check(SHA.fullmatch(sha) and all(rec[1]!=sha for rec in installed.values()),
+          'Commit already belongs to a recorded installation. No files moved.')
+    slot=safe(root/sha)
+    try:
+        slot.mkdir()
+    except FileExistsError:
+        mode=safe(slot).lstat()
+        check(stat.S_ISDIR(mode.st_mode) and not getattr(mode,'st_file_attributes',0) &
+              stat.FILE_ATTRIBUTE_REPARSE_POINT and not slot.is_mount(),
+              'Blocked unexpected file or link at installation location. No files moved.')
+        try:
+            backup=Path(tempfile.mkdtemp(prefix='unfinished-',dir=root))
+            slot.rename(backup/sha)
+        except OSError as err:
+            raise Failure('Could not set aside unfinished install. '+file_issue(err)) from None
+        print('Preserved unregistered install in EditorAI-versions/'+backup.name+'/'+sha)
+        slot.mkdir()
+    return slot
+
+
+def prepare(root,source,version,sha,installed):
     files=source.files(sha)
     record=[version,sha,verify(files,version,sha)]
-    slot=root/sha
-    slot.mkdir()
+    slot=reserve_slot(root,sha,installed)
     try:
         for name,data in files.items():
             dest=slot/'app'/name
@@ -219,7 +296,10 @@ def prepare(root,source,version,sha):
         health(local(root,record))
         local(root,record)
     except BaseException:
-        shutil.rmtree(slot,ignore_errors=True)
+        try:
+            shutil.rmtree(safe(slot))
+        except (OSError,Failure):
+            print('Cleanup incomplete. Close other installers and retry. The next attempt will preserve leftovers.')
         raise
     return record
 
@@ -235,8 +315,12 @@ def start(slot,data):
 
 def manage(action,version,source,root,data):
     path=safe(root/'selection.json')
-    state=json.loads(path.read_text(encoding='utf8')) if path.exists() else {
-        'active':None,'previous':None,'selected':'auto','installed':{},'schema':1,'data':str(data)}
+    try:
+        state=json.loads(path.read_text(encoding='utf8'))
+    except FileNotFoundError:
+        state={
+            'active':None,'previous':None,'selected':'auto','installed':{},'schema':1,'data':str(data)}
+    validate_selection(state)
     check(state['data']==str(data),'Different EDITOR_DATA. Use the original data directory.')
     marker=safe(data/'editor-schema.txt')
     check(state['schema']==1 and (not marker.exists() or marker.read_text().strip()=='1'),
@@ -250,8 +334,10 @@ def manage(action,version,source,root,data):
         try:
             available=source.releases()
             online=True
-        except (Failure,OSError,ValueError,TypeError,KeyError,AttributeError):
-            print('GitHub unavailable or identity check failed. Check network and gh auth login. Using verified local builds only.')
+        except Failure as err:
+            print(err,'Using verified local builds only.')
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            print('Release lookup failed. Check the connection and GitHub response. Using local builds only.')
     def show():
         print('Active:',state['active'] or 'none',' Selected:',state['selected'],
               ' Previous:',state['previous'] or 'none')
@@ -295,16 +381,23 @@ def manage(action,version,source,root,data):
                     health(slot)
             else:
                 check(v in available,'Version is not installed or available')
-                record=prepare(root,source,v,available[v])
+                print('Fetching and verifying',v,flush=True)
+                record=prepare(root,source,v,available[v],installed)
             installed[v]=record
             target=v
             break
         except (Failure,OSError,KeyError,ValueError,TypeError) as error:
-            reason=str(error) if isinstance(error,Failure) else type(error).__name__
+            reason=str(error) if isinstance(error,Failure) else (
+                file_issue(error) if isinstance(error,OSError) else 'Invalid release metadata.')
             print('Cannot activate',v,reason)
             if selection!='auto':
                 raise Failure('Pinned version unavailable. Selection unchanged.') from None
-    check(target,'No verified build installed. Connect to GitHub and run gh auth login.')
+    if not target:
+        if not online:
+            raise Failure('No verified local installation. Resolve the release lookup issue above and retry.')
+        if not candidates:
+            raise Failure('Connected to GitHub but no versioned builds were found.')
+        raise Failure('Installation failed. Fix the stage reported above, then reopen the launcher to retry.')
     if action=='auto' and selection!=state['selected'] and (not online or candidates and target==active):
         raise Failure('Update check failed. Existing pin unchanged.')
     check(installed[target][0]==target,'Cached version mismatch')
@@ -320,6 +413,7 @@ def manage(action,version,source,root,data):
     if action=='doctor':
         health(slot)
         print('Startup health check passed for',target)
+        return 0
     if action=='run':
         return start(slot,data)
     print('Selection saved. Use run to launch.')
@@ -343,7 +437,11 @@ def main(argv=None,source=None,home=None):
             return manage(args.action,args.version,source or Github(),root,data)
     except Failure as err:
         print(err)
-    except (OSError,ValueError,TypeError,KeyError,EOFError) as err:
+    except KeyboardInterrupt:
+        print('Interrupted. Reopen the launcher to retry.')
+    except OSError as err:
+        print(file_issue(err))
+    except (ValueError,TypeError,KeyError,EOFError,IndexError) as err:
         print('Could not verify local installation:',type(err).__name__)
     return 1
 

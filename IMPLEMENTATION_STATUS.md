@@ -1,6 +1,6 @@
 # Implementation status
 
-**Development build 9.27.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.28.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -29,3 +29,11 @@ The current build includes bounded decoded-output critique and a single creative
 ## 9.27 managed updates
 
 The Linux launcher installed and health-checked the authenticated 9.26 snapshot with disposable data. The automated suite exercises version switching and failures with simulated repositories. Windows and live Telegram require separate testing.
+
+## Publication tooling after 9.27
+
+The publisher now validates main history, atomically creates new release pairs and verifies both refs via GitHub. Version selection still reads builds/* only.
+
+## 9.28 installation recovery
+
+The Linux menu reproduced the two-directory first-install failure against published GitHub builds. Fresh environments passed health checks after recovery of both directories. The stable extracted launcher needs one manual replacement.

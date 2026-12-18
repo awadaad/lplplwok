@@ -27,3 +27,7 @@ The held-out Tide 9.25 master decoded to 239 video frames with eight seconds of 
 ## 9.27 managed updates
 
 The managed launcher requires manual prerequisites and authenticated access for new versions. It retains full environments, lacks publisher signatures, and cannot restore data after a schema migration. Health checks exclude live services, model loading and GPU execution.
+
+## 9.28 installation recovery
+
+The original interruption cause remains unknown. Recovery retains unfinished folders and requires extra disk space. Windows file locking, batch execution, GPU dependencies and antivirus interference still need Windows validation.

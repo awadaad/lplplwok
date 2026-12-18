@@ -1,3 +1,7 @@
+import contextlib
+import io
+import subprocess
+import sys
 import hashlib
 import json
 import os
@@ -162,4 +166,150 @@ class Updates(unittest.TestCase):
         with patch.object(u,'provision',side_effect=u.Failure('no packages')):
             self.call('run',ok=False)
         self.start.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def orphan(self,v='9.27-dev'):
+        slot=self.root/self.source.refs[v]
+        (slot/'runtime').mkdir(parents=True)
+        (slot/'app').mkdir()
+        (slot/'app'/'SHA256SUMS').write_bytes(b'old')
+        return slot
+
+    def capture(self,*args,ok=False):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.call(*args,ok=ok)
+        return out.getvalue()
+
+    def test_two_unregistered_slots_and_repeat(self):
+        older=self.orphan()
+        self.source.add('9.28-dev')
+        newer=self.orphan('9.28-dev')
+        (newer/'runtime'/'torch').mkdir()
+        with patch('builtins.input',return_value=''):
+            self.call('menu')
+        self.assertTrue((older/'app'/'SHA256SUMS').exists())
+        self.assertEqual(self.info()['active'],'9.28-dev')
+        self.call('pin','9.27-dev')
+        self.call('rollback')
+        self.call('run')
+        self.assertEqual(self.info()['active'],'9.28-dev')
+        backups=list(self.root.glob('unfinished-*/*'))
+        self.assertEqual({x.name for x in backups},{older.name,newer.name})
+        for x in backups:
+            self.assertEqual((x/'app'/'SHA256SUMS').read_bytes(),b'old')
+        self.assertTrue(any((x/'runtime'/'torch').exists() for x in backups))
+        self.assertEqual((self.data/'my-edit').read_bytes(),b'preserve')
+
+    def test_locked_orphan_and_rename_failure(self):
+        slot=self.orphan()
+        with u.locked(self.root):
+            self.call('auto',ok=False)
+        with patch.object(Path,'rename',side_effect=PermissionError('sensitive-path')):
+            out=self.capture('run')
+        self.assertIn('Could not set aside',out)
+        self.assertNotIn('sensitive-path',out)
+        self.assertNotIn('gh auth login',out)
+        self.assertFalse(self.state.exists())
+        self.assertEqual((slot/'app'/'SHA256SUMS').read_bytes(),b'old')
+        self.call('run')
+
+    def test_abort_cleanup_and_retry(self):
+        with patch.object(u,'provision',side_effect=KeyboardInterrupt), \
+             patch.object(u.shutil,'rmtree',side_effect=PermissionError):
+            out=self.capture('auto')
+        self.assertIn('Cleanup incomplete',out)
+        self.assertFalse(self.state.exists())
+        self.call('auto')
+        self.assertEqual(len(list(self.root.glob('unfinished-*/*'))),1)
+
+    def test_interrupted_save_retains_active(self):
+        self.call('auto')
+        before=self.state.read_bytes()
+        self.source.add('9.28-dev')
+        with patch.object(u.os,'replace',side_effect=PermissionError):
+            self.call('auto',ok=False)
+        self.assertEqual(self.state.read_bytes(),before)
+        self.call('auto')
+        self.assertEqual(self.info()['previous'],'9.27-dev')
+        self.call('rollback')
+        self.assertEqual(self.info()['active'],'9.27-dev')
+
+    def test_damaged_selection_or_unexpected_slot(self):
+        slot=self.orphan()
+        self.state.write_text(json.dumps(dict(installed={},active='9.27-dev',previous=None,selected='auto')))
+        self.call('auto',ok=False)
+        self.assertTrue((slot/'runtime').exists())
+        self.assertFalse(list(self.root.glob('unfinished-*')))
+        self.state.unlink()
+        self.source.add('9.28-dev')
+        bad=self.root/self.source.refs['9.28-dev']
+        bad.write_bytes(b'keep')
+        self.call('pin','9.28-dev',ok=False)
+        self.assertEqual(bad.read_bytes(),b'keep')
+
+    def test_unverified_source_leaves_orphan(self):
+        slot=self.orphan()
+        self.source.trees[slot.name]['editor_ai.py']=b'tamper'
+        self.call('auto',ok=False)
+        self.assertEqual((slot/'app'/'SHA256SUMS').read_bytes(),b'old')
+
+    def test_recorded_slots_never_moved(self):
+        self.call('auto')
+        self.source.add('9.28-dev')
+        self.call('auto')
+        with u.locked(self.root):
+            installed=self.info()['installed']
+            for record in installed.values():
+                with self.assertRaises(u.Failure):
+                    u.reserve_slot(self.root,record[1],installed)
+                self.assertTrue(u.local(self.root,record).is_dir())
+        self.assertFalse(list(self.root.glob('unfinished-*')))
+
+    def test_install_failure_is_not_auth(self):
+        with patch.object(u,'provision',side_effect=u.Failure('Editor dependency installation failed')):
+            out=self.capture('run')
+        self.assertIn('Editor dependency installation failed',out)
+        self.assertIn('Installation failed',out)
+        self.assertNotIn('gh auth',out)
+        self.start.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_missing_gh_and_auth_redaction(self):
+        self.source=u.Github()
+        for error,expected in [(FileNotFoundError(),'Install GitHub CLI'),
+                (subprocess.CalledProcessError(1,['gh'],stderr=b'HTTP 401 private-text'),'gh auth login'),
+                (subprocess.CalledProcessError(1,['gh'],stderr=b'private-text'),'network access')]:
+            with patch.object(u.subprocess,'run',side_effect=error):
+                out=self.capture('run')
+            self.assertIn(expected,out)
+            self.assertNotIn('private-text',out)
+
+    def test_real_child_exit_redacted(self):
+        with self.assertRaises(u.Failure) as raised:
+            u.execute([sys.executable,'-c','import sys; print("private-text");sys.exit(8)'],
+                      self.home,stage='Editor self-test')
+        self.assertIn('Editor self-test failed. Exit 8',str(raised.exception))
+        self.assertNotIn('private-text',str(raised.exception))
+
+    def test_health_failure_preserves_working_copy(self):
+        self.call('auto')
+        before=self.state.read_bytes()
+        self.source.add('9.28-dev')
+        self.orphan('9.28-dev')
+        self.health.side_effect=u.Failure('Dependency consistency check failed')
+        out=self.capture('run',ok=True)
+        self.assertIn('Dependency consistency check failed',out)
+        self.assertEqual(self.state.read_bytes(),before)
+        self.assertEqual(self.start.call_args.args[0].name,self.source.refs['9.27-dev'])
+
+    def test_link_to_data_rejected(self):
+        self.root.mkdir()
+        link=self.root/self.source.refs['9.27-dev']
+        try:
+            link.symlink_to(self.data,target_is_directory=True)
+        except OSError:
+            self.skipTest('Creating directory symlinks requires OS permission')
+        self.call('auto',ok=False)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((self.data/'my-edit').read_bytes(),b'preserve')
         self.assertFalse(self.state.exists())

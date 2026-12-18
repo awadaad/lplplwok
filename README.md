@@ -1,5 +1,7 @@
-# EditorAI 9.27 development build
+# EditorAI 9.28 development build
 [Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
+
+For interrupted installations, extract this release in a fresh folder and use its start_editor_bot.bat. Older launchers stay in their original folders. See [setup recovery](UPDATES.md#storage-and-recovery).
 
 The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic scores use original local synthesis. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
 

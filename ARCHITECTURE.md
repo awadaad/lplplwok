@@ -35,3 +35,7 @@ studio.score creates two original instrumental arrangements with seeded synthesi
 ## 9.27 managed updates
 
 The independent Python 3.12 updater resolves authenticated private builds once and validates source before provisioning isolated environments. Only a successful health check permits an atomic switch. See UPDATES.md for the state and trust boundaries.
+
+## 9.28 installation recovery
+
+After release verification, reserve the exact requested commit path under the per-user lock. Reject registered slots and links. Move stale unregistered directories intact to unique sibling backups before creating the final runtime path. Rebuilding at the final path avoids relocating virtual environments. Only replace selection.json after successful checks.

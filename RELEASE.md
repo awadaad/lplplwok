@@ -1,8 +1,8 @@
-# EditorAI 9.27-dev review release
+# EditorAI 9.28-dev review release
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.27-dev)
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.28-dev)
 
-Engine 9.27.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, session-only Telegram launcher, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. This release introduces [version selection and managed installation](UPDATES.md) with bootstrap protocol 1.
+Engine 9.28.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, session-only Telegram launcher, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. This release fixes interrupted setup and preserves bootstrap protocol 1. Use the [new launcher](UPDATES.md) for recovery.
 
 ## Installation and verification
 
@@ -27,4 +27,10 @@ The original 57-edit reference database, historical builds, private media, model
 
 ## Maintainers
 
-Install detect-secrets 1.5.0 from PyPI on PATH in an isolated tooling environment. Run `python publish_review.py` for local checks or add `--publish` for the one-time release after verification. Git and the GitHub CLI must already have authorized access. No credential setup is performed. The tool builds an isolated parentless commit, scans its exact export offline, installs and tests a separate extraction, verifies the destination, creates a new review branch and checks the remote commit and files. An existing version is never reused. Each release requires its own version and updated manifest. Future publication runs during Codex build work, not as a background service.
+This release includes the dual publisher. Advance the engine, compatibility file, release link and documentation before publishing a new version. The updater continues to use builds/* only.
+
+Use Python 3.12 with Git, FFmpeg, detect-secrets 1.5.0 and authenticated GitHub CLI access. Run `python publish_review.py` for local checks. The production release entry point is `python publish_review.py --publish`. Run it for every complete build. No background service or GitHub Actions runner is required.
+
+The publisher stages only reviewed files, generates SHA256SUMS, scans and verifies a clean export, installs dependencies in a temporary environment and runs diagnostics, tests and renders. It records the initial private refs and checks them again after the gate. From the reviewed 9.27 main promotion onward each first-parent commit must promote a newer, parentless builds/* snapshot with identical contents. Unknown changes stop publication. A normal release uses one atomic Git push for the new version and a two-parent main commit. Servers without atomic support fail closed.
+
+A rerun checks an already published pair without moving either ref. If only the exact target snapshot exists, a rerun can complete its missing promotion after all checks. Changed contents under a published version, missing historical refs, unexpected main history, a rejected push or an unverified response require investigation. Compare git ls-remote --heads with the GitHub commit and tree API before retrying. Never reset remote history or weaken branch protections. A successful report requires GitHub verification of both commit IDs, parent lists and the common tree including every manifest entry.

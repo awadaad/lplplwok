@@ -1,4 +1,4 @@
-"""One private, parentless review branch per release. No credentials or history imported."""
+"""Atomic private snapshot and history-preserving main promotion. No credentials or history imported."""
 import argparse
 import hashlib
 import json
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/auto-ai-edit'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
-.gitignore .env.example updater.py compatibility.json tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
+.gitignore .env.example updater.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
 IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py start_editor_bot.bat requirements.txt windows.txt
@@ -54,13 +54,124 @@ def scan(folder):
         require('\0' not in data and not any(re.search(p,data) for p in patterns), 'Blocked file '+name)
 
 
-def destination(cwd, branch):
-    repo = json.loads(run(cwd,'gh','api','--hostname','github.com','repos/'+REPO))
+# Reviewed history boundary. Every subsequent main commit must be a promotion.
+BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
+BASE_BUILDS = {
+    'builds/9.26-dev': '635399a81c5308bae1246bd36b3bf496c4dcbff1',  # pragma: allowlist secret -- Git snapshot
+    'builds/9.27-dev': 'f7994e5acdf841f78da44f36799fb3d6b03ebfe5',  # pragma: allowlist secret -- Git snapshot
+}
+IDENTITY = ('-c','user.name=EditorAI Release','-c','user.email=editorai@users.noreply.github.com')
+
+
+def api(cwd, path):
+    return json.loads(run(cwd,'gh','api','--hostname','github.com','repos/'+REPO+path))
+
+
+def destination(cwd):
+    repo = api(cwd,'')
     require(repo['id']==1500521373 and repo['full_name']==REPO and repo['private'] is True
             and repo['visibility']=='private' and repo['permissions']['push'] and not repo['archived']
-            and repo['clone_url']==URL and repo['default_branch']!=branch, 'Destination mismatch or no push')
-    require(run(cwd,'git','ls-remote','--get-url',URL)==URL,'Unexpected URL rewrite')
-    require(not run(cwd,'git','ls-remote','--heads',URL,'refs/heads/'+branch),'Branch already exists')
+            and repo['clone_url']==URL and repo['default_branch']=='main', 'Destination mismatch or no push')
+    for flag in ([],['--push']):
+        require(run(cwd,'git','remote','get-url',*flag,'--all','publication')==URL,'Unexpected URL rewrite')
+    lines=run(cwd,'git','ls-remote','--heads',URL,'refs/heads/main','refs/heads/builds/*')
+    refs={}
+    for line in lines.splitlines():
+        oid,name=line.split()
+        refs[name.removeprefix('refs/heads/')]=oid
+    require('main' in refs and BASE_BUILDS.items()<=refs.items(),'Missing main or changed baseline')
+    return refs
+
+
+def order(branch):
+    from updater import number
+    require(branch.startswith('builds/'),'Unexpected release ref')
+    return number(branch.split('/',1)[1])
+
+
+def history(git, refs, target):
+    """Reject unreviewed main commits, rewrites, orphan builds and downgrades."""
+    git('fetch','-q','--no-tags','--no-recurse-submodules',URL,refs['main'])
+    parent=BASE
+    tip=refs['main']
+    known=dict(BASE_BUILDS)
+    latest=max(known,key=order)
+    for oid in git('rev-list','--first-parent','--reverse',BASE+'..'+tip).splitlines():
+        row=git('show','-s','--format=%P',oid).split()
+        require(len(row)==2,'Unexpected main history')
+        branch=git('show','-s','--format=%B',oid).removeprefix('Promote ')
+        require(git('show','-s','--format=%B',oid)=='Promote '+branch and
+                row[0]==parent and refs.get(branch)==row[1] and order(branch)>order(latest),
+                'Unexpected main promotion or changed build')
+        require(git('rev-list','--parents','-1',row[1])==row[1] and
+                git('rev-parse',oid+'^{tree}')==git('rev-parse',row[1]+'^{tree}'),
+                'Unexpected promotion tree or snapshot history')
+        known[branch]=row[1]
+        latest,parent=branch,oid
+    require(parent==tip and set(refs)-set(known)<={'main',target},'Unrecognized main or unpromoted builds')
+    require(order(target)>=order(latest),'Refusing older version')
+    return latest
+
+
+def confirm(stage, git, refs, branch, expected, tree):
+    require(destination(stage)==refs,'Remote refs changed or publication incomplete')
+    for name in ('main',branch):
+        sha=refs[name]
+        require(api(stage,'/git/ref/heads/'+name)['object']['sha']==sha,'GitHub ref mismatch')
+        commit=api(stage,'/git/commits/'+sha)
+        require(commit['tree']['sha']==tree and [p['sha'] for p in commit['parents']]==
+                git('show','-s','--format=%P',sha).split(),'Remote commit mismatch')
+    remote=api(stage,'/git/trees/'+tree+'?recursive=1')
+    blobs={x['path']:x['sha'] for x in remote['tree'] if x['type']=='blob' and x['mode']=='100644'}
+    require(not remote['truncated'] and remote['sha']==tree and set(blobs)==set(expected),'Remote tree mismatch')
+    for path, oid in blobs.items():
+        require(git('rev-parse','HEAD:'+path)==oid,'Remote blob mismatch '+path)
+    print('Verified',branch,refs[branch],'main',refs['main'],'tree',tree,'files',len(blobs),flush=True)
+
+
+def publish_pair(stage, git, before, branch, sha, expected):
+    latest=history(git,before,branch)
+    tree=git('rev-parse',sha+'^{tree}')
+    updates={}
+    if branch in before:
+        sha=before[branch]
+        git('fetch','-q','--no-tags','--no-recurse-submodules',URL,sha)
+        require(git('rev-list','--parents','-1',sha)==sha and git('rev-parse',sha+'^{tree}')==tree,
+                'Immutable version collision')
+    else:
+        updates[branch]=sha
+    if branch!=latest:
+        updates['main']=git(*IDENTITY,'commit-tree',tree,'-p',before['main'],'-p',sha,'-m','Promote '+branch)
+    require(destination(stage)==before,'Remote changed during release checks')
+    after=before|updates
+    if updates:
+        # Match the server advertisement even if main was deleted or rewound
+        # between the last check and push. Git checks the advertised IDs again.
+        hookdir=stage.parent/'guards'
+        hookdir.mkdir()
+        hook=hookdir/'pre-push'
+        hook.write_bytes(('''#!/bin/sh
+set -eu
+while read -r localref new ref old; do
+  case "$ref:$old:$new" in
+'''+''.join(f'    refs/heads/{name}:{before.get(name,"0"*40)}:{oid}) ;;\n'
+             for name,oid in updates.items())+'''    *) exit 1 ;;
+  esac
+done
+''').encode())
+        hook.chmod(0o700)
+        try:
+            git('-c','core.hooksPath='+str(hookdir),'-c','push.followTags=false','push','--atomic',
+                '--no-follow-tags','--recurse-submodules=no',URL,
+                *(oid+':refs/heads/'+name for name,oid in updates.items()))
+        except subprocess.CalledProcessError:
+            print('Push failed or response lost. Checking remote state without retrying.',file=sys.stderr)
+            actual=destination(stage)
+            if actual!=after:
+                for name in (branch,'main'):
+                    print(name,actual.get(name,'absent'),file=sys.stderr)
+                raise SystemExit('Publication incomplete. No fallback push performed.')
+    confirm(stage,git,after,branch,expected,tree)
 
 
 def verify(cwd, parent):
@@ -89,8 +200,6 @@ def release(publish):
             require(p.relative_to(ROOT).as_posix() in FILES,'Review unlisted Python file '+p.name)
     with tempfile.TemporaryDirectory(prefix='editor-review-') as name:
         tmp=Path(name)
-        if publish:
-            destination(tmp,branch)
         stage=tmp/'stage'
         stage.mkdir()
         for item in sorted(FILES):
@@ -104,6 +213,9 @@ def release(publish):
         require(set(expected)==FILES|{'SHA256SUMS'},'Unexpected files')
         git=lambda *args:run(stage,'git','-c','core.hooksPath='+str(tmp/'nohooks'),'-c','core.autocrlf=false',*args)
         git('init','-q','--template=','-b',branch)
+        if publish:
+            git('remote','add','publication',URL)
+            before=destination(stage)
         git('add','--',*sorted(expected))
         git('-c','user.name=EditorAI Release','-c','user.email=editorai@users.noreply.github.com',
             'commit','--no-gpg-sign','-qm','EditorAI '+branch+' verified source snapshot')
@@ -121,26 +233,15 @@ def release(publish):
         print('Scanned root commit',sha,'files',len(expected),'branch',branch,flush=True)
         verify(clean,tmp)
         require(inventory(clean)==expected,'Test changed release files')
-        if not publish:
-            return
-        destination(tmp,branch)
-        ref='refs/heads/'+branch
-        # A parentless commit cannot fast-forward any different existing tip.
-        git('-c','push.followTags=false','push','--no-follow-tags','--recurse-submodules=no',URL,sha+':'+ref)
-        require(run(tmp,'git','ls-remote','--heads',URL,ref).split()==[sha,ref],'Remote SHA mismatch')
-        tree=git('rev-parse',sha+'^{tree}')
-        commit=json.loads(run(tmp,'gh','api','--hostname','github.com','repos/'+REPO+'/git/commits/'+sha))
-        require(commit['tree']['sha']==tree and not commit['parents'],'Remote commit mismatch')
-        remote=json.loads(run(tmp,'gh','api','--hostname','github.com','repos/'+REPO+'/git/trees/'+tree+'?recursive=1'))
-        blobs={x['path']:x['sha'] for x in remote['tree'] if x['type']=='blob'}
-        require(not remote['truncated'] and remote['sha']==tree
-                and set(blobs)==set(expected),'Remote tree mismatch')
-        for path, oid in blobs.items():
-            require(git('rev-parse',sha+':'+path)==oid,'Remote blob mismatch '+path)
-        print('Verified',len(blobs),'files',sha,remote['sha'],URL[:-4]+'/tree/'+branch)
+        if publish:
+            publish_pair(stage,git,before,branch,sha,expected)
 
 
-if __name__=='__main__':
+def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--publish',action='store_true')
     release(parser.parse_args().publish)
+
+
+if __name__=='__main__':
+    main()

@@ -29,3 +29,7 @@ The current build includes bounded decoded-output critique and a single creative
 ## 9.27 managed updates
 
 The Linux launcher installed and health-checked the authenticated 9.26 snapshot with disposable data. The automated suite exercises version switching and failures with simulated repositories. Windows and live Telegram require separate testing.
+
+## Publication tooling after 9.27
+
+The publisher now validates main history, atomically creates new release pairs and verifies both refs via GitHub. Version selection still reads builds/* only.

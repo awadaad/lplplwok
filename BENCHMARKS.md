@@ -70,3 +70,7 @@ The 19 unit tests include simulated regressions and negative audio controls. The
 ## 9.27 managed updates
 
 Python 3.12 Linux discovery ran 30 tests including 11 updater tests. Run python -m unittest discover -s tests. The synthetic version tests substitute provisioning and startup. No creative improvement is claimed.
+
+## Publication tooling after 9.27
+
+Run python -m unittest discover -s tests -p test_publication.py for disposable Git tests. These exercise the command parser and real Git transactions with substitute GitHub metadata and gate outcomes. The full clean release check runs the actual scanner and render suite separately.

@@ -1,0 +1,72 @@
+# Benchmarks
+
+Reproduce with README.md commands. Tests used Linux, Python 3.12.14, NumPy 2.2.6, OpenCV 4.12.0.88, FFmpeg CPU encoding and no NVIDIA device. The container memory limit was 8 GiB. No Windows, model or human trials ran.
+
+## Synthetic pipeline
+
+benchmark.py creates an 18-second 480 × 270 test pattern and 48 kHz decaying tone pulses every half second. It runs the real montage path twice with a six-second brief, seeds 0 and 1, offline diagnostic settings, 30 fps and Telegram preview generation. Temporary outputs are removed. A repeat warning on the second candidate triggered a replacement and rerender. Both final ranks tied and the first candidate won.
+
+| Measurement | First | Second |
+|---|---:|---:|
+| Decoded frames | 180 | 180 |
+| Absolute target duration error | 0 ms | 0 ms |
+| Audio/video decoded duration difference | 16 ms | 16 ms |
+| Samples above full scale | 0 | 0 |
+| Engine loudness | −10.6 LUFS | −10.6 LUFS |
+| Engine true peak | −1.9 dBTP | −1.9 dBTP |
+
+Independent shot rounding previously produced 179 frames on the second trial. The 16 ms stream duration difference is not a measurement of perceptual sync. Silence, frozen frames and clipping checks cannot establish emotional impact. Results may vary with codec and dependency versions.
+
+## Timing and integrity
+
+Ten unittest cases cover offline bot pairing and executable rejection, cumulative boundaries, constrained event remapping, detector plumbing, malformed model responses, ranking, corrupted model layers, reference inventory and an encoded marker. The marker moved from 0.55 source seconds to output frame 30 at 60 fps. The decoded AAC peak occurred at sample 24,000 at 48 kHz. This tests known anchors, without semantic recognition.
+
+## Reference data
+
+reference_benchmark.py trains the existing 25-neighbour transition estimator on 56 complete edits and evaluates the remaining edit, cycling through all 57. Top-one accuracy weighted by cuts was 865/2,224 (38.89%) against 793/2,224 (35.66%) for the training majority. Adjacent labels matched in 955/2,167 pairs (44.07%). The older code's negative relative result had no matching protocol available. These results concern estimated labels. Some input features are themselves measured around the transition, and creators may recur across folds.
+
+## Human evaluation gate
+
+Use licensed unseen footage grouped by creator and subject. Commission equally briefed human edits. Randomize and conceal provenance, counterbalance order and match playback conditions. Collect pairwise preference, replay intent and timestamped defect ratings with multiple independent viewers per pair. Pre-register exclusions and sample sizes, report uncertainty clustered by brief and viewer, and keep the final set out of tuning. Separately annotate ball contacts, occlusions, mask edges and music accents to measure absolute event error, interpolation defects, tracking drift and mask jitter.
+
+## 9.25 Orbit comparison
+
+The [reproduction guide](evaluation/README.md) specifies the frozen baseline, original generated media and offline Telegram command. The runs each used two full candidates and selected seed 0. Both masters contain eight seconds of H.264 and AAC, 240 frames and no decoded duration mismatch. The same 11.119 s source moment opens both. The new ranking retained it. The changed opening comes from removing the fade into an immediate musical attack.
+
+| Measure | 9.24 | 9.25 |
+|---|---:|---:|
+| Dark frames among the first six | 5 | 0 |
+| Mean spatial luma SD in first 200 ms | 13.21 | 63.06 |
+| Cuts within one frame of a known drum accent | 6/6 | 9/9 |
+| Distinct interior drum accents with a cut | 6/15 | 9/15 |
+| Median absolute pixel change at cuts, 8-bit luma | 142.80 | 44.21 |
+| Final shot duration | 2.433 s | 1.500 s |
+| QC repeat / frozen warnings | 0 / 0 | 0 / 0 |
+
+measure.py rounds cumulative timeline boundaries to output frames and compares them with the synth generator's kick and snare times. The editor never sees the event file. Alignment describes planned frame boundaries relative to the input score. It does not measure ball contact, mixed-output latency or the visual apex of a transition. The small mean timing difference follows from adding three exactly aligned cuts. Both alignment rates are 100%. More accents are used, with no demonstrated improvement in timing precision.
+
+A dark opening frame has mean grayscale value below 10 on a 0–255 scale. Median cut change compares the decoded frames immediately before and at each boundary. Darkness and brightness changes are engineering observations. Smaller changes or more cuts need not improve viewer preference. No votes were collected.
+
+Sixteen unit tests passed including timing, opening scoring, transition pairing, holdout tamper detection and a simulated three-way ballot test. The six-second offline render and the 57-reference benchmark also passed. The two-way pilot used actual encoded videos. Its form JavaScript passed a syntax check, and dummy ballot data was discarded.
+
+## 9.26 critique and repair
+
+All tests used original generated graphics and audio, CPU rendering and offline Telegram transport. Orbit is a development fixture. No held-out case was re-edited. The seven design-chat references were not available as video files in this workspace. No person evaluated these outputs in a blind study.
+
+| Same-music treatment | Shots | Opening | First source time | Mean join penalty |
+|---|---:|---:|---:|---:|
+| A, immediate | 10 | 0.50 s | 11.12 s | 0.3659 |
+| B, anticipation | 9 | 1.00 s | 21.10 s | 0.5350 |
+| A with one clean cut | 10 | 0.50 s | 11.12 s | 0.2974 |
+
+A and B use identical 384,000-sample Pulse excerpts per channel and different source timelines. Seed 0 won the initial comparison. At 5.000 s, the zoom coincided with a strong attack but obscured the subject. Removing it reduced the local detail-loss proxy from 0.660 to 0.069 and the local penalty from 0.7275 to 0.0979. The rendered audio hash was unchanged. Each delivered master has 240 frames and no repeated or frozen shots flagged by QC. A smaller penalty indicates less measured obscuration, not an artistic verdict.
+
+The plain subject test sent Orbit 8s fast without an attached track. It selected Overdrive, locally composed from original oscillator and noise signals. A dip at 3.067 s was removed after the penalty fell from 1.3509 to 0.2244. An independent re-composition matched the selected excerpt hash. All seven windows of the final decoded AAC exceeded 0.62 normalized correlation. The explicit Pulse run also passed. Disabling the composer produced a non-silent effects-only master at −10.6 LUFS. It was marked degraded and failed waveform verification as intended.
+
+FFmpeg 7.1.5 reproduced the timing defect on a separate eight-second test pattern with AAC and three fixed B-frames. The legacy shortest-stream cutoff yielded 239 decoded frames and removing it yielded 240. This reproduces the symptom without revising the historical Tide result.
+
+The 19 unit tests include simulated regressions and negative audio controls. The original two-candidate six-second benchmark passed with 180 frames each. The unchanged reference benchmark reproduced 865 correct labels versus 793 for the majority baseline.
+
+## 9.27 managed updates
+
+Python 3.12 Linux discovery ran 30 tests including 11 updater tests. Run python -m unittest discover -s tests. The synthetic version tests substitute provisioning and startup. No creative improvement is claimed.

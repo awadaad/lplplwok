@@ -1,0 +1,22 @@
+# Model registry
+
+These are inherited candidates. No model weights ship with this build. The official Qwen metadata endpoint returned HTTP 403 here. No current model ranking or license clearance has been established.
+
+| Component | Purpose | Deployment status |
+|---|---|---|
+| Qwen3-VL through local Ollama | Visual analysis, direction and comparison | Existing defaults select 4B below 11,000 MiB, 8B at 11,000 and 30B at 22,000. These are heuristics. The reported 3080 Ti would normally select 8B. |
+| faster-whisper | Speech timing | Windows dependency. Validate model downloads and CUDA runtime. |
+| SigLIP, CLIP and aesthetic head | Semantic and framing features | Optional. Benchmark retrieval and bias separately. |
+| YuNet, SFace, buffalo_l | Face detection and recognition | Optional controlled assets. Check identity consent, terms and commercial restrictions before deployment. |
+| MediaPipe, PP-HumanSeg, RVM | Subject masks | Optional. Verify temporal stability and redistribution terms. |
+| OpenCV DIS and RIFE | Motion estimation and interpolation | DIS available on CPU. RIFE requires a trusted local executable supplied via EDITOR_RIFE and passes a startup interpolation check before use. |
+
+Ollama must run locally on 127.0.0.1 port 11434. Set EDITOR_AI_MODEL to a local library name with an explicit tag. The editor pulls missing tags, verifies the manifest against the local API and hashes referenced blobs under OLLAMA_MODELS or the default user store. Set EDITOR_MODEL_SHA256 to an independently verified digest for stronger provenance. Otherwise the first locally reported digest is trusted and cached. The check runs on initialization, not every request. Use a separate data directory for model experiments. Custom stores and Ollama versions require compatibility checks.
+
+For optional legacy downloads, EDITOR_ASSETS points to an administrator-maintained JSON object. Keys are yunet, sface, buffalo_l (ZIP), humanseg, rvm and aesthetic. Each maps to an object containing url (direct HTTPS), sha256 (lowercase hexadecimal) and license_approved (boolean true after review). No approved mirror was supplied. Existing locally installed weights are trusted. These checks do not cover every library-managed download.
+
+Check [Qwen model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), [Ollama API](https://docs.ollama.com/api), [OpenCV Zoo](https://github.com/opencv/opencv_zoo) and [InsightFace](https://github.com/deepinsight/insightface) before locking versions. Compare challenger models on the same held-out inputs, recording memory, latency, schema validity, action timing, identity errors and blind ratings.
+
+## 9.26
+
+No new model dependency. The output critic is numerical and uses NumPy and SciPy on locally decoded frames and audio. No claim of multimodal model evaluation or human preference calibration. The two synthesized tracks contain only locally generated oscillator and noise signals.

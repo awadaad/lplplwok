@@ -1,0 +1,41 @@
+# Changelog
+
+## 9.26.0-dev
+
+- Added alternative pickup timing, measurement of rendered transitions against decoded attacks, and one bounded trial of a simpler cut with regression checks.
+- Added local original scores, subject-based input matching, selected-excerpt verification and degraded delivery warnings. Automatic music no longer assumes trending uploads are cleared for synchronization.
+- Removed the shortest-stream cutoff from master encoding. Added an independent 239-frame regression fixture and disabled synthetic duplicate frames in QC decoding.
+- Preserved prior releases and held-out evidence.
+
+## 9.25.0-dev
+
+- Score four opening samples and compare the exit with the next shot. Skip the automatic fade on immediate attacks in eligible fast montages.
+- Refine cut positions against measured attacks, keep supported final cuts and limit transition overlap and flash intensity.
+- Record incoming transition parameters in existing trial history. Added offline Telegram replays, generated fixtures, engineering measurements, frozen case manifests and blind ballot tooling. The Windows launcher is unchanged.
+
+## 9.24.0-dev
+
+- Replaced credential-bearing launcher and removed executable chat updates, rollback commands and browser-cookie access. Disabled public HQ links by default.
+- Added sequential candidate renders, structured local direction, visual tie-breaking, decoded technical checks, SQLite history and a local dashboard.
+- Fixed per-shot rounding drift and added bounded optical-flow event anchoring on eligible speed ramps.
+- Added startup diagnostics, model manifest and blob verification, optional licensed asset retrieval, controlled timing tests, reference evaluation and synthetic pipeline regression.
+
+## 9.23.0 intake
+
+Original Python editor, Windows launcher and reference feature database preserved privately.
+
+## 9.27 managed updates
+
+Added managed install, numeric latest selection, exact pinning, offline cached launch, doctor and rollback. Corrected remote tree verification and added package compatibility checks. Rendering behavior is unchanged from 9.26.
+
+## Publication tooling after 9.27
+
+Added atomic publication to main and an immutable version branch in the release command. The tooling branch leaves all 9.27 runtime files unchanged.
+
+## 9.28 installation recovery
+
+Preserve unfinished unregistered installations under the launcher lock, report setup stages and distinguish access failures from installation errors. Existing users need the new extracted launcher to get these fixes.
+
+## 9.29 Telegram supervisor
+
+Added a stable supervisor for automatic startup and Telegram-only changes, a separate setup action, Windows current-user DPAPI storage, replay protection and a queue drain before worker replacement. Bumped bootstrap protocol to 2.

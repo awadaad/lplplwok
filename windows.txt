@@ -1,0 +1,9 @@
+-r requirements.txt
+faster-whisper
+mediapipe
+onnxruntime-gpu==1.20.1
+transformers>=4.49,<5
+sentencepiece
+protobuf
+scenedetect[opencv-headless]
+scikit-learn

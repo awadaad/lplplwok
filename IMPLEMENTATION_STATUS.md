@@ -1,6 +1,6 @@
 # Implementation status
 
-**Development build 9.37.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.38.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -71,3 +71,7 @@ Linux tests simulated Windows console flags and a blocked writer with 500 update
 ## 9.37 background operation and model recovery
 
 The Telegram screenshot identifies two ValueError failures. Both stages precede the same model verification call. The exact exception on the affected PC remains unknown. Tested failed verification and a full fallback render using generated footage.
+
+## 9.38 Ollama manifest compatibility
+
+Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.

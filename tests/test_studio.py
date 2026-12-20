@@ -142,3 +142,38 @@ class LocalModels(unittest.TestCase):
             self.assertFalse(self.e.ai_ready())
         self.assertIn('ValueError',self.e.AI['issue'])
         self.assertNotIn('private body',self.e.AI['issue'])
+
+    def test_v2_wins_over_downgrade_anchor(self):
+        old=self.root/'manifests/registry.ollama.ai/library/qwen3-vl/8b'
+        new=self.root/'manifests-v2/ollama.com/library/qwen3-vl/8b'
+        new.parent.mkdir(parents=True)
+        new.write_bytes(old.read_bytes())
+        anchor=json.loads(old.read_bytes())
+        anchor['layers'].append(dict(mediaType='application/vnd.docker.distribution.manifest.v2+json',
+                                    size=new.stat().st_size,digest='sha256:'+digest(new)))
+        old.write_text(json.dumps(anchor))
+        self.assertNotEqual(digest(old),digest(new))
+        self.assertTrue(self.e.ai_ready())
+        check_manifest(self.model,self.root,digest(new))
+        with self.assertRaisesRegex(ValueError,'manifest digest mismatch'):
+            check_manifest(self.model,self.root,digest(old))
+        self.blob.write_bytes(b'xyz')
+        with self.assertRaisesRegex(ValueError,'SHA-256'):
+            check_manifest(self.model,self.root,digest(new))
+
+    def test_v2_manifest_list(self):
+        old=self.root/'manifests/registry.ollama.ai/library/qwen3-vl/8b'
+        key=digest(old)
+        child=self.root/'blobs'/('sha256-'+key)
+        old.rename(child)
+        new=self.root/'manifests-v2/ollama.com/library/qwen3-vl/8b'
+        new.parent.mkdir(parents=True)
+        new.write_text(json.dumps(dict(mediaType='application/vnd.ollama.manifest.list.v2+json',
+                              manifests=[dict(digest='sha256:'+key)])))
+        check_manifest(self.model,self.root,digest(new))
+        child.write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError,'Child manifest'):
+            check_manifest(self.model,self.root,digest(new))
+        child.unlink()
+        with self.assertRaisesRegex(ValueError,'No local child'):
+            check_manifest(self.model,self.root,digest(new))

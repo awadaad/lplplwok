@@ -61,3 +61,7 @@ Linux tests simulated Windows console flags and a blocked writer with 500 update
 ## 9.37 background operation and model recovery
 
 Windows UAC, actual console independence and the affected Ollama store still need native validation. A model warning means no Qwen reasoning or Qwen visual review for that job. Technical evaluation cannot establish artistic quality.
+
+## 9.38 Ollama manifest compatibility
+
+Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.

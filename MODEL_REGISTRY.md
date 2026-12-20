@@ -40,3 +40,7 @@ Existing local Whisper can provide candidate lyric phrases when synced lines are
 ## 9.37 background operation and model recovery
 
 First verified digests are recorded by atomic replacement. Keep explicit SHA-256 pins and verify all referenced layers. Transient missing files get one recheck. Model failures disable inference for the job and are reported to the owner. Retry after 60 seconds or send /ai on to retry on the next job.
+
+## 9.38 Ollama manifest compatibility
+
+Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.

@@ -1,6 +1,6 @@
-# EditorAI 9.37-dev review release
+# EditorAI 9.38-dev review release
 
-## 9.37 Windows startup
+## 9.38 Windows startup
 
 Stop the old bot first. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The console closes deliberately. Wait for Telegram to confirm the active version. Background startup failures appear in a Windows dialog. The editor and its tools inherit administrator rights.
 
@@ -8,9 +8,9 @@ Use /diagnostics for the launcher version, model issue and last failure. Use /st
 
 If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.37-dev)
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.38-dev)
 
-Engine 9.37.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
+Engine 9.38.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
 
 ## Installation and verification
 

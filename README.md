@@ -1,6 +1,6 @@
-# EditorAI 9.37 development build
+# EditorAI 9.38 development build
 
-## 9.37 Windows startup
+## 9.38 Windows startup
 
 Stop the old bot first. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The console closes deliberately. Wait for Telegram to confirm the active version. Background startup failures appear in a Windows dialog. The editor and its tools inherit administrator rights.
 

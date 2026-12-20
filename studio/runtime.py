@@ -24,13 +24,43 @@ def check_manifest(model, root, expected):
     name, tag = model.split(':')
     if not all(re.fullmatch(r'[\w-][\w.-]*', part) for part in (name,tag)):
         raise ModelError('Unsafe model tag')
-    manifest = root/'manifests'/'registry.ollama.ai'/'library'/name/tag
+    # Ollama resolveManifestPath prioritizes v2. The legacy downgrade anchor
+    # can include extra layers and therefore has a different identity.
+    paths = [root/store/host/'library'/name/tag for store,host in (
+        ('manifests-v2','ollama.com'), ('manifests','registry.ollama.ai'),
+        ('manifests','ollama.com'))]
+    manifest = next((path for path in paths if path.is_file()),paths[0])
     if not manifest.is_file():
         raise ModelError('Local manifest missing. Check OLLAMA_MODELS for this Windows account.',True)
     content = manifest.read_bytes()
     if hashlib.sha256(content).hexdigest() != expected.removeprefix('sha256:'):
         raise ModelError('Ollama manifest digest mismatch')
     info = json.loads(content)
+    if info.get('mediaType') == 'application/vnd.ollama.manifest.list.v2+json':
+        verified = 0
+        for child in info.get('manifests',[]):
+            if child.get('layers'):
+                entry = child  # embedded in the verified parent
+            else:
+                key = child.get('digest','')
+                if not re.fullmatch(r'sha256:[a-f0-9]{64}',key):
+                    raise ModelError('Invalid child manifest reference')
+                path = root/'blobs'/key.replace(':','-')
+                if not path.is_file():
+                    continue  # other platforms can be absent locally
+                raw = path.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=key[7:]:
+                    raise ModelError('Child manifest digest mismatch')
+                entry = json.loads(raw)
+            check_layers(entry,root)
+            verified += 1
+        if not verified:
+            raise ModelError('No local child manifest available',True)
+    else:
+        check_layers(info,root)
+
+
+def check_layers(info,root):
     if not info.get('layers') or info.get('remote_host'):
         raise ModelError('Local model layers required')
     weights = False

@@ -1,0 +1,264 @@
+"""Simulated Telegram transport, disposable data, and a real blocking worker queue."""
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch, Mock
+
+import engine_bridge
+import updater as u
+from test_updater import Source
+
+
+def message(i,text,uid=7,kind='private',**extra):
+    msg={'from':{'id':uid,'is_bot':False},'chat':{'id':uid,'type':kind},'text':text}
+    return {'update_id':i,'message':dict(msg,**extra)}
+
+
+class StopPoll(Exception):
+    pass
+
+
+class FakeTelegram:
+    bot=12345
+    token='dummy'
+
+    def __init__(self):
+        self.sent=[]
+        self.inbox=[]
+
+    def send(self,owner,text):
+        self.sent.append((owner,text))
+
+    def call(self,method):
+        assert method=='getMe'
+        return {'id':self.bot}
+
+    def poll(self,offset):
+        if not self.inbox:
+            raise StopPoll
+        return [self.inbox.pop(0)]
+
+
+class Supervisor(unittest.TestCase):
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.root=self.home/'EditorAI-versions'
+        self.root.mkdir()
+        self.data=self.home/'EditorAI'
+        self.data.mkdir()
+        self.enterContext(patch.dict(os.environ,EDITOR_DATA=str(self.data),TELEGRAM_BOT_TOKEN=''))
+        self.source=Source()
+        self.source.add('9.27-dev')
+        self.source.add('9.28-dev')
+        self.api=FakeTelegram()
+        self.info=dict(data=str(self.data),owner=7,offset=1,bot=self.api.bot)
+        self.bot=u.Control(self.root,self.data,self.source,self.api,self.info)
+        self.engine=self.enterContext(patch.object(u,'Engine'))
+        self.engine.return_value.close.return_value=0
+        def install(slot):
+            p=u.python(slot)
+            p.parent.mkdir(parents=True)
+            p.touch()
+        self.enterContext(patch.object(u,'provision',side_effect=install))
+        self.health=self.enterContext(patch.object(u,'health'))
+        self.enterContext(patch.object(u,'Telegram',return_value=self.api))
+
+    def state(self):
+        return json.loads((self.root/'selection.json').read_text())
+
+    def code(self,i):
+        self.bot.dispatch(message(i,'/versions'))
+        return self.bot.challenge[0]
+
+    def test_setup_separate_from_default_and_local_commands(self):
+        with patch('builtins.input',side_effect=AssertionError),patch('getpass.getpass',side_effect=AssertionError):
+            for args in ([],['menu'],['pin','9.27-dev'],['rollback'],['auto'],['latest']):
+                self.assertEqual(u.main(args,self.source,self.home),1)
+        self.engine.assert_not_called()
+        self.assertFalse((self.root/'selection.json').exists())
+        self.api.inbox=[message(1,'/start code',8,'group'),message(2,'/start code')]
+        with patch.object(u.secrets,'token_hex',return_value='code'),patch.object(u,'protect',return_value=b''):
+            with patch.dict(os.environ,TELEGRAM_BOT_TOKEN='dummy'):
+                self.assertEqual(u.main(['setup'],self.source,self.home),0)
+            self.assertNotIn('dummy',(self.root/'telegram.json').read_text())
+            self.assertEqual(json.loads((self.root/'telegram.json').read_text())['owner'],7)
+            with self.assertRaises(StopPoll):
+                u.main([],self.source,self.home)
+            self.assertEqual(self.state()['active'],'9.28-dev')
+            self.source.add('9.29-dev')
+            with self.assertRaises(StopPoll):
+                u.main([],self.source,self.home)
+            self.assertEqual(self.state()['active'],'9.29-dev')
+
+    def test_private_owner_only_no_replays(self):
+        self.bot.switch('run')
+        code=self.code(1)
+        cmd='/pin 9.27-dev '+code
+        for update in (message(2,cmd,8),message(3,cmd,7,'group'),message(4,cmd,forward_origin={}),
+                       message(5,cmd,document={}),message(6,'/pin https://bad '+code),
+                       message(7,'/pin builds/9.27-dev '+code),
+                       {'update_id':8,'callback_query':{'data':cmd}}):
+            self.bot.dispatch(update)
+        self.assertEqual(self.state()['selected'],'auto')
+        self.bot.dispatch(message(9,cmd))
+        self.assertEqual(self.state()['selected'],'9.27-dev')
+        self.bot.dispatch(message(10,'/rollback '+code))
+        self.assertEqual(self.state()['active'],'9.27-dev')
+        code=self.code(11)
+        self.bot.dispatch(message(11,'/rollback '+code))
+        self.assertEqual(self.state()['active'],'9.27-dev')
+        self.bot.dispatch(message(12,'/rollback '+code))
+        self.assertEqual(self.state()['selected'],'9.28-dev')
+        self.bot.dispatch(message(13,'/rollback '+code))
+        self.assertEqual(self.state()['selected'],'9.28-dev')
+        self.assertTrue(all(x[0]==7 for x in self.api.sent))
+
+    def test_pin_migration_offline_and_latest(self):
+        with u.locked(self.root):
+            u.manage('pin','9.27-dev',self.source,self.root,self.data)
+        with patch.object(self.source,'releases',side_effect=AssertionError):
+            self.assertEqual(self.bot.switch('run')['active'],'9.27-dev')
+        self.source.offline=True
+        code=self.code(1)
+        self.bot.dispatch(message(2,'/latest '+code))
+        self.assertEqual(self.state()['selected'],'9.27-dev')
+        self.source.offline=False
+        code=self.code(3)
+        self.bot.dispatch(message(4,'/latest '+code))
+        self.assertEqual(self.state()['selected'],'auto')
+        self.source.offline=True
+        self.bot.close()
+        self.assertEqual(self.bot.switch('run')['active'],'9.28-dev')
+
+    def test_bad_version_and_failed_worker(self):
+        self.bot.switch('run')
+        before=self.state()
+        code=self.code(1)
+        self.bot.dispatch(message(2,'/pin 77.77-dev '+code))
+        self.assertEqual(self.state(),before)
+        self.engine.side_effect=[u.Failure('no handshake'),self.engine.return_value]
+        code=self.code(3)
+        self.bot.dispatch(message(4,'/pin 9.27-dev '+code))
+        self.assertEqual(self.state(),before)
+        self.assertIn('failed',self.api.sent[-1][1])
+        self.assertEqual(self.bot.slot.name,before['installed']['9.28-dev'][1])
+        self.source.add('9.29-dev')
+        self.health.side_effect=u.Failure('dependency error')
+        self.assertEqual(self.bot.switch('run')['active'],'9.28-dev')
+
+    def test_busy_activation_waits_for_drain(self):
+        self.bot.switch('run')
+        started,done=threading.Event(),threading.Event()
+        def drain():
+            started.set()
+            done.wait(5)
+        self.bot.engine.close.side_effect=drain
+        code=self.code(1)
+        t=threading.Thread(target=self.bot.dispatch,args=(message(2,'/pin 9.27-dev '+code),))
+        t.start()
+        self.assertTrue(started.wait(3))
+        self.assertEqual(self.state()['active'],'9.28-dev')
+        self.assertEqual(self.engine.call_count,1)
+        self.assertNotIn('Verified.',self.api.sent[-1][1])
+        done.set()
+        t.join(5)
+        self.assertEqual(self.state()['active'],'9.27-dev')
+        self.assertIn('Verified.',self.api.sent[-1][1])
+
+    def test_bridge_drains_real_queue_and_never_polls(self):
+        started,done=threading.Event(),threading.Event()
+        finished=[]
+        class Bot:
+            def __init__(self,token):
+                self.cfg={'owner':7,'owner_chat':7}
+                self.rq=Mock()
+            def call(self,*args,**kw):
+                raise AssertionError('unexpected transport')
+            def worker(self):
+                while True:
+                    job=self.jobs.get()
+                    started.set()
+                    done.wait(5)
+                    finished.append(job)
+            def run(self):
+                threading.Thread(target=self.worker,daemon=True).start()
+                self.jobs.put(1)
+                self.call('getUpdates')
+            def flush_albums(self,force):
+                self.jobs.put(2)
+        reply=io.BytesIO()
+        t=threading.Thread(target=engine_bridge.run,args=(Mock(Bot=Bot),
+            dict(token='dummy',owner=7),io.BytesIO(),reply))
+        t.start()
+        self.assertTrue(started.wait(3))
+        self.assertTrue(t.is_alive())
+        done.set()
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(finished,[1,2])
+        self.assertEqual(reply.getvalue(),b'ready\n')
+
+    def test_expired_code_and_update_replay_after_restart(self):
+        self.bot.switch('run')
+        code=self.code(1)
+        self.bot.challenge=(code,0)
+        self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        self.assertEqual(self.state()['selected'],'auto')
+        old=json.loads((self.root/'telegram.json').read_text())
+        self.bot.close()
+        restarted=u.Control(self.root,self.data,self.source,self.api,old)
+        restarted.switch('run')
+        restarted.dispatch(message(2,'/versions'))
+        self.assertIsNone(restarted.challenge)
+
+    def test_failed_state_commit_restores_worker(self):
+        self.bot.switch('run')
+        before=self.state()
+        with patch.object(u,'save',side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                self.bot.switch('pin','9.27-dev')
+        self.assertEqual(self.state(),before)
+        self.assertEqual(self.bot.slot.name,before['installed']['9.28-dev'][1])
+
+    def test_owner_stop_and_drain(self):
+        self.api.inbox=[message(1,'/stopbot',8),message(2,'/stopbot',7,'group'),
+                        message(3,'/status'),message(4,'/stopbot')]
+        self.assertEqual(self.bot.run(),0)
+        self.assertEqual(self.info['offset'],5)
+        self.assertEqual(self.engine.return_value.exchange.call_count,3)
+        self.engine.return_value.close.assert_called_once()
+        self.assertIn('stopped',self.api.sent[-1][1])
+
+    def test_entry_point_has_no_interactive_fallback(self):
+        batch=(Path(u.__file__).parent/'start_editor_bot.bat').read_text().lower()
+        self.assertIn('py -3.12 -i updater.py %*',batch)
+        for word in ('pause','set /p','choice ','menu'):
+            self.assertNotIn(word,batch)
+
+    def test_worker_secret_isolation_and_lock(self):
+        with patch.dict(os.environ,GH_TOKEN='dummy',GITHUB_TEST='dummy',GIT_ASKPASS='dummy'), \
+             patch.object(u.subprocess,'Popen') as proc:
+            proc.return_value.stdout.readline.return_value=b'ready\n'
+            real_engine(self.root/'slot',self.data,'fake-telegram-value',7)
+            self.assertNotIn('fake-telegram-value',str(proc.call_args.args))
+            env=proc.call_args.kwargs['env']
+            self.assertFalse({'GH_TOKEN','GITHUB_TEST','GIT_ASKPASS','TELEGRAM_BOT_TOKEN'} & env.keys())
+        with u.locked(self.root/'engine-guard'):
+            self.assertEqual(u.main([],self.source,self.home),1)
+
+
+
+    def test_setup_shortcut_and_error_visibility(self):
+        root=Path(u.__file__).parent
+        batch=(root/'start_editor_bot.bat').read_text()
+        self.assertLess(batch.index('exit /b 0'),batch.index('timeout /t 120'))
+        self.assertIn('if not exist "updater.py"',batch)
+        setup=(root/'setup_editor_bot.bat').read_text()
+        self.assertIn('call start_editor_bot.bat setup',setup)
+        self.assertIn('if errorlevel 1 exit /b 1',setup)
+
+real_engine=u.Engine

@@ -6635,6 +6635,71 @@ def pick_subject(tracks, nF, prior_cx=None, prior_w=0.0):
     return out
 
 
+
+def isolated_focus(gray):
+    """Horizontal center of a dominant solid contrast region in a sparse scene."""
+    h, w = gray.shape
+    background = float(np.median(gray))
+    if 50 < background < 205:
+        return None
+    diff = np.abs(gray.astype(np.float32) - background)
+    if np.mean(diff > 40) > .3:
+        return None
+    # Erode narrow streaks, then restore full regions. A distant competing
+    # region is ambiguous, so let the ordinary tracker decide in that case.
+    mask = cv2.morphologyEx((diff > 64).astype(np.uint8), cv2.MORPH_OPEN,
+                            np.ones((3, 3), np.uint8))
+    _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
+    order = np.argsort(-stats[1:, cv2.CC_STAT_AREA]) + 1
+    if not len(order):
+        return None
+    x, y = centers[order[0]]
+    if not .1*h < y < .9*h:
+        return None
+    mass = 0
+    moment = 0.
+    for j in order:
+        area = stats[j, cv2.CC_STAT_AREA]
+        if abs(centers[j, 0] - x) > .16*w:
+            if area > .35 * stats[order[0], cv2.CC_STAT_AREA]:
+                return None
+            continue
+        mass += area
+        moment += area * centers[j, 0]
+    if .002*h*w <= mass <= .18*h*w:
+        return moment / (mass*w)
+    return None
+
+
+def sustained_focus(samples, fps, width):
+    """Follow a moving region only when persistent, unambiguous and continuous."""
+    track = np.asarray(samples, dtype=float)
+    good = np.flatnonzero(np.isfinite(track))
+    if len(good) < max(4, .75*len(track)):
+        return None
+    values = track[good]
+    if np.ptp(values) < .035 or np.max(np.diff(good)) > 3:
+        return None
+    # One cut inside the source can separate two reliable tracks. Do not
+    # smooth across it or pan through the gap between the two centers.
+    jumps = np.flatnonzero(abs(np.diff(values)) > 1.4*np.diff(good)/fps)
+    boundaries = [0, len(track)]
+    if len(jumps):
+        j = jumps[0]
+        if len(jumps) > 1 or min(j+1, len(good)-j-1) < 5 or good[j+1] != good[j]+1:
+            return None
+        boundaries.insert(1, int(good[j+1]))
+    xs = np.interp(np.arange(len(track)), good, values)
+    path = []
+    for start, end in zip(boundaries, boundaries[1:]):
+        smooth = np.convolve(np.pad(xs[start:end], 2, mode="edge"), [1,4,6,4,1], "valid") / 16
+        if start:
+            path.append((start/fps - 1e-6, path[-1][1]))
+        path.extend(((start+i)/fps, float(x))
+                    for i, x in enumerate(np.clip(smooth, width/2, 1-width/2)))
+    return path
+
+
 def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
     """Where the action is, frame by frame (horizontal, 0..1 of the source width). Optical flow on small frames
     with the camera's own pan removed; moving regions separated into subjects and tracked (a still person is never
@@ -6649,10 +6714,13 @@ def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
     w, h = 192, 108
     fps_ = 15.0
     blobs_, ts, focus_x, focus_s = [], [], [], []
+    isolated = []
     prev = None
     k = 0
     for f in ffmpeg_frames(path, w, h, start=s, dur=span + 0.1, fps=fps_):
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        if not prior_w:
+            isolated.append(isolated_focus(g))
         # focus map: local detail at full source detail, so in-focus regions stand out from blurred background
         lap_ = np.abs(cv2.Laplacian(g, cv2.CV_32F))
         sharp = cv2.blur(lap_, (9, 9))
@@ -6670,6 +6738,10 @@ def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
         k += 1
     if len(blobs_) < 4:
         return None
+    if isolated:
+        path_hint = sustained_focus(isolated, fps_, fw_ratio)
+        if path_hint:
+            return path_hint
     trks = subject_tracks(blobs_, w, h)
     xs = pick_subject(trks, len(blobs_), prior_cx, prior_w)
     good = ~np.isnan(xs)
@@ -8312,7 +8384,7 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
 
                 if i == 0:
                     centers = None
-                    if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.5 and not p.get("no_track"):
+                    if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
                             path = subject_path(srcs[p["src"]], p["s"], p["span"],
                                                 p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0)

@@ -66,3 +66,6 @@ V1 supplies independent evidence for the crop changes. No task requires publishi
   review eligibility and deferred preview encoding. See BENCHMARKS.md.
 - T1, timing and crop synchronization, integrated by Codex.
   Scope includes studio/timing.py, editor_ai.py rendering functions and replay tests.
+- V1a, integrated by Codex from f397353. Reproduction instructions in
+  evaluation/README.md. V1 still needs independent drift and occlusion tests.
+  Coordinate changes to the tracker with C1 so camera layers preserve framing.

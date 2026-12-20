@@ -168,3 +168,25 @@ The landscape winner was byte-identical. Both vertical winners had 240 frames,
 7/8 aligned cuts, no flagged repeats or freezes, and six dark opening frames.
 Visual inspection found the craft frequently outside the crop, including the opening.
 The technical metrics missed this. No real media or GPU validation.
+
+## V1a — vertical Orbit replay
+
+See evaluation/README.md for the matched source and track protocol against
+f397353. 129 unit tests passed on Linux CPU. Reference smoke used six generated
+records. The offline two-candidate benchmark passed. In both 360x640 replays,
+240 frames decoded, 7/8 cuts were within a frame of an accent, the soundtrack
+excerpt matched, and decoded audio and video durations agreed.
+
+| Observation | T1 | V1a |
+|---|---:|---:|
+| Selected seed | 1 | 0 |
+| First six frames below mean luma 10 | 6 | 0 |
+| Frames with a bright central patch | 98 | 232 |
+| Same measure in first second | 9 | 30 |
+
+An intermediate tracker rejected an entire shot for one abrupt movement, scoring
+171 frames. Splitting sustained tracks restored the ending. Decoded samples showed
+the craft much more often. Some wing tips still leave the frame. The patch test
+can be fooled by unrelated light. Different candidate selection, grades and
+shot lists prevent isolating the tracker effect. No measured improvement in
+beat timing or human preference. No native Windows, NVIDIA or live model test.

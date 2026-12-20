@@ -48,3 +48,32 @@ def measure(directory, accents):
 if __name__=='__main__':
     accents=json.loads(Path(sys.argv[1]).read_text())[1:]
     print(json.dumps({Path(p).name:measure(Path(p),accents) for p in sys.argv[2:]},indent=2))
+
+
+def orbit_visibility(path):
+    """Fixture-only proxy for an exposed wing near the center of the portrait crop.
+
+    Measure solid bright patches in decoded pixels independently of the tracker.
+    A flash or text can fool this probe. Always inspect the image sequence too.
+    """
+    cap = cv2.VideoCapture(str(path))
+    areas = []
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            h, w = gray.shape
+            if (w, h) != (360, 640):
+                raise ValueError('Expected portrait Orbit replay at 360x640')
+            core = gray[h//5:4*h//5, w//5:4*w//5]
+            solid = cv2.boxFilter((core > 135).astype(np.float32), -1, (11,11))
+            areas.append(int((solid > .9).sum()))
+    finally:
+        cap.release()
+    if not areas:
+        raise ValueError('No decoded frames')
+    visible = np.asarray(areas) >= 500
+    return dict(frames=len(areas), bright_core_frames=int(visible.sum()),
+                opening_second=int(visible[:30].sum()))

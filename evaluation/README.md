@@ -64,3 +64,20 @@ The creative test sends the same fast eight-second local command and supplied Pu
 The subject run enters the ordinary message handler with “Orbit 8s fast”, an exact local subject match and no song attachment or stored track. A single candidate isolates soundtrack behavior. The negative control disables original synthesis. All runs intercept Telegram transport and block network calls. This tests routing, planning, real mixing, encoding, decoding and the preview handoff. It does not evaluate online search, autonomous research or delivery to a phone.
 
 The mix auditor recomposes the source WAV, checks the sample range and SHA-256 against the selected trial, then looks for the waveform in the decoded AAC. It also checks the explicit track and attempts the same test against the effects-only negative control. The separate frame-tail probe creates its own test pattern and AAC tone. Different FFmpeg versions may already fix the legacy behavior.
+
+## Portrait framing comparison
+
+Use a separate checkout at f397353 for BASE and the current checkout as the working
+directory. Set the environment variable EDITOR_REPLAY_BRIEF to the exact string
+`/local 1 8s aura edit vertical from start`. Then run
+
+    python evaluation/fixture.py KIT
+    python evaluation/replay.py BASE KIT before
+    python evaluation/replay.py . KIT after
+    python evaluation/measure.py KIT/accents.json before after
+    python -c "from evaluation.measure import orbit_visibility as check; print(check('before/edit.mp4'),check('after/edit.mp4'))"
+
+Inspect both masters, including each opening and the source change near the end.
+The center patch count is specific to the bright racing craft. Do not rank general
+edits by brightness. Compare selected seed and source times in history.json before
+attributing any difference to a single operation. Test data stay outside Git.

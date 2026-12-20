@@ -112,3 +112,13 @@ It keeps the 55–165% local speed limits, rounds absolute beat frames once and 
 the anchor status in each timeline. Vertical crops sample the same source clock as
 the decoded frame during holds, reversals and ramps. Background motion can still
 distract the tracker. Prioritize visible subjects before adding camera effects.
+
+## V1a — portrait framing
+
+At 15 Hz the portrait tracker now looks for one sustained, solid contrast region in
+sparse scenes without a face prior. Reject thin streaks, competing regions, long
+gaps and repeated jumps. Smooth within tracks, allowing one abrupt relocation with
+at least five supporting samples on either side. Use the existing optical-flow
+path when uncertain. Clips from 0.4 seconds now qualify for tracking.
+A bright moving background object can still fool this heuristic. V1 remains open
+for independently annotated position errors, occlusions and real-world footage.

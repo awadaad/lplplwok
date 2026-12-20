@@ -76,3 +76,45 @@ class SourceClockTests(unittest.TestCase):
         mapped,v = anchor(tau,speed,60,event,.5)
         self.assertAlmostEqual(mapped[30],event)
         self.assertTrue(np.all((v>=.55*speed)&(v<=1.65*speed)))
+
+
+class ReframeTests(unittest.TestCase):
+    def test_isolated_target(self):
+        from editor_ai import isolated_focus
+        g = np.full((108, 192), 12, np.uint8)
+        g[:, 40] = 220
+        self.assertIsNone(isolated_focus(g))
+        g[30:62, 125:150] = 200
+        self.assertAlmostEqual(isolated_focus(g), 137/192)
+        self.assertAlmostEqual(isolated_focus(255-g), 137/192)
+        g[30:62, 25:50] = 200
+        self.assertIsNone(isolated_focus(g))
+
+    def test_guardrails(self):
+        from editor_ai import sustained_focus
+        for seq in ([None]*10, [.3]*10, [.1,.2,None,None,None,.5,.5,.6],
+                    [.1,.12,.15,.8,.82,.84]):
+            self.assertIsNone(sustained_focus(seq,15,.3))
+        track = sustained_focus([.02,.08,.14,None,.26,.32],15,.3)
+        self.assertEqual(len(track),6)
+        self.assertEqual(track[0][1],.15)
+        self.assertTrue(all(b[1]>=a[1] for a,b in zip(track,track[1:])))
+
+    def test_fixture_target_center(self):
+        import cv2
+        from editor_ai import isolated_focus
+        errors = []
+        for i in range(40):
+            frame = np.full((108,192),220,np.uint8)
+            x = 96+int(60*np.cos(i/12))
+            cv2.circle(frame,(x,54),10,10,-1)
+            cv2.line(frame,(10,0),(35,107),30,1)
+            errors.append(abs(isolated_focus(frame)*192-x))
+        self.assertLess(max(errors),2)
+
+    def test_sustained_tracks_across_change(self):
+        from editor_ai import sustained_focus
+        from studio.timing import tracked_centers
+        path = sustained_focus([.2]*8 + [.8]*6, 15, .32)
+        np.testing.assert_allclose(tracked_centers(path, [7.5/15,8/15]), [.2,.8])
+        self.assertIsNone(sustained_focus([.2]*8 + [.8]*6 + [.2]*6, 15, .32))

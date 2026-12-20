@@ -47,3 +47,7 @@ The stable supervisor is the sole poller. It persists update offsets before disp
 ## 9.30 Windows installation and startup
 
 Windows deployment creates runtime and speech virtual environments per commit. The editor uses a fixed local script with JSON over pipes to retain word timings, voice detection, transcription prompts and progress. Speech loads CUDA libraries from the sibling Torch environment and exits after each transcription. Child setup output goes to temporary files. Only fixed diagnostic categories and a checked provider result reach the launcher. Heartbeats use monotonic elapsed time and a cancellable thread.
+
+## 9.33 song picker
+
+The render path reuses dated edit evidence, motion measurements, section scoring and decoded mix verification. studio/picker.py searches genre metadata, checks recording licenses and restricts audio hosts. It tries up to six new recordings and auditions up to eight cached or new MP3s. The cache keeps 48 content-addressed entries. Candidates share one locked excerpt. Trial records include selection evidence.

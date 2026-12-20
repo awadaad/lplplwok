@@ -1,13 +1,13 @@
-# EditorAI 9.32 development build
+# EditorAI 9.33 development build
 
-**9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.33 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 [Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
 
 Extract 9.32 into a fresh folder to get the Windows package repair and seven-stage startup display. Existing 9.29 setup carries forward. A fresh Windows installation requires the 9.30 package plan.
 
 [One-time setup and owner commands](UPDATES.md) explain the new launcher. After setup, double-click to update and start automatically. Use /versions in your private Telegram chat to pin, roll back or follow latest. Existing pins stay in effect.
 
-The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic scores use original local synthesis. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
+The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic music compares recordings marked CC0 and falls back to original local arrangements. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
 
 Fast montages now use attack-aware cuts and multi-frame opening review. See [the comparison protocol](evaluation/README.md) to reproduce the Telegram replay or prepare anonymous ballots against 9.24 and independent human submissions. The original 9.24 ZIP and the media kits are separate downloads.
 
@@ -37,3 +37,9 @@ The benchmark creates and removes its own test pattern, pulse track and render f
     python editor_ai.py clip.mp4 --music song.wav --mode montage --length 15 --noinspo --out edit.mp4
 
 The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path needs a local Ollama installation. EDITOR_AI=off is an explicit diagnostic mode. It does not disable online media discovery. EDITOR_CANDIDATES accepts 1–4 and defaults to 2. EDITOR_FPS defaults to 60. See [model setup](MODEL_REGISTRY.md) and [test results](BENCHMARKS.md).
+
+## Automatic song picker
+
+Send a brief such as “fast football edit” or “slow emotional piano edit”. With automatic music and research enabled, the editor uses relevant edit metadata and footage motion to guide an Internet Archive and Openverse search. It compares eligible recordings, scores excerpts and reports the winning title, BPM and start time. A trend is evidence of use only. The picker requires CC0 metadata for external recordings. Review the source before publishing.
+
+A saved song, upload or explicit music instruction takes precedence. Use /nomusic to clear saved music, /automusic on to enable picking and /research off to skip new catalog and reference searches. Offline selection uses matching cached recordings or compares three newly synthesized alternatives. Use /automusic off to disable automatic picking. A Telegram /musicresearch request reports usage evidence separately.

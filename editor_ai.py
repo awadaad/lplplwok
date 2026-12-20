@@ -27,7 +27,7 @@ import os, sys, re, json, tempfile, time, math, wave, random, shutil, threading,
 from pathlib import Path
 
 import numpy as np
-from studio import timing, competition, momentum, score as soundtrack
+from studio import picker, timing, competition, momentum, score as soundtrack
 from studio.runtime import fetch_asset
 import secrets
 
@@ -48,7 +48,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.32.0-dev"                      # shown by /version and in the "online" message
+VERSION = "9.33.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -11813,15 +11813,9 @@ def tiktok_sound_evidence(subject, n=15):
     return out, errs
 
 
-def discover_music(subject, category, L, footage_energy, style, wd, progress, avoid=(), insp=None,
-                   research=True, fetch=None, now=None):
-    """Find the song for an edit the user gave no song for: research which songs real edits of THIS subject and of
-    this category use (dated evidence into the music database), rank by subject relevance, recent use across
-    independent channels and the subject's own music, then judge the best candidates on the music itself (whole
-    track: best section, length, tempo/energy for the footage and style). Returns (music, sound, report) with an
-    honest report of what was researched and what was not; (None, None, report) when nothing could be found."""
+def research_tracks(subject, category, wd, avoid=(), insp=None, research=True, now=None):
+    """Rank observed metadata. Usage in edits never grants audio reuse rights."""
     now = now or time.time()
-    fetch = fetch or (lambda title: fetch_song(title, None, allow_variant=False))
     db = music_db_load()
     rep = {"researched": [], "not_researched": [], "candidates": [], "chosen": None}
     if insp and insp.get("song_evidence"):
@@ -11856,46 +11850,27 @@ def discover_music(subject, category, L, footage_energy, style, wd, progress, av
     music_db_save(db)
     ranked = music_db_rank(db, subject, category, avoid, now)
     rep["candidates"] = ranked
-    best = None
-    for c in ranked[:4]:                       # judge the strongest few on the music itself
-        a = db["songs"][c["key"]].get("analysis", {})
-        path = a.get("path") if a.get("path") and Path(a["path"]).exists() else None
-        if path is None:
-            try:
-                got = fetch(c["title"])
-            except Exception as e:
-                got = None
-                c["fit_note"] = f"download failed: {e}"
-            path = got.get("path") if got else None
-        if not path:
-            c.setdefault("fit_note", "no audio found")
-            continue
-        try:
-            mus = prepare_music(path, L)
-        except Exception as e:
-            c["fit_note"] = f"unreadable: {e}"
-            continue
-        if mus is None:
-            c["fit_note"] = "no usable music"
-            continue
-        fit, sec = track_fit(mus, L, footage_energy, style)
-        db["songs"][c["key"]]["analysis"] = {"path": str(path), "bpm": round(60.0 / max(1e-3, float(np.median(np.diff(mus["beats_abs"])))), 1)
-                                             if len(mus.get("beats_abs", [])) > 2 else None,
-                                             "dur": round(float(mus["dur"]), 1), "analysed": now}
-        c["fit"] = round(float(fit), 3)
-        c["section"] = sec.get("start")
-        top_culture = max(ranked[0]["culture"], 1e-6)
-        # culture (who uses it, recently) and craft (does THIS track suit THIS edit) both have to be there
-        c["score"] = round(0.55 * c["culture"] / top_culture + 0.45 * float(clamp(fit / 2.0, 0, 1)), 3)
-        if best is None or c["score"] > best[0]:
-            best = (c["score"], mus, path, c)
-    music_db_save(db)
-    if best is None:
-        return None, None, rep
-    _, mus, path, c = best
-    rep["chosen"] = c
-    sound = {"title": c["title"], "source": "trend research", "path": str(path), "why": c["why"]}
-    return mus, sound, rep
+    return rep
+
+
+def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
+    subject=o.get("name") or topic
+    category=style["_category"]
+    evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
+    trends=evidence["candidates"]
+    if o["inspire"]:
+        progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking cleared recordings.",stage=True)
+    motion=[float(np.mean(a["motion"])) for a in ans if len(a.get("motion",[]))]
+    energy=float(np.clip(np.mean(motion)/6,0,1)) if motion else .5
+    brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("style"),o.get("_music_brief")))
+    mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
+        o.get("avoid_sounds") or [],o["inspire"],prepare_music,track_fit,
+        {"rate":1/max(.1,style["shot"])},progress,seed)
+    if mus:
+        set_music_window(mus,L,0,start=sound["section"])
+        sound["trend_matches"]=len(trends)
+        progress(f"Picked {sound['title']} from {len(sound['auditions'])} auditions, starting at {mus['start']:.1f}s.")
+    return mus,sound
 
 
 def choose_music(cands, L, footage_energy=0.5, style=None, progress=None):
@@ -12240,14 +12215,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if music:                                      # your own audio file: same rule
             user_song_window(music, L, o)
     elif o.get("automusic", True) and not o.get("original") and not o.get("song") and not o.get("clip_music"):
-        # Do not infer synchronization rights from popularity. Generate a local original.
-        if os.getenv("EDITOR_ORIGINAL_SCORE","1") == "1":
-            track = soundtrack.compose(wd, topic+" "+str(o.get("pace")), L)
-            music = prepare_music(track, L)
-            if music:
-                sound = dict(title=track.stem,source="original synthesis",license="original oscillators and noise")
-                user_song_window(music, L, o)
-                progress(f"Original soundtrack: {track.stem}")
+        music,sound=automatic_music(o,topic,style,ans,insp,L,wd,seed,progress)
     if music is not None:
         if o.get("_locked_start") is not None:
             set_music_window(music,L,0,start=o["_locked_start"])
@@ -13011,7 +12979,7 @@ Write extra wishes in the caption, for example:
 
 🔎 Before every edit I research popular edits of the same topic on YouTube Shorts and TikTok (titles, views, songs, and I watch the top ones without saving them), then pick the trending song and style.
 
-🎵 Music: I select and synthesize an original instrumental locally, or name one: /song Artist - Title (every edit) or add `song: Artist - Title` to a message (one edit). I research edits that use that song and cut it the way they do. Send an *audio file* to use your own instead (/nomusic to go back), write `original` in the caption to keep the video's own sound, or /automusic off.
+🎵 Music: I compare CC0 recordings and use original instrumentals if needed, or name one: /song Artist - Title (every edit) or add `song: Artist - Title` to a message (one edit). I research edits that use that song and cut it the way they do. Send an *audio file* to use your own instead (/nomusic to go back), write `original` in the caption to keep the video's own sound, or /automusic off.
 
 💾 Every edit is saved in full quality on the PC (edits folder). In Telegram you get a preview with buttons: ⬇️ download the HQ file straight from the PC (a private link, also outside your home), 📁 get it in Telegram (up to 50 MB), 🗑 delete it from the PC, 🔁 another version.
 
@@ -13024,7 +12992,7 @@ Commands
 /layout crop|fit
 /inspire on|off – look at similar edits online
 /song Artist - Title – use this song (research edits with it), /song off
-/automusic on|off – use automatic original scores
+/automusic on|off – use automatic song selection
 /format auto|landscape|vertical – auto = what popular edits of the topic use
 /watermark NAME – small name at the bottom, like creators do
 /research on|off – research popular edits first
@@ -13362,7 +13330,7 @@ class Bot:
             ("person", "Make an edit of a person: /person LeBron James"), ("again", "Another version of the last edit"),
             ("settings", "Your defaults"), ("format", "landscape or vertical"), ("length", "Length in seconds"),
             ("pace", "slow / normal / fast / insane"), ("style", "Your learned style (/style reset)"),
-            ("song", "Use this song: /song Artist - Title"), ("automusic", "Use automatic original scores on/off"), ("research", "Research popular edits on/off"), ("learn", "Study viral edits (or send links)"),
+            ("song", "Use this song: /song Artist - Title"), ("automusic", "Use automatic song selection on/off"), ("research", "Research popular edits on/off"), ("learn", "Study viral edits (or send links)"),
             ("study", "Learning mode: study reference edits"),
             ("watermark", "Your name on the edits"), ("local", "Edit a file from the input folder"),
             ("status", "What I'm doing"), ("cancel", "Stop the current edit"), 
@@ -13453,7 +13421,7 @@ class Bot:
                 insp = find_inspiration(f"{subject} edit", wd, None, topic=subject, deep=0)
             except Exception as e:
                 log("music research (YouTube):", e)
-            mus, snd, rep_ = discover_music(subject, cat, 15.0, 0.6, None, wd, None, insp=insp, research=True)
+            rep_ = research_tracks(subject, cat, wd, insp=insp)
             lines = [f"🎵 Music research for “{subject}” ({cat}) — {time.strftime('%Y-%m-%d %H:%M')}"]
             if insp and insp.get("song_evidence"):
                 lines.append(f"• YouTube: {len(insp['song_evidence'])} edits with a named song (of {insp.get('read', '?')} read)")
@@ -13971,7 +13939,7 @@ class Bot:
             elif raw.lower() in ("off", "none", "auto"):
                 c.pop("song", None)
                 save_cfg(self.cfg)
-                self.send(chat, "🎵 Song removed. Automatic music uses original synthesis.")
+                self.send(chat, "🎵 Song removed. Automatic music compares cleared tracks and falls back to original scores.")
             else:
                 at_, raw = song_at(raw)                   # "/song Artist - Title from 23s"
                 raw = re.sub(r"\s+", " ", raw).strip(" ,-")
@@ -13987,7 +13955,7 @@ class Bot:
             c.pop("music", None)
             c.pop("music_name", None)
             save_cfg(self.cfg)
-            self.send(chat, "🔇 Your music is removed. Automatic music uses original synthesis (/automusic off to stop that).")
+            self.send(chat, "🔇 Your music is removed. Automatic music compares cleared tracks and falls back to original scores (/automusic off to stop that).")
         elif cmd == "/music":
             self.send(chat, f"🎵 Music: {c.get('music_name') or 'none'}. Send an audio file to set it.")
         elif cmd == "/again":
@@ -14310,6 +14278,7 @@ class Bot:
                 opts["song"] = c["song"]                     # the song you set with /song
                 # (a time is only used for the edit whose message gives it: no time -> the song starts at 0)
             opts["ai"] = c.get("ai", True) is not False
+            opts["_music_brief"] = job["text"][:500]
             opts["avoid_sounds"] = c.get("recent_sounds", [])
             opts["avoid_songs"] = c.get("recent_songs", [])
             if c.get("ref_style"):
@@ -14370,6 +14339,11 @@ class Bot:
                 snd = res["sound"]
                 lines.append(f"🎵 Sound: {snd.get('title', '')[:70]}" + {"online": " (trending pick)", "named": " (your choice)",
                                                                           "yours": " (your file)"}.get(snd.get("source"), ""))
+                if snd.get("auditions"):
+                    source="original instrumental" if snd["source"]=="original synthesis" else "CC0 recording"
+                    lines.append(f"{source} · {snd['bpm']} BPM · from {snd['section']:.1f}s · {len(snd['auditions'])} auditioned")
+                    if snd.get("artist"):
+                        lines.append(f"{snd['artist']} · {snd['source']}")
                 if snd.get("learned_start") is not None:
                     lines.append(f"🎯 {snd.get('uses')} popular edits use this song: cut from "
                                  f"{int(snd['learned_start']) // 60}:{int(snd['learned_start']) % 60:02d} like they do"

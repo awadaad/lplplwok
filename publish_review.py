@@ -19,7 +19,7 @@ IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py start_editor_bot.bat setup_editor_bot.bat requirements.txt windows.txt
 studio/__init__.py studio/competition.py studio/critic.py studio/dashboard.py
-studio/momentum.py studio/runtime.py studio/score.py studio/timing.py
+studio/momentum.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
 tests/test_momentum.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
 evaluation/blind.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py

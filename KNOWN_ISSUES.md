@@ -39,3 +39,7 @@ The supervisor pauses polling during synchronous setup, download and drain. Ordi
 ## 9.30 Windows installation and startup
 
 Fresh 9.26–9.29 Windows installs lack a required GPU wheel. Windows DLL loading, native batch execution, DPAPI, actual CUDA inference and speech model downloads require local verification. Per-call speech workers may increase model reload time. The stage heartbeat indicates waiting, including possible network stalls. Package dependencies remain partly unpinned.
+
+## 9.33 song picker
+
+The Internet Archive and Openverse integrations depend on provider access and metadata accuracy. CC0 labels do not independently establish ownership. Searches may return no compatible MP3s. The analysis cap is four minutes per catalog track. No claim is made about global chart coverage, live trends or artistic quality.

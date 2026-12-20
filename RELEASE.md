@@ -1,10 +1,10 @@
-# EditorAI 9.32-dev review release
+# EditorAI 9.33-dev review release
 
-**9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.33 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.32-dev)
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.33-dev)
 
-Engine 9.32.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
+Engine 9.33.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
 
 ## Installation and verification
 
@@ -23,7 +23,7 @@ Use Python 3.12 from python.org and FFmpeg with ffprobe, libx264 and AAC from ff
 
 The offline benchmark generates temporary source video and music. See README.md for normal Windows setup and evaluation/README.md for optional experiments. For a fresh offline CPU diagnostic supply authorized local media and set EDITOR_AI=off. The Telegram bot requires a new private token from BotFather entered during explicit setup. No .env file is required. The sample lists optional process settings only.
 
-Normal AI use requires local Ollama from ollama.com and model downloads. Managed installation uses GitHub CLI, Git, PyPI and the official PyTorch CUDA wheel index. Deno from deno.com supports online discovery. See MODEL_REGISTRY.md for model integrity, storage, license and optional mirrors. Optional RTMPose requires rtmlib from PyPI and its OpenMMLab models under their terms. Use a separate compatible ONNX environment for this optional path. GPU, Windows, model provisioning and live messaging are unverified. Default music uses local synthesis. Bring only licensed media for real projects.
+Normal AI use requires local Ollama from ollama.com and model downloads. Managed installation uses GitHub CLI, Git, PyPI and the official PyTorch CUDA wheel index. Deno from deno.com supports online discovery. See MODEL_REGISTRY.md for model integrity, storage, license and optional mirrors. Optional RTMPose requires rtmlib from PyPI and its OpenMMLab models under their terms. Use a separate compatible ONNX environment for this optional path. GPU, Windows, model provisioning and live messaging are unverified. Automatic music searches CC0 catalogs with original instrumental fallback. Bring only licensed media for real projects.
 
 The original 57-edit reference database, historical builds, private media, model weights, caches and credentials are excluded. The renderer uses built-in transition choices without private data. Historical measurements and previous generated edits in the notes are provenance, not exact reproduction guarantees. The reference benchmark uses synthetic data when the local database is absent. Reference-conditioned behavior and historical results require separately authorized data. No synthetic reference records enter runtime.
 

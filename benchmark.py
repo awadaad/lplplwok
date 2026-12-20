@@ -25,7 +25,12 @@ def run(root):
                     '-f','lavfi','-i',r'aevalsrc=0.25*sin(2*PI*120*t)*exp(-9*mod(t\,0.5)):s=48000:d=18',
                     '-c:v','libx264','-preset','ultrafast','-c:a','aac',src],check=True)
     opts = dict(mode='montage',length=6,format='landscape',captions=False,inspire=False,preview=True)
-    result = editor.make_edit([src],opts,None,editor.WORK/'test',music_path=src)
+    automatic='--automatic' in sys.argv
+    result = editor.make_edit([src],opts,None,editor.WORK/'test',music_path=None if automatic else src)
+    if automatic:
+        assert result['sound']['source']=='original synthesis' and not result['degraded']
+        assert len(result['sound']['auditions'])>=2
+        print('Auditioned',result['sound']['auditions'])
     import sqlite3
     with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
         records = db.execute('select report,chosen from trials order by trial').fetchall()

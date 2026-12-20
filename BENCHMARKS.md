@@ -97,3 +97,7 @@ Two fresh Linux virtual environments separately installed windows.txt and speech
 ## 9.32 Windows speech repair
 
 The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of that import block from the Windows wheel, setuptools 84.2.1 failed and 80.9.0 passed. Pin 80.9.0 in the speech environment. Keep real voice detection mandatory and identify import and inference failures separately. Windows native execution remains unverified. If already paired, launch the extracted 9.32 start_editor_bot.bat directly. Earlier unpinned speech environments may still fail.
+
+## 9.33 song picker
+
+Run python benchmark.py --automatic for offline motion, music selection, two candidate renders and waveform checks. Generated MP3 tests simulate provider responses and exercise decoding, cached reuse and tamper rejection. At seed 42 the eight-second fast football brief chose Ember at 16.23 seconds. Slow emotional chose Relay at 5.16 seconds. This is a functional comparison, not a preference study.

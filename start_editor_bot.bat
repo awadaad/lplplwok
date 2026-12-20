@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0" || goto missing
-set "EDITOR_BAT_V=9.32-dev"
+set "EDITOR_BAT_V=9.33-dev"
 set "PYTHONUTF8=1"
 set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%PATH%"
 if not exist "updater.py" goto missing

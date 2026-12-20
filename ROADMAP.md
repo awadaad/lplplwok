@@ -48,16 +48,16 @@ task, owner, branch, base commit and next check when claiming shared work.
 
 | ID | Scope | Primary files or functions | Acceptance evidence |
 |---|---|---|---|
-| C1 | Keyframed layer transforms | New composition module and unit tests | Bézier endpoints, bounded zoom, subframe sampling and deterministic 9:16 render |
+| C1 (integrated) | Keyframed layer transforms | New composition module and unit tests | Bézier endpoints, bounded zoom, subframe sampling and deterministic 9:16 render |
 | V1 | Measure tracking drift | evaluation/fixture.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
 | D1 | Ground creative briefs | studio/momentum.py and tests/test_momentum.py | Handle negation, combined styles and ambiguous names while preserving song offsets |
 | A1 | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
 | Q1 | Evaluate visual judge | studio/competition.py and tests/test_studio.py | Compare swapped candidate order, missing model and refusal cases with recorded decisions |
 | P1 | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
-| I1 | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
+| I1 (integrated) | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
 
-C1, V1, D1, A1, Q1 and P1 can proceed independently. Coordinate any new file
-allowlist changes at integration. The next creative milestone is C1 followed by I1.
+V1, D1, A1, Q1 and P1 can proceed independently. Coordinate any new file
+allowlist changes at integration. Next, compare the reveal with a clean shot on identical inputs and extend V1.
 V1 supplies independent evidence for the crop changes. No task requires publishing a release.
 
 ### Work log
@@ -69,3 +69,7 @@ V1 supplies independent evidence for the crop changes. No task requires publishi
 - V1a, integrated by Codex from f397353. Reproduction instructions in
   evaluation/README.md. V1 still needs independent drift and occlusion tests.
   Coordinate changes to the tracker with C1 so camera layers preserve framing.
+- C1 and I1, integrated by Codex from 66caf73. First bounded two-layer composition.
+  See evaluation/README.md. Follow-up C2 should compare effect-on and effect-off
+  with fixed shots and use measured subject visibility to veto unsuitable effects.
+  Avoid adding more automatic effects until their contribution can be isolated.

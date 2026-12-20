@@ -77,3 +77,25 @@ def orbit_visibility(path):
     visible = np.asarray(areas) >= 500
     return dict(frames=len(areas), bright_core_frames=int(visible.sum()),
                 opening_second=int(visible[:30].sum()))
+
+
+def reveal_comparison(before, after, accents, fps):
+    """Report planned reveal timing separately from decoded visibility."""
+    def selected(folder):
+        trials = json.loads((folder/'history.json').read_text())['records']
+        winner, = (r for r in trials if r['selected'])
+        return winner
+    a, b = selected(before), selected(after)
+    def sources(record):
+        return [(s['src'], s['s'], s['dur'], s['span']) for s in record['timeline']]
+    first = 0.
+    peaks = []
+    for shot in b['timeline']:
+        if shot.get('reveal_s') is not None:
+            frame = round(first*fps) + round(shot['reveal_s']*fps)
+            distance = min(abs(frame/fps-t) for t in accents)
+            peaks.append(dict(frame=frame, nearest_accent_ms=round(distance*1000, 3)))
+        first += shot['dur']
+    return dict(same_source_windows=sources(a)==sources(b),
+                same_decoded_audio=a['metrics']['audio_hash']==b['metrics']['audio_hash'],
+                peaks=peaks)

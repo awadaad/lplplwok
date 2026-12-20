@@ -81,3 +81,16 @@ Inspect both masters, including each opening and the source change near the end.
 The center patch count is specific to the bright racing craft. Do not rank general
 edits by brightness. Compare selected seed and source times in history.json before
 attributing any difference to a single operation. Test data stay outside Git.
+
+## C1 and I1 — keyframed reveal
+
+Repeat the portrait comparison above with BASE at 66caf73. Use fresh output
+folders. Set EDITOR_REVEAL=0 to test the original camera on the new branch.
+Leave it unset for the composition. From the project root run
+
+    python -c "from evaluation.measure import reveal_comparison as check; from pathlib import Path; import json; print(check(Path('before'),Path('after'),json.loads(Path('KIT/accents.json').read_text()),30))"
+
+Compare the source windows, decoded audio and planned peak before interpreting
+any difference. The peak is a scheduled frame. Check visible motion in the
+decoded video separately. Inspect both directions of the zoom for duplicated
+edges, clipped subjects, and conflicts with transitions.

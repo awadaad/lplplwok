@@ -190,3 +190,20 @@ the craft much more often. Some wing tips still leave the frame. The patch test
 can be fooled by unrelated light. Different candidate selection, grades and
 shot lists prevent isolating the tracker effect. No measured improvement in
 beat timing or human preference. No native Windows, NVIDIA or live model test.
+
+## C1 and I1 — wide reveal vs 66caf73
+
+137 unit tests passed on Linux CPU. The six-reference synthetic test and
+offline benchmark passed. For the portrait replay described in evaluation/README.md
+both versions selected seed zero with identical source windows and identical
+decoded audio hashes. Both masters contained 240 frames at 30 fps. Cut frames
+were 15, 30, 47, 75, 107, 120, 143 and 167. The bright-core count stayed at
+232/240, including the first 30 frames. No repeated or frozen shots flagged.
+
+The first version sliced through the craft and placed the peak between drums.
+The final version expands the framing continuously over a diffuse backdrop,
+using a measured attack. Scheduled peak frame 90 matched the 3.000 s drum.
+At that timestamp the rendered wide view showed both wings where the previous
+crop clipped them. This is a generated sequence and a single style. It tests
+the animation and timing only. Artistic preference and GPU performance remain
+unmeasured. No real Telegram credentials or downloaded media were used.

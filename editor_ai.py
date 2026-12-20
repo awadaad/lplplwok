@@ -30,7 +30,7 @@ if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
 
 import numpy as np
-from studio import sections, picker, timing, competition, momentum, score as soundtrack
+from studio import composition, sections, picker, timing, competition, momentum, score as soundtrack
 from studio.runtime import fetch_asset
 import secrets
 
@@ -4416,6 +4416,8 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         cuts, strengths = montage_cuts(L, st, music, rng, t_from=intro_end, slow_until=slow_until)
         if (st.get("fast_flow") or st.get("intent") in ("aura", "hard")) and music and not dialogue and not st.get("flicker"):
             events = momentum.attacks(music, L, SR)
+            if st.get("intent") in ("aura", "hard"):
+                st["_reveal_events"] = events
             if events and events[0][0] <= 1/FPS and not slow_until:
                 st["fade_in"] = 0.0
             if events and st.get("fast_flow"):
@@ -6333,9 +6335,10 @@ TR = 0.16    # length of each half of a transition (s)
 
 def camera(p, t, T, pi):
     """Virtual camera for time t in the shot: zoom, extra x/y offset (in crop widths/heights), rotation (rad)."""
-    z = zoom_at(p, t, T)
+    reveal = p.get("_reveal")
+    z = reveal.camera.sample(t) if reveal else zoom_at(p, t, T)
     dx = dy = ang = 0.0
-    if p["zoom"] == "shake":
+    if not reveal and p["zoom"] == "shake":
         # layered frequencies (like Perlin noise: no visible repeating wobble), re-excited on every bass hit
         env = 0.35 + 0.65 * math.exp(-t * 3)
         for bt in p.get("beats", ()):
@@ -6348,7 +6351,7 @@ def camera(p, t, T, pi):
         dy += a * 0.75 * (0.6 * math.cos(t * 37 * fq + ph) + 0.3 * math.sin(t * 63.1 * fq + 3 * ph) + 0.1 * math.cos(t * 101 * fq + ph))
         ang += 0.011 * min(env, 1.6) * p.get("shake_rot", p.get("shake_amp", 1.0)) * \
             (0.7 * math.sin(t * 29 * fq + ph) + 0.3 * math.sin(t * 53 * fq + 2 * ph))
-    if p.get("impact"):
+    if not reveal and p.get("impact"):
         for bt in p.get("beats", ()):
             u = t - bt
             if 0 <= u < 0.35:
@@ -8288,6 +8291,8 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
         for pi, p in enumerate(plan):
             info = infos[p["src"]]
             n = counts[pi]
+            p["_reveal"] = (composition.Reveal.at(p["reveal_s"], (n-1)/FPS)
+                            if "reveal_s" in p else None)
             sw, shh = info["w"], info["h"]
             use_fit = layout == "fit" and sw / shh > (W / H) * 1.3
             if use_fit:
@@ -8437,6 +8442,8 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                                 out = cv2.blur(out, (kl_, max(1, kl_ // 12)))
                         elif e_ > 0.15:
                             out = cv2.GaussianBlur(out, (0, 0), e_ ** 1.5 * 5.0 * W / 1920)
+                if p["_reveal"] and not in_tr:
+                    out = p["_reveal"].composite(out, img, t, cx, cy)
                 gt = p["t0"] + t
                 look = p.get("look")
                 active = [h for h in p.get("hits", ()) if h[0] <= t < h[0] + h[2] / FPS]
@@ -12755,6 +12762,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     f"colour {tm_['typo_style']['main']}")
     if mode == "montage" and not tm_:
         timing.align(plan, srcs, infos, music, FPS, visual_impulses)
+        composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
+                           H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
     render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
            o["layout"], progress, fonts, breaks, titles=tfx)
     # quality control on the rendered file: frozen pictures / unplanned black -> those shots get a new moment and
@@ -12792,6 +12801,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             replace_moment(plan[k], ans, plan)
         if mode == "montage" and not tm_:
             timing.align(plan, srcs, infos, music, FPS, visual_impulses)
+            composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
+                               H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
         render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
                o["layout"], progress, fonts, breaks, titles=tfx)
         qc2 = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
@@ -12886,7 +12897,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","tin","tr_in")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","tin","tr_in")} for p in plan]
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
     reference, provenance = soundtrack.excerpt(music,total,sound)
@@ -12912,8 +12923,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "effects": sorted({x for p in plan for x in (
                 ["velocity ramp"] if p.get("ramp") else []) + ([f"{p['tin']} transition"] if p.get("tin") else [])
                 + (["flash"] if p.get("flash") else []) + (["RGB split"] if p.get("rgb") else [])
-                + (["shake"] if p["zoom"] == "shake" else []) + (["slow-mo"] if p["speed"] < 1 else [])
-                + (["twixtor beat pulse"] if p.get("pulse") else []) + (["impact shakes"] if p.get("impact") else [])})}
+                + (["shake"] if p["zoom"] == "shake" and not p.get("_reveal") else []) + (["slow-mo"] if p["speed"] < 1 else [])
+                + (["twixtor beat pulse"] if p.get("pulse") else []) + (["impact shakes"] if p.get("impact") and not p.get("_reveal") else [])
+                + (["keyframed wide reveal"] if p.get("_reveal") else [])})}
 
 
 LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian",

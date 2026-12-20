@@ -122,3 +122,18 @@ at least five supporting samples on either side. Use the existing optical-flow
 path when uncertain. Clips from 0.4 seconds now qualify for tracking.
 A bright moving background object can still fool this heuristic. V1 remains open
 for independently annotated position errors, occlusions and real-world footage.
+
+## C1 and I1 — first keyframed composition
+
+The portrait crop path now supports a two-layer pullback once per eligible
+aura or hard montage. It uses a detected attack with enough lead and tail.
+No event means no added composition. A bounded cubic Bézier track controls
+each of camera scale, opening height, foreground zoom and background gain.
+The wider panel and diffused backing share one decoded source frame. The
+effect replaces ordinary zoom and impact shake on its shot. Existing transition
+motion still applies. Templates, dialogue shots, cards and censored shots are
+excluded. Set EDITOR_REVEAL=0 for the prior path.
+
+This is a CPU OpenCV implementation. It does not expose a generic layer editor,
+semantic shot selection or GPU compositing. A detected transient may be unrelated
+to the action. Human judgment and testing on diverse material remain necessary.

@@ -110,3 +110,11 @@ class Installation(unittest.TestCase):
             result=speech.isolated(sys.executable,'name with spaces',1,progress,'lyrics',True)
         progress.assert_called_once_with(None,frac=.5)
         self.assertEqual(result,(['name with spaces'],['lyrics'],'en'))
+
+    def test_windows_whisper_dependency_and_failure_codes(self):
+        packages=(Path(u.__file__).parent/'speech.txt').read_text().splitlines()
+        self.assertIn('setuptools==80.9.0',packages)
+        for code,label in [(31,'pkg_resources'),(32,'CTranslate2'),(33,'Faster-Whisper'),(34,'Silero')]:
+            with self.assertRaisesRegex(u.Failure,label):
+                u.execute([sys.executable,'-c',f'raise SystemExit({code})'],self.home,
+                          stage='Whisper import and voice detection')

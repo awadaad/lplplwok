@@ -1,8 +1,8 @@
 # Implementation status
 
-**9.31 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
-**Development build 9.31.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.32.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -47,3 +47,7 @@ The supervisor starts verified engines and persists selection after their readin
 ## 9.30 Windows installation and startup
 
 The Windows 3.12 x64 wheel plans resolved. Linux editor and speech environments passed pip check and CPU probes. No Windows, NVIDIA, live Telegram or transcription model execution was available. Older installed engines keep their original packages.
+
+## 9.32 Windows speech repair
+
+The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of that import block from the Windows wheel, setuptools 84.2.1 failed and 80.9.0 passed. Pin 80.9.0 in the speech environment. Keep real voice detection mandatory and identify import and inference failures separately. Windows native execution remains unverified. If already paired, launch the extracted 9.32 start_editor_bot.bat directly. Earlier unpinned speech environments may still fail.

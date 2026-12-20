@@ -73,7 +73,7 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.31-dev'
+LAUNCHER='9.32-dev'
 WINDOWS=os.name=='nt'
 
 
@@ -139,7 +139,17 @@ def execute(args, cwd, timeout=60, env=None, stage=None):
     except subprocess.CalledProcessError as err:
         # Only match fixed signatures. Never echo commands, credentials, paths or child output.
         detail=((err.stderr or b'')+(err.stdout or b'')).lower()
-        if tool=='gh' and any(x in detail for x in (b'gh auth login',b'http 401',b'bad credentials')):
+        speech_errors={31:'Missing pkg_resources. Use the repaired speech environment in 9.32-dev.',
+                       32:'CTranslate2 import failed. Check the Microsoft Visual C++ x64 runtime.',
+                       33:'Faster-Whisper or audio decoder import failed.',
+                       34:'Silero voice detection failed during ONNX inference.'}
+        if stage=='Whisper import and voice detection' and err.returncode in speech_errors:
+            hint=speech_errors[err.returncode]
+        elif b"no module named 'pkg_resources'" in detail:
+            hint='Missing pkg_resources. Use 9.32-dev or newer.'
+        elif b'dll load failed' in detail or b'winerror 126' in detail:
+            hint='Windows DLL load failed. Check the Microsoft Visual C++ x64 runtime.'
+        elif tool=='gh' and any(x in detail for x in (b'gh auth login',b'http 401',b'bad credentials')):
             hint='Sign in with gh auth login --hostname github.com --web --git-protocol https.'
         elif tool in ('git','gh'):
             hint='Check network access, gh auth status and private repository permissions.'

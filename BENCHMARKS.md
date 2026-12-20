@@ -93,3 +93,7 @@ The Windows x64 CPython 3.12 binary-only pip dry runs separately resolved window
     python -m unittest discover -s tests -p test_install.py
 
 Two fresh Linux virtual environments separately installed windows.txt and speech.txt, excluding CUDA Torch. Both passed pip check. The vision test imported MediaPipe, OpenCV, scikit-learn, Transformers, scene detection and GPU ONNX Runtime and evaluated a generated Add graph on CPU. The CUDA provider appeared in the list. Actual CUDA execution remains unverified. The speech test ran Faster-Whisper voice detection on one second of synthetic silence. Linux doctor and editor self-test passed. A redirected 300-second quiet fixture emitted a heartbeat at 15 seconds and stopped on SIGINT. No human footage or account credentials were used for these tests.
+
+## 9.32 Windows speech repair
+
+The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of that import block from the Windows wheel, setuptools 84.2.1 failed and 80.9.0 passed. Pin 80.9.0 in the speech environment. Keep real voice detection mandatory and identify import and inference failures separately. Windows native execution remains unverified. If already paired, launch the extracted 9.32 start_editor_bot.bat directly. Earlier unpinned speech environments may still fail.

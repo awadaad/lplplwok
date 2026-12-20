@@ -178,10 +178,19 @@ if __name__=='__main__':
         print(json.dumps(event),file=channel,flush=True)
     with contextlib.redirect_stdout(sys.stderr):
         if sys.argv[1:]==['--smoke']:
-            import ctranslate2
-            from faster_whisper import WhisperModel
-            from faster_whisper.vad import get_speech_timestamps
-            get_speech_timestamps(np.zeros(16000,dtype=np.float32))
+            step=31
+            try:
+                if os.name=='nt':
+                    import pkg_resources
+                step=32
+                import ctranslate2
+                step=33
+                from faster_whisper import WhisperModel
+                from faster_whisper.vad import get_speech_timestamps
+                step=34
+                get_speech_timestamps(np.zeros(16000,dtype=np.float32))
+            except Exception:
+                raise SystemExit(step) from None
         else:
             path,dur,prompt,vad=json.loads(sys.stdin.buffer.readline())
             send(result=_transcribe(path,dur,lambda _,frac:send(frac=frac),prompt,vad))

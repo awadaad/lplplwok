@@ -45,3 +45,7 @@ Added a stable supervisor for automatic startup and Telegram-only changes, a sep
 ## 9.30 Windows installation and startup
 
 Repaired Windows GPU wheel selection, separated speech and editor environments and removed duplicate OpenCV packages. Added installation import and provider checks, seven-stage progress, quiet-operation heartbeats and bounded diagnostic output. Bootstrap protocol 3 requires a fresh launcher extraction.
+
+## 9.32 Windows speech repair
+
+The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of that import block from the Windows wheel, setuptools 84.2.1 failed and 80.9.0 passed. Pin 80.9.0 in the speech environment. Keep real voice detection mandatory and identify import and inference failures separately. Windows native execution remains unverified. If already paired, launch the extracted 9.32 start_editor_bot.bat directly. Earlier unpinned speech environments may still fail.

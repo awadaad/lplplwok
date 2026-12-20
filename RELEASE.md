@@ -1,16 +1,21 @@
-# EditorAI 9.35-dev review release
+# EditorAI 9.36-dev review release
 
-## 9.35 Windows administrator launch
+## 9.36 console pause protection
 
-Extract the complete 9.35 ZIP once into a new trusted local folder. Engine updates leave the old launcher in place. Double-click `start_editor_bot.bat` and approve the Windows UAC prompt with the same account used for pairing. A different profile or data folder stops the launch. An already elevated session proceeds directly. Cancelling leaves the editor stopped. Setup and diagnostic commands keep their existing permissions. After pairing, setup starts the bot through the same elevation path.
+Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates leave the launcher unchanged. Normal and elevated Windows launches disable QuickEdit for the session, restore the original console mode on exit and send progress to a separate thread. A paused display may skip older messages. Use /status in Telegram to check the current step. The worker and installer subprocesses run without an attached console. Pairing remains interactive.
 
-The editor, downloaded updates and media processing tools inherit administrator rights. Only use trusted files and keep Telegram owner access private. The previous launcher still supports ordinary non-elevated operation.
 
-**9.35 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+## 9.36 Windows administrator launch
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.35-dev)
+Extract the complete 9.36 ZIP once into a new trusted local folder. Engine updates leave the old launcher in place. Double-click `start_editor_bot.bat` and approve the Windows UAC prompt with the same account used for pairing. A different profile or data folder stops the launch. An already elevated session proceeds directly. Cancelling leaves the editor stopped. Setup and diagnostic commands keep their existing permissions. After pairing, setup starts the bot through the same elevation path.
 
-Engine 9.35.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
+The editor, downloaded updates and media processing tools inherit administrator rights. Only use trusted files and keep Telegram owner access private. Keep the launcher in a trusted folder.
+
+**9.36 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.36-dev)
+
+Engine 9.36.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
 
 ## Installation and verification
 

@@ -1,8 +1,8 @@
 # Implementation status
 
-**9.35 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.36 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
-**Development build 9.35.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.36.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -63,3 +63,10 @@ Tested private command dispatch, a simulated Windows cp1252 output stream and th
 ## 9.35 Windows administrator launch
 
 The local Windows launcher requests standard UAC elevation before starting the supervisor. Existing installations require the new extracted launcher. Tests simulate the Windows API, cancellation, reentry, profile mismatch and paths containing spaces. Native UAC and DPAPI access after elevation require Windows validation. Elevated processes have broader access to the PC.
+
+## 9.36 console pause protection
+
+Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates leave the launcher unchanged. Normal and elevated Windows launches disable QuickEdit for the session, restore the original console mode on exit and send progress to a separate thread. A paused display may skip older messages. Use /status in Telegram to check the current step. The worker and installer subprocesses run without an attached console. Pairing remains interactive.
+
+Linux tests simulated Windows console flags and a blocked writer with 500 updates. Native Windows behavior remains unverified. Closing the window, Ctrl+C, operating system suspension and sleep can still interrupt work.
+

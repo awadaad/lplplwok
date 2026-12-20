@@ -73,8 +73,89 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.35-dev'
+LAUNCHER='9.36-dev'
 WINDOWS=os.name=='nt'
+
+
+# Keep console I/O out of the supervisor's polling, installation and drain paths.
+_display = None
+NO_CONSOLE = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
+def announce(*parts, end='\n', flush=False):
+    display = _display
+    if display is None:
+        print(*parts, end=end, flush=flush)
+    else:
+        display(' '.join(map(str, parts)) + end)
+
+
+@contextlib.contextmanager
+def buffered_display(write):
+    """Bound stale output while Windows is holding a selection or Pause."""
+    global _display
+    from collections import deque
+    pending = deque(maxlen=128)
+    ready = threading.Event()
+    def submit(line):
+        pending.append(line)
+        ready.set()
+    def pump():
+        while True:
+            ready.wait()
+            ready.clear()
+            while pending:
+                line = pending.popleft()
+                if line is None:
+                    return
+                try:
+                    write(line)
+                except OSError:
+                    return
+    thread = threading.Thread(target=pump, daemon=True)
+    thread.start()
+    _display = submit
+    try:
+        yield
+    finally:
+        _display = None
+        submit(None)
+        thread.join(timeout=.5)
+
+
+@contextlib.contextmanager
+def console_guard():
+    """Scope QuickEdit changes to the attached window, including the UAC child."""
+    if os.name != 'nt':
+        yield
+        return
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel = c.WinDLL('kernel32', use_last_error=True)
+    kernel.GetStdHandle.argtypes = [w.DWORD]
+    kernel.GetStdHandle.restype = w.HANDLE
+    kernel.GetConsoleMode.argtypes = [w.HANDLE, c.POINTER(w.DWORD)]
+    kernel.SetConsoleMode.argtypes = [w.HANDLE, w.DWORD]
+    kernel.WriteConsoleW.argtypes = [w.HANDLE, w.LPCWSTR, w.DWORD, c.POINTER(w.DWORD), w.LPVOID]
+    inp = kernel.GetStdHandle(-10)
+    out = kernel.GetStdHandle(-11)
+    original, mode = w.DWORD(), w.DWORD()
+    changed = (kernel.GetConsoleMode(inp, c.byref(original)) and
+               kernel.SetConsoleMode(inp, (original.value | 0x80) & ~0x40))
+    def write(line):
+        # Avoid holding Python's stdout lock while the terminal is paused.
+        text = line.replace('\n','\r\n')
+        units = len(text.encode('utf-16-le')) // 2
+        kernel.WriteConsoleW(out, text, units, c.byref(w.DWORD()), None)
+    try:
+        if kernel.GetConsoleMode(out, c.byref(mode)):
+            with buffered_display(write):
+                yield
+        else:
+            yield
+    finally:
+        if changed:
+            kernel.SetConsoleMode(inp, original.value)
 
 
 @contextlib.contextmanager
@@ -82,12 +163,12 @@ def phase(index,version,label,interval=None):
     """Stage count tracks the workflow, never inferred download completion."""
     start=time.monotonic()
     stop=threading.Event()
-    interactive=sys.stdout.isatty()
+    interactive=_display is not None or sys.stdout.isatty()
     prefix=f'[{index}/7] {version} | {label}'
     def emit(status,final=False):
         elapsed=int(time.monotonic()-start)
         line=f'{prefix} | {elapsed//60:02d}:{elapsed%60:02d} {status}'
-        print(line,end='\r' if interactive and not final else '\n',flush=True)
+        announce(line,end='\r' if interactive and not final else '\n',flush=True)
     def pulse():
         delay=interval or (2 if interactive else 15)
         tick=0
@@ -119,7 +200,7 @@ def execute(args, cwd, timeout=60, env=None, stage=None):
         # File-backed capture avoids blocked pipes and keeps verbose pip output out of RAM.
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
             result=subprocess.run(args,cwd=cwd,env=env or environment(tool in ('git','gh')),
-                stdin=subprocess.DEVNULL,stdout=out,stderr=err,timeout=timeout)
+                creationflags=NO_CONSOLE,stdin=subprocess.DEVNULL,stdout=out,stderr=err,timeout=timeout)
             if result.returncode:
                 def tail(f):
                     f.seek(max(0,f.tell()-8192))
@@ -305,7 +386,7 @@ def health(slot):
         env=environment()
         env.update(EDITOR_DATA=d,EDITOR_AI='off',EDITOR_VISION='off')
         def run(exe,label,*args):
-            print('  '+label,flush=True)
+            announce('  '+label,flush=True)
             return execute([str(exe),'-B',*args],slot/'app',180,env,stage=label)
         run(python(slot),'Dependency consistency check','-m','pip','check')
         if WINDOWS and modern(slot):
@@ -314,7 +395,7 @@ def health(slot):
             status=run(python(slot),'Vision imports and ONNX execution','-I','studio/runtime_smoke.py')
             last=status.strip().splitlines()[-1:]
             check(last in ([b'CUDA_OK'],[b'CPU_ONLY']),'Provider result missing')
-            print('  CUDA computation verified.' if last==[b'CUDA_OK'] else
+            announce('  CUDA computation verified.' if last==[b'CUDA_OK'] else
                   '  WARNING: CUDA unavailable to PyTorch. Only CPU execution verified.',flush=True)
         run(python(slot),'Startup check (verify ffmpeg and ffprobe on PATH)','launch.py','--doctor')
         run(python(slot),'Editor self-test','editor_ai.py','--selftest')
@@ -379,7 +460,7 @@ def reserve_slot(root,sha,installed):
             slot.rename(backup/sha)
         except OSError as err:
             raise Failure('Could not set aside unfinished install. '+file_issue(err)) from None
-        print('Preserved unregistered install in EditorAI-versions/'+backup.name+'/'+sha)
+        announce('Preserved unregistered install in EditorAI-versions/'+backup.name+'/'+sha)
         slot.mkdir()
     return slot
 
@@ -406,7 +487,7 @@ def prepare(root,source,version,sha,installed):
         try:
             shutil.rmtree(safe(slot))
         except (OSError,Failure):
-            print('Cleanup incomplete. Close other installers and retry. The next attempt will preserve leftovers.')
+            announce('Cleanup incomplete. Close other installers and retry. The next attempt will preserve leftovers.')
         raise
     return record
 
@@ -434,13 +515,13 @@ def manage(action,version,source,root,data,activate=None):
                 available=source.releases()
             online=True
         except Failure as err:
-            print(err,'Using verified local builds only.')
+            announce(err,'Using verified local builds only.')
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
-            print('Release lookup failed. Check the connection and GitHub response. Using local builds only.')
+            announce('Release lookup failed. Check the connection and GitHub response. Using local builds only.')
     def show():
-        print('Active:',state['active'] or 'none',' Selected:',state['selected'],
+        announce('Active:',state['active'] or 'none',' Selected:',state['selected'],
               ' Previous:',state['previous'] or 'none')
-        print('Available:',', '.join(sorted(set(available)|set(installed),key=number,reverse=True)) or 'none',
+        announce('Available:',', '.join(sorted(set(available)|set(installed),key=number,reverse=True)) or 'none',
               '' if online else '(cached list)')
     if action=='status':
         show()
@@ -481,7 +562,7 @@ def manage(action,version,source,root,data,activate=None):
         except (Failure,OSError,KeyError,ValueError,TypeError) as error:
             reason=str(error) if isinstance(error,Failure) else (
                 file_issue(error) if isinstance(error,OSError) else 'Invalid release metadata.')
-            print('Cannot activate',v,reason)
+            announce('Cannot activate',v,reason)
             if selection!='auto':
                 raise Failure('Pinned version unavailable. Selection unchanged.') from None
     if not target:
@@ -499,7 +580,7 @@ def manage(action,version,source,root,data,activate=None):
     else:
         slot=local(root,installed[target])
     if active==target and selection=='auto' and action!='doctor':
-        print('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
+        announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
     if activate:
         with phase(7,target,'Launch editor and wait for readiness'):
             activate(slot,target)
@@ -513,7 +594,7 @@ def manage(action,version,source,root,data,activate=None):
     if action=='doctor':
         with phase(6,target,'Health checks'):
             health(slot)
-        print('Startup health check passed for',target)
+        announce('Startup health check passed for',target)
         return 0
     return state
 
@@ -521,7 +602,7 @@ def manage(action,version,source,root,data,activate=None):
 def main(argv=None,source=None,home=None):
     argv=sys.argv[1:] if argv is None else argv
     if len(argv)>1 or (argv and argv[0] not in ('run','setup','doctor','status')):
-        print('Use setup, run, status or doctor. Version changes are available only in Telegram.')
+        announce('Use setup, run, status or doctor. Version changes are available only in Telegram.')
         return 1
     action=argv[0] if argv else 'run'
     try:
@@ -540,13 +621,13 @@ def main(argv=None,source=None,home=None):
                 return setup(root,data)
             return serve(root,data,source or Github())
     except Failure as err:
-        print(err)
+        announce(err)
     except KeyboardInterrupt:
-        print('Interrupted. Reopen the launcher to retry.')
+        announce('Interrupted. Reopen the launcher to retry.')
     except OSError as err:
-        print(file_issue(err))
+        announce(file_issue(err))
     except (ValueError,TypeError,KeyError,EOFError,IndexError) as err:
-        print('Could not verify local installation:',type(err).__name__)
+        announce('Could not verify local installation:',type(err).__name__)
     return 1
 
 
@@ -603,7 +684,7 @@ class Telegram:
         try:
             self.call('sendMessage',chat_id=owner,text=text[:4000])
         except Failure:
-            print('Telegram notification unavailable.')
+            announce('Telegram notification unavailable.')
 
     def poll(self,offset):
         return self.call('getUpdates',offset=offset,timeout=2,limit=1,
@@ -642,7 +723,7 @@ def setup(root,data):
     offset=old.get('offset',cfg.get('offset',0)) if old.get('bot',api.bot)==api.bot else 0
     if owner is None:
         code=secrets.token_hex(12)
-        print('Send this private message to your bot within five minutes: /start '+code,flush=True)
+        announce('Send this private message to your bot within five minutes: /start '+code,flush=True)
         until=time.monotonic()+300
         while owner is None:
             check(time.monotonic()<until,'Pairing expired. Run setup again.')
@@ -660,7 +741,7 @@ def setup(root,data):
         info['protected']=protect(token.encode()).hex()
     save(binding,info)
     api.send(owner,'Setup complete. Start EditorAI, then send /versions for owner controls.')
-    print('Paired. Start start_editor_bot.bat normally.')
+    announce('Paired. Start start_editor_bot.bat normally.')
     return 0
 
 
@@ -673,7 +754,7 @@ class Engine:
                    GH_CONFIG_DIR=str(slot.parent/'no-github-credentials'))
         bridge=Path(__file__).resolve().with_name('engine_bridge.py')
         self.p=subprocess.Popen([str(python(slot)),'-I','-B',str(bridge)],cwd=slot/'app',
-            env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            env=env,creationflags=NO_CONSOLE,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
         self.exchange({'token':token,'owner':owner})
 
     def exchange(self,request):
@@ -717,7 +798,7 @@ class Control:
         if self.engine and slot==self.slot:
             return
         if self.engine:
-            print('Waiting for current edits and queued jobs to finish before switching.',flush=True)
+            announce('Waiting for current edits and queued jobs to finish before switching.',flush=True)
             self.close()
         self.engine=Engine(slot,self.data,self.api.token,self.owner)
         self.slot=slot
@@ -741,7 +822,7 @@ class Control:
                 with phase(7,active,'Local fallback to saved editor'):
                     self.activate(slot,active)
             if action=='run' and self.engine:
-                print('Update unavailable. Running the verified saved selection.')
+                announce('Update unavailable. Running the verified saved selection.')
                 return state
             raise
 
@@ -860,23 +941,26 @@ def startup(argv):
     try:
         if child:
             if not is_admin() or profile!=Path(argv[1]) or data!=Path(argv[2]):
-                print('Elevation requires the same Windows account and EditorAI data folder.')
+                announce('Elevation requires the same Windows account and EditorAI data folder.')
                 return 1
             return main([])
         if is_admin():
             return main([])
-        print('Approve the Windows administrator prompt for EditorAI.',flush=True)
+        announce('Approve the Windows administrator prompt for EditorAI.',flush=True)
         if request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)]):
             return 0
     except OSError:
         pass
-    print('Administrator request cancelled or unavailable. EditorAI did not start.')
+    announce('Administrator request cancelled or unavailable. EditorAI did not start.')
     return 1
 
 
 if __name__=='__main__':
-    result=startup(sys.argv[1:])
+    # Pairing needs synchronous prompts. Both normal and elevated runs guard output.
+    guard = contextlib.nullcontext() if sys.argv[1:]==['setup'] else console_guard()
+    with guard:
+        result=startup(sys.argv[1:])
     if WINDOWS and result and sys.argv[1:2]==['--admin-launch']:
-        print('EditorAI stopped. This window stays open for two minutes.',flush=True)
+        announce('EditorAI stopped. This window stays open for two minutes.',flush=True)
         time.sleep(120)
     sys.exit(result)

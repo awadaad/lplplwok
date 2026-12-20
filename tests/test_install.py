@@ -164,3 +164,60 @@ class WindowsElevation(unittest.TestCase):
             self.assertEqual(call[1:4],('runas',sys.executable,subprocess.list2cmdline(args)))
             launch.return_value=5
             self.assertFalse(u.request_admin(args))
+
+
+class ConsoleGuardTests(unittest.TestCase):
+    def test_paused_display_does_not_hold_supervisor(self):
+        paused, resume, finished = threading.Event(), threading.Event(), threading.Event()
+        output=[]
+        def slow(line):
+            paused.set()
+            resume.wait(5)
+            output.append(line)
+        def work():
+            with u.phase(1,'test','blocked console',interval=.01):
+                for i in range(500):
+                    u.announce(i)
+                time.sleep(.04)
+            finished.set()
+        with u.buffered_display(slow):
+            try:
+                u.announce('initial')
+                self.assertTrue(paused.wait(2))
+                task=threading.Thread(target=work)
+                task.start()
+                self.assertTrue(finished.wait(2))
+                self.assertFalse(output)
+            finally:
+                resume.set()
+        self.assertIn('done',output[-1])
+        self.assertLessEqual(len(output),129)
+        self.assertIsNone(u._display)
+
+    def test_windows_input_flags_and_restore(self):
+        import ctypes
+        kernel=Mock()
+        kernel.GetStdHandle.side_effect=lambda n:n
+        def get_mode(handle,ptr):
+            ptr._obj.value=0x47
+            return 1
+        kernel.GetConsoleMode.side_effect=get_mode
+        with patch.object(ctypes,'WinDLL',return_value=kernel,create=True),patch.object(u.os,'name','nt'):
+            with self.assertRaises(KeyboardInterrupt):
+                with u.console_guard():
+                    kernel.SetConsoleMode.assert_called_once_with(-10,0x87)
+                    u.announce('running')
+                    raise KeyboardInterrupt
+        self.assertEqual(kernel.SetConsoleMode.call_args.args,(-10,0x47))
+        kernel.WriteConsoleW.assert_called_once()
+
+    def test_redirected_stream(self):
+        import ctypes
+        kernel=Mock()
+        kernel.GetConsoleMode.return_value=0
+        with patch.object(ctypes,'WinDLL',return_value=kernel,create=True),patch.object(u.os,'name','nt'):
+            out=io.StringIO()
+            with contextlib.redirect_stdout(out),u.console_guard():
+                u.announce('ready')
+        self.assertEqual(out.getvalue(),'ready\n')
+        kernel.SetConsoleMode.assert_not_called()

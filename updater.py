@@ -1,0 +1,1012 @@
+"""Stable per-user bootstrap. Only verified Git blobs become executable files."""
+import time
+import threading
+import secrets
+import urllib.request
+import urllib.error
+import contextlib
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+REPO = 'awadaad/auto-ai-edit'
+URL = 'https://github.com/' + REPO + '.git'
+LEGACY = '635399a81c5308bae1246bd36b3bf496c4dcbff1'  # pragma: allowlist secret -- verified 9.26 Git commit ID
+LEGACY_HASH = 'f549084ff8da28a07f48bfd59829af230d8f9c21a99ece66500b2b77d32277c5'  # pragma: allowlist secret -- verified 9.26 SHA256SUMS digest
+VERSION = re.compile(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(?:\.([1-9]\d{0,5}))?-dev',re.ASCII)
+SHA = re.compile('[0-9a-f]{40}')
+REQUIRED = set('start_editor_bot.bat launch.py editor_ai.py requirements.txt windows.txt studio/__init__.py studio/runtime.py studio/competition.py studio/momentum.py studio/timing.py studio/critic.py studio/dashboard.py studio/score.py RELEASE.md README.md'.split())
+
+
+class Failure(Exception):
+    pass
+
+
+def check(ok, reason):
+    if not ok:
+        raise Failure(reason)
+
+
+def number(version):
+    m = VERSION.fullmatch(version)
+    check(m, 'Expected a version such as 9.27-dev')
+    return tuple(map(int,m.groups('0')))
+
+
+def safe(path):
+    check(not path.is_symlink() and not path.is_junction(), 'Link or junction blocked')
+    return path
+
+
+def filename(name):
+    parts = name.split('/')
+    check(len(name)<=160 and all(re.fullmatch(r'[A-Za-z0-9_.-]+',p) and not p.endswith('.')
+          and not PureWindowsPath(p).is_reserved() and p.lower()!='.git' for p in parts),
+          'Unsafe release path')
+    check(name.endswith(('.md','.py','.bat','.txt','.json')) or name in ('.gitignore','.env.example','SHA256SUMS'),
+          'Unexpected file type')
+    return name
+
+
+def environment(github=False):
+    env={k:v for k,v in os.environ.items() if not k.startswith(('GIT_',
+         'TELEGRAM_', 'PYTHON','EDITOR_'))}
+    if not github:
+        env = {k:v for k,v in env.items() if not k.startswith(('GH_','GITHUB_'))}
+    env.update(GH_PROMPT_DISABLED='1',GIT_TERMINAL_PROMPT='0',PYTHONUTF8='1',PYTHONDONTWRITEBYTECODE='1')
+    return env
+
+
+def file_issue(err):
+    if err.errno==errno.ENOSPC or getattr(err,'winerror',None)==112:
+        return 'Disk full. Free space on the installation and temporary drives, then retry.'
+    if isinstance(err,PermissionError) or getattr(err,'winerror',None) in (32,33):
+        return 'Access denied or files in use. Close other installers and check folder permissions.'
+    return 'Filesystem error. Check free space, write access and file locks, then retry.'
+
+
+LAUNCHER='9.38-dev'
+WINDOWS=os.name=='nt'
+
+
+# Keep console I/O out of the supervisor's polling, installation and drain paths.
+_display = None
+NO_CONSOLE = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
+def announce(*parts, end='\n', flush=False):
+    display = _display
+    if display is None:
+        print(*parts, end=end, flush=flush)
+    else:
+        display(' '.join(map(str, parts)) + end)
+
+
+@contextlib.contextmanager
+def buffered_display(write):
+    """Bound stale output while Windows is holding a selection or Pause."""
+    global _display
+    from collections import deque
+    pending = deque(maxlen=128)
+    ready = threading.Event()
+    def submit(line):
+        pending.append(line)
+        ready.set()
+    def pump():
+        while True:
+            ready.wait()
+            ready.clear()
+            while pending:
+                line = pending.popleft()
+                if line is None:
+                    return
+                try:
+                    write(line)
+                except OSError:
+                    return
+    thread = threading.Thread(target=pump, daemon=True)
+    thread.start()
+    _display = submit
+    try:
+        yield
+    finally:
+        _display = None
+        submit(None)
+        thread.join(timeout=.5)
+
+
+@contextlib.contextmanager
+def console_guard():
+    """Scope QuickEdit changes to the attached window, including the UAC child."""
+    if os.name != 'nt':
+        yield
+        return
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel = c.WinDLL('kernel32', use_last_error=True)
+    kernel.GetStdHandle.argtypes = [w.DWORD]
+    kernel.GetStdHandle.restype = w.HANDLE
+    kernel.GetConsoleMode.argtypes = [w.HANDLE, c.POINTER(w.DWORD)]
+    kernel.SetConsoleMode.argtypes = [w.HANDLE, w.DWORD]
+    kernel.WriteConsoleW.argtypes = [w.HANDLE, w.LPCWSTR, w.DWORD, c.POINTER(w.DWORD), w.LPVOID]
+    inp = kernel.GetStdHandle(-10)
+    out = kernel.GetStdHandle(-11)
+    original, mode = w.DWORD(), w.DWORD()
+    changed = (kernel.GetConsoleMode(inp, c.byref(original)) and
+               kernel.SetConsoleMode(inp, (original.value | 0x80) & ~0x40))
+    def write(line):
+        # Avoid holding Python's stdout lock while the terminal is paused.
+        text = line.replace('\n','\r\n')
+        units = len(text.encode('utf-16-le')) // 2
+        kernel.WriteConsoleW(out, text, units, c.byref(w.DWORD()), None)
+    try:
+        if kernel.GetConsoleMode(out, c.byref(mode)):
+            with buffered_display(write):
+                yield
+        else:
+            yield
+    finally:
+        if changed:
+            kernel.SetConsoleMode(inp, original.value)
+
+
+@contextlib.contextmanager
+def phase(index,version,label,interval=None):
+    """Stage count tracks the workflow, never inferred download completion."""
+    start=time.monotonic()
+    stop=threading.Event()
+    interactive=_display is not None or sys.stdout.isatty()
+    prefix=f'[{index}/7] {version} | {label}'
+    def emit(status,final=False):
+        elapsed=int(time.monotonic()-start)
+        line=f'{prefix} | {elapsed//60:02d}:{elapsed%60:02d} {status}'
+        announce(line,end='\r' if interactive and not final else '\n',flush=True)
+    def pulse():
+        delay=interval or (2 if interactive else 15)
+        tick=0
+        while not stop.wait(delay):
+            tick+=1
+            emit('waiting'+'.'*(1+tick%3))
+            if not interactive and not interval:
+                delay=min(120,delay*2)
+    emit('starting',True)
+    thread=threading.Thread(target=pulse,daemon=True)
+    thread.start()
+    status='failed'
+    try:
+        yield
+        status='done'
+    except KeyboardInterrupt:
+        status='cancelled'
+        raise
+    finally:
+        stop.set()
+        thread.join()
+        emit(status+'     ' if interactive else status,True)
+
+
+def execute(args, cwd, timeout=60, env=None, stage=None):
+    tool=args[0]
+    label=stage or ('GitHub release lookup' if tool=='gh' else 'Git download')
+    try:
+        # File-backed capture avoids blocked pipes and keeps verbose pip output out of RAM.
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            result=subprocess.run(args,cwd=cwd,env=env or environment(tool in ('git','gh')),
+                creationflags=NO_CONSOLE,stdin=subprocess.DEVNULL,stdout=out,stderr=err,timeout=timeout)
+            if result.returncode:
+                def tail(f):
+                    f.seek(max(0,f.tell()-8192))
+                    return f.read(8192)
+                raise subprocess.CalledProcessError(result.returncode,args,tail(out),tail(err))
+            if stage:
+                out.seek(max(0,out.tell()-8192))
+            else:
+                out.seek(0)
+            return out.read()
+    except FileNotFoundError:
+        hint={'gh':'Install GitHub CLI (gh) and reopen the terminal.',
+              'git':'Install Git for Windows and reopen the terminal.'}.get(tool,
+              'Python executable missing. Check Python 3.12 and the managed runtime.')
+    except subprocess.TimeoutExpired:
+        hint=f'Timed out after {timeout} seconds. Check connectivity and retry.'
+    except subprocess.CalledProcessError as err:
+        # Only match fixed signatures. Never echo commands, credentials, paths or child output.
+        detail=((err.stderr or b'')+(err.stdout or b'')).lower()
+        speech_errors={31:'Missing pkg_resources. Use the repaired speech environment in 9.32-dev.',
+                       32:'CTranslate2 import failed. Check the Microsoft Visual C++ x64 runtime.',
+                       33:'Faster-Whisper or audio decoder import failed.',
+                       34:'Silero voice detection failed during ONNX inference.'}
+        if stage=='Whisper import and voice detection' and err.returncode in speech_errors:
+            hint=speech_errors[err.returncode]
+        elif b"no module named 'pkg_resources'" in detail:
+            hint='Missing pkg_resources. Use 9.32-dev or newer.'
+        elif b'dll load failed' in detail or b'winerror 126' in detail:
+            hint='Windows DLL load failed. Check the Microsoft Visual C++ x64 runtime.'
+        elif tool=='gh' and any(x in detail for x in (b'gh auth login',b'http 401',b'bad credentials')):
+            hint='Sign in with gh auth login --hostname github.com --web --git-protocol https.'
+        elif tool in ('git','gh'):
+            hint='Check network access, gh auth status and private repository permissions.'
+        elif b'no space left' in detail or b'winerror 112' in detail:
+            hint='Free space on the installation and temporary drives before retrying.'
+        elif b'winerror 206' in detail or b'long path' in detail:
+            hint='Check the Windows long path setting and restart before retrying.'
+        elif b'permission denied' in detail or b'winerror 5]' in detail:
+            hint='Close other installers and check write permissions.'
+        elif b'no matching distribution' in detail or b'resolutionimpossible' in detail:
+            hint='Package resolution failed. Verify 64-bit Python 3.12 and compatible wheels.'
+        else:
+            hint='See the stage guidance in UPDATES.md and retry.'
+        hint=f'Exit {err.returncode}. '+hint
+    except OSError as err:
+        hint=file_issue(err)
+    raise Failure(label+' failed. '+hint) from None
+
+
+class Github:
+    def api(self,suffix):
+        with tempfile.TemporaryDirectory() as d:
+            raw=execute(['gh','api','--hostname','github.com','repos/'+REPO+suffix],d,20)
+        return json.loads(raw)
+
+    def releases(self):
+        info=self.api('')
+        check(info['id']==1500521373 and info['private'] is True and info['visibility']=='private'
+              and info['full_name']==REPO and info['clone_url']==URL,'Wrong GitHub repository or visibility')
+        result={}
+        for item in self.api('/git/matching-refs/heads/builds/'):
+            prefix='refs/heads/builds/'
+            v=item['ref'].removeprefix(prefix)
+            if not item['ref'].startswith(prefix) or not VERSION.fullmatch(v):
+                continue
+            obj=item['object']
+            check(obj['type']=='commit' and SHA.fullmatch(obj['sha']) and v not in result,'Invalid GitHub ref')
+            result[v]=obj['sha']
+        return result
+
+    def files(self,sha):
+        check(SHA.fullmatch(sha),'Invalid commit ID')
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return execute(['git','-c','core.hooksPath='+str(Path(tmp)/'disabled'),
+                    '-c','http.followRedirects=false','-c','credential.helper=',
+                    '-c','credential.helper=!gh auth git-credential',*args],tmp)
+            git('init','-q','--bare','--template=')
+            check(git('ls-remote','--get-url',URL).decode().strip()==URL,'Git URL rewrite blocked')
+            git('fetch','-q','--no-tags','--depth=1',URL,sha)
+            check(git('rev-parse','FETCH_HEAD^{commit}').decode().strip()==sha,'Commit mismatch')
+            entries=git('ls-tree','-rlz',sha).split(b'\0')[:-1]
+            check(0<len(entries)<=256,'Invalid tree size')
+            files={}
+            total=0
+            for line in entries:
+                meta,path=line.split(b'\t',1)
+                name=filename(path.decode('ascii'))
+                mode,kind,oid,size=meta.split()
+                check(mode==b'100644' and kind==b'blob','Non-regular Git entry blocked')
+                total+=int(size)
+                check(total<=16000000 and name not in files,'Oversized or duplicate release')
+                files[name]=git('cat-file','blob',oid.decode())
+            return files
+
+
+def verify(files,version,sha):
+    number(version)
+    check(SHA.fullmatch(sha),'Invalid SHA')
+    names={filename(n).lower() for n in files}
+    check(len(names)==len(files) and REQUIRED|{'SHA256SUMS'}<=files.keys(),'Incomplete or colliding release')
+    manifest=files['SHA256SUMS']
+    actual={n:hashlib.sha256(data).hexdigest() for n,data in files.items() if n!='SHA256SUMS'}
+    expected={}
+    for line in manifest.decode('ascii').splitlines():
+        digest,sep,name=line.partition('  ')
+        check(sep and name not in expected,'Invalid checksum record')
+        expected[name]=digest
+    check(expected==actual,'Release manifest mismatch')
+    fingerprint=hashlib.sha256(manifest).hexdigest()
+    if version=='9.26-dev':
+        check(sha==LEGACY and fingerprint==LEGACY_HASH,'Unrecognized legacy release')
+    else:
+        check('compatibility.json' in files,'Missing compatibility declaration')
+        cfg=json.loads(files['compatibility.json'])
+        check(isinstance(cfg,dict) and cfg.get('version')==version,'Version mismatch')
+        protocol=cfg.get('bootstrap')
+        check(protocol in (1,2,3) and cfg.get('python')=='3.12','Incompatible launcher or Python')
+        if protocol>=2:
+            check({'engine_bridge.py','updater.py'}<=files.keys(),'Incomplete supervisor package')
+        if protocol==3:
+            check({'speech.txt','cuda.txt','studio/speech.py','studio/runtime_smoke.py'}<=files.keys(),
+                  'Incomplete split runtime package')
+        check(cfg.get('data_schema')==1,'Incompatible user data schema. Only schema 1 is supported.')
+    engine='.'.join(map(str,number(version)))+'-dev'
+    check(re.search(rb'^VERSION = "'+re.escape(engine.encode())+b'"',files['editor_ai.py'],re.M),'Engine mismatch')
+    return fingerprint
+
+
+@contextlib.contextmanager
+def locked(root):
+    root.mkdir(exist_ok=True,parents=True)
+    with safe(root/'launcher.lock').open('a+b') as handle:
+        handle.seek(0)
+        try:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            raise Failure('Editor or updater already running. Wait for it to exit.') from None
+        yield
+
+
+def python(slot):
+    return slot/'runtime'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+
+
+def modern(slot):
+    return (slot/'app'/'speech.txt').is_file()
+
+
+def speech_python(slot):
+    return slot/'speech'/'Scripts'/'python.exe'
+
+
+def provision(slot):
+    cfg=slot/'app'/'compatibility.json'
+    version=json.loads(cfg.read_text())['version'] if cfg.exists() else '9.26-dev'
+    split=WINDOWS and modern(slot)
+    with phase(4,version,'Create Python 3.12 runtime'):
+        for name in (['runtime','speech'] if split else ['runtime']):
+            execute([sys.executable,'-I','-m','venv',str(slot/name)],slot,180,stage='Python environment creation')
+    def packages(exe,label,requirements,*extra):
+        with phase(5,version,label):
+            execute([str(exe),'-I','-m','pip','--isolated','install','--only-binary=:all:',
+                     '--disable-pip-version-check','--no-input','--progress-bar','off',*requirements,*extra],
+                    slot/'app',3600,stage=label)
+    if WINDOWS:
+        packages(python(slot),'Download and install PyTorch CUDA',
+                 ['-r','cuda.txt'] if split else ['torch','torchvision'],
+                 '--index-url','https://download.pytorch.org/whl/cu124')
+    packages(python(slot),'Download and install editor dependencies',
+             ['-r','windows.txt' if WINDOWS else 'requirements.txt'])
+    if split:
+        packages(speech_python(slot),'Download and install isolated speech dependencies',['-r','speech.txt'])
+
+
+def health(slot):
+    with tempfile.TemporaryDirectory() as d:
+        env=environment()
+        env.update(EDITOR_DATA=d,EDITOR_AI='off',EDITOR_VISION='off')
+        def run(exe,label,*args):
+            announce('  '+label,flush=True)
+            return execute([str(exe),'-B',*args],slot/'app',180,env,stage=label)
+        run(python(slot),'Dependency consistency check','-m','pip','check')
+        if WINDOWS and modern(slot):
+            run(speech_python(slot),'Speech dependency consistency check','-m','pip','check')
+            run(speech_python(slot),'Whisper import and voice detection','-I','studio/speech.py','--smoke')
+            status=run(python(slot),'Vision imports and ONNX execution','-I','studio/runtime_smoke.py')
+            last=status.strip().splitlines()[-1:]
+            check(last in ([b'CUDA_OK'],[b'CPU_ONLY']),'Provider result missing')
+            announce('  CUDA computation verified.' if last==[b'CUDA_OK'] else
+                  '  WARNING: CUDA unavailable to PyTorch. Only CPU execution verified.',flush=True)
+        run(python(slot),'Startup check (verify ffmpeg and ffprobe on PATH)','launch.py','--doctor')
+        run(python(slot),'Editor self-test','editor_ai.py','--selftest')
+
+
+def save(path,state):
+    with tempfile.NamedTemporaryFile('w',dir=path.parent,delete=False) as out:
+        json.dump(state,out)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name,path)
+
+
+def local(root,record):
+    version,sha,expected=record
+    number(version)
+    check(SHA.fullmatch(sha),'Invalid cached commit')
+    slot=safe(root/sha)
+    app=safe(slot/'app')
+    files={}
+    for f in app.rglob('*'):
+        if safe(f).is_dir():
+            continue
+        check(stat.S_ISREG(f.lstat().st_mode),'Invalid cached file')
+        files[f.relative_to(app).as_posix()]=f.read_bytes()
+    check(verify(files,version,sha)==expected,'Cached release changed')
+    check(safe(slot/'runtime').is_dir() and safe(python(slot).parent).is_dir() and python(slot).is_file(),'Missing runtime')
+    if WINDOWS and modern(slot):
+        check(safe(slot/'speech').is_dir() and safe(speech_python(slot).parent).is_dir() and
+              safe(speech_python(slot)).is_file(),'Missing speech runtime')
+    return slot
+
+
+def validate_selection(state):
+    installed=state['installed']
+    check(isinstance(installed,dict),'Invalid selection file. Restore a known good selection before retrying.')
+    for key,record in installed.items():
+        number(key)
+        check(isinstance(record,list) and len(record)==3 and record[0]==key and
+              SHA.fullmatch(record[1]) and re.fullmatch('[a-f0-9]{64}',record[2]),
+              'Invalid installation record. No recovery attempted.')
+    for name in ('active','previous'):
+        check(state[name] is None or state[name] in installed,'Incomplete selection. No recovery attempted.')
+    check(state['selected']=='auto' or state['selected']==state['active'] in installed,
+          'Invalid pin. No recovery attempted.')
+
+
+def reserve_slot(root,sha,installed):
+    """Called under launcher.lock after validating the exact incoming package."""
+    check(SHA.fullmatch(sha) and all(rec[1]!=sha for rec in installed.values()),
+          'Commit already belongs to a recorded installation. No files moved.')
+    slot=safe(root/sha)
+    try:
+        slot.mkdir()
+    except FileExistsError:
+        mode=safe(slot).lstat()
+        check(stat.S_ISDIR(mode.st_mode) and not getattr(mode,'st_file_attributes',0) &
+              stat.FILE_ATTRIBUTE_REPARSE_POINT and not slot.is_mount(),
+              'Blocked unexpected file or link at installation location. No files moved.')
+        try:
+            backup=Path(tempfile.mkdtemp(prefix='unfinished-',dir=root))
+            slot.rename(backup/sha)
+        except OSError as err:
+            raise Failure('Could not set aside unfinished install. '+file_issue(err)) from None
+        announce('Preserved unregistered install in EditorAI-versions/'+backup.name+'/'+sha)
+        slot.mkdir()
+    return slot
+
+
+def prepare(root,source,version,sha,installed):
+    with phase(2,version,'Fetch source from GitHub'):
+        files=source.files(sha)
+    with phase(3,version,'Verify commit package and compatibility'):
+        record=[version,sha,verify(files,version,sha)]
+        if WINDOWS and b'onnxruntime-gpu==1.20.1' in files['windows.txt'].splitlines():
+            raise Failure('Historical Windows GPU wheel unavailable. Choose 9.30-dev or newer.')
+    slot=reserve_slot(root,sha,installed)
+    try:
+        for name,data in files.items():
+            dest=slot/'app'/name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with dest.open('xb') as f:
+                f.write(data)
+        provision(slot)
+        with phase(6,version,'Health checks'):
+            health(local(root,record))
+            local(root,record)
+    except BaseException:
+        try:
+            shutil.rmtree(safe(slot))
+        except (OSError,Failure):
+            announce('Cleanup incomplete. Close other installers and retry. The next attempt will preserve leftovers.')
+        raise
+    return record
+
+
+def manage(action,version,source,root,data,activate=None):
+    path=safe(root/'selection.json')
+    try:
+        state=json.loads(path.read_text(encoding='utf8'))
+    except FileNotFoundError:
+        state={
+            'active':None,'previous':None,'selected':'auto','installed':{},'schema':1,'data':str(data)}
+    validate_selection(state)
+    check(state['data']==str(data),'Different EDITOR_DATA. Use the original data directory.')
+    marker=safe(data/'editor-schema.txt')
+    check(state['schema']==1 and (not marker.exists() or marker.read_text().strip()=='1'),
+          'Incompatible user data schema. No switch or launch performed.')
+    installed=state['installed']
+    active=state['active']
+    selection=state['selected']
+    available={}
+    online=False
+    if action not in ('rollback','doctor') and not (action=='run' and selection!='auto'):
+        try:
+            with phase(1,LAUNCHER,'Launcher checking GitHub releases'):
+                available=source.releases()
+            online=True
+        except Failure as err:
+            announce(err,'Using verified local builds only.')
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            announce('Release lookup failed. Check the connection and GitHub response. Using local builds only.')
+    def show():
+        announce('Active:',state['active'] or 'none',' Selected:',state['selected'],
+              ' Previous:',state['previous'] or 'none')
+        announce('Available:',', '.join(sorted(set(available)|set(installed),key=number,reverse=True)) or 'none',
+              '' if online else '(cached list)')
+    if action=='status':
+        show()
+        return state,available
+    if action=='rollback':
+        version=state['previous']
+        check(version,'No previous verified build')
+    if action in ('pin','rollback'):
+        number(version)
+        selection=version
+    if action=='auto':
+        selection='auto'
+    if action=='doctor':
+        check(active,'No installed version')
+        candidates=[]
+    elif selection=='auto':
+        candidates=sorted((v for v in available if not active or number(v)>number(active)),
+                          key=number,reverse=True)[:5]
+    else:
+        candidates=[selection]
+    target=active
+    for v in candidates:
+        try:
+            if v in installed:
+                record=installed[v]
+                check(record[0]==v and available.get(v,record[1])==record[1],'Previously seen ref changed')
+                with phase(3,v,'Verify installed source'):
+                    slot=local(root,record)
+                if v!=active:
+                    with phase(6,v,'Health checks'):
+                        health(slot)
+            else:
+                check(v in available,'Version is not installed or available')
+                record=prepare(root,source,v,available[v],installed)
+            installed[v]=record
+            target=v
+            break
+        except (Failure,OSError,KeyError,ValueError,TypeError) as error:
+            reason=str(error) if isinstance(error,Failure) else (
+                file_issue(error) if isinstance(error,OSError) else 'Invalid release metadata.')
+            announce('Cannot activate',v,reason)
+            if selection!='auto':
+                raise Failure('Pinned version unavailable. Selection unchanged.') from None
+    if not target:
+        if not online:
+            raise Failure('No verified local installation. Resolve the release lookup issue above and retry.')
+        if not candidates:
+            raise Failure('Connected to GitHub but no versioned builds were found.')
+        raise Failure('Installation failed. Fix the stage reported above, then reopen the launcher to retry.')
+    if action=='auto' and (not online or not available or candidates and target==active):
+        raise Failure('Update check failed. Selection unchanged.')
+    check(installed[target][0]==target,'Cached version mismatch')
+    if active==target and selection=='auto':
+        with phase(3,target,'Verify installed source'):
+            slot=local(root,installed[target])
+    else:
+        slot=local(root,installed[target])
+    if active==target and selection=='auto' and action!='doctor':
+        announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
+    if activate:
+        with phase(7,target,'Launch editor and wait for readiness'):
+            activate(slot,target)
+            local(root,installed[target])
+    if active!=target:
+        state.update(active=target,previous=active)
+    if active!=target or state['selected']!=selection:
+        state['selected']=selection
+        save(path,state)
+    show()
+    if action=='doctor':
+        with phase(6,target,'Health checks'):
+            health(slot)
+        announce('Startup health check passed for',target)
+        return 0
+    return state
+
+
+def main(argv=None,source=None,home=None):
+    argv=sys.argv[1:] if argv is None else argv
+    if len(argv)>1 or (argv and argv[0] not in ('run','setup','doctor','status')):
+        announce('Use setup, run, status or doctor. Version changes are available only in Telegram.')
+        return 1
+    action=argv[0] if argv else 'run'
+    try:
+        check(sys.version_info[:2]==(3,12),'Python 3.12 required')
+        home=Path(home or os.getenv('LOCALAPPDATA') or Path.home()).resolve()
+        data=Path(os.getenv('EDITOR_DATA') or home/'EditorAI').resolve()
+        root=safe(home/'EditorAI-versions')
+        check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
+        with locked(root):
+            if action in ('doctor','status'):
+                manage(action,None,source or Github(),root,data)
+                return 0
+            with locked(safe(root/'engine-guard')):
+                pass
+            if action=='setup':
+                return setup(root,data)
+            return serve(root,data,source or Github())
+    except Failure as err:
+        announce(err)
+    except KeyboardInterrupt:
+        announce('Interrupted. Reopen the launcher to retry.')
+    except OSError as err:
+        announce(file_issue(err))
+    except (ValueError,TypeError,KeyError,EOFError,IndexError) as err:
+        announce('Could not verify local installation:',type(err).__name__)
+    return 1
+
+
+# The supervisor owns the sole Telegram poll and the private repository client.
+# Tokens never go into the worker arguments, selection file or diagnostic output.
+def protect(raw, decrypt=False):
+    import ctypes as c
+    from ctypes import wintypes as w
+    class Blob(c.Structure):
+        _fields_=[('size',w.DWORD),('ptr',c.c_void_p)]
+    buf=c.create_string_buffer(raw)
+    src=Blob(len(raw),c.addressof(buf))
+    out=Blob()
+    fn=c.windll.crypt32.CryptUnprotectData if decrypt else c.windll.crypt32.CryptProtectData
+    check(fn(c.byref(src),None,None,None,None,1,c.byref(out)),
+          'Windows credential protection failed. Run setup under the installing Windows account.')
+    try:
+        return c.string_at(out.ptr,out.size)
+    finally:
+        c.windll.kernel32.LocalFree(c.c_void_p(out.ptr))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+
+class Telegram:
+    def __init__(self,token):
+        check(re.fullmatch(r'[1-9][0-9]{4,15}:[A-Za-z0-9_-]{20,128}',token),
+              'Missing or invalid bot configuration. Run start_editor_bot.bat setup.')
+        self.token=token
+        self.bot=int(token.split(':')[0])
+        self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+
+    def call(self,method,**payload):
+        req=urllib.request.Request('https://api.telegram.org/bot'+self.token+'/'+method,
+            json.dumps(payload).encode(),{'Content-Type':'application/json'})
+        try:
+            with self.client.open(req,timeout=35) as res:
+                result=json.load(res)
+                if result.get('ok'):
+                    return result['result']
+        except urllib.error.HTTPError as err:
+            if err.code in (401,404):
+                raise Failure('Bot authentication failed. Run setup again.') from None
+            if err.code==409:
+                raise Failure('Another poller or webhook is active. Stop it before running this launcher.') from None
+        except Exception:
+            pass
+        raise Failure('Telegram unavailable. Check connectivity and retry.')
+
+    def send(self,owner,text):
+        try:
+            self.call('sendMessage',chat_id=owner,text=text[:4000])
+        except Failure:
+            announce('Telegram notification unavailable.')
+
+    def poll(self,offset):
+        return self.call('getUpdates',offset=offset,timeout=2,limit=1,
+                         allowed_updates=['message','callback_query'])
+
+
+def private_sender(msg):
+    sender=msg.get('from') or {}
+    chat=msg.get('chat') or {}
+    uid=sender.get('id')
+    if (type(uid) is int and uid>0 and sender.get('is_bot') is False and
+            chat.get('type')=='private' and chat.get('id')==uid and
+            not any(k in msg for k in ('forward_origin','forward_date','forward_from','sender_chat',
+                     'via_bot','business_connection_id','edit_date','document','caption','photo','video','audio'))):
+        return uid
+
+
+def setup(root,data):
+    import getpass
+    token=os.environ.get('TELEGRAM_BOT_TOKEN','')
+    if not token and os.name=='nt':
+        check(sys.stdin.isatty(),'Run setup from an interactive Windows terminal.')
+        token=getpass.getpass('Telegram bot token (hidden): ').strip()
+    api=Telegram(token)
+    check(api.call('getMe')['id']==api.bot,'Unexpected Telegram identity.')
+    cache=safe(data/'.editor_cache')
+    cache.mkdir(parents=True,exist_ok=True)
+    config=safe(cache/'config.json')
+    cfg=json.loads(config.read_text(encoding='utf8')) if config.exists() else {}
+    owner=cfg.get('owner')
+    check(owner is None or (type(owner) is int and owner>0 and cfg.get('owner_chat')==owner),
+          'Inconsistent existing owner. Restore the original paired configuration.')
+    binding=safe(root/'telegram.json')
+    old=json.loads(binding.read_text()) if binding.exists() else {}
+    check(not old or (old['data']==str(data) and old['owner']==owner),'Existing owner binding differs.')
+    offset=old.get('offset',cfg.get('offset',0)) if old.get('bot',api.bot)==api.bot else 0
+    if owner is None:
+        code=secrets.token_hex(12)
+        announce('Send this private message to your bot within five minutes: /start '+code,flush=True)
+        until=time.monotonic()+300
+        while owner is None:
+            check(time.monotonic()<until,'Pairing expired. Run setup again.')
+            for update in api.poll(offset):
+                offset=update['update_id']+1
+                msg=update.get('message') or {}
+                if msg.get('text')=='/start '+code:
+                    owner=private_sender(msg)
+                    if owner:
+                        break
+    cfg.update(owner=owner,owner_chat=owner,offset=offset)
+    save(config,cfg)
+    info=dict(owner=owner,bot=api.bot,data=str(data),offset=offset)
+    if os.name=='nt':
+        info['protected']=protect(token.encode()).hex()
+    save(binding,info)
+    api.send(owner,'Setup complete. Start EditorAI, then send /versions for owner controls.')
+    announce('Paired. Start start_editor_bot.bat normally.')
+    return 0
+
+
+class Engine:
+    """One child, with an inherited private pipe and a fixed acknowledgement protocol."""
+    def __init__(self,slot,data,token,owner):
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith(
+            ('GH_','GITHUB_','GIT_','PYTHON','TELEGRAM_','SSH_'))}
+        env.update(EDITOR_DATA=str(data),GIT_TERMINAL_PROMPT='0',GIT_CONFIG_GLOBAL=os.devnull,
+                   GH_CONFIG_DIR=str(slot.parent/'no-github-credentials'))
+        bridge=Path(__file__).resolve().with_name('engine_bridge.py')
+        self.p=subprocess.Popen([str(python(slot)),'-I','-B',str(bridge)],cwd=slot/'app',
+            env=env,creationflags=NO_CONSOLE,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.exchange({'token':token,'owner':owner})
+
+    def exchange(self,request):
+        try:
+            self.p.stdin.write(json.dumps(request).encode()+b'\n')
+            self.p.stdin.flush()
+            if self.p.stdout.readline(32)==b'ready\n':
+                return
+        except OSError:
+            pass
+        self.close()
+        raise Failure('Editor worker unavailable. Verify dependencies and pairing with setup.')
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        result=self.p.wait()
+        self.p.stdout.close()
+        return result
+
+
+class Control:
+    def __init__(self,root,data,source,api,info):
+        self.root,self.data,self.source=root,data,source
+        self.api,self.info=api,info
+        self.owner=info['owner']
+        self.engine=self.slot=self.challenge=None
+
+    def send(self,text):
+        self.api.send(self.owner,text)
+
+    def close(self):
+        if self.engine:
+            old,self.engine=self.engine,None
+            result=old.close()
+            check(result in (None,0),'Worker exited unexpectedly. Version change stopped.')
+
+    def activate(self,slot,version):
+        if self.engine and slot==self.slot:
+            return
+        if self.engine:
+            announce('Waiting for current edits and queued jobs to finish before switching.',flush=True)
+            self.close()
+        self.engine=Engine(slot,self.data,self.api.token,self.owner)
+        self.slot=slot
+
+    def switch(self,action,version=None):
+        path=self.root/'selection.json'
+        marker=safe(self.data/'editor-schema.txt')
+        check(not marker.exists() or marker.read_text().strip()=='1','Incompatible user data schema.')
+        try:
+            return manage(action,version,self.source,self.root,self.data,self.activate)
+        except (Failure,OSError,ValueError,TypeError,KeyError):
+            if not path.exists():
+                raise
+            # A candidate may have failed to start, or the atomic state write failed.
+            state=json.loads(safe(path).read_text())
+            validate_selection(state)
+            check(state['data']==str(self.data) and state['schema']==1,'Storage mismatch.')
+            active=state['active']
+            if active and (not self.engine or self.slot.name!=state['installed'][active][1]):
+                slot=local(self.root,state['installed'][active])
+                with phase(7,active,'Local fallback to saved editor'):
+                    self.activate(slot,active)
+            if action=='run' and self.engine:
+                announce('Update unavailable. Running the verified saved selection.')
+                return state
+            raise
+
+    def describe(self,state):
+        return ('Active '+state['active']+' | mode '+state['selected']+
+                ' | previous '+(state['previous'] or 'none'))
+
+    def controls(self,msg):
+        if private_sender(msg)!=self.owner:
+            return
+        text=msg['text']
+        if text in ('/versions','/version'):
+            state,remote=manage('status',None,self.source,self.root,self.data)
+            installed=state['installed']
+            versions=sorted(set(remote)|set(installed),key=number,reverse=True)
+            code=secrets.token_hex(4)
+            self.challenge=(code,time.monotonic()+300)
+            self.send(self.describe(state)+'\nInstalled: '+', '.join(installed)+
+                      '\nCandidates checked on selection: '+', '.join(versions)+
+                      '\nUse one command within five minutes. Replace VERSION with an exact name.'+
+                      '\n/pin VERSION '+code+'\n/rollback '+code+'\n/latest '+code)
+            return
+        parts=text.split(' ')
+        action={'/pin':'pin','/rollback':'rollback','/latest':'auto'}.get(parts[0])
+        if (not action or len(parts)!=(3 if action=='pin' else 2) or
+                not self.challenge or self.challenge[1]<time.monotonic() or
+                parts[-1]!=self.challenge[0] or
+                (action=='pin' and not VERSION.fullmatch(parts[1]))):
+            self.send('Invalid or expired request. Send /versions for a new code.')
+            return
+        self.challenge=None
+        self.send('Checking this request. Any queued edits will finish before switching.')
+        try:
+            result=self.switch(action,parts[1] if action=='pin' else None)
+        except (Failure,OSError,ValueError,TypeError,KeyError):
+            if not self.engine:
+                self.send('Activation failed. Check the launcher diagnostics before restarting.')
+                raise
+            self.send('Change failed. The saved version remains active. Check availability and send /versions.'+
+                      (' New Windows installs need 9.30-dev or newer.' if os.name=='nt' else ''))
+            return
+        self.send('Verified. '+self.describe(result))
+
+    def dispatch(self,update):
+        uid=update['update_id']
+        if type(uid) is not int or uid<self.info['offset']:
+            return
+        self.info['offset']=uid+1
+        save(safe(self.root/'telegram.json'),self.info)
+        msg=update.get('message') or {}
+        if msg.get('text')=='/stopbot' and private_sender(msg)==self.owner:
+            self.send('Stopping after active and queued edits finish.')
+            return 'stop'
+        text=msg.get('text') or msg.get('caption') or ''
+        if re.match(r'^/(versions?|pin|rollback|latest)(?:\s|@|$)',text):
+            if msg.get('text'):
+                self.controls(msg)
+            return
+        if msg or update.get('callback_query'):
+            self.engine.exchange({'updates':[update]})
+
+    def run(self):
+        try:
+            if os.environ.get('EDITOR_LAUNCHER_VERSION')==LAUNCHER:
+                self.send(f'EditorAI launcher {LAUNCHER} · running without a console. Checking updates and starting the editor…')
+            state=self.switch('run')
+            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
+            while True:
+                try:
+                    updates=self.api.poll(self.info['offset'])
+                except Failure as err:
+                    if not str(err).startswith('Telegram unavailable'):
+                        raise
+                    time.sleep(5)
+                    updates=[]
+                if not updates:
+                    self.engine.exchange({'updates':[]})
+                for update in updates:
+                    if self.dispatch(update)=='stop':
+                        self.close()
+                        self.send('EditorAI stopped. Double-click start_editor_bot.bat to start it again.')
+                        return 0
+        finally:
+            self.close()
+
+
+def serve(root,data,source):
+    path=safe(root/'telegram.json')
+    check(path.is_file(),'First use: double-click setup_editor_bot.bat once to configure Telegram.')
+    info=json.loads(path.read_text())
+    check(info['data']==str(data) and type(info['owner']) is int and info['owner']>0 and
+          type(info['offset']) is int,'Invalid binding. Check EDITOR_DATA and run setup.')
+    token=(protect(bytes.fromhex(info['protected']),True).decode() if os.name=='nt'
+           else os.getenv('TELEGRAM_BOT_TOKEN',''))
+    api=Telegram(token)
+    check(info['bot']==api.bot,'Bot identity changed. Run setup.')
+    return Control(root,data,source,api,info).run()
+
+
+def request_admin(parameters):
+    """Use the Windows consent dialog with the same interpreter, without a shell."""
+    import ctypes
+    from ctypes import wintypes
+    launch=ctypes.WinDLL('shell32',use_last_error=True).ShellExecuteW
+    launch.argtypes=[wintypes.HWND,wintypes.LPCWSTR,wintypes.LPCWSTR,
+                     wintypes.LPCWSTR,wintypes.LPCWSTR,ctypes.c_int]
+    launch.restype=ctypes.c_ssize_t
+    return launch(None,'runas',sys.executable,subprocess.list2cmdline(parameters),
+                  str(Path(__file__).resolve().parent),1)>32
+
+
+def is_admin():
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def launch_background():
+    """Only the short-lived consent parent is attached to a console."""
+    if not NO_CONSOLE:
+        return main([])
+    subprocess.Popen([sys.executable,'-I','-B',str(Path(__file__).resolve()),'--background'],
+                     cwd=Path(__file__).resolve().parent, creationflags=NO_CONSOLE,
+                     close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    return 0
+
+
+def background():
+    if not WINDOWS or not is_admin():
+        return 1
+    os.environ['EDITOR_LAUNCHER_VERSION']=LAUNCHER
+    recent=[]
+    def record(line):
+        recent.append(line.strip())
+        del recent[:-6]
+    global _display
+    _display=record
+    try:
+        try:
+            result=main([])
+        except Exception as exc:
+            record('Launcher stopped: '+type(exc).__name__)
+            result=1
+    finally:
+        _display=None
+    if result:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None,'\n'.join(recent)[-1600:] or 'Launch failed.',
+                                          'EditorAI '+LAUNCHER,0x10)
+    return result
+
+
+def startup(argv):
+    """Elevate Windows bot launches once, before taking the installation lock."""
+    child=len(argv)==3 and argv[0]=='--admin-launch'
+    if not WINDOWS or (not child and argv not in ([],['run'])):
+        return main(argv)
+    profile=Path(os.environ.get('LOCALAPPDATA') or Path.home()).resolve()
+    data=Path(os.environ.get('EDITOR_DATA') or profile/'EditorAI').resolve()
+    try:
+        if child:
+            if not is_admin() or profile!=Path(argv[1]) or data!=Path(argv[2]):
+                announce('Elevation requires the same Windows account and EditorAI data folder.')
+                return 1
+            return launch_background()
+        if is_admin():
+            return launch_background()
+        announce('Approve the Windows administrator prompt for EditorAI.',flush=True)
+        if request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)]):
+            return 0
+    except OSError:
+        pass
+    announce('Administrator request cancelled or unavailable. EditorAI did not start.')
+    return 1
+
+
+if __name__=='__main__':
+    if sys.argv[1:]==['--background']:
+        sys.exit(background())
+    # Pairing needs synchronous prompts. Both normal and elevated runs guard output.
+    guard = contextlib.nullcontext() if sys.argv[1:]==['setup'] else console_guard()
+    with guard:
+        result=startup(sys.argv[1:])
+    if WINDOWS and result and sys.argv[1:2]==['--admin-launch']:
+        announce('EditorAI stopped. This window stays open for two minutes.',flush=True)
+        time.sleep(120)
+    sys.exit(result)

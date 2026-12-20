@@ -108,3 +108,34 @@ def clean_joins(plan, events, fps):
         if previous:
             width = min(.11, .23*min(a['dur'],b['dur']))
             a['tr_out'] = b['tr_in'] = width
+
+
+def creative_intent(text):
+    """Extract explicit style phrases. Bare names and track titles stay intact."""
+    import re
+    match = re.search(
+        r"(?i)(?<!\S)((?:dark\s+)?(?:aura|sad|emotional|hard|smooth))\s*edit\b", text)
+    if not match or re.search(r"(?i)\b(?:no|without|not)\s+$", text[:match.start()]):
+        return text, ""
+    return (text[:match.start()] + " " + text[match.end():]).strip(" ,"), match[1].lower().split()[-1]
+
+
+def moment_bias(features, intent, role):
+    """Bounded preferences among eligible shots, using existing analysis only."""
+    if not features or not intent:
+        return 0.
+    motion = min(1., features["mot"])
+    detail = min(1., features["detail"])
+    still = 1 - motion
+    face = features["face"]
+    if intent == "aura":
+        # Favor a readable portrait or a clear silhouette at the reveal.
+        return (.85 if role in ("reaction", "payoff") else .28) * (
+            .55 * face + .30 * detail + .15 * still)
+    if intent in ("sad", "emotional"):
+        return .65 * still * (.4 * detail + .6 * face)
+    if intent == "hard":
+        return .7 * motion * (features["peak"] if role == "payoff" else .45)
+    if intent == "smooth":
+        return .45 * detail / (1 + abs(features["rise"]) + abs(features["fall"]))
+    return 0.

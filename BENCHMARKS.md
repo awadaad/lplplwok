@@ -123,3 +123,36 @@ The worker test used generated video and a simulated Telegram request, forced Va
 ## 9.38 Ollama manifest compatibility
 
 Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.
+
+## v10 experiment 1 — intent and selection
+
+Base e59aca5 on Linux, CPython 3.12.16, NumPy 2.2.6, OpenCV 4.12.0 and
+FFmpeg 7.1.6 with libx264. 121 tests passed. The reference smoke test
+used six synthetic records (240 cuts). The regular and --timestamp
+benchmarks passed with one preview after selection. The latter verified
+the preview at source sample 150192. The final opening change was tested
+on Orbit, plus the unit suite.
+
+Generate Orbit once with python evaluation/fixture.py KIT. Set
+EDITOR_REPLAY_BRIEF to "/local 1 8s aura edit from start". From this branch run
+python evaluation/replay.py BASE KIT before and python evaluation/replay.py . KIT after,
+where BASE is the unmodified checkout. Run python evaluation/measure.py KIT/accents.json before after.
+The Telegram transport is intercepted. Both candidates use the same local track.
+
+| Selected output | 9.40 | Branch |
+|---|---:|---:|
+| Seed | 1 | 0 |
+| First source time in seconds | 21.100 | 11.119 |
+| Cuts within one frame of a known drum accent | 7/8 | 7/8 |
+| Mean cut error in ms | 29.79 | 29.79 |
+| Dark frames in first six | 0 | 0 |
+| Decoded frames at 30 fps | 240 | 240 |
+| Preview stages logged | 2 | 1 |
+
+An intermediate version had five dark opening frames. Removing the default
+fade on immediate attacks for aura and hard briefs corrected that case.
+Deferring preview encoding alone left the intermediate master byte-identical.
+Both final masters verified the soundtrack and had zero decoded duration gap.
+Timing did not improve. This generated 640x360 flight sequence tests plumbing,
+not face recognition, taste or preference. No live Telegram, Windows, NVIDIA,
+Qwen, speech model or human trials ran. Visual voting tests used mock responses.

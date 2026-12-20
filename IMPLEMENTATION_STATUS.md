@@ -83,3 +83,24 @@ Fix the post-render quality check stopping with CalledProcessError in the frame 
 ## 9.40 status window
 
 117 unit tests passed on Linux with Python 3.12. They include a status writer blocked on disk for five seconds without delaying the supervisor, write failures, links, hostile status files, stale heartbeats, a file left by an earlier run, an older background launcher, reopening without elevation and the elevation paths. Deliberately broken variants that held the feed lock during disk writes or let the window take the launcher lock failed those tests. In two-process runs a suspended window and a window blocked on a full output pipe left 30 simulated stages at 1.54 seconds against 1.5 expected. Native Windows console behaviour, UAC, SetConsoleTitleW and file sharing between elevated and standard processes remain unverified.
+
+## EditorAI 10 experiment 1 — private development branch
+
+The branch retains the 9.40 engine version and bootstrap protocol. No managed release.
+Both CLI and Telegram reach make_edit, competition.compete and render_candidate.
+The existing renderer already has time remapping, person masks and transition analysis.
+Keep those paths for comparisons while developing the new compositor.
+
+The first change separates explicit aura, hard, sad, emotional and smooth edit phrases
+from subject lookup. For example, "Lucia Caminos aura edit" previously searched for
+"Lucia Caminos edit" and enabled glow. The new planner uses measured motion, face size
+and detail as soft preferences in role assignment. Glow remains an explicit option.
+A role plan needs sufficient candidate footage and can still be revised downstream.
+The heuristics cannot infer a person's emotions, confidence or identity.
+
+When the technical rank matches and average join costs differ by at most 0.05,
+the local visual judge can choose either candidate. The threshold is experimental.
+The judge gets ordered sheets and measured audio and detail summaries. It still
+cannot watch full motion or hear the recording. If comparison is unavailable the
+technical ranking applies. Each trial logs the style and comparison status when
+applicable. Only the selected master gets a Telegram preview after any repairs.

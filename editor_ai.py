@@ -3989,7 +3989,7 @@ def source_capacity(an, typical):
     return max(1, int(usable * change / max(0.4, 1.6 * typical)) + 1)
 
 
-def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=()):
+def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent=""):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
     than its capacity, never the same moment twice, no two shots of one source next to each other unless one
     is the run-up to the other; the build-up before a payoff comes from the seconds before it in the same clip
@@ -4072,6 +4072,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
     for i in range(n):
         for j, c in enumerate(pool):
             cost[i, j] = -1.4 * c["aff"][roles[i] + "_n"] - 0.5 * c["v"] / vmax + junk[j] - 0.25 * qual[j]
+            cost[i, j] -= momentum.moment_bias(c["feat"], intent, roles[i])
             usable = min(ans[c["si"]]["dur"], ans[c["si"]].get("dead_from", ans[c["si"]]["dur"]))
             if durs[i] > usable - 0.15:                  # would have to crawl in slow motion
                 cost[i, j] += 1.5 * (durs[i] - usable + 0.15) / max(durs[i], 0.1)
@@ -4404,13 +4405,13 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         log(f"template '{tmpl['name']}': {len(cuts) - 1} shots on this music")
     else:
         cuts, strengths = montage_cuts(L, st, music, rng, t_from=intro_end, slow_until=slow_until)
-        if st.get("fast_flow") and music and not dialogue and not st.get("flicker"):
+        if (st.get("fast_flow") or st.get("intent") in ("aura", "hard")) and music and not dialogue and not st.get("flicker"):
             events = momentum.attacks(music, L, SR)
-            if events:
+            if events and events[0][0] <= 1/FPS and not slow_until:
+                st["fade_in"] = 0.0
+            if events and st.get("fast_flow"):
                 st["_attacks"] = events
                 cuts, strengths = momentum.refine(cuts, strengths, events, music["period"], slow_until, FPS)
-                if events[0][0] <= 1/FPS and not slow_until:
-                    st["fade_in"] = 0.0
     if st.get("anticipate") and music and len(cuts)>5:
         # Let a single angle breathe through the pickup, then reveal on the strongest early hit.
         options = [i for i in range(2,len(cuts)-2) if cuts[i] <= L*.65
@@ -4517,10 +4518,10 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         world_ = st["_category"]
     if world_ == "drill":
         world_ = "rap"
-    if not tmpl and world_ in ("football", "basketball", "rap", "car", "gym") and n >= 3:
+    if not tmpl and (st.get("intent") or world_ in ("football", "basketball", "rap", "car", "gym")) and n >= 3:
         try:
             order = plan_by_roles(ans, cands, cuts, durs, music, L, world_, drop_t, typical, blocked, rng,
-                                  st.get("_srcs") or []) or order
+                                  st.get("_srcs") or [], st.get("intent")) or order
         except Exception as e_:
             log("role planning failed, using the energy plan:", e_)
     used_win = []
@@ -9161,10 +9162,11 @@ def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=()):
 
 
 
-def make_preview(master, out, total, max_mb=45):
+def make_preview(master, out, total, max_mb=45, size=None):
     """Smaller copy for Telegram (bots can send at most 50 MB)."""
+    width, height = size or (W, H)
     kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 180, 700, 7000))
-    sh([FFMPEG, "-y", "-v", "error", "-i", master, "-vf", f"scale={even(W * 2 / 3)}:{even(H * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
+    sh([FFMPEG, "-y", "-v", "error", "-i", master, "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
         "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
     if not Path(out).exists() or Path(out).stat().st_size == 0:
@@ -12446,6 +12448,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 template_look(style, gt, o)
                 log(f"learned style '{sp['name']}' ({sp['n_refs']} refs): {len(gt['shots'])} shots planned from "
                     f"the music's accents, energy and vocals")
+        style["intent"] = o.get("intent", "")
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside
@@ -12807,7 +12810,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     reference, provenance = soundtrack.excerpt(music,total,sound)
     return {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
-            "_preview":lambda path: make_preview(path,wd/"revised-preview.mp4",total),
+            "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
@@ -12972,6 +12975,10 @@ def parse_opts(text):
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
+    low, intent = momentum.creative_intent(low)
+    if intent:
+        o["intent"] = intent
+        o["mode"] = "montage"
     rest = []
     for tok in low.split():
         l = tok.lower().strip(",.;:!")
@@ -13027,7 +13034,7 @@ def parse_opts(text):
             o["preset"] = "underground"
         elif l in ("lyricvideo", "lyricedit", "vhs"):
             o["preset"] = "lyric"
-        elif l in ("aura", "auraedit", "phonk"):
+        elif l == "phonk":
             o["preset"] = "aura"
         elif l in ("velo", "twixtor", "velocityedit"):
             o["preset"] = "velocity"
@@ -15526,7 +15533,7 @@ def person_from_text(text):
     name = (o.get("topic") or "").strip(" .,!?")
     rest = t
     if name:
-        rest = t.replace(o["topic"], " ").strip()
+        rest = t.replace(o["topic"], " ", 1).strip()
     if not name or len(name) < 2 or name.lower() in {"hi", "hello", "hey", "hallo", "yo", "thanks", "thank you", "ok",
                                                       "oke", "merci", "dank je", "bedankt", "help", "test", "go"}:
         return None, ""
@@ -15679,6 +15686,12 @@ def main():
     opts = {"mode": a.mode, "length": a.length, "pace": a.pace, "layout": a.layout, "captions": not a.nocaps,
             "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook}
     try:
+        if a.topic:
+            subject, intent = momentum.creative_intent(a.topic)
+            if intent:
+                opts.update(topic=subject, intent=intent, _music_brief=a.topic)
+                if a.mode == "auto":
+                    opts["mode"] = "montage"
         if a.song_start is not None:
             opts.update(song_from="time",song_at=a.song_start)
         res = make_edit(srcs, opts, progress, wd, seed=a.seed, meta_title=Path(srcs[0]).stem,

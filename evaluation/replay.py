@@ -34,7 +34,9 @@ with tempfile.TemporaryDirectory() as root:
     shutil.copyfile(source,editor.INBOX/source.name)
     bot.chat_cfg(1).update(format='landscape',mode='montage',inspire=False,ai=False,
                            captions=False,music=str(music))
-    brief='/local 1 8s fast from start'
+    brief=os.environ.get('EDITOR_REPLAY_BRIEF', '/local 1 8s fast from start')
+    if not brief.startswith('/local 1 '):
+        raise ValueError('Replay must use the generated local input')
     sent=[]
     def intercept(method,**kw):
         if method=='sendVideo':

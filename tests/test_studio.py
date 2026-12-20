@@ -225,3 +225,69 @@ class Decode(unittest.TestCase):
         with mock.patch('studio.competition.subprocess.run',run):
             with self.assertRaises(subprocess.CalledProcessError):
                 decode_video('x.mp4')
+
+
+class CreativeTests(unittest.TestCase):
+    def test_brief_roundtrip(self):
+        import editor_ai as editor
+        for intent in ('aura', 'hard', 'smooth', 'sad', 'emotional'):
+            subject, rest = editor.person_from_text(
+                f'Make edit of Lucia Caminos {intent} edit, 15s song: A - B from 45s')
+            self.assertEqual(subject, 'Lucia Caminos')
+            parsed = editor.parse_opts(rest)
+            self.assertEqual((parsed['intent'],parsed['length'],parsed['song'],parsed['song_at']),
+                             (intent,15,'A - B',45))
+            self.assertNotIn('aura_on', parsed)
+        self.assertTrue(editor.parse_opts('glow')['aura_on'])
+        self.assertNotIn('intent', editor.parse_opts('Alice song: Artist - Sad Edit'))
+        name, rest = editor.person_from_text('Lucia Caminos dark aura edit, insane velocity')
+        self.assertEqual(name,'Lucia Caminos')
+        self.assertEqual(editor.parse_opts(rest)['pace'],'insane')
+
+    def test_moment_preferences(self):
+        from studio.momentum import moment_bias
+        calm = dict(mot=.1,face=.95,detail=.9,peak=0)
+        action = dict(mot=.9,face=.1,detail=.7,peak=1)
+        for intent in ('sad','aura'):
+            self.assertGreater(moment_bias(calm,intent,'payoff'),moment_bias(action,intent,'payoff'))
+        self.assertLess(moment_bias(calm,'hard','payoff'),moment_bias(action,'hard','payoff'))
+        self.assertEqual(moment_bias(action,'','payoff'),0)
+
+    def test_visual_comparison(self):
+        from studio.competition import review_pair, prefers_challenger
+        shot = dict(sheet=__file__,ai='fake')
+        ask = mock.Mock()
+        for winner in (1,2):
+            ask.return_value = dict(winner=winner,reason='test')
+            result,_ = review_pair(shot,shot,(0,.12),(0,.11),'subject',ask,True)
+            self.assertEqual(prefers_challenger((0,.11),(0,.12),result),winner==2)
+        ask.reset_mock()
+        for other, enabled in [((1,.12),True),((0,.24),True),((0,.12),False)]:
+            self.assertIsNone(review_pair(shot,shot,(0,.12),other,'',ask,enabled)[0])
+        ask.assert_not_called()
+        ask.return_value = None
+        result,_ = review_pair(shot,shot,(0,.12),(0,.11),'',ask,True)
+        self.assertTrue(prefers_challenger((0,.11),(0,.12),result))
+
+    def test_preview_only_for_final_winner(self):
+        import os
+        from studio import competition
+        metrics = dict(soundtrack=dict(verified=True),watch=dict(joins=[],weak=None,mean_cost=.1),
+                       faults_s={k:[] for k in ('black','frozen','flashcut','soft','repeat')},
+                       frames=90,silent=False,av_length_gap_s=0,video_error_s=0,
+                       over_full_scale=0,near_static_s=[])
+        preview = mock.Mock(return_value="preview.mp4")
+        def render(srcs,settings,progress,work,**kw):
+            self.assertFalse(settings["preview"])
+            work.mkdir()
+            path=kw["out_path"]
+            path.write_bytes(b"test")
+            return dict(path=path,mode="montage",timeline=[],excerpt={},music=True,
+                        pace=.5,_preview=preview)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+             mock.patch.object(competition,'inspect_render',return_value=metrics), \
+             mock.patch.object(competition,'refresh'):
+            root=Path(d)
+            result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+            self.assertEqual(result["preview"],"preview.mp4")
+            preview.assert_called_once_with(root/'trial_0'/'candidate.mp4')

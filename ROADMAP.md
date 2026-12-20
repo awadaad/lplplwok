@@ -27,3 +27,15 @@ Validate native Windows UAC, console selection, signed-in model storage and Qwen
 ## 9.40 status window
 
 Validate on Windows 11: QuickEdit selection, Pause, Ctrl+C and closing the window during an active edit and a version switch, standard-user reads of the elevated status file, reopening without UAC and title updates.
+
+## v10 branch priorities after the first experiment
+
+1. Replay diverse licensed clips with matched soundtracks and hold back unseen subjects.
+   Check identity, key actions and which choices survive post-planning repair.
+2. Validate local visual comparisons on Windows, including reversed candidate order,
+   ambiguous requests, failed model calls and human preference disagreements.
+3. Build a composition layer with source-frame anchors, masks and keyframed transforms.
+   Compare each change against the same source, timing and audio.
+4. Profile decoding, model changes, compositing and encoding on the RTX 3080 Ti with
+   16 GB host RAM. Reuse shared analysis only when inputs and settings match.
+   Keep one active job until process-global format and model state are isolated.

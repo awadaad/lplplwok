@@ -4,6 +4,15 @@ import json
 import sqlite3
 
 
+def framing_note(record):
+    for shot in record.get('timeline', ()):
+        review = shot.get('reveal_review')
+        if review:
+            at = review.get('at_s', shot['t0'] + review['peak_s'])
+            return f"{at:.2f}s · {review['decision']} · {review['reason']}"
+    return '—'
+
+
 def refresh(cache):
     with sqlite3.connect(cache/'trials.sqlite3') as db:
         rows = db.execute('SELECT job,trial,report,chosen FROM trials ORDER BY rowid DESC LIMIT 100').fetchall()
@@ -13,7 +22,8 @@ def refresh(cache):
         m = rec['metrics']
         flags = ' · '.join(f'{name} {float(t):.2f}s' for name,times in m['faults_s'].items() for t in times)
         cells = [job[:12],trial+1,'Selected' if chosen else '—',rec['proposal']['pace'],m['frames'],
-                 m['lufs'],m['true_peak'],round(m['av_length_gap_s']*1000,1),m['over_full_scale'],flags or '—']
+                 m['lufs'],m['true_peak'],round(m['av_length_gap_s']*1000,1),m['over_full_scale'],
+                 framing_note(rec),flags or '—']
         body.append('<tr>'+''.join('<td>'+html.escape(str(s))+'</td>' for s in cells)+'</tr>')
     page = """<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=15>
 <title>EditorAI • Render history</title><style>
@@ -22,7 +32,7 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.8em;bor
 th{color:#aad9e4}tr:hover{background:#20323a}</style>
 <h1>Render history</h1><p>Latest 100 trials, newest first. Duration gap compares decoded audio and video lengths.
 A dash in the selection column can also indicate a pending decision.</p>
-<table><tr><th>Job<th>Trial<th>Decision<th>Requested pace<th>Frames<th>LUFS<th>dBTP<th>Gap (ms)<th>Samples above full scale<th>Shot warnings</tr>"""
+<table><tr><th>Job<th>Trial<th>Decision<th>Requested pace<th>Frames<th>LUFS<th>dBTP<th>Gap (ms)<th>Samples above full scale<th>Framing review<th>Shot warnings</tr>"""
     path = cache/'dashboard.html'
     temp = path.with_suffix('.tmp')
     temp.write_text(page+''.join(body)+'</table>',encoding='utf-8')

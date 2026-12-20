@@ -1,12 +1,15 @@
 """Small bounded animation tracks and a two-layer portrait composition."""
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 
 import cv2
 import numpy as np
 
 from .timing import frame_counts
+
+TRACK_FPS = 15
+PANEL_RATIOS = {'medium': 1.1, 'wide': .8}
 
 
 def ease(x, controls):
@@ -62,6 +65,7 @@ class Reveal:
     aperture: Track
     panel_zoom: Track
     backdrop: Track
+    ratio: float = PANEL_RATIOS['wide']
 
     @classmethod
     def at(cls, peak, duration):
@@ -74,16 +78,20 @@ class Reveal:
             Track(((start,1.36), (peak,1.), (end,1.1)), 1., 1.4),
             Track(((start,1.), (peak,.38), (hold,.44), (end,1.)), .3, 1.))
 
-    def composite(self, close, source, t, cx, cy):
-        """Reveal a second view of this exact source frame, keeping the tracked center."""
+    def probes(self, fps, tau):
+        """Map late opening, peak and hold to the tracker's existing source clock."""
+        (start, _), (peak, _), (hold, _), _ = self.aperture.keys
+        indices = [round(t*fps) for t in (peak-.25*(peak-start), peak, hold)]
+        return [(i, round(float(tau[i])*TRACK_FPS)) for i in indices]
+
+    def panel(self, output_size, source_size, t, cx, cy):
+        """Return the exact source-to-foreground transform and strip height."""
+        w, h = output_size
+        sw, sh = source_size
         aperture = self.aperture.sample(t)
-        if aperture <= 0:
-            return close
-        h, w = close.shape[:2]
-        sh, sw = source.shape[:2]
         # Open from the same full-height framing as the close view. The
         # edge moves inward only as the wide view makes room for it.
-        height = min(h, round(w*.8))
+        height = min(h, round(w*self.ratio))
         half = round((h - aperture*(h-height))/2)
         wide = max(w/sw, height/sh)*self.panel_zoom.sample(t)
         tight = max(w/sw, h/sh)*self.camera.sample(t)
@@ -91,6 +99,17 @@ class Reveal:
         x = np.clip(cx, w/(2*scale), sw-w/(2*scale))
         y = np.clip(cy, half/scale, sh-half/scale)
         transform = np.array([[scale,0,w/2-x*scale],[0,scale,half-y*scale]])
+        return transform, 2*half
+
+    def composite(self, close, source, t, cx, cy):
+        """Reveal a second view of this exact source frame, keeping the tracked center."""
+        aperture = self.aperture.sample(t)
+        if aperture <= 0:
+            return close
+        h, w = close.shape[:2]
+        sh, sw = source.shape[:2]
+        transform, height = self.panel((w, h), (sw, sh), t, cx, cy)
+        half = height//2
         strip = cv2.warpAffine(source, transform, (w, 2*half), borderMode=cv2.BORDER_REPLICATE)
         # Diffuse the outer layer so a second sharp outline never cuts the subject.
         small = cv2.resize(close, (24, 42), interpolation=cv2.INTER_AREA)
@@ -102,10 +121,80 @@ class Reveal:
         return output
 
 
+@dataclass(frozen=True)
+class FramingSample:
+    t: float
+    cx: float
+    cy: float
+    bounds: tuple  # left, top, right, bottom in source pixels after bar removal
+    clean: np.ndarray
+
+
+def _coverage(bounds, transform, w, h):
+    """Fraction of a projected rectangle inside a view, including camera rotation."""
+    x, y, r, b = bounds
+    points = np.float32([[x,y], [r,y], [r,b], [x,b]])
+    projected = cv2.transform(points[None], transform)[0]
+    area = cv2.contourArea(projected)
+    if not math.isfinite(area) or area < 1:
+        return 0., 0., 0.
+    inside, _ = cv2.intersectConvexConvex(projected, np.float32([[0,0],[w,0],[w,h],[0,h]]))
+    width, height = np.ptp(projected, axis=0)
+    return max(0., min(1., inside/area)), float(width), float(height)
+
+
+def review(layer, output_size, source_size, samples, evidence):
+    """Retain the tightest readable framing that reliably recovers lost content.
+
+    Three paired projections use the same source regions as the ordinary camera.
+    This estimates framing only. The box is neither a subject ID nor a taste score.
+    """
+    w, h = output_size
+    report = dict(peak_s=layer.aperture.keys[1][0], evidence=evidence,
+                  decision='clean', reason='insufficient evidence', samples=len(samples))
+    if len(samples) != 3:
+        return None, report
+    centers = []
+    sizes = []
+    for frame in samples:
+        x, y, r, b = frame.bounds
+        if not (0 <= x < r <= source_size[0] and 0 <= y < b <= source_size[1]):
+            return None, report
+        centers.append(((x+r)/2, (y+b)/2))
+        sizes.append((r-x, b-y))
+    if (np.max(np.abs(np.diff(centers, axis=0))/source_size) > .20 or
+            np.any(np.max(sizes, axis=0) > 1.75*np.min(sizes, axis=0))):
+        report['reason'] = 'unstable subject'
+        return None, report
+    clean = [_coverage(f.bounds, f.clean, w, h)[0] for f in samples]
+    report['retained'] = {'clean': [round(v, 4) for v in clean]}
+    report['reason'] = 'already framed' if min(clean) >= .94 else 'no reliable gain'
+    choice = None
+    for name, ratio in PANEL_RATIOS.items():
+        option = replace(layer, ratio=ratio)
+        scores = []
+        readable = True
+        for frame in samples:
+            transform, height = option.panel(output_size, source_size, frame.t, frame.cx, frame.cy)
+            retained, width, tall = _coverage(frame.bounds, transform, w, height)
+            scores.append(retained)
+            readable &= width >= .2*w and tall >= .08*h
+        report['retained'][name] = [round(v, 4) for v in scores]
+        gain = np.subtract(scores, clean)
+        # A momentary improvement cannot compensate for a new clipping problem.
+        if (choice is None and readable and min(scores) >= .96 and min(gain) >= -.01
+                and gain[1] >= .05 and np.mean(gain) >= .06):
+            choice = option
+            report.update(decision=name, reason='recovers clipped subject')
+    return choice, report
+
+
 def direct(plan, infos, events, fps, intent, portrait):
     """Pick a single measured interior audio attack. No arbitrary fallback timestamps."""
     for shot in plan:
         shot.pop('reveal_s', None)
+        shot.pop('reveal_review', None)
+        shot.pop('_reveal', None)
     if not portrait or intent not in ('aura','hard') or not events or not plan:
         return
     counts = frame_counts([s['dur'] for s in plan], fps)
@@ -115,7 +204,7 @@ def direct(plan, infos, events, fps, intent, portrait):
         start = first
         first += count
         if count < .78*fps or any(shot.get(k) for k in (
-                'dialogue','card','censor','tmpl','fx3d','loop_tail','echo','flicker')):
+                'dialogue','card','censor','tmpl','fx3d','loop_tail','echo','flicker','dutch')):
             continue
         if shot.get('zc') is not None or shot.get('zoom') == 'rate':
             continue

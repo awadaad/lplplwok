@@ -403,11 +403,11 @@ def frame_rms_db(a, sr, step=STEP):
 _FACE = {}
 
 
-def face_detector(w, h):
+def face_detector(w, h, *, download=True):
     if cv2 is None or not hasattr(cv2, "FaceDetectorYN"):
         return None
     model = CACHE / "yunet.onnx"
-    if not model.exists():
+    if download and not model.exists():
         try:
             import requests
             r = fetch_asset("yunet", timeout=60)
@@ -6639,8 +6639,8 @@ def pick_subject(tracks, nF, prior_cx=None, prior_w=0.0):
 
 
 
-def isolated_focus(gray):
-    """Horizontal center of a dominant solid contrast region in a sparse scene."""
+def isolated_region(gray):
+    """Horizontal focus and dominant component in a sparse scene, in preview pixels."""
     h, w = gray.shape
     background = float(np.median(gray))
     if 50 < background < 205:
@@ -6670,8 +6670,17 @@ def isolated_focus(gray):
         mass += area
         moment += area * centers[j, 0]
     if .002*h*w <= mass <= .18*h*w:
-        return moment / (mass*w)
+        main = stats[order[0]]
+        # A nearby second object can share a horizontal track without giving us
+        # a reliable rectangle to judge. Keep the old track in that case.
+        bounds = tuple(map(int, main[:4])) if main[cv2.CC_STAT_AREA] >= .75*mass else None
+        return moment / (mass*w), bounds
     return None
+
+
+def isolated_focus(gray):
+    region = isolated_region(gray)
+    return region[0] if region else None
 
 
 def sustained_focus(samples, fps, width):
@@ -6681,8 +6690,17 @@ def sustained_focus(samples, fps, width):
     if len(good) < max(4, .75*len(track)):
         return None
     values = track[good]
-    if np.ptp(values) < .035 or np.max(np.diff(good)) > 3:
+    if np.max(np.diff(good)) > 3:
         return None
+    # A small move across a landscape frame may be substantial in a narrow
+    # portrait crop. Require sustained travel, not a single jittering sample.
+    travel = np.ptp(values)
+    if travel < .035:
+        steps = np.abs(np.diff(values))
+        if (len(good) < 6 or len(good) != len(track) or
+                travel < max(.015, .06*width) or
+                steps.max() > .75*travel or steps.sum() > 2*travel):
+            return None
     # One cut inside the source can separate two reliable tracks. Do not
     # smooth across it or pan through the gap between the two centers.
     jumps = np.flatnonzero(abs(np.diff(values)) > 1.4*np.diff(good)/fps)
@@ -6703,7 +6721,7 @@ def sustained_focus(samples, fps, width):
     return path
 
 
-def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
+def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0, probes=None):
     """Where the action is, frame by frame (horizontal, 0..1 of the source width). Optical flow on small frames
     with the camera's own pan removed; moving regions separated into subjects and tracked (a still person is never
     followed, two movers are never averaged into the empty space between them); the most active subject is kept,
@@ -6715,12 +6733,17 @@ def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
     if _DIS_TRK is None:
         _DIS_TRK = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     w, h = 192, 108
-    fps_ = 15.0
+    fps_ = float(composition.TRACK_FPS)
     blobs_, ts, focus_x, focus_s = [], [], [], []
     isolated = []
     prev = None
     k = 0
-    for f in ffmpeg_frames(path, w, h, start=s, dur=span + 0.1, fps=fps_):
+    # Even two extra frames from the next scene can invalidate the entire track.
+    for f in ffmpeg_frames(path, w, h, start=s, dur=span, fps=fps_):
+        if k / fps_ >= span:
+            break
+        if probes is not None and k in probes:
+            probes[k] = f
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
         if not prior_w:
             isolated.append(isolated_focus(g))
@@ -8160,6 +8183,68 @@ def affine(s, ang, Cx, Cy):
     return np.float32(np.hstack([A, bvec[:, None]]))
 
 
+def camera_transform(motion, fw, fh, cw0, ch0, cx, cy, face):
+    """Same crop, offset and roll for the frame writer and composition review."""
+    z, dx, dy, ang = motion
+    cw, ch = cw0 / z, ch0 / z
+    ccy = cy + (0.10 * ch0 / z if face else 0)
+    ccx = clamp(cx, cw / 2, fw - cw / 2) + dx * cw
+    ccy = clamp(ccy, ch / 2, fh - ch / 2) + dy * ch
+    return affine(W / cw, ang, ccx, ccy)
+
+
+def review_bounds(frame, box, fw, fh, face):
+    """One local face or one isolated region. Do not mix the two signals."""
+    h, w = frame.shape[:2]
+    crop = frame[int(box[1]*h):int(box[3]*h), int(box[0]*w):int(box[2]*w)]
+    h, w = crop.shape[:2]
+    if min(h, w) < 16:
+        return None
+    if face:
+        detector = face_detector(w, h, download=False)
+        if detector is None:
+            return None
+        _, faces = detector.detect(crop)
+        if faces is None or len(faces) != 1 or faces[0][-1] < .85:
+            return None
+        x, y, width, height = map(float, faces[0][:4])
+    else:
+        region = isolated_region(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY))
+        if not region or not region[1]:
+            return None
+        x, y, width, height = region[1]
+    if x <= 0 or y <= 0 or x+width >= w or y+height >= h or min(width, height) < 5:
+        return None
+    return x*fw/w, y*fh/h, (x+width)*fw/w, (y+height)*fh/h
+
+
+def review_reveal(p, pi, indices, probes, centers, box, fw, fh, cx, cy):
+    """Use only the small frames retained by subject_path. Fail closed on missing evidence."""
+    clean = dict(p, _reveal=None)
+    cw, ch = crop_box(fw, fh)
+    face = bool(p.get("face"))
+    samples = []
+    if len(probes) >= 2:
+        for i, index in indices:
+            t = i / FPS
+            if ((p.get("tin") and t < p.get("tr_in", TR)) or
+                    (p.get("tout") and t > p["dur"]-p.get("tr_out", TR))):
+                break
+            if probes.get(index) is None:
+                break
+            bounds = review_bounds(probes[index], box, fw, fh, face)
+            if not bounds:
+                break
+            center = cx if centers is None else float(centers[i])*fw
+            if face and abs((bounds[0]+bounds[2])/2-center) > .5*cw:
+                break
+            motion = camera(clean, t, p["dur"], pi)
+            matrix = camera_transform(motion, fw, fh, cw, ch, center, cy, face)
+            samples.append(composition.FramingSample(t, center, cy, bounds, matrix))
+    return composition.review(p["_reveal"], (W, H), (fw, fh), samples,
+                              "face" if face else "contrast")
+
+
 LOUDNESS = float(os.environ.get("EDITOR_LOUDNESS", "-10"))
 # loud, clear, smooth: rumble cut, a little less low-mid mud, a little more presence (vocals / hi-hats), gentle
 # two-stage compression (no pumping), then a TRUE-PEAK limiter (4x oversampled): a normal limiter lets peaks between
@@ -8291,8 +8376,11 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
         for pi, p in enumerate(plan):
             info = infos[p["src"]]
             n = counts[pi]
-            p["_reveal"] = (composition.Reveal.at(p["reveal_s"], (n-1)/FPS)
-                            if "reveal_s" in p else None)
+            # A transition-only repair must keep the original camera decision.
+            # Source replacements go through direct() and clear the review.
+            if "reveal_review" not in p:
+                p["_reveal"] = (composition.Reveal.at(p["reveal_s"], (n-1)/FPS)
+                                if "reveal_s" in p else None)
             sw, shh = info["w"], info["h"]
             use_fit = layout == "fit" and sw / shh > (W / H) * 1.3
             if use_fit:
@@ -8389,27 +8477,44 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
 
                 if i == 0:
                     centers = None
+                    pending = p["_reveal"] and "reveal_review" not in p
+                    indices = p["_reveal"].probes(FPS, tau) if pending else []
+                    probes = {index: None for _, index in indices}
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
                             path = subject_path(srcs[p["src"]], p["s"], p["span"],
-                                                p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0)
+                                                p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
+                                                probes=probes if pending else None)
                             if path:
                                 centers = timing.tracked_centers(path, tau)
                                 track_n[0] += 1
                         except Exception as ex_:
+                            probes.clear()
                             log("subject tracking failed:", ex_)
+                    if pending:
+                        try:
+                            p["_reveal"], review = review_reveal(
+                                p, pi, indices, probes, centers, box, fw, fh, cx, cy)
+                        except (cv2.error, ValueError, ArithmeticError):
+                            p["_reveal"] = None
+                            review = dict(peak_s=p["reveal_s"], decision="clean",
+                                          samples=0, reason="review unavailable")
+                        probes.clear()
+                        review['at_s'] = (done + round(review['peak_s']*FPS)) / FPS
+                        p["reveal_review"] = review
+                        if not p["_reveal"]:
+                            p.pop("reveal_s")
+                        log(f"shot {pi}: {review['decision']} framing ({review['reason']})")
                 if centers is not None:
                     cx = float(centers[i]) * fw
 
                 def warp(t):
-                    z, dx, dy, ang = camera(p, t, T, pi)
-                    cw, ch = cw0 / z, ch0 / z
-                    ccy = cy + (0.10 * ch0 / z if (p.get("face") and not fit) else 0)
-                    ccx = clamp(cx, cw / 2, fw - cw / 2) + dx * cw
-                    ccy = clamp(ccy, ch / 2, fh - ch / 2) + dy * ch
+                    motion = camera(p, t, T, pi)
+                    matrix = camera_transform(motion, fw, fh, cw0, ch0, cx, cy, p.get("face") and not fit)
+                    _, dx, _, ang = motion
                     border = cv2.BORDER_REFLECT if (ang or abs(dx) > 0.05) else cv2.BORDER_REPLICATE
-                    return cv2.warpAffine(img, affine(W / cw, ang, ccx, ccy), (W, H),
-                                          flags=cv2.INTER_LINEAR, borderMode=border), (z, dx, dy, ang)
+                    return cv2.warpAffine(img, matrix, (W, H),
+                                          flags=cv2.INTER_LINEAR, borderMode=border), motion
 
                 t = i / FPS
                 out, c0 = warp(t)
@@ -12897,7 +13002,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","tin","tr_in")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in")} for p in plan]
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
     reference, provenance = soundtrack.excerpt(music,total,sound)
@@ -12925,7 +13030,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 + (["flash"] if p.get("flash") else []) + (["RGB split"] if p.get("rgb") else [])
                 + (["shake"] if p["zoom"] == "shake" and not p.get("_reveal") else []) + (["slow-mo"] if p["speed"] < 1 else [])
                 + (["twixtor beat pulse"] if p.get("pulse") else []) + (["impact shakes"] if p.get("impact") and not p.get("_reveal") else [])
-                + (["keyframed wide reveal"] if p.get("_reveal") else [])})}
+                + ([f"keyframed {p['reveal_review']['decision']} reveal"] if p.get("_reveal") else [])})}
 
 
 LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian",

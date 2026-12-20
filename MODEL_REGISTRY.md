@@ -44,3 +44,11 @@ First verified digests are recorded by atomic replacement. Keep explicit SHA-256
 ## 9.38 Ollama manifest compatibility
 
 Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.
+
+## v10 camera review
+
+The face check reuses the locally installed YuNet detector on at most
+three tracker frames per proposed reveal. It never requests a model
+download. A missing detector, multiple faces or weak confidence preserve
+the ordinary camera on shots with a face prior. Detector responses were
+simulated in unit tests. The generated replays use contrast regions only.

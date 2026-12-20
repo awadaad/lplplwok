@@ -1,5 +1,14 @@
 # Changelog
 
+## v10 development checkpoint — adaptive framing
+
+- Compare the original camera with two pullback sizes using the same subject
+  and timing. Show the choice and reason in local history.
+- Stop the portrait tracker at the shot boundary. Recover slow, sustained
+  movement in narrow crops while rejecting single-frame jumps.
+- Add fixed-shot render controls and optional trial capture for offline
+  Telegram replay. The 9.40 launcher and release channels are unchanged.
+
 **9.31 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
 ## 9.26.0-dev

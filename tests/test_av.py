@@ -118,3 +118,30 @@ class ReframeTests(unittest.TestCase):
         path = sustained_focus([.2]*8 + [.8]*6, 15, .32)
         np.testing.assert_allclose(tracked_centers(path, [7.5/15,8/15]), [.2,.8])
         self.assertIsNone(sustained_focus([.2]*8 + [.8]*6 + [.2]*6, 15, .32))
+
+    def test_slow_travel_in_narrow_crop(self):
+        from editor_ai import sustained_focus
+        x = [.50, .51, .52, .525, .525, .525, .52, .52]
+        self.assertIsNotNone(sustained_focus(x, 15, .3))
+        self.assertIsNone(sustained_focus(x, 15, .65))
+        self.assertIsNone(sustained_focus([.5,.51]*4, 15, .3))
+        self.assertIsNone(sustained_focus([.5,.525]*4, 15, .3))
+        self.assertIsNone(sustained_focus([.5,.5,.5,.525,.5,.5,.5,.5], 15, .3))
+        self.assertIsNone(sustained_focus([.5,.5,.5,.5,.5,.5,.5,.525], 15, .3))
+
+    def test_post_roll_cannot_steer_the_previous_shot(self):
+        import editor_ai as editor
+        from unittest.mock import patch
+        images = []
+        for x in list(range(56,116,4)) + [155,162]:
+            image = np.zeros((108,192,3),np.uint8)
+            image[32:75,x-9:x+10] = 220
+            images.append(image)
+        probes = {5:None, 15:None}
+        with patch.object(editor,'ffmpeg_frames',return_value=iter(images)) as decode:
+            path = editor.subject_path('test',7,1.,.5,.316,probes=probes)
+        self.assertEqual(decode.call_args.kwargs['dur'],1.)
+        self.assertIs(probes[5], images[5])
+        self.assertIsNone(probes[15])
+        self.assertEqual(len(path),15)
+        self.assertLess(abs(path[-1][1]*192-112),2)

@@ -1,5 +1,16 @@
 # Known issues and release blockers
 
+## v10 portrait framing
+
+The three framing probes use nearby 15 Hz source frames. Their rectangle
+estimates can miss thin edges, fast changes, occlusions or later overlays.
+A single bright object can be a distractor. A face box cannot establish
+identity or the relevance of a music cue. When the evidence is unclear,
+the ordinary crop can still be wrong. Some close shots still clip wing tips
+in the Orbit test. Tracking can still fail on a cut inside a shot.
+
+## Deployment and evaluation
+
 - The original batch file exposed a Telegram credential. Revoke through BotFather. The private backup and original attachments remain sensitive. Only explicit setup accepts a hidden prompt. Avoid placing tokens in shell history.
 - No live Telegram, Windows installation, NVIDIA, Ollama or online discovery validation. Model availability, memory budgets, driver combinations and license terms are unverified. Dependency ranges are not a reproducible Windows lockfile.
 - Automated search cannot establish download or reuse rights. Restrict testing to authorized media. External URLs, legacy model-generated searches and file handlers need further security review before untrusted use. Avoid shared bot accounts. Public HQ serving requires explicit opt-in and may create an external tunnel.

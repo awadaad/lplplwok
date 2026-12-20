@@ -1,4 +1,4 @@
-"""Replay a private Telegram message against a specified editor checkout. Only transport is intercepted."""
+"""Simulate Telegram transport and optionally preserve each rendered alternative."""
 import json
 import os
 from pathlib import Path
@@ -51,6 +51,15 @@ with tempfile.TemporaryDirectory() as root:
     job=bot.jobs.get_nowait()
     job['seed']=0
     bot.current=job
+    if os.getenv('EDITOR_CAPTURE_TRIALS') == '1':
+        import studio.competition as comp
+        inspect = comp.inspect_render
+        def capture(result):
+            path = Path(result['path'])
+            name = 'revision' if path.name == 'revision.mp4' else path.parent.name
+            shutil.copyfile(path, dest / (name + '.mp4'))
+            return inspect(result)
+        comp.inspect_render = capture
     bot.run_job(job)
     assert sent==['sendVideo']
     shutil.copyfile(next(editor.OUT_DIR.glob('*.mp4')),dest/'edit.mp4')

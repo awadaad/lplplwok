@@ -137,3 +137,25 @@ excluded. Set EDITOR_REVEAL=0 for the prior path.
 This is a CPU OpenCV implementation. It does not expose a generic layer editor,
 semantic shot selection or GPU compositing. A detected transient may be unrelated
 to the action. Human judgment and testing on diverse material remain necessary.
+
+## C2 and V1b — adaptive framing
+
+On eligible shots the renderer projects the same subject rectangle through
+the ordinary camera, a medium pullback and the wide pullback. It checks late
+opening, peak and hold at the retimed source positions. It reuses up to three
+192×108 tracker frames. No extra video decode or full render pass is needed
+for this decision. An existing face prior requires a single confident local
+face detection. Otherwise a dominant isolated contrast region can qualify.
+
+The tightest readable pullback must retain at least 96% of the estimated
+rectangle in all three views, improve the peak by five percentage points and
+gain six points on average. Uncertain evidence keeps the ordinary camera.
+An accepted pullback replaces zoom and impact shake. A rejected one leaves
+both alone. The local dashboard shows the choice and reason. Each trial
+records the proposed time, evidence and available estimates under
+`timeline[].reveal_review`. Only applied effects retain `reveal_s`.
+Replacement footage gets a fresh decision. A transition-only repair keeps
+the camera fixed. `EDITOR_REVEAL=0` disables the review and the effect.
+
+Tracking now stops at the source span. Slow, sustained travel across a
+narrow crop can qualify when the full-width movement is small.

@@ -207,3 +207,38 @@ At that timestamp the rendered wide view showed both wings where the previous
 crop clipped them. This is a generated sequence and a single style. It tests
 the animation and timing only. Artistic preference and GPU performance remain
 unmeasured. No real Telegram credentials or downloaded media were used.
+
+## C2 and V1b — paired camera checks
+
+Linux x86-64 CPU, Python 3.12.16, OpenCV 4.12, NumPy 2.2.6, FFmpeg 7.1.6,
+libx264. All 150 unit tests, the six-reference synthetic test and the
+two-candidate offline benchmark passed. The frame-tail test decoded 240
+frames on the current path and 239 on the legacy path.
+
+Three fixed two-second Orbit shots used the same generated music, source
+windows and push-in, with a cue at 0.500 s. Each file decoded to 60 frames
+at 360×640. The decoded audio hashes agreed across all conditions.
+
+| Source start | Camera choice | Observation |
+|---|---|---|
+| 12.25 s | Clean | All three probes already fit. The MP4 matched the disabled effect byte for byte. |
+| 3.00 s | Medium | At the peak, estimated rectangle coverage rose from 71.8% to 100%. Both wings were visible in the rendered frame. |
+| 1.00 s | Clean | The bright center patch appeared in 11/60 frames on 46e2f12 and 60/60 after limiting tracking to this shot. The MP4 matched the new disabled control. |
+
+The boundary result also held with the effect disabled on both revisions.
+It isolates the tracker change. An intermediate version lost the center of
+a slower subject in the full replay. Accounting for crop width and rejecting
+jitter restored the framing in decoded samples.
+
+For the full simulated Telegram replay, both current settings selected seed 0
+with matching source windows, decoded audio and cut frames. Each master had
+240 frames, 7/8 cuts within one frame of an accent, 232 bright center frames
+and no flagged repeats or freezes. The medium pullback peaked at frame 90,
+3.000 s. Its peak estimate was 82.3% clean and 100% with the panel. In the
+unselected seed, quality control replaced a source window only with the
+effect disabled. Exclude that pair from direct camera comparisons.
+
+The estimates use rectangles before final effects. The center patch count
+is a separate Orbit-only decoded brightness check. These development cases
+provide no evidence of real-world identity accuracy or human preference.
+Windows, CUDA, live Telegram and real model inference remain untested.

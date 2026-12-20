@@ -49,6 +49,7 @@ task, owner, branch, base commit and next check when claiming shared work.
 | ID | Scope | Primary files or functions | Acceptance evidence |
 |---|---|---|---|
 | C1 (integrated) | Keyframed layer transforms | New composition module and unit tests | Bézier endpoints, bounded zoom, subframe sampling and deterministic 9:16 render |
+| C2 (integrated) | Decide when to pull back | studio/composition.py, editor_ai.py, evaluation/framing.py | Matched camera choices and decoded controls, including a rejected effect |
 | V1 | Measure tracking drift | evaluation/fixture.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
 | D1 | Ground creative briefs | studio/momentum.py and tests/test_momentum.py | Handle negation, combined styles and ambiguous names while preserving song offsets |
 | A1 | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
@@ -56,9 +57,11 @@ task, owner, branch, base commit and next check when claiming shared work.
 | P1 | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
 | I1 (integrated) | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
 
-V1, D1, A1, Q1 and P1 can proceed independently. Coordinate any new file
-allowlist changes at integration. Next, compare the reveal with a clean shot on identical inputs and extend V1.
-V1 supplies independent evidence for the crop changes. No task requires publishing a release.
+V1, D1, A1, Q1 and P1 can proceed independently. Coordinate new files at
+integration. Next, use an independently generated target for V1. Measure
+center error, time off screen and reacquisition latency through occlusion,
+including static distractors and both contrast polarities. Keep Orbit as a
+regression control. No task requires publishing a release.
 
 ### Work log
 
@@ -70,6 +73,9 @@ V1 supplies independent evidence for the crop changes. No task requires publishi
   evaluation/README.md. V1 still needs independent drift and occlusion tests.
   Coordinate changes to the tracker with C1 so camera layers preserve framing.
 - C1 and I1, integrated by Codex from 66caf73. First bounded two-layer composition.
-  See evaluation/README.md. Follow-up C2 should compare effect-on and effect-off
-  with fixed shots and use measured subject visibility to veto unsuitable effects.
-  Avoid adding more automatic effects until their contribution can be isolated.
+  See evaluation/README.md.
+- C2 and the V1b cut-boundary fix, integrated by Codex from `46e2f12` on
+  `v10/C2-reveal-review`. The control revealed that post-roll could redirect a
+  whole shot. Shortening the analysis window also exposed a slow-motion tracking
+  miss. Both cases now have regression tests. See BENCHMARKS.md and
+  evaluation/README.md for the two controls and full replay. V1 remains open.

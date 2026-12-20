@@ -94,3 +94,46 @@ Compare the source windows, decoded audio and planned peak before interpreting
 any difference. The peak is a scheduled frame. Check visible motion in the
 decoded video separately. Inspect both directions of the zoom for duplicated
 edges, clipped subjects, and conflicts with transitions.
+
+## C2 and V1b — reproduce the camera decision
+
+Use the current scripts with a checkout at `46e2f12` in BASE. The example
+uses POSIX shell syntax. Use new output directories outside the source tree.
+All inputs come from the Orbit generator. Start with the normal checks.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python evaluation/frame_tail.py
+    python benchmark.py
+    python evaluation/fixture.py ../kit
+
+First hold the shot and music fixed. The controls bypass the planner and
+quality-control replacements. The renderer still tracks, animates, mixes
+and encodes the result. The ordinary camera retains its programmed push-in.
+
+    EDITOR_REVEAL=1 python evaluation/framing.py BASE ../kit ../previous
+    EDITOR_REVEAL=0 python evaluation/framing.py BASE ../kit ../previous-off
+    EDITOR_REVEAL=0 python evaluation/framing.py . ../kit ../clean
+    EDITOR_REVEAL=1 python evaluation/framing.py . ../kit ../reviewed
+    python evaluation/framing.py --compare ../clean ../reviewed
+    python -c "from evaluation.measure import orbit_visibility as check; print([check('../'+d+'/boundary.mp4') for d in ('previous','previous-off','clean','reviewed')])"
+
+The comparison decodes the files again and checks their video and audio
+hashes against framing.json. The two rejected effects should reproduce the
+clean video exactly. Inspect frame 15 and the opening and closing motion
+in large.mp4. The boundary clip ends precisely where the next scene starts.
+
+Then test both settings through the same simulated Telegram handler.
+
+    export EDITOR_REPLAY_BRIEF='/local 1 8s aura edit vertical from start'
+    export EDITOR_CAPTURE_TRIALS=1
+    EDITOR_REVEAL=0 python evaluation/replay.py . ../kit ../off
+    EDITOR_REVEAL=1 python evaluation/replay.py . ../kit ../on
+    python evaluation/measure.py ../kit/accents.json ../off ../on
+    python -c "from evaluation.measure import reveal_comparison as check; from pathlib import Path; import json; print(check(Path('../off'),Path('../on'),json.loads(Path('../kit/accents.json').read_text()),30))"
+
+Capture saves the pre-repair alternatives and any transition revision next
+to the final edit. Check history.json for a matching seed, source windows
+and decoded audio before comparing. The local framing review records
+estimated fractions in opening, peak and hold order. Review each decoded
+result visually, including samples between the three probes.

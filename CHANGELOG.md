@@ -1,5 +1,7 @@
 # Changelog
 
+**9.31 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+
 ## 9.26.0-dev
 
 - Added alternative pickup timing, measurement of rendered transitions against decoded attacks, and one bounded trial of a simpler cut with regression checks.

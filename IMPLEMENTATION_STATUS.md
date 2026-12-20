@@ -1,6 +1,8 @@
 # Implementation status
 
-**Development build 9.30.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**9.31 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+
+**Development build 9.31.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|

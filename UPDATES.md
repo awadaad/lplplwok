@@ -1,5 +1,7 @@
 # Installing and switching EditorAI builds
 
+**9.31 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+
 ## One-time Windows setup
 
 1. Close old launchers and wait for edits to finish. Extract 9.30 into a fresh user-writable folder and keep it. An older launcher cannot update itself to this supervisor. Keep your original EDITOR_DATA setting, Windows account and version store. The existing active version, previous version, installed builds and any earlier local pin carry over. Use /latest with a fresh code in Telegram to release a pin.

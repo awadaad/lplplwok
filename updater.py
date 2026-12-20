@@ -73,7 +73,7 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.30-dev'
+LAUNCHER='9.31-dev'
 WINDOWS=os.name=='nt'
 
 
@@ -812,7 +812,7 @@ class Control:
 
 def serve(root,data,source):
     path=safe(root/'telegram.json')
-    check(path.is_file(),'Run start_editor_bot.bat setup once to configure Telegram.')
+    check(path.is_file(),'First use: double-click setup_editor_bot.bat once to configure Telegram.')
     info=json.loads(path.read_text())
     check(info['data']==str(data) and type(info['owner']) is int and info['owner']>0 and
           type(info['offset']) is int,'Invalid binding. Check EDITOR_DATA and run setup.')

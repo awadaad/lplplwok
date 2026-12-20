@@ -242,4 +242,14 @@ class Supervisor(unittest.TestCase):
             self.assertEqual(u.main([],self.source,self.home),1)
 
 
+
+    def test_setup_shortcut_and_error_visibility(self):
+        root=Path(u.__file__).parent
+        batch=(root/'start_editor_bot.bat').read_text()
+        self.assertLess(batch.index('exit /b 0'),batch.index('timeout /t 120'))
+        self.assertIn('if not exist "updater.py"',batch)
+        setup=(root/'setup_editor_bot.bat').read_text()
+        self.assertIn('call start_editor_bot.bat setup',setup)
+        self.assertIn('if errorlevel 1 exit /b 1',setup)
+
 real_engine=u.Engine

@@ -261,4 +261,48 @@ class Supervisor(unittest.TestCase):
         self.assertIn('call start_editor_bot.bat setup',setup)
         self.assertIn('if errorlevel 1 exit /b 1',setup)
 
+    def test_status_window_follows_supervisor(self):
+        feed=u.StatusFeed(self.home/'status.json')
+        states=[]
+        self.engine.return_value.close.side_effect=lambda:(states.append(feed.snapshot()['state']),0)[-1]
+        self.api.inbox=[message(1,'/status'),message(2,'/stopbot')]
+        with patch.object(u,'_status',feed):
+            self.assertEqual(self.bot.run(),0)
+        snap=feed.snapshot()
+        self.assertTrue(snap['summary'].startswith('Active '))
+        self.assertIs(snap['net'],True)
+        self.assertEqual(states[0],'stopping')
+
+    def test_telegram_outage_is_shown_not_fatal(self):
+        feed=u.StatusFeed(self.home/'status.json')
+        outage=[u.Failure('Telegram unavailable. Check connectivity and retry.')]
+        def poll(offset):
+            if outage:
+                raise outage.pop()
+            return [message(1,'/stopbot')]
+        self.api.poll=poll
+        seen=[]
+        with patch.object(u,'_status',feed),patch.object(u.time,'sleep',side_effect=lambda s: seen.append(feed.snapshot()['net'])):
+            self.assertEqual(self.bot.run(),0)
+        self.assertEqual(seen,[False])
+        self.assertIs(feed.snapshot()['net'],True)
+
+    def test_version_change_shows_switching(self):
+        feed=u.StatusFeed(self.home/'status.json')
+        with patch.object(u,'_status',feed):
+            self.bot.switch('run')
+            code=self.code(1)
+            seen=[]
+            real=self.bot.switch
+            def switch(*args):
+                seen.append(feed.snapshot()['state'])
+                return real(*args)
+            with patch.object(self.bot,'switch',side_effect=switch):
+                self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        self.assertEqual(seen,['updating'])
+        snap=feed.snapshot()
+        self.assertEqual(snap['state'],'running')
+        self.assertIn('9.27-dev',snap['summary'])
+        self.assertIn('Verified',self.api.sent[-1][1])
+
 real_engine=u.Engine

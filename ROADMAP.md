@@ -23,3 +23,7 @@ Blind-test song windows by genre against human choices. Measure timestamp agreem
 ## 9.37 background operation and model recovery
 
 Validate native Windows UAC, console selection, signed-in model storage and Qwen failure recovery on the affected machine.
+
+## 9.40 status window
+
+Validate on Windows 11: QuickEdit selection, Pause, Ctrl+C and closing the window during an active edit and a version switch, standard-user reads of the elevated status file, reopening without UAC and title updates.

@@ -1,8 +1,8 @@
 # Installing and switching EditorAI builds
 
-## 9.37 Windows startup
+## 9.40 Windows startup and status window
 
-Stop the old bot first. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The console closes deliberately. Wait for Telegram to confirm the active version. Background startup failures appear in a Windows dialog. The editor and its tools inherit administrator rights.
+Stop the old bot first with /stopbot in Telegram. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place, so the status window needs this launcher. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The window you opened stays visible as a read-only status window. It shows startup stages, the active version, Telegram reachability and launcher messages, with live progress in the title bar. The bot runs in a separate hidden process. Clicking, selecting text, Pause, Ctrl+C or closing the window only affect the window, never the bot or an edit. Close it at any time. Double-click start_editor_bot.bat again to reopen it. No administrator prompt appears while the bot runs. Background startup failures still appear in a Windows dialog. The editor and its tools inherit administrator rights.
 
 Use /diagnostics for the launcher version, model issue and last failure. Use /status for progress and /cancel for the current edit. The private owner can send /stopbot to finish active and queued work and exit. Start the batch file again to restart. Sleep and shutdown still interrupt work.
 
@@ -81,3 +81,7 @@ The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of 
 ## 9.38 Ollama manifest compatibility
 
 Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.
+
+## 9.40 status window
+
+Replace an older extracted launcher once. Send /stopbot in your private Telegram chat and wait until it reports that EditorAI stopped. Download the ZIP of builds/9.40-dev, extract it into a new folder and double-click its start_editor_bot.bat. Configuration, pairing, pins and installed versions carry over. A /latest or /pin change in Telegram switches the engine only. It never replaces the launcher or adds the window. A launcher before 9.40 that is still running in the background cannot publish status. The new window explains this and asks you to stop it first.

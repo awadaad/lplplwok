@@ -1,6 +1,6 @@
 # Implementation status
 
-**Development build 9.39.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.40.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -79,3 +79,7 @@ Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compa
 ## 9.39 FFmpeg frame decode compatibility
 
 Fix the post-render quality check stopping with CalledProcessError in the frame decode. The decode now asks FFmpeg for every frame with -fps_mode passthrough and falls back to -vsync 0 only when an FFmpeg build rejects the first option, so both older and newer FFmpeg releases work. Other FFmpeg failures are still raised unchanged. The 9.38 launcher is unchanged and can update the engine without replacement. Tests cover both option names, a real decode that keeps every frame, and an unrelated decode error that is not retried. A genuine decode error in a rendered file would still stop the edit, and the cause on the affected PC remains unconfirmed.
+
+## 9.40 status window
+
+117 unit tests passed on Linux with Python 3.12. They include a status writer blocked on disk for five seconds without delaying the supervisor, write failures, links, hostile status files, stale heartbeats, a file left by an earlier run, an older background launcher, reopening without elevation and the elevation paths. Deliberately broken variants that held the feed lock during disk writes or let the window take the launcher lock failed those tests. In two-process runs a suspended window and a window blocked on a full output pipe left 30 simulated stages at 1.54 seconds against 1.5 expected. Native Windows console behaviour, UAC, SetConsoleTitleW and file sharing between elevated and standard processes remain unverified.

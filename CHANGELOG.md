@@ -77,3 +77,7 @@ Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compa
 ## 9.39 FFmpeg frame decode compatibility
 
 Fix the post-render quality check stopping with CalledProcessError in the frame decode. The decode now asks FFmpeg for every frame with -fps_mode passthrough and falls back to -vsync 0 only when an FFmpeg build rejects the first option, so both older and newer FFmpeg releases work. Other FFmpeg failures are still raised unchanged. The 9.38 launcher is unchanged and can update the engine without replacement. Tests cover both option names, a real decode that keeps every frame, and an unrelated decode error that is not retried. A genuine decode error in a rendered file would still stop the edit, and the cause on the affected PC remains unconfirmed.
+
+## 9.40 status window
+
+The window opened by start_editor_bot.bat stays visible as a read-only status window. The supervisor still runs hidden without a console. It only updates memory. A separate daemon thread writes a bounded launcher-status.json snapshot in the versions folder every 1.5 seconds and swallows its own errors. The window reads that file, never takes the launcher lock and never contacts Telegram. Text selection, Pause, Ctrl+C or closing the window can only affect the window. Reopening the window while the bot runs needs no administrator prompt. Windows lock files are now unlocked explicitly before their handle closes.

@@ -5,9 +5,11 @@ import secrets
 import urllib.request
 import urllib.error
 import contextlib
+from collections import deque
 import errno
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -73,7 +75,7 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.38-dev'
+LAUNCHER='9.40-dev'
 WINDOWS=os.name=='nt'
 
 
@@ -156,6 +158,231 @@ def console_guard():
     finally:
         if changed:
             kernel.SetConsoleMode(inp, original.value)
+
+
+# The bot never owns a console. Its window is a separate read-only viewer of one bounded
+# snapshot file, so selecting text, Pause, Ctrl+C or closing the window only affects the viewer.
+# The supervisor only updates memory. One daemon thread owns every status file operation.
+STATUS = 'launcher-status.json'
+STATES = ('starting','running','updating','stopping','stopped','failed')
+FRESH = 10
+_status = None
+
+
+def clean(text, limit=300):
+    """Printable, single line and bounded. Status text is displayed, never interpreted."""
+    text = ''.join(ch if ch.isprintable() else ' ' for ch in str(text))
+    return ' '.join(text.split())[:limit]
+
+
+def status_path(home=None):
+    return Path(home or os.getenv('LOCALAPPDATA') or Path.home()).resolve()/'EditorAI-versions'/STATUS
+
+
+class StatusFeed:
+    """Best-effort snapshot for the window. A slow disk, a locked file or no window at all
+    can never delay or fail the supervisor."""
+    def __init__(self, path, interval=1.5):
+        self.path = path
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.done = threading.Event()
+        self.lines = deque(maxlen=20)
+        self.seq = 0
+        self.fields = dict(v=1, run=secrets.token_hex(4), launcher=LAUNCHER, started=time.time(),
+                           state='starting', summary='', net=None, live='')
+        self.thread = threading.Thread(target=self.pump, daemon=True)
+
+    def record(self, text):
+        """announce() sink. A line ending in a carriage return is progress that replaces itself."""
+        text = str(text)
+        line = clean(text)
+        with self.lock:
+            if text.endswith('\r'):
+                self.fields['live'] = line
+            elif line:
+                self.seq += 1
+                self.lines.append([self.seq, line])
+                self.fields['live'] = ''
+
+    def set(self, **fields):
+        with self.lock:
+            self.fields.update({k: clean(v) if isinstance(v, str) else v for k, v in fields.items()})
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.fields, updated=time.time(), seq=self.seq, lines=list(self.lines))
+
+    def write(self):
+        try:
+            data = json.dumps(self.snapshot()).encode()
+            folder = safe(self.path.parent)
+            folder.mkdir(parents=True, exist_ok=True)
+            temp = safe(folder/(STATUS+'.tmp'))
+            temp.write_bytes(data)
+            os.replace(temp, safe(self.path))
+        except (OSError, ValueError, Failure):
+            pass  # The viewer may be reading the file. Retry on the next beat.
+
+    def pump(self):
+        while True:
+            self.write()
+            if self.done.wait(self.interval):
+                self.write()
+                return
+
+    def start(self):
+        self.thread.start()
+
+    def close(self, state):
+        self.set(state=state, live='')
+        self.done.set()
+        if self.thread.is_alive():
+            self.thread.join(timeout=2)
+
+
+def publish(**fields):
+    feed = _status
+    if feed is not None:
+        feed.set(**fields)
+
+
+def read_status(path):
+    """A validated snapshot or None. Never raises and never trusts the file's text."""
+    try:
+        with safe(path).open('rb') as handle:
+            raw = handle.read(65537)
+        snap = json.loads(raw) if len(raw) <= 65536 else None
+    except (OSError, ValueError, RecursionError, Failure):
+        return None
+    if not isinstance(snap, dict) or snap.get('v') != 1 or snap.get('state') not in STATES:
+        return None
+    times, rows = (snap.get('updated'), snap.get('started')), snap.get('lines')
+    if not isinstance(rows, list) or not all(type(t) in (int, float) and math.isfinite(t) for t in times):
+        return None
+    lines = [(row[0], clean(row[1])) for row in rows[-20:] if isinstance(row, list) and len(row) == 2
+             and type(row[0]) is int and isinstance(row[1], str)]
+    net = snap.get('net')
+    return dict(state=snap['state'], updated=float(times[0]), started=float(times[1]),
+                run=clean(snap.get('run', ''), 16), summary=clean(snap.get('summary', '')),
+                live=clean(snap.get('live', '')), net=net if isinstance(net, bool) else None, lines=lines)
+
+
+def set_title(text):
+    if WINDOWS:
+        with contextlib.suppress(OSError, AttributeError):
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW(text)
+
+
+LABELS = dict(starting='Starting', running='Running', updating='Switching versions. Queued edits finish first',
+              stopping='Stopping after active and queued edits finish', stopped='EditorAI stopped',
+              failed='EditorAI stopped with an error')
+
+
+def watch(path, launched=True, wait=90, grace=8, poll=1.0, linger=5, now=time.time, sleep=time.sleep,
+          title=set_title, out=None):
+    """Read-only status window. It never takes the launcher lock, touches the version store,
+    starts processes or contacts Telegram, so nothing done to this window can reach the bot."""
+    def emit(text):
+        with contextlib.suppress(OSError, ValueError):
+            announce(text, flush=True)
+    write = out or emit
+    def show(text):
+        write(time.strftime('%H:%M:%S') + '  ' + text)
+    write(f'EditorAI {LAUNCHER} status window')
+    write('The bot runs in the background. Closing this window does not stop it.')
+    write('Stop it with /stopbot in your private Telegram chat. Use /status there for edit progress.')
+    show('Waiting for the background process to report.' if launched else
+         'EditorAI is already running. Connecting to it.')
+    begin = seen = now()
+    run, last, shown, net, quiet, titled = None, 0, None, None, False, None
+    try:
+        while True:
+            snap, at = read_status(path), now()
+            fresh = (snap is not None and -60 < at - snap['updated'] <= FRESH and
+                     not (launched and run is None and snap['started'] < begin - 5))
+            if fresh and snap['run'] != run:
+                if run is not None:
+                    show('A new background process took over.')
+                run, last, shown, net = snap['run'], 0, None, None
+            if run is None:
+                if at - begin > (wait if launched else grace):
+                    show(f'No status from the background process after {wait} seconds. Startup errors appear '
+                         'in a Windows dialog or in the administrator window. Check /status in Telegram.'
+                         if launched else
+                         'Another EditorAI launcher or diagnostic is running without a status window. If an '
+                         'older EditorAI runs in the background, send /stopbot in your private Telegram chat, '
+                         'wait until it reports that it stopped, then start start_editor_bot.bat again.')
+                    return 1
+            elif fresh:
+                seen = at
+                if quiet:
+                    quiet = False
+                    show('Updates resumed.')
+                for seq, text in snap['lines']:
+                    if seq > last:
+                        last = seq
+                        show(text)
+                if (snap['state'], snap['summary']) != shown:
+                    shown = snap['state'], snap['summary']
+                    extra = ' · ' + snap['summary'] if snap['state'] == 'running' and snap['summary'] else ''
+                    if snap['state'] != 'starting':
+                        show(LABELS[snap['state']] + extra)
+                if snap['net'] is not None and snap['net'] != net:
+                    if snap['net'] is False:
+                        show('Telegram unreachable. Retrying.')
+                    elif net is False:
+                        show('Telegram reachable again.')
+                    net = snap['net']
+                if snap['state'] == 'stopped':
+                    show('Double-click start_editor_bot.bat to start it again.')
+                    sleep(linger)
+                    return 0
+                if snap['state'] == 'failed':
+                    return 1
+            elif not quiet and at - seen > FRESH:
+                quiet = True
+                show(f'No update from the background process for {int(at - seen)} seconds. It may be busy, '
+                     'the PC may have slept, or it stopped. Check /status in Telegram.')
+            if run is None:
+                text = 'starting'
+            else:
+                text = (snap['live'] if fresh and snap['live'] else LABELS[shown[0]] if shown else 'starting')
+                text += ' · no update' if quiet else ' · Telegram offline' if net is False else ''
+            text = f'EditorAI {LAUNCHER} · {text}'
+            if text != titled:
+                titled = text
+                title(text)
+            sleep(poll)
+    except KeyboardInterrupt:
+        if shown is None or shown[0] not in ('stopped','failed'):
+            show('Status window closed. The bot keeps running.')
+        return 0
+
+
+def supervisor_running(root):
+    """True while another launcher holds the lock. Never creates files."""
+    try:
+        if not (root/'launcher.lock').is_file():
+            return False
+        with locked(root):
+            return False
+    except Failure:
+        return True
+    except OSError:
+        return False
+
+
+def show_or_start(profile, start):
+    """Show the running supervisor, or start one and show it. None if start() declined."""
+    path = status_path(profile)
+    if supervisor_running(path.parent):
+        return watch(path, launched=False)
+    with contextlib.suppress(OSError, Failure):
+        safe(path).unlink(missing_ok=True)
+    if start():
+        return watch(path)
 
 
 @contextlib.contextmanager
@@ -344,7 +571,15 @@ def locked(root):
                 fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except OSError:
             raise Failure('Editor or updater already running. Wait for it to exit.') from None
-        yield
+        try:
+            yield
+        finally:
+            if os.name=='nt':
+                # Windows can release a closed handle's lock late. The window's check is
+                # followed at once by the supervisor taking this lock, so unlock explicitly.
+                with contextlib.suppress(OSError):
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(),msvcrt.LK_UNLCK,1)
 
 
 def python(slot):
@@ -855,15 +1090,18 @@ class Control:
             return
         self.challenge=None
         self.send('Checking this request. Any queued edits will finish before switching.')
+        publish(state='updating')
         try:
             result=self.switch(action,parts[1] if action=='pin' else None)
         except (Failure,OSError,ValueError,TypeError,KeyError):
             if not self.engine:
                 self.send('Activation failed. Check the launcher diagnostics before restarting.')
                 raise
+            publish(state='running')
             self.send('Change failed. The saved version remains active. Check availability and send /versions.'+
                       (' New Windows installs need 9.30-dev or newer.' if os.name=='nt' else ''))
             return
+        publish(state='running',summary=self.describe(result))
         self.send('Verified. '+self.describe(result))
 
     def dispatch(self,update):
@@ -887,21 +1125,26 @@ class Control:
     def run(self):
         try:
             if os.environ.get('EDITOR_LAUNCHER_VERSION')==LAUNCHER:
-                self.send(f'EditorAI launcher {LAUNCHER} · running without a console. Checking updates and starting the editor…')
+                self.send(f'EditorAI launcher {LAUNCHER} · running in the background. Closing its status window '
+                          'does not stop it. Checking updates and starting the editor…')
             state=self.switch('run')
+            publish(state='running',summary=self.describe(state))
             self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
             while True:
                 try:
                     updates=self.api.poll(self.info['offset'])
+                    publish(net=True)
                 except Failure as err:
                     if not str(err).startswith('Telegram unavailable'):
                         raise
+                    publish(net=False)
                     time.sleep(5)
                     updates=[]
                 if not updates:
                     self.engine.exchange({'updates':[]})
                 for update in updates:
                     if self.dispatch(update)=='stop':
+                        publish(state='stopping')
                         self.close()
                         self.send('EditorAI stopped. Double-click start_editor_bot.bat to start it again.')
                         return 0
@@ -955,11 +1198,15 @@ def background():
         return 1
     os.environ['EDITOR_LAUNCHER_VERSION']=LAUNCHER
     recent=[]
+    feed=StatusFeed(status_path())
     def record(line):
         recent.append(line.strip())
         del recent[:-6]
-    global _display
-    _display=record
+        feed.record(line)
+    global _display, _status
+    _display, _status = record, feed
+    feed.start()
+    result=1
     try:
         try:
             result=main([])
@@ -967,7 +1214,8 @@ def background():
             record('Launcher stopped: '+type(exc).__name__)
             result=1
     finally:
-        _display=None
+        _display=_status=None
+        feed.close('failed' if result else 'stopped')
     if result:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None,'\n'.join(recent)[-1600:] or 'Launch failed.',
@@ -988,11 +1236,16 @@ def startup(argv):
                 announce('Elevation requires the same Windows account and EditorAI data folder.')
                 return 1
             return launch_background()
+        # This console only views the hidden supervisor. Reopening it never needs elevation.
         if is_admin():
-            return launch_background()
-        announce('Approve the Windows administrator prompt for EditorAI.',flush=True)
-        if request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)]):
-            return 0
+            result=show_or_start(profile,lambda: launch_background()==0)
+            return 1 if result is None else result
+        def consent():
+            announce('Approve the Windows administrator prompt for EditorAI.',flush=True)
+            return request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)])
+        result=show_or_start(profile,consent)
+        if result is not None:
+            return result
     except OSError:
         pass
     announce('Administrator request cancelled or unavailable. EditorAI did not start.')

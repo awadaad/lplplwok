@@ -69,3 +69,7 @@ Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compa
 ## 9.39 FFmpeg frame decode compatibility
 
 The quality check still uses -xerror, so any real decode error in a rendered candidate stops the edit. The Telegram message shows only the source location, not FFmpeg output. Verified with FFmpeg 6.1 on Linux only. Newer Windows FFmpeg builds, the affected PC and its exact failure remain unverified. If /diagnostics reports a decode failure again, run the candidate through ffmpeg -xerror locally to see the reason.
+
+## 9.40 status window
+
+The window shows launcher status only. Edit progress stays in Telegram /status. Status updates are best effort. Windows can refuse a replace while the window reads the file, so the next beat retries and a long quiet period shows a note rather than an error. Closing the window no longer stops the bot. Use /stopbot. Ctrl+C in the window can make cmd ask whether to terminate the batch job. That prompt only concerns the window. The window runs with standard rights and reads a file written by the elevated supervisor in the same profile. Native Windows execution is unverified.

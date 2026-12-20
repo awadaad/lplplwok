@@ -1,5 +1,11 @@
 # Installing and switching EditorAI builds
 
+## 9.35 Windows administrator launch
+
+Extract the complete 9.35 ZIP once into a new trusted local folder. Engine updates leave the old launcher in place. Double-click `start_editor_bot.bat` and approve the Windows UAC prompt with the same account used for pairing. A different profile or data folder stops the launch. An already elevated session proceeds directly. Cancelling leaves the editor stopped. Setup and diagnostic commands keep their existing permissions. After pairing, setup starts the bot through the same elevation path.
+
+The editor, downloaded updates and media processing tools inherit administrator rights. Only use trusted files and keep Telegram owner access private. The previous launcher still supports ordinary non-elevated operation.
+
 **9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
 ## One-time Windows setup

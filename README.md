@@ -1,9 +1,15 @@
-# EditorAI 9.34 development build
+# EditorAI 9.35 development build
 
-**9.34 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+## 9.35 Windows administrator launch
+
+Extract the complete 9.35 ZIP once into a new trusted local folder. Engine updates leave the old launcher in place. Double-click `start_editor_bot.bat` and approve the Windows UAC prompt with the same account used for pairing. A different profile or data folder stops the launch. An already elevated session proceeds directly. Cancelling leaves the editor stopped. Setup and diagnostic commands keep their existing permissions. After pairing, setup starts the bot through the same elevation path.
+
+The editor, downloaded updates and media processing tools inherit administrator rights. Only use trusted files and keep Telegram owner access private. The previous launcher still supports ordinary non-elevated operation.
+
+**9.35 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 [Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
 
-Extract 9.34 into a fresh folder to get the Windows package repair and seven-stage startup display. Existing 9.29 setup carries forward. A fresh Windows installation requires the 9.30 package plan.
+Extract 9.35 into a fresh folder to get the Windows package repair and seven-stage startup display. Existing 9.29 setup carries forward. A fresh Windows installation requires the 9.30 package plan.
 
 [One-time setup and owner commands](UPDATES.md) explain the new launcher. After setup, double-click to update and start automatically. Use /versions in your private Telegram chat to pin, roll back or follow latest. Existing pins stay in effect.
 

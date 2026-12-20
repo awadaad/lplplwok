@@ -73,7 +73,7 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.34-dev'
+LAUNCHER='9.35-dev'
 WINDOWS=os.name=='nt'
 
 
@@ -833,5 +833,50 @@ def serve(root,data,source):
     return Control(root,data,source,api,info).run()
 
 
+def request_admin(parameters):
+    """Use the Windows consent dialog with the same interpreter, without a shell."""
+    import ctypes
+    from ctypes import wintypes
+    launch=ctypes.WinDLL('shell32',use_last_error=True).ShellExecuteW
+    launch.argtypes=[wintypes.HWND,wintypes.LPCWSTR,wintypes.LPCWSTR,
+                     wintypes.LPCWSTR,wintypes.LPCWSTR,ctypes.c_int]
+    launch.restype=ctypes.c_ssize_t
+    return launch(None,'runas',sys.executable,subprocess.list2cmdline(parameters),
+                  str(Path(__file__).resolve().parent),1)>32
+
+
+def is_admin():
+    import ctypes
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def startup(argv):
+    """Elevate Windows bot launches once, before taking the installation lock."""
+    child=len(argv)==3 and argv[0]=='--admin-launch'
+    if not WINDOWS or (not child and argv not in ([],['run'])):
+        return main(argv)
+    profile=Path(os.environ.get('LOCALAPPDATA') or Path.home()).resolve()
+    data=Path(os.environ.get('EDITOR_DATA') or profile/'EditorAI').resolve()
+    try:
+        if child:
+            if not is_admin() or profile!=Path(argv[1]) or data!=Path(argv[2]):
+                print('Elevation requires the same Windows account and EditorAI data folder.')
+                return 1
+            return main([])
+        if is_admin():
+            return main([])
+        print('Approve the Windows administrator prompt for EditorAI.',flush=True)
+        if request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)]):
+            return 0
+    except OSError:
+        pass
+    print('Administrator request cancelled or unavailable. EditorAI did not start.')
+    return 1
+
+
 if __name__=='__main__':
-    sys.exit(main())
+    result=startup(sys.argv[1:])
+    if WINDOWS and result and sys.argv[1:2]==['--admin-launch']:
+        print('EditorAI stopped. This window stays open for two minutes.',flush=True)
+        time.sleep(120)
+    sys.exit(result)

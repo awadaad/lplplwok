@@ -118,3 +118,49 @@ class Installation(unittest.TestCase):
             with self.assertRaisesRegex(u.Failure,label):
                 u.execute([sys.executable,'-c',f'raise SystemExit({code})'],self.home,
                           stage='Whisper import and voice detection')
+
+
+class WindowsElevation(unittest.TestCase):
+    def test_request_and_reentry(self):
+        import updater as u
+        with tempfile.TemporaryDirectory(prefix='Editor AI & ') as folder, \
+             patch.dict(u.os.environ,LOCALAPPDATA=folder,EDITOR_DATA=folder+'/my data'), \
+             patch.object(u,'WINDOWS',True), patch.object(u,'main',return_value=0) as run, \
+             patch.object(u,'is_admin',return_value=False) as admin, \
+             patch.object(u,'request_admin',return_value=True) as request:
+            self.assertEqual(u.startup([]),0)
+            run.assert_not_called()
+            args=request.call_args.args[0]
+            self.assertEqual(args[:4],['-I','-B',str(Path(u.__file__).resolve()),'--admin-launch'])
+            self.assertEqual(u.startup(args[3:]),1)
+            admin.return_value=True
+            self.assertEqual(u.startup(['--admin-launch',folder+'other',args[-1]]),1)
+            run.assert_not_called()
+            self.assertEqual(u.startup(args[3:]),0)
+            run.assert_called_once_with([])
+            self.assertEqual(u.startup([]),0)
+            request.assert_called_once()
+
+    def test_cancel_and_diagnostics(self):
+        import updater as u
+        with patch.object(u,'WINDOWS',True),patch.object(u,'main',return_value=0) as run, \
+             patch.object(u,'is_admin',return_value=False),patch.object(u,'request_admin',return_value=False) as request:
+            self.assertEqual(u.startup(['run']),1)
+            run.assert_not_called()
+            for action in ('setup','status','doctor'):
+                self.assertEqual(u.startup([action]),0)
+                run.assert_called_with([action])
+            request.assert_called_once()
+
+    def test_windows_consent_api(self):
+        import ctypes
+        import updater as u
+        with patch.object(ctypes,'WinDLL',create=True) as dll:
+            launch=dll.return_value.ShellExecuteW
+            launch.return_value=33
+            args=['-I',r'C:\Editor AI & tools\updater.py','--admin-launch']
+            self.assertTrue(u.request_admin(args))
+            call=launch.call_args.args
+            self.assertEqual(call[1:4],('runas',sys.executable,subprocess.list2cmdline(args)))
+            launch.return_value=5
+            self.assertFalse(u.request_admin(args))

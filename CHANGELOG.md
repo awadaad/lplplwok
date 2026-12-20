@@ -57,3 +57,7 @@ Added automatic song discovery, context and section ranking, recent-track penalt
 ## 9.34 song timing and Telegram progress
 
 Named and uploaded songs default to section ranking. Exact millisecond input, saved offsets, bounds errors, signed delay checks and limiter compensation. Protected the worker against Windows console encoding errors. Added elapsed time, search steps and independent Telegram progress updates.
+
+## 9.35 Windows administrator launch
+
+The local Windows launcher requests standard UAC elevation before starting the supervisor. Existing installations require the new extracted launcher. Tests simulate the Windows API, cancellation, reentry, profile mismatch and paths containing spaces. Native UAC and DPAPI access after elevation require Windows validation. Elevated processes have broader access to the PC.

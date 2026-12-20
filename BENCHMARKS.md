@@ -105,3 +105,7 @@ Run python benchmark.py --automatic for offline motion, music selection, two can
 ## 9.34 song timing and Telegram progress
 
 Run `python benchmark.py --timestamp` to generate a deterministic pulse and noise track. At 3.129 s the expected sample is 150192. The initial local render had 96 samples of limiter delay. With latency compensation both six-second candidates and the re-encoded preview measured zero offset at all seven windows. The test allows one sample. Production exact requests require four strong matches within 1 ms. The local historical reference benchmark measured 865 correct nearest-neighbour labels across 2224 cuts from 57 edits. It does not evaluate music quality. The published package excludes those references.
+
+## 9.35 Windows administrator launch
+
+The local Windows launcher requests standard UAC elevation before starting the supervisor. Existing installations require the new extracted launcher. Tests simulate the Windows API, cancellation, reentry, profile mismatch and paths containing spaces. Native UAC and DPAPI access after elevation require Windows validation. Elevated processes have broader access to the PC.

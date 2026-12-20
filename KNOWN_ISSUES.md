@@ -47,3 +47,7 @@ The Internet Archive and Openverse integrations depend on provider access and me
 ## 9.34 song timing and Telegram progress
 
 Exact times refer to the loaded recording. Releases with different introductions can differ. The software rejects insufficient remaining duration. A matching title and duration cannot guarantee timed lyric alignment. Repetition and local lyric judgments are proxies. With no usable lyrics or aligned references, selection relies on audio. No live Windows or Telegram test was performed. A heartbeat reports elapsed time and the latest stage, without guaranteeing network progress.
+
+## 9.35 Windows administrator launch
+
+The local Windows launcher requests standard UAC elevation before starting the supervisor. Existing installations require the new extracted launcher. Tests simulate the Windows API, cancellation, reentry, profile mismatch and paths containing spaces. Native UAC and DPAPI access after elevation require Windows validation. Elevated processes have broader access to the PC.

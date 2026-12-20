@@ -66,3 +66,6 @@ The local Windows launcher requests standard UAC elevation before starting the s
 
 Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates leave the launcher unchanged. Normal and elevated Windows launches disable QuickEdit for the session, restore the original console mode on exit and send progress to a separate thread. A paused display may skip older messages. Use /status in Telegram to check the current step. The worker and installer subprocesses run without an attached console. Pairing remains interactive.
 
+## 9.37 background operation and model recovery
+
+Start the Windows supervisor with CREATE_NO_WINDOW and disconnected standard streams. Add /stopbot, /diagnostics, model verification progress, recovery without Qwen and source locations for unhandled failures.

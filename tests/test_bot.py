@@ -34,7 +34,7 @@ class BotTests(unittest.TestCase):
             stack.enter_context(patch.object(e,'RUNNING_JOB',Path(d)/'running.json'))
             stack.enter_context(patch.object(e,'save_cfg'))
             b=e.Bot.__new__(e.Bot)
-            b.cfg={'chats':{}}
+            b.cfg={'chats':{'1':{'ai':False}}}
             b.current=None
             b.pending_opts={}
             b.jobs=queue.Queue()

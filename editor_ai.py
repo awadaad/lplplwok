@@ -51,7 +51,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.36.0-dev"                      # shown by /version and in the "online" message
+VERSION = "9.37.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -1457,57 +1457,85 @@ def _start_ollama(progress=None):
 
 
 def ai_ready(progress=None):
-    """Make sure the local AI runs: start Ollama, download the vision model the first time. False = work without AI."""
+    """Keep unverified model files out of inference. Preserve the local non-LLM path."""
+    import requests
+    from studio.runtime import verify_model, ModelError
     if AI_MODE == "off" or AI["disabled"]:
         return False
     if AI["ok"]:
         return True
-    if AI["ok"] is False and time.time() - AI["tried"] < 1800:
+    if AI.get("issue") and time.time() - AI["tried"] < 60:
         return False
-    AI["tried"] = time.time()
-    import requests
-    if not _ollama_up() and not _start_ollama(progress):
-        log("local AI not available (Ollama is not installed or not running): working without it")
-        AI["ok"] = False
-        return False
+    AI.update(ok=False, issue=None, tried=time.time())
     model = AI["model"] or pick_ai_model()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+", model) or "cloud" in model.lower():
         raise UserError("Select a local Ollama model with an explicit tag.")
+
+    def stage(text):
+        if progress:
+            progress(text, stage=True)
+
+    def pull():
+        stage(f"Downloading local model {model}…")
+        with requests.post(OLLAMA+"/api/pull", json={"model":model,"stream":True},
+                           stream=True, timeout=(10,180), allow_redirects=False) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line:
+                    continue
+                part = json.loads(line)
+                if part.get("error"):
+                    raise ModelError("Ollama rejected the download. Check disk space and the Ollama log.")
+                total = part.get("total")
+                if total and progress:
+                    progress(None, frac=min(1.,float(part.get("completed") or 0)/float(total)))
+                if part.get("status")=="success":
+                    return
+            raise ModelError("Ollama ended the download without confirming success.")
+
     try:
-        have = [m_.get("name", "") for m_ in requests.get(OLLAMA + "/api/tags", timeout=10).json().get("models", [])]
-    except Exception:
-        have = []
-    if model not in have:
-        for mdl in [model]:
-            if progress:
-                progress(f"🧠 Downloading the local AI model {mdl} (first time only, a few GB)…", stage=True)
+        stage(f"Checking local Ollama service for {model}…")
+        if not _ollama_up() and not _start_ollama(progress):
+            raise ModelError("Ollama did not start. Check that the local service is running.")
+        response = requests.get(OLLAMA+"/api/tags",timeout=10,allow_redirects=False)
+        response.raise_for_status()
+        installed = any(row.get("name")==model for row in response.json()["models"])
+        if not installed:
+            pull()
+        for attempt in range(2):
+            stage(f"Verifying local files for {model}…")
             try:
-                with requests.post(OLLAMA + "/api/pull", json={"model": mdl, "stream": True}, stream=True,
-                                   timeout=7200) as r:
-                    ok = False
-                    for line in r.iter_lines():
-                        if not line:
-                            continue
-                        j = json.loads(line)
-                        if j.get("error"):
-                            raise RuntimeError(j["error"])
-                        if j.get("total") and progress:
-                            progress(None, frac=min(1.0, j.get("completed", 0) / j["total"]))
-                        if j.get("status") == "success":
-                            ok = True
-                if ok:
-                    model = mdl
-                    break
-            except Exception as e:
-                log(f"could not download {mdl}:", e)
-        else:
-            AI["ok"] = False
-            return False
-    from studio.runtime import verify_model
-    verify_model(model, CACHE, OLLAMA)
-    AI.update(ok=True, model=model)
-    log("local AI ready:", model)
-    return True
+                verify_model(model,CACHE,OLLAMA)
+                break
+            except ModelError as exc:
+                if attempt or not exc.retryable:
+                    raise
+                stage("Ollama files incomplete. Retrying verification once…")
+                time.sleep(1)
+    except Cancelled:
+        raise
+    except ModelError as exc:
+        reason = str(exc)
+    except requests.RequestException:
+        reason = "Local Ollama request failed. Check the service and its download connection."
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,StopIteration,ArithmeticError) as exc:
+        reason = f"Model setup failed at {error_site(exc)}. Check the local model store."
+    else:
+        AI.update(ok=True, model=model, issue=None)
+        stage(f"Verified {model}.")
+        return True
+    AI.update(ok=False,issue=f"{model} · {reason}",tried=time.time())
+    return False
+
+
+def error_site(error):
+    """Only source identifiers, never request bodies, tokens, paths or media names."""
+    frames = traceback.extract_tb(error.__traceback__)
+    local = [f for f in frames if Path(f.filename).name in
+             ('editor_ai.py','runtime.py','competition.py','picker.py','score.py','sections.py')]
+    frame = (local or frames)[-1] if frames else None
+    site = f"{frame.name}:{frame.lineno}" if frame else "unknown"
+    return f"{type(error).__name__} in {site}"
 
 
 def grid_jpeg(frames, labels=None, cols=3, tw=320):
@@ -11960,6 +11988,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     progress = progress or (lambda *a, **k: None)
     set_format(o.get("format") if o.get("format") in FORMATS else "landscape")
 
+    progress("Checking source video metadata…",stage=True)
     pairs = []
     for p in srcs:
         inf = media_info(p)
@@ -11975,7 +12004,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
 
     if AI_MODE != "off" and o.get("ai", True):
         if not ai_ready(progress):
-            raise UserError("Local AI unavailable. Start Ollama or explicitly select EDITOR_AI=off for CPU diagnostics.")
+            progress("Continuing with local audio and motion analysis. Qwen unavailable.",stage=True)
+            o["ai"] = False
     else:
         AI["ok"] = False
     ans = []
@@ -13065,7 +13095,7 @@ Commands
 /editstyle – learned editing styles (any song, edited the way a style / editor does it)
 /musicresearch <name> – which songs recent edits of someone use (evidence, dates, confidence; no edit made)
 /template – your templates (send an edit with the caption *template* to copy it shot by shot)
-/status · /version · /cancel · /restart · /shutdown
+/status · /version · /cancel · /diagnostics · /stopbot
 
 Telegram bots can only download files up to 20 MB. For bigger videos send a link or put the file in the *input* folder and use /local."""
 
@@ -13404,7 +13434,7 @@ class Bot:
             ("study", "Learning mode: study reference edits"),
             ("watermark", "Your name on the edits"), ("local", "Edit a file from the input folder"),
             ("status", "What I'm doing"), ("cancel", "Stop the current edit"), 
-            ("version", "Which version is running"), ("restart", "Restart"), ("shutdown", "Turn off"),
+            ("version", "Which version is running"), ("diagnostics", "Model status and last error"), ("stopbot", "Finish edits and exit"),
             ("help", "Everything I can do")]])
         if self.pair_code:
             print("\n" + "=" * 60)
@@ -13921,7 +13951,13 @@ class Bot:
             else:
                 self.send(chat, f"🎬 Making an edit of {name}…")
                 self.enqueue(chat, [{"kind": "person", "name": name}], rest)
+        elif cmd == "/diagnostics":
+            self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
+                      f"Model: {AI.get('issue') or (AI.get('model') if AI.get('ok') else 'inactive')}\n"
+                      f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
+            if arg=="on":
+                AI["tried"] = 0
             setting("ai", ["on", "off"], arg)
         elif cmd == "/format":
             setting("format", ["auto", "landscape", "vertical"], arg)
@@ -14422,6 +14458,11 @@ class Bot:
             if not isinstance(c.get("last_style"), str):
                 c.pop("last_style", None)                 # an old version saved the wrong thing here
             opts.setdefault("avoid_style", c.get("last_style"))
+            if opts["ai"] and AI_MODE != "off" and not ai_ready(progress):
+                opts["ai"] = False
+                reason = AI.get("issue") or "Local reasoning unavailable."
+                c["error_site"] = reason
+                self.send(chat,f"⚠️ {reason} Continuing with local audio and motion analysis without Qwen.")
             res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music)
             if isinstance(res.get("style_name"), str):
                 c["last_style"] = res["style_name"]
@@ -14572,7 +14613,12 @@ class Bot:
             self.send(chat, f"❌ {e}")
         except Exception as e:
             log("edit failed:\n" + traceback.format_exc())
-            self.send(chat, f"❌ {type(e).__name__} during {job.get('stage','startup')[:180]}. Edit stopped.")
+            c["error_site"] = error_site(e)
+            self.send(chat, f"❌ EditorAI {VERSION} · {c['error_site']} during {job.get('stage','startup')[:160]}. Edit stopped.")
+            try:
+                save_cfg(self.cfg)
+            except OSError:
+                pass
         finally:
             stop.set()
             shutil.rmtree(wd, ignore_errors=True)

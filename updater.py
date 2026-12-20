@@ -73,7 +73,7 @@ def file_issue(err):
     return 'Filesystem error. Check free space, write access and file locks, then retry.'
 
 
-LAUNCHER='9.36-dev'
+LAUNCHER='9.37-dev'
 WINDOWS=os.name=='nt'
 
 
@@ -873,6 +873,9 @@ class Control:
         self.info['offset']=uid+1
         save(safe(self.root/'telegram.json'),self.info)
         msg=update.get('message') or {}
+        if msg.get('text')=='/stopbot' and private_sender(msg)==self.owner:
+            self.send('Stopping after active and queued edits finish.')
+            return 'stop'
         text=msg.get('text') or msg.get('caption') or ''
         if re.match(r'^/(versions?|pin|rollback|latest)(?:\s|@|$)',text):
             if msg.get('text'):
@@ -883,8 +886,10 @@ class Control:
 
     def run(self):
         try:
+            if os.environ.get('EDITOR_LAUNCHER_VERSION')==LAUNCHER:
+                self.send(f'EditorAI launcher {LAUNCHER} · running without a console. Checking updates and starting the editor…')
             state=self.switch('run')
-            self.send(self.describe(state)+'\nOwner controls: /versions')
+            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
             while True:
                 try:
                     updates=self.api.poll(self.info['offset'])
@@ -896,7 +901,10 @@ class Control:
                 if not updates:
                     self.engine.exchange({'updates':[]})
                 for update in updates:
-                    self.dispatch(update)
+                    if self.dispatch(update)=='stop':
+                        self.close()
+                        self.send('EditorAI stopped. Double-click start_editor_bot.bat to start it again.')
+                        return 0
         finally:
             self.close()
 
@@ -931,6 +939,42 @@ def is_admin():
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
+def launch_background():
+    """Only the short-lived consent parent is attached to a console."""
+    if not NO_CONSOLE:
+        return main([])
+    subprocess.Popen([sys.executable,'-I','-B',str(Path(__file__).resolve()),'--background'],
+                     cwd=Path(__file__).resolve().parent, creationflags=NO_CONSOLE,
+                     close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    return 0
+
+
+def background():
+    if not WINDOWS or not is_admin():
+        return 1
+    os.environ['EDITOR_LAUNCHER_VERSION']=LAUNCHER
+    recent=[]
+    def record(line):
+        recent.append(line.strip())
+        del recent[:-6]
+    global _display
+    _display=record
+    try:
+        try:
+            result=main([])
+        except Exception as exc:
+            record('Launcher stopped: '+type(exc).__name__)
+            result=1
+    finally:
+        _display=None
+    if result:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None,'\n'.join(recent)[-1600:] or 'Launch failed.',
+                                          'EditorAI '+LAUNCHER,0x10)
+    return result
+
+
 def startup(argv):
     """Elevate Windows bot launches once, before taking the installation lock."""
     child=len(argv)==3 and argv[0]=='--admin-launch'
@@ -943,9 +987,9 @@ def startup(argv):
             if not is_admin() or profile!=Path(argv[1]) or data!=Path(argv[2]):
                 announce('Elevation requires the same Windows account and EditorAI data folder.')
                 return 1
-            return main([])
+            return launch_background()
         if is_admin():
-            return main([])
+            return launch_background()
         announce('Approve the Windows administrator prompt for EditorAI.',flush=True)
         if request_admin(['-I','-B',str(Path(__file__).resolve()),'--admin-launch',str(profile),str(data)]):
             return 0
@@ -956,6 +1000,8 @@ def startup(argv):
 
 
 if __name__=='__main__':
+    if sys.argv[1:]==['--background']:
+        sys.exit(background())
     # Pairing needs synchronous prompts. Both normal and elevated runs guard output.
     guard = contextlib.nullcontext() if sys.argv[1:]==['setup'] else console_guard()
     with guard:

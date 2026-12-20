@@ -36,3 +36,7 @@ No new model or API key. Music ranking combines metadata, tempo, energy, phrase,
 ## 9.34 song timing and Telegram progress
 
 Existing local Whisper can provide candidate lyric phrases when synced lines are absent. Optional local reasoning selects at most three valid lyric IDs from the first 140 lines. No model or dependency added. Named-song research can query LRCLIB with the title. No recording is uploaded for transcription. Model quality and sung-word recognition still need live evaluation.
+
+## 9.37 background operation and model recovery
+
+First verified digests are recorded by atomic replacement. Keep explicit SHA-256 pins and verify all referenced layers. Transient missing files get one recheck. Model failures disable inference for the job and are reported to the owner. Retry after 60 seconds or send /ai on to retry on the next job.

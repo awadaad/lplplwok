@@ -19,3 +19,7 @@ Validate first install and rollback on Windows 11 with CUDA, constrain and verif
 ## 9.34 song timing and Telegram progress
 
 Blind-test song windows by genre against human choices. Measure timestamp agreement on multiple masters. Verify a Windows Telegram session with a slow network, interruption and recovery.
+
+## 9.37 background operation and model recovery
+
+Validate native Windows UAC, console selection, signed-in model storage and Qwen failure recovery on the affected machine.

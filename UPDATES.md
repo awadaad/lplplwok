@@ -1,17 +1,12 @@
 # Installing and switching EditorAI builds
 
-## 9.36 console pause protection
+## 9.37 Windows startup
 
-Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates leave the launcher unchanged. Normal and elevated Windows launches disable QuickEdit for the session, restore the original console mode on exit and send progress to a separate thread. A paused display may skip older messages. Use /status in Telegram to check the current step. The worker and installer subprocesses run without an attached console. Pairing remains interactive.
+Stop the old bot first. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The console closes deliberately. Wait for Telegram to confirm the active version. Background startup failures appear in a Windows dialog. The editor and its tools inherit administrator rights.
 
+Use /diagnostics for the launcher version, model issue and last failure. Use /status for progress and /cancel for the current edit. The private owner can send /stopbot to finish active and queued work and exit. Start the batch file again to restart. Sleep and shutdown still interrupt work.
 
-## 9.36 Windows administrator launch
-
-Extract the complete 9.36 ZIP once into a new trusted local folder. Engine updates leave the old launcher in place. Double-click `start_editor_bot.bat` and approve the Windows UAC prompt with the same account used for pairing. A different profile or data folder stops the launch. An already elevated session proceeds directly. Cancelling leaves the editor stopped. Setup and diagnostic commands keep their existing permissions. After pairing, setup starts the bot through the same elevation path.
-
-The editor, downloaded updates and media processing tools inherit administrator rights. Only use trusted files and keep Telegram owner access private. Keep the launcher in a trusted folder.
-
-**9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
 
 ## One-time Windows setup
 
@@ -22,13 +17,13 @@ The editor, downloaded updates and media processing tools inherit administrator 
 
 ## Ordinary launch
 
-Double-click start_editor_bot.bat. No prompts, menu or pause. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.
+Double-click start_editor_bot.bat. Approve UAC if prompted. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.
 
 Local commands are limited to setup, run and the read-only status and doctor diagnostics. Run diagnostics with the bot closed. The separate editing CLI still handles local media. Only this launcher manages bot sessions.
 
 ## Reading startup progress
 
-The console shows the launcher version during lookup and the target engine during installation. A clean installation has seven stages. A cached launch skips unnecessary stages.
+Telegram reports the background launch and active version. A startup error dialog shows recent steps. A clean installation has seven stages. A cached launch skips unnecessary stages.
 
 | Stage | Work |
 |---|---|
@@ -40,7 +35,7 @@ The console shows the launcher version during lookup and the target engine durin
 | 6/7 | Check packages, providers, FFmpeg and editor startup |
 | 7/7 | Wait for queued edits if switching, then start the verified worker |
 
-Each line shows elapsed minutes and seconds for that operation. Waiting dots update every two seconds in a console. Redirected output starts with a heartbeat after 15 seconds and backs off to one every two minutes. These indicate that the launcher is waiting. They do not measure download speed or predict completion. Each package command has a one-hour timeout. A failure identifies the stage. A verified local fallback keeps the previous selection available. A worker drain waits for existing edits without a forced deadline.
+Console diagnostics remain available through the status and doctor commands while the bot is stopped. Each package command has a one-hour timeout. A failure identifies the stage. A verified local fallback keeps the previous selection available. A worker drain waits for existing edits without a forced deadline.
 
 ## Windows version compatibility
 

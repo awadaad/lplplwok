@@ -224,6 +224,15 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(self.state(),before)
         self.assertEqual(self.bot.slot.name,before['installed']['9.28-dev'][1])
 
+    def test_owner_stop_and_drain(self):
+        self.api.inbox=[message(1,'/stopbot',8),message(2,'/stopbot',7,'group'),
+                        message(3,'/status'),message(4,'/stopbot')]
+        self.assertEqual(self.bot.run(),0)
+        self.assertEqual(self.info['offset'],5)
+        self.assertEqual(self.engine.return_value.exchange.call_count,3)
+        self.engine.return_value.close.assert_called_once()
+        self.assertIn('stopped',self.api.sent[-1][1])
+
     def test_entry_point_has_no_interactive_fallback(self):
         batch=(Path(u.__file__).parent/'start_editor_bot.bat').read_text().lower()
         self.assertIn('py -3.12 -i updater.py %*',batch)

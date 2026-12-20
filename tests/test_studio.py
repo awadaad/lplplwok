@@ -82,3 +82,63 @@ class Tests(unittest.TestCase):
             times = [c['t'] for c in r['cuts']]
             self.assertEqual(times,sorted(times))
             self.assertTrue(all(0 <= t <= r['dur'] for t in times))
+
+
+class LocalModels(unittest.TestCase):
+    def setUp(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        self.e=e
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.model='qwen3-vl:8b'
+        self.enterContext(patch.object(e,'AI_MODE','auto'))
+        self.enterContext(patch.object(e,'CACHE',self.root))
+        self.enterContext(patch.object(e,'AI',dict(ok=None,tried=0,disabled=False,model=self.model)))
+        self.enterContext(patch.dict(e.os.environ,OLLAMA_MODELS=str(self.root),EDITOR_MODEL_SHA256=''))
+        self.get=self.enterContext(patch('requests.get'))
+        self.post=self.enterContext(patch('requests.post'))
+        self.blob=self.root/'blobs'/'weights'
+        self.blob.parent.mkdir()
+        self.blob.write_bytes(b'abc')
+        key=digest(self.blob)
+        self.blob=self.blob.rename(self.blob.parent/('sha256-'+key))
+        layer=dict(size=3,digest='sha256:'+key,mediaType='application/vnd.ollama.image.model')
+        path=self.root/'manifests/registry.ollama.ai/library/qwen3-vl/8b'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(config=layer,layers=[layer])))
+        self.tag=dict(models=[dict(name=self.model,digest=digest(path))])
+        self.get.return_value.json.return_value=self.tag
+
+    def test_pull_then_repeat_verification_failure(self):
+        self.blob.write_bytes(b'xyz')
+        self.get.return_value.json.side_effect=[dict(models=[]),self.tag,self.tag,self.tag]
+        self.post.return_value.__enter__.return_value.iter_lines.return_value=[b'{"status":"success"}']
+        messages=[]
+        def progress(msg,**kw):
+            messages.append(msg)
+        self.assertFalse(self.e.ai_ready(progress))
+        self.assertIn('SHA-256',self.e.AI['issue'])
+        self.assertTrue(any('Downloading' in x for x in messages))
+        self.assertTrue(any('Verifying' in x for x in messages))
+        self.e.AI['tried']=0
+        self.assertFalse(self.e.ai_ready(progress))
+        self.post.assert_called_once()
+        self.assertFalse(list(self.root.glob('verified-*')))
+        self.assertIsNone(self.e.ai_json('must not run'))
+
+    def test_verified_pin_survives_change(self):
+        self.assertTrue(self.e.ai_ready())
+        pin=next(self.root.glob('verified-*'))
+        original=pin.read_text()
+        self.e.AI['ok']=False
+        self.tag['models'][0]['digest']='a'*64
+        self.assertFalse(self.e.ai_ready())
+        self.assertIn('changed',self.e.AI['issue'])
+        self.assertEqual(original,pin.read_text())
+
+    def test_model_value_error_is_private(self):
+        from unittest.mock import patch
+        with patch('studio.runtime.verify_model',side_effect=ValueError('private body')):
+            self.assertFalse(self.e.ai_ready())
+        self.assertIn('ValueError',self.e.AI['issue'])
+        self.assertNotIn('private body',self.e.AI['issue'])

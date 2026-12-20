@@ -1,8 +1,6 @@
 # Implementation status
 
-**9.36 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
-
-**Development build 9.36.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.37.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -70,3 +68,6 @@ Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates 
 
 Linux tests simulated Windows console flags and a blocked writer with 500 updates. Native Windows behavior remains unverified. Closing the window, Ctrl+C, operating system suspension and sleep can still interrupt work.
 
+## 9.37 background operation and model recovery
+
+The Telegram screenshot identifies two ValueError failures. Both stages precede the same model verification call. The exact exception on the affected PC remains unknown. Tested failed verification and a full fallback render using generated footage.

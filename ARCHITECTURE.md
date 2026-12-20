@@ -55,3 +55,7 @@ The render path reuses dated edit evidence, motion measurements, section scoring
 ## 9.34 song timing and Telegram progress
 
 The parser keeps song offset separate from target duration. The worker resolves overrides before passing options to the shared competition. Explicit time bypasses ranking and selects the nearest decoded 48 kHz sample. studio/sections.py contributes bounded scores to song_sections using timed lyrics, observed reference offsets and optional local model votes. Only validated lyric indices enter the score. Locked candidates reuse the selected sample. A background reporter coalesces Telegram updates during a job.
+
+## 9.37 background operation and model recovery
+
+The administrator launcher spawns an independent supervisor with CREATE_NO_WINDOW, disconnected standard handles and no inherited handles. The background process acquires the normal lock. Owner-only /stopbot drains the worker. /diagnostics reports source identifiers and controlled model errors without raw tracebacks.

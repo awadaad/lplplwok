@@ -125,7 +125,7 @@ class WindowsElevation(unittest.TestCase):
         import updater as u
         with tempfile.TemporaryDirectory(prefix='Editor AI & ') as folder, \
              patch.dict(u.os.environ,LOCALAPPDATA=folder,EDITOR_DATA=folder+'/my data'), \
-             patch.object(u,'WINDOWS',True), patch.object(u,'main',return_value=0) as run, \
+             patch.object(u,'WINDOWS',True), patch.object(u,'launch_background',return_value=0) as run, \
              patch.object(u,'is_admin',return_value=False) as admin, \
              patch.object(u,'request_admin',return_value=True) as request:
             self.assertEqual(u.startup([]),0)
@@ -137,7 +137,7 @@ class WindowsElevation(unittest.TestCase):
             self.assertEqual(u.startup(['--admin-launch',folder+'other',args[-1]]),1)
             run.assert_not_called()
             self.assertEqual(u.startup(args[3:]),0)
-            run.assert_called_once_with([])
+            run.assert_called_once_with()
             self.assertEqual(u.startup([]),0)
             request.assert_called_once()
 
@@ -221,3 +221,15 @@ class ConsoleGuardTests(unittest.TestCase):
                 u.announce('ready')
         self.assertEqual(out.getvalue(),'ready\n')
         kernel.SetConsoleMode.assert_not_called()
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_no_console_handles(self):
+        with patch.object(u,'NO_CONSOLE',0x08000000),patch.object(u.subprocess,'Popen') as proc:
+            self.assertEqual(u.launch_background(),0)
+        args=proc.call_args
+        self.assertEqual(args.args[0][-1],'--background')
+        self.assertEqual(args.kwargs['creationflags'],0x08000000)
+        self.assertTrue(args.kwargs['close_fds'])
+        for key in ('stdin','stdout','stderr'):
+            self.assertEqual(args.kwargs[key],subprocess.DEVNULL)

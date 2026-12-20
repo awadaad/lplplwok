@@ -58,3 +58,6 @@ Extract the full 9.36 ZIP once and use its start_editor_bot.bat. Engine updates 
 
 Linux tests simulated Windows console flags and a blocked writer with 500 updates. Native Windows behavior remains unverified. Closing the window, Ctrl+C, operating system suspension and sleep can still interrupt work.
 
+## 9.37 background operation and model recovery
+
+Windows UAC, actual console independence and the affected Ollama store still need native validation. A model warning means no Qwen reasoning or Qwen visual review for that job. Technical evaluation cannot establish artistic quality.

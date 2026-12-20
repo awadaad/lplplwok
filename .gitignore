@@ -1,0 +1,16 @@
+.venv/
+.editor_cache/
+edits/
+input/
+__pycache__/
+*.mp4
+*.env
+*.zip
+learning/
+refdb.json
+results/
+.env.*
+!.env.example
+*.sqlite3
+*.onnx
+*.pth

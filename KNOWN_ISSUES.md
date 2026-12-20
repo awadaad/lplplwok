@@ -1,0 +1,53 @@
+# Known issues and release blockers
+
+- The original batch file exposed a Telegram credential. Revoke through BotFather. The private backup and original attachments remain sensitive. Only explicit setup accepts a hidden prompt. Avoid placing tokens in shell history.
+- No live Telegram, Windows installation, NVIDIA, Ollama or online discovery validation. Model availability, memory budgets, driver combinations and license terms are unverified. Dependency ranges are not a reproducible Windows lockfile.
+- Automated search cannot establish download or reuse rights. Restrict testing to authorized media. External URLs, legacy model-generated searches and file handlers need further security review before untrusted use. Avoid shared bot accounts. Public HQ serving requires explicit opt-in and may create an external tunnel.
+- Some underlying vision and speech integrations still degrade to alternatives after errors. Review logs. Missing verified optional assets can disable identity or matte features. Ollama initialization is required when AI is enabled, but later response failures can fall back to heuristics. No complete quality-preserving hardware policy exists yet.
+- Core rendering still uses process-global format and model state. Concurrent jobs in the same process are unsafe. Some legacy paths use the installation directory. The launcher separates primary data by OS user. Trial metadata, study results and chat state are stored locally without application encryption.
+- The queue is memory-backed. Crash recovery retries a running job and may disable suspected components with a warning. A failed trial can interrupt selection. Trial reports persist, but completed media in temporary folders may be pruned. No transactional stage resume, signed update or automatic rollback.
+- Technical comparison is heuristic. Intentional holds may be penalized. The contact-sheet critic cannot hear audio or see full motion. A tie can retain the first candidate. The selected result can still contain warnings. A replaced shot can retain soundtrack choices from the earlier shot. Exact internal action recognition on real clips remains unverified.
+- Reduced-resolution synthetic testing establishes plumbing only. The supplied features cannot reconstruct or independently verify the original videos. Real visual quality, originality and viewer preference remain unknown.
+
+## 9.25 scope
+
+The attack detector can confuse strong non-drum sounds with intended accents. Four gray thumbnails approximate readability and movement. They do not establish narrative value, emotional effect or subject identity. The next shot can change after the opening review. Aggregate cut brightness changes reflect scene changes as well as transitions. QC flags can miss perceptual defects. The original launcher version label was left untouched deliberately.
+
+Blind input hashes detect identical bytes and changes to locked assets. They cannot verify independent authorship, rights or near-duplicate content. The organizer must protect the private assignment key, check the submissions and collect real votes. No human-made matching videos were attached. Existing reference metadata cannot be substituted for an independently commissioned edit.
+
+The held-out Tide 9.25 master decoded to 239 video frames with eight seconds of audio. This one-frame difference remains in the master. The blind packet builder normalizes playback copies only. Investigate duration accounting on separate development fixtures before the next release.
+
+## 9.26 critique limits
+
+- A transition with purposeful defocus or a flash can score poorly. Grayscale edge loss and audio transients cannot establish narrative value, emotional impact, subject continuity or typography quality. The new action is limited to simplifying a transition. It does not invent new text, track titles behind people or decide when a new caption is creatively warranted.
+- The locally synthesized catalog contains two musical arrangements. It avoids third-party audio in the default automatic path. Named requests and user media still require usage permission. A matching local video filename is a retrieval signal, not identity verification.
+- Sample matching is a diagnostic. Four of seven half-second windows must exceed 0.30 normalized correlation at a consistent delay within a 100 ms search. A repetitive melody can cause a false match and extreme ducking or time stretching can cause rejection. A hash binds the selected uncompressed excerpt, not the lossy output bytes.
+- The frame-tail fixture isolates a reproducible FFmpeg failure mechanism. The preserved Tide master has not been re-edited. This does not establish a unique historical root cause. The old 9.25 notes describe the archived version.
+
+## 9.27 managed updates
+
+The managed launcher requires manual prerequisites and authenticated access for new versions. It retains full environments, lacks publisher signatures, and cannot restore data after a schema migration. Health checks exclude live services, model loading and GPU execution.
+
+## 9.28 installation recovery
+
+The original interruption cause remains unknown. Recovery retains unfinished folders and requires extra disk space. Windows file locking, batch execution, GPU dependencies and antivirus interference still need Windows validation.
+
+## 9.29 Telegram supervisor
+
+The supervisor pauses polling during synchronous setup, download and drain. Ordinary edit updates are acknowledged before dispatch, so a crash can lose a message. The drain covers render jobs and pending albums. Independent background research threads and transient in-memory options are outside this barrier. Local programs under the same OS identity are trusted. A compromised local account can circumvent these controls.
+
+## 9.30 Windows installation and startup
+
+Fresh 9.26–9.29 Windows installs lack a required GPU wheel. Windows DLL loading, native batch execution, DPAPI, actual CUDA inference and speech model downloads require local verification. Per-call speech workers may increase model reload time. The stage heartbeat indicates waiting, including possible network stalls. Package dependencies remain partly unpinned.
+
+## 9.33 song picker
+
+The Internet Archive and Openverse integrations depend on provider access and metadata accuracy. CC0 labels do not independently establish ownership. Searches may return no compatible MP3s. The analysis cap is four minutes per catalog track. No claim is made about global chart coverage, live trends or artistic quality.
+
+## 9.34 song timing and Telegram progress
+
+Exact times refer to the loaded recording. Releases with different introductions can differ. The software rejects insufficient remaining duration. A matching title and duration cannot guarantee timed lyric alignment. Repetition and local lyric judgments are proxies. With no usable lyrics or aligned references, selection relies on audio. No live Windows or Telegram test was performed. A heartbeat reports elapsed time and the latest stage, without guaranteeing network progress.
+
+## 9.35 Windows administrator launch
+
+The local Windows launcher requests standard UAC elevation before starting the supervisor. Existing installations require the new extracted launcher. Tests simulate the Windows API, cancellation, reentry, profile mismatch and paths containing spaces. Native UAC and DPAPI access after elevation require Windows validation. Elevated processes have broader access to the PC.

@@ -1,0 +1,25 @@
+# Development conventions
+
+Read PROJECT_SPEC.md, IMPLEMENTATION_STATUS.md and KNOWN_ISSUES.md before changes. Keep the one-message Telegram workflow and local CLI on the same execution path. Preserve private backups outside the repository. Never log or distribute tokens, caches, personal footage, model weights or chat state. Keep model decisions validated and tool-scoped. Avoid installing code or enabling browser access through Telegram.
+
+Run the unittest suite, reference benchmark and offline render from README.md after pipeline changes. Use separate temporary data directories and one worker per installation. Document hardware, data provenance, failures and limitations. Keep synthetic timing, semantic accuracy and human preference results separate. Update the status, roadmap, benchmarks, model registry and changelog as appropriate. Do not silently downgrade requested quality.
+
+## Dual publication
+
+For each complete new EditorAI build run `python publish_review.py --publish` automatically. The owner authorizes private awadaad/auto-ai-edit (ID 1500521373) only. Publish the tested source snapshot to a new builds/<version> and promote that identical tree onto main with its history intact. Do not ask for routine approval within this scope. Follow RELEASE.md. Never force, delete, rewrite an existing build, disable protections, publish publicly or send to any other destination. Stop and report unexpected refs, failed gates, scanner findings, permission problems or incomplete verification. Check both GitHub commits, their parents, shared tree and blobs before reporting success.
+
+Review the explicit source allowlist, dependency definitions, generators, local imports and release notes. Exclude credentials, historical project copies, the original launcher, third-party reference data, weights, user content and archives. Keep updater discovery and rollback on builds/* only. The 9.27 snapshot and its exact main promotion predate this policy. Use the dual publisher in this workspace or the latest verified release from 9.28 onward.
+
+## 9.27 managed updates
+
+Bump compatibility.json, README, RELEASE and engine versions together. Keep bootstrap protocol 3 compatible or document a fresh installation. Declare schema breaks before any data migration. Test the exported package with the launcher verifier.
+
+Keep installation recovery under launcher.lock. Protect every registered commit and user data. Test interrupted setup with disposable directories. Never log child output or credentials. Document when older extracted launchers must be replaced.
+
+## 9.29 Telegram supervisor
+
+Keep default launch noninteractive. No local version mutations or second bot poller. Preserve existing owner and pins. Test a real drain barrier, historical workers and replay rejection with disposable state and simulated Telegram only.
+
+## 9.30 Windows installation and startup
+
+Keep managed speech and editor wheels separate on Windows. Verify Windows CPython 3.12 x64 binary resolution and check both runtime environments. Test the launcher heartbeat with a silent child. Refuse unavailable historical dependencies without editing their manifests.

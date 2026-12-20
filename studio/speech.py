@@ -1,0 +1,196 @@
+"""One speech implementation. Managed Windows builds use a private interpreter for Whisper VAD."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+
+class Cancelled(Exception):
+    pass
+
+
+def log(*args):
+    print(time.strftime("[%H:%M:%S]"), *args, flush=True)
+
+
+LANG = os.environ.get("EDITOR_LANG", "auto").strip() or "auto"
+NO_WIN = 0x08000000 if os.name == "nt" else 0
+FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
+
+
+_WHISPER = {}
+
+
+def get_whisper(force_cpu=False):
+    from faster_whisper import WhisperModel
+    if not force_cpu and "gpu" not in _WHISPER:
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                name = os.environ.get("EDITOR_GPU_MODEL", "large-v3")
+                m_ = WhisperModel(name, device="cuda", compute_type="float16")
+                list(m_.transcribe(np.zeros(16000, np.float32), beam_size=1)[0])   # missing CUDA libs only show here
+                _WHISPER["gpu"] = m_
+                log("Speech model on GPU:", name)
+        except Exception as e:
+            log("GPU speech model not available, using CPU:", e)
+            _WHISPER["gpu"] = None
+    if not force_cpu and _WHISPER.get("gpu") is not None:
+        return _WHISPER["gpu"], "cuda"
+    if "cpu" not in _WHISPER:
+        name = os.environ.get("EDITOR_CPU_MODEL", "small")
+        _WHISPER["cpu"] = WhisperModel(name, device="cpu", compute_type="int8")
+        log("Speech model on CPU:", name)
+    return _WHISPER["cpu"], "cpu"
+
+
+def _speech_audio(path):
+    """16 kHz mono float32 samples, decoded by ffmpeg. faster-whisper's own file reader goes through PyAV, and
+    PyAV 14+ removed an argument it still passes ('metadata_errors') -> every file failed. Samples avoid that."""
+    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                       capture_output=True, creationflags=NO_WIN, timeout=600)
+    return np.frombuffer(r.stdout, np.float32).copy()
+
+
+def _transcribe(path, dur, progress, prompt=None, vad=True):
+    try:
+        model, dev = get_whisper()
+    except Exception as e:
+        log("speech recognition unavailable:", e)
+        return [], [], None
+    try:
+        audio = _speech_audio(path)
+    except Exception as e:
+        log("could not read the audio for speech recognition:", e)
+        return [], [], None
+    if len(audio) < 1600:
+        return [], [], None
+
+    def go(model, dev):
+        o_ = dict(language=None if LANG == "auto" else LANG, word_timestamps=True, vad_filter=vad,
+                  vad_parameters=dict(min_silence_duration_ms=500), beam_size=5 if dev == "cuda" else 1,
+                  condition_on_previous_text=False, temperature=[0.0, 0.2, 0.4],
+                  hallucination_silence_threshold=2.0, multilingual=True)
+        if prompt:
+            o_["initial_prompt"] = prompt[:800]          # the real lyrics: Whisper hears what is actually sung
+        if not vad:
+            o_.pop("vad_parameters", None)
+        segs = info = None
+        for drop in ((), ("multilingual",), ("multilingual", "hallucination_silence_threshold")):  # older versions
+            try:
+                segs, info = model.transcribe(audio, **{k: v for k, v in o_.items() if k not in drop})
+                break
+            except TypeError:
+                continue
+        if segs is None:
+            segs, info = model.transcribe(audio, word_timestamps=True, vad_filter=True)
+        words, sents = [], []
+        for s in segs:
+            txt = (s.text or "").strip()
+            if txt:
+                sents.append({"start": float(s.start), "end": float(s.end), "text": txt})
+            for w in (s.words or []):
+                t = (w.word or "").strip()
+                if t:
+                    words.append({"s": float(w.start), "e": float(max(w.end, w.start + 0.05)), "w": t,
+                                  "p": float(getattr(w, "probability", 1.0) or 0.0)})
+            if progress and dur:
+                progress(None, frac=min(1.0, float(s.end) / dur))
+        return words, sents, info.language
+
+    try:
+        return go(model, dev)
+    except Cancelled:
+        raise
+    except Exception as e:
+        gpu_err = re.search(r"(?i)cuda|cublas|cudnn|out of memory|gpu|device", str(e))
+        if dev == "cuda" and gpu_err:
+            log("GPU transcription failed, retrying on CPU:", e)
+            _WHISPER["gpu"] = None
+            try:
+                model, dev = get_whisper(force_cpu=True)
+                return go(model, dev)
+            except Cancelled:
+                raise
+            except Exception as e2:
+                log("CPU transcription failed:", e2)
+        else:
+            log("transcription failed:", e)     # not a GPU problem: keep using the GPU for the next files
+    return [], [], None
+
+
+def release_whisper():
+    """Free the speech model's video memory before the vision AI starts (12 GB cards)."""
+    if _WHISPER.get("gpu") is not None:
+        _WHISPER.pop("gpu", None)
+        import gc
+        gc.collect()
+
+
+
+def transcribe(path, dur, progress, prompt=None, vad=True):
+    # The canonical managed runtime always lives beside its speech environment.
+    slot = Path(__file__).resolve().parents[2]
+    if os.name != 'nt' or Path(sys.prefix).resolve() != slot/'runtime':
+        return _transcribe(path,dur,progress,prompt,vad)
+    exe=slot/'speech'/'Scripts'/'python.exe'
+    return isolated(exe,path,dur,progress,prompt,vad)
+
+
+def isolated(exe,path,dur,progress,prompt,vad):
+    request=json.dumps([str(path),dur,prompt,vad]).encode()+bytes([10])
+    with subprocess.Popen([str(exe),'-I','-B',str(Path(__file__).resolve())],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          creationflags=NO_WIN) as child:
+        try:
+            child.stdin.write(request)
+            child.stdin.close()
+            result=None
+            for line in child.stdout:
+                event=json.loads(line)
+                if 'result' in event:
+                    result=event['result']
+                elif progress:
+                    progress(None,frac=event['frac'])
+            if child.wait() or result is None:
+                raise RuntimeError('Isolated speech worker failed')
+            return tuple(result)
+        except BaseException:
+            if child.poll() is None:
+                child.kill()
+            raise
+
+
+if __name__=='__main__':
+    if os.name=='nt':
+        torch_lib=Path(sys.prefix).parent/'runtime'/'Lib'/'site-packages'/'torch'/'lib'
+        dll_handle=os.add_dll_directory(str(torch_lib))
+        os.environ['PATH']=str(torch_lib)+os.pathsep+os.environ.get('PATH','')
+    channel=sys.stdout
+    def send(**event):
+        print(json.dumps(event),file=channel,flush=True)
+    with contextlib.redirect_stdout(sys.stderr):
+        if sys.argv[1:]==['--smoke']:
+            step=31
+            try:
+                if os.name=='nt':
+                    import pkg_resources
+                step=32
+                import ctranslate2
+                step=33
+                from faster_whisper import WhisperModel
+                from faster_whisper.vad import get_speech_timestamps
+                step=34
+                get_speech_timestamps(np.zeros(16000,dtype=np.float32))
+            except Exception:
+                raise SystemExit(step) from None
+        else:
+            path,dur,prompt,vad=json.loads(sys.stdin.buffer.readline())
+            send(result=_transcribe(path,dur,lambda _,frac:send(frac=frac),prompt,vad))

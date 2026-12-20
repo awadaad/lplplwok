@@ -1,10 +1,12 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
-from studio.competition import direction, compare_sheets, rank
+from studio.competition import direction, compare_sheets, rank, decode_video
 from studio.runtime import digest, check_manifest
 from studio.timing import anchor, frame_counts, align
 
@@ -177,3 +179,49 @@ class LocalModels(unittest.TestCase):
         child.unlink()
         with self.assertRaisesRegex(ValueError,'No local child'):
             check_manifest(self.model,self.root,digest(new))
+
+
+class Decode(unittest.TestCase):
+    def fail(self, text):
+        return subprocess.CalledProcessError(1,['ffmpeg'],stderr=text.encode())
+
+    def test_real_decode_keeps_every_frame(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clip = str(Path(folder)/'clip.mp4')
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','testsrc=duration=1:size=64x64:rate=25',
+                            '-c:v','libx264','-pix_fmt','yuv420p',clip],check=True)
+            data = decode_video(clip)
+        self.assertEqual(len(data),25*96*54)
+
+    def test_falls_back_between_option_names(self):
+        for rejected, first, second in (('fps_mode','-fps_mode','-vsync'),('vsync','-vsync','-fps_mode')):
+            seen = []
+            def run(cmd,**kw):
+                seen.append(cmd)
+                if '-'+rejected in cmd:
+                    raise self.fail(f"Unrecognized option '{rejected}'.")
+                return subprocess.CompletedProcess(cmd,0,stdout=b'ok')
+            with mock.patch('studio.competition.subprocess.run',run):
+                self.assertEqual(decode_video('x.mp4'),b'ok')
+            if rejected == 'fps_mode':
+                self.assertEqual(len(seen),2)
+                self.assertIn('-vsync',seen[1])
+            else:
+                self.assertEqual(len(seen),1)
+
+    def test_decode_errors_are_not_retried(self):
+        calls = []
+        def run(cmd,**kw):
+            calls.append(cmd)
+            raise self.fail('Invalid data found when processing input')
+        with mock.patch('studio.competition.subprocess.run',run):
+            with self.assertRaises(subprocess.CalledProcessError):
+                decode_video('x.mp4')
+        self.assertEqual(len(calls),1)
+
+    def test_both_options_rejected_raises(self):
+        def run(cmd,**kw):
+            raise self.fail("Unrecognized option 'anything'.")
+        with mock.patch('studio.competition.subprocess.run',run):
+            with self.assertRaises(subprocess.CalledProcessError):
+                decode_video('x.mp4')

@@ -27,10 +27,24 @@ def direction(result, request, ask):
                 intent='Test a contrasting shot duration', source='timing heuristic')
 
 
+def decode_video(path):
+    """Every decoded frame, never duplicated or dropped. Newer FFmpeg removed -vsync and older
+    FFmpeg lacks -fps_mode, so fall back only when the option itself is rejected. Child output is
+    inspected for that one message and never stored."""
+    head = ['ffmpeg','-nostdin','-v','error','-xerror','-i',path,'-map','0:v:0']
+    tail = ['-vf','scale=96:54,format=gray','-f','rawvideo','-']
+    for flag in (['-fps_mode','passthrough'], ['-vsync','0']):
+        try:
+            return subprocess.run(head+flag+tail, check=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=1800).stdout
+        except subprocess.CalledProcessError as err:
+            if flag[0] == '-vsync' or b'Unrecognized option' not in (err.stderr or b''):
+                raise
+
+
 def inspect_render(result):
     path = str(Path(result['path']).resolve())
-    data = subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',path,
-            '-map','0:v:0','-vsync','0','-vf','scale=96:54,format=gray','-f','rawvideo','-'], timeout=1800)
+    data = decode_video(path)
     frames = np.frombuffer(data, np.uint8).reshape(-1,54,96)
     if len(frames) < 2:
         raise ValueError('Incomplete video')

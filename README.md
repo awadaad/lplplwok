@@ -1,4 +1,4 @@
-# EditorAI 9.38 development build
+# EditorAI 9.39 development build
 
 ## 9.38 Windows startup
 

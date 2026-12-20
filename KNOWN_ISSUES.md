@@ -65,3 +65,7 @@ Windows UAC, actual console independence and the affected Ollama store still nee
 ## 9.38 Ollama manifest compatibility
 
 Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.
+
+## 9.39 FFmpeg frame decode compatibility
+
+The quality check still uses -xerror, so any real decode error in a rendered candidate stops the edit. The Telegram message shows only the source location, not FFmpeg output. Verified with FFmpeg 6.1 on Linux only. Newer Windows FFmpeg builds, the affected PC and its exact failure remain unverified. If /diagnostics reports a decode failure again, run the candidate through ffmpeg -xerror locally to see the reason.

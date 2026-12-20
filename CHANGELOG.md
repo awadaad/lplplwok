@@ -73,3 +73,7 @@ Start the Windows supervisor with CREATE_NO_WINDOW and disconnected standard str
 ## 9.38 Ollama manifest compatibility
 
 Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compatibility anchor can differ from the API digest. Keep existing pins, check the selected manifest and verify local child manifests and layer contents. Test fixtures cover different legacy and active bytes, a corrupt layer, and missing or modified referenced manifests. Native Qwen inference remains unverified. A 9.37 launcher can update the engine without replacement. Check /versions and /diagnostics after a new edit.
+
+## 9.39 FFmpeg frame decode compatibility
+
+Fix the post-render quality check stopping with CalledProcessError in the frame decode. The decode now asks FFmpeg for every frame with -fps_mode passthrough and falls back to -vsync 0 only when an FFmpeg build rejects the first option, so both older and newer FFmpeg releases work. Other FFmpeg failures are still raised unchanged. The 9.38 launcher is unchanged and can update the engine without replacement. Tests cover both option names, a real decode that keeps every frame, and an unrelated decode error that is not retried. A genuine decode error in a rendered file would still stop the edit, and the cause on the affected PC remains unconfirmed.

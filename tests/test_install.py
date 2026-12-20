@@ -1,0 +1,519 @@
+"""No private files, models, Windows package downloads or network needed."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch, Mock
+
+import updater as u
+from studio import speech, runtime_smoke
+from test_updater import Source
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.out=self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_quiet_child_heartbeat_before_completion(self):
+        marker=self.home/'finish'
+        code=("import time,pathlib; p=pathlib.Path('finish'); "
+              "exec('while not p.exists(): time.sleep(0.01)')")
+        def run():
+            with u.phase(5,'9.30-dev','Quiet fixture',interval=.05):
+                u.execute([sys.executable,'-I','-c',code],self.home,4,stage='Quiet fixture')
+        thread=threading.Thread(target=run)
+        thread.start()
+        try:
+            until=time.monotonic()+2
+            while 'waiting' not in self.out.getvalue() and time.monotonic()<until:
+                time.sleep(.01)
+            self.assertIn('waiting',self.out.getvalue())
+            self.assertTrue(thread.is_alive())
+            self.assertNotIn('done',self.out.getvalue())
+        finally:
+            marker.touch()
+            thread.join(6)
+        text=self.out.getvalue()
+        self.assertIn('[5/7] 9.30-dev',text)
+        self.assertIn('done',text)
+        self.assertNotIn('\r',text)
+        self.assertNotIn('%',text)
+
+    def test_noisy_failure_and_quiet_timeout(self):
+        for code,timeout,reason in [
+            ("import sys;print('sensitive'*200000);print('private'*200000,file=sys.stderr);sys.exit(2)",5,'Exit 2'),
+            ('import time;time.sleep(10)',.15,'Timed out')]:
+            with self.assertRaisesRegex(u.Failure,reason) as cm:
+                with u.phase(5,'9.30-dev','Test',interval=.05):
+                    u.execute([sys.executable,'-I','-c',code],self.home,timeout,stage='Test')
+            for raw in ('sensitive','private',str(self.home)):
+                self.assertNotIn(raw,str(cm.exception)+self.out.getvalue())
+        self.assertLess(len(self.out.getvalue()),1500)
+        self.assertIn('failed',self.out.getvalue())
+
+    def test_cancel_stops_pulse(self):
+        with self.assertRaises(KeyboardInterrupt):
+            with u.phase(4,'9.30-dev','Dummy',interval=.02):
+                raise KeyboardInterrupt
+        result=self.out.getvalue()
+        time.sleep(.05)
+        self.assertIn('cancelled',result)
+        self.assertEqual(self.out.getvalue(),result)
+
+    def test_managed_windows_plan(self):
+        (self.home/'app').mkdir()
+        (self.home/'app'/'speech.txt').touch()
+        (self.home/'app'/'compatibility.json').write_text('{"version":"9.30-dev"}')
+        with patch.object(u,'WINDOWS',True),patch.object(u,'execute',return_value=b'CUDA_OK\n') as run:
+            u.provision(self.home)
+            u.health(self.home)
+        commands=[c.args[0] for c in run.call_args_list]
+        installs=[c for c in commands if 'install' in c]
+        self.assertEqual([x[x.index('-r')+1] for x in installs],['cuda.txt','windows.txt','speech.txt'])
+        self.assertNotEqual(installs[0][0],installs[-1][0])
+        self.assertEqual(len([x for x in commands if 'check' in x]),2)
+        self.assertTrue(any('studio/runtime_smoke.py' in x for x in commands))
+        self.assertTrue(any('studio/speech.py' in x for x in commands))
+        self.assertIn('CUDA computation verified',self.out.getvalue())
+
+    def test_historical_block_before_slot_creation(self):
+        source=Source()
+        files=source.add('9.28-dev')
+        files['windows.txt']=b'onnxruntime-gpu==1.20.1\r\n'
+        with patch.object(u,'WINDOWS',True),patch.object(u,'verify',return_value='checked'), \
+             patch.object(u,'reserve_slot') as reserve:
+            with self.assertRaisesRegex(u.Failure,'Historical Windows GPU wheel'):
+                u.prepare(self.home,source,'9.28-dev',source.refs['9.28-dev'],{})
+            reserve.assert_not_called()
+
+    def test_provider_must_not_fall_back(self):
+        ort=Mock()
+        ort.get_available_providers.return_value=['CUDAExecutionProvider','CPUExecutionProvider']
+        ort.InferenceSession.return_value.get_providers.return_value=['CPUExecutionProvider']
+        with self.assertRaisesRegex(RuntimeError,'fallback'):
+            runtime_smoke.probe(ort,True)
+        ort.InferenceSession.return_value.run.assert_not_called()
+
+    def test_transcription_channel(self):
+        fixture=self.home/'child.py'
+        fixture.write_text('import sys,json\npath,dur,prompt,vad=json.loads(sys.stdin.readline())\n'
+                           'print(json.dumps(dict(frac=0.5)))\n'
+                           'print(json.dumps(dict(result=[[path],[prompt],"en"])))\n')
+        progress=Mock()
+        with patch.object(speech,'__file__',str(fixture)):
+            result=speech.isolated(sys.executable,'name with spaces',1,progress,'lyrics',True)
+        progress.assert_called_once_with(None,frac=.5)
+        self.assertEqual(result,(['name with spaces'],['lyrics'],'en'))
+
+    def test_windows_whisper_dependency_and_failure_codes(self):
+        packages=(Path(u.__file__).parent/'speech.txt').read_text().splitlines()
+        self.assertIn('setuptools==80.9.0',packages)
+        for code,label in [(31,'pkg_resources'),(32,'CTranslate2'),(33,'Faster-Whisper'),(34,'Silero')]:
+            with self.assertRaisesRegex(u.Failure,label):
+                u.execute([sys.executable,'-c',f'raise SystemExit({code})'],self.home,
+                          stage='Whisper import and voice detection')
+
+
+class WindowsElevation(unittest.TestCase):
+    def test_request_and_reentry(self):
+        import updater as u
+        with tempfile.TemporaryDirectory(prefix='Editor AI & ') as folder, \
+             patch.dict(u.os.environ,LOCALAPPDATA=folder,EDITOR_DATA=folder+'/my data'), \
+             patch.object(u,'WINDOWS',True), patch.object(u,'launch_background',return_value=0) as run, \
+             patch.object(u,'is_admin',return_value=False) as admin, \
+             patch.object(u,'request_admin',return_value=True) as request, \
+             patch.object(u,'watch',return_value=0) as view:
+            self.assertEqual(u.startup([]),0)
+            run.assert_not_called()
+            view.assert_called_once_with(u.status_path(folder))
+            args=request.call_args.args[0]
+            self.assertEqual(args[:4],['-I','-B',str(Path(u.__file__).resolve()),'--admin-launch'])
+            self.assertEqual(u.startup(args[3:]),1)
+            admin.return_value=True
+            self.assertEqual(u.startup(['--admin-launch',folder+'other',args[-1]]),1)
+            run.assert_not_called()
+            self.assertEqual(u.startup(args[3:]),0)
+            run.assert_called_once_with()
+            self.assertEqual(view.call_count,1)
+            self.assertEqual(u.startup([]),0)
+            request.assert_called_once()
+            self.assertEqual(run.call_count,2)
+            self.assertEqual(view.call_count,2)
+
+    def test_reopen_window_without_elevation(self):
+        import updater as u
+        with tempfile.TemporaryDirectory() as folder, patch.dict(u.os.environ,LOCALAPPDATA=folder), \
+             patch.object(u,'WINDOWS',True), patch.object(u,'is_admin',return_value=False), \
+             patch.object(u,'request_admin') as request, patch.object(u,'launch_background') as run, \
+             patch.object(u,'watch',return_value=0) as view:
+            with u.locked(u.status_path(folder).parent):
+                self.assertEqual(u.startup([]),0)
+            request.assert_not_called()
+            run.assert_not_called()
+            view.assert_called_once_with(u.status_path(folder),launched=False)
+
+    def test_cancel_and_diagnostics(self):
+        import updater as u
+        with patch.object(u,'WINDOWS',True),patch.object(u,'main',return_value=0) as run, \
+             patch.object(u,'is_admin',return_value=False),patch.object(u,'request_admin',return_value=False) as request:
+            self.assertEqual(u.startup(['run']),1)
+            run.assert_not_called()
+            for action in ('setup','status','doctor'):
+                self.assertEqual(u.startup([action]),0)
+                run.assert_called_with([action])
+            request.assert_called_once()
+
+    def test_windows_consent_api(self):
+        import ctypes
+        import updater as u
+        with patch.object(ctypes,'WinDLL',create=True) as dll:
+            launch=dll.return_value.ShellExecuteW
+            launch.return_value=33
+            args=['-I',r'C:\Editor AI & tools\updater.py','--admin-launch']
+            self.assertTrue(u.request_admin(args))
+            call=launch.call_args.args
+            self.assertEqual(call[1:4],('runas',sys.executable,subprocess.list2cmdline(args)))
+            launch.return_value=5
+            self.assertFalse(u.request_admin(args))
+
+
+class ConsoleGuardTests(unittest.TestCase):
+    def test_paused_display_does_not_hold_supervisor(self):
+        paused, resume, finished = threading.Event(), threading.Event(), threading.Event()
+        output=[]
+        def slow(line):
+            paused.set()
+            resume.wait(5)
+            output.append(line)
+        def work():
+            with u.phase(1,'test','blocked console',interval=.01):
+                for i in range(500):
+                    u.announce(i)
+                time.sleep(.04)
+            finished.set()
+        with u.buffered_display(slow):
+            try:
+                u.announce('initial')
+                self.assertTrue(paused.wait(2))
+                task=threading.Thread(target=work)
+                task.start()
+                self.assertTrue(finished.wait(2))
+                self.assertFalse(output)
+            finally:
+                resume.set()
+        self.assertIn('done',output[-1])
+        self.assertLessEqual(len(output),129)
+        self.assertIsNone(u._display)
+
+    def test_windows_input_flags_and_restore(self):
+        import ctypes
+        kernel=Mock()
+        kernel.GetStdHandle.side_effect=lambda n:n
+        def get_mode(handle,ptr):
+            ptr._obj.value=0x47
+            return 1
+        kernel.GetConsoleMode.side_effect=get_mode
+        with patch.object(ctypes,'WinDLL',return_value=kernel,create=True),patch.object(u.os,'name','nt'):
+            with self.assertRaises(KeyboardInterrupt):
+                with u.console_guard():
+                    kernel.SetConsoleMode.assert_called_once_with(-10,0x87)
+                    u.announce('running')
+                    raise KeyboardInterrupt
+        self.assertEqual(kernel.SetConsoleMode.call_args.args,(-10,0x47))
+        kernel.WriteConsoleW.assert_called_once()
+
+    def test_redirected_stream(self):
+        import ctypes
+        kernel=Mock()
+        kernel.GetConsoleMode.return_value=0
+        with patch.object(ctypes,'WinDLL',return_value=kernel,create=True),patch.object(u.os,'name','nt'):
+            out=io.StringIO()
+            with contextlib.redirect_stdout(out),u.console_guard():
+                u.announce('ready')
+        self.assertEqual(out.getvalue(),'ready\n')
+        kernel.SetConsoleMode.assert_not_called()
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_no_console_handles(self):
+        with patch.object(u,'NO_CONSOLE',0x08000000),patch.object(u.subprocess,'Popen') as proc:
+            self.assertEqual(u.launch_background(),0)
+        args=proc.call_args
+        self.assertEqual(args.args[0][-1],'--background')
+        self.assertEqual(args.kwargs['creationflags'],0x08000000)
+        self.assertTrue(args.kwargs['close_fds'])
+        for key in ('stdin','stdout','stderr'):
+            self.assertEqual(args.kwargs[key],subprocess.DEVNULL)
+
+
+class StatusWindowTests(unittest.TestCase):
+    """The window is a separate read-only viewer. Nothing it does can reach the supervisor."""
+    def setUp(self):
+        self.folder=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path=u.status_path(self.folder)
+        self.lines,self.titles=[],[]
+
+    def view(self,script,**kw):
+        steps=list(script)
+        calls=[0]
+        def sleep(_):
+            calls[0]+=1
+            if steps:
+                steps.pop(0)()
+            elif calls[0]>len(script)+5:
+                raise AssertionError('viewer did not finish')
+        kw.setdefault('poll',0)
+        kw.setdefault('linger',0)
+        return u.watch(self.path,sleep=sleep,title=self.titles.append,out=self.lines.append,**kw)
+
+    def step(self,feed,lines=(),**fields):
+        def apply():
+            for line in lines:
+                feed.record(line+'\n')
+            feed.set(**fields)
+            feed.write()
+        return apply
+
+    def text(self):
+        return '\n'.join(self.lines)
+
+    def test_feed_is_bounded_and_printable(self):
+        feed=u.StatusFeed(self.path)
+        for i in range(500):
+            feed.record(f'line {i}\x1b[31m\n')
+        feed.record('x'*5000+'\n')
+        feed.record('progress\x07\r')
+        feed.write()
+        snap=u.read_status(self.path)
+        self.assertEqual(len(snap['lines']),20)
+        self.assertTrue(all(len(t)<=300 and t.isprintable() for _,t in snap['lines']))
+        self.assertEqual(snap['live'],'progress')
+        self.assertLess(self.path.stat().st_size,16000)
+
+    def test_progress_replaces_itself_and_final_lines_stay(self):
+        feed=u.StatusFeed(self.path)
+        feed.record('[1/7] 9.40-dev | Check | 00:01 waiting.\r')
+        feed.record('[1/7] 9.40-dev | Check | 00:02 waiting..\r')
+        snap=feed.snapshot()
+        self.assertEqual((snap['live'],snap['lines']),('[1/7] 9.40-dev | Check | 00:02 waiting..',[]))
+        feed.record('[1/7] 9.40-dev | Check | 00:03 done     \n')
+        snap=feed.snapshot()
+        self.assertEqual((snap['live'],snap['lines']),('',[[1,'[1/7] 9.40-dev | Check | 00:03 done']]))
+
+    def test_supervisor_never_waits_for_the_disk(self):
+        gate,entered=threading.Event(),threading.Event()
+        real=os.replace
+        def stuck(*args):
+            entered.set()
+            gate.wait(5)
+            real(*args)
+        with patch.object(u.os,'replace',stuck):
+            feed=u.StatusFeed(self.path,interval=.01)
+            feed.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                start=time.monotonic()
+                for i in range(2000):
+                    feed.record(f'line {i}\n')
+                    feed.set(net=bool(i%2))
+                self.assertLess(time.monotonic()-start,1)
+            finally:
+                gate.set()
+                feed.close('stopped')
+        self.assertEqual(u.read_status(self.path)['state'],'stopped')
+
+    def test_write_failures_and_links_are_ignored(self):
+        with patch.object(u.os,'replace',side_effect=PermissionError):
+            feed=u.StatusFeed(self.path,interval=.01)
+            feed.start()
+            time.sleep(.05)
+            self.assertTrue(feed.thread.is_alive())
+            feed.close('stopped')
+        self.assertIsNone(u.read_status(self.path))
+        feed.write()
+        self.assertEqual(u.read_status(self.path)['state'],'stopped')
+        self.path.unlink()
+        target=self.folder/'elsewhere.txt'
+        target.write_text('keep')
+        self.path.symlink_to(target)
+        feed.write()
+        self.assertEqual(target.read_text(),'keep')
+        self.assertIsNone(u.read_status(self.path))
+
+    def test_hostile_status_files_are_ignored(self):
+        self.path.parent.mkdir(parents=True)
+        now=time.time()
+        for raw in (b'',b'{',b'[]',b'{"v":1}',b'['*60000,b'x'*70000,
+                    json.dumps(dict(v=1,state='running',updated=float('nan'),started=now,lines=[])).encode(),
+                    json.dumps(dict(v=1,state='hacked',updated=now,started=now,lines=[])).encode()):
+            self.path.write_bytes(raw)
+            self.assertIsNone(u.read_status(self.path))
+        evil=dict(v=1,state='running',updated=now,started=now,run='\x1b]0;x\x07',summary='\x1b[2J',
+                  live='a\rb',net='yes',lines=[[1,'ok\x1b[31m'],['2','bad'],[3],[4,5]])
+        self.path.write_text(json.dumps(evil))
+        snap=u.read_status(self.path)
+        self.assertEqual([t for _,t in snap['lines']],['ok [31m'])
+        self.assertIsNone(snap['net'])
+        for value in (snap['run'],snap['summary'],snap['live']):
+            self.assertTrue(value.isprintable())
+
+    def test_viewer_follows_a_run_to_a_clean_stop(self):
+        feed=u.StatusFeed(self.path)
+        code=self.view([self.step(feed,['[1/7] 9.40-dev | Check | 00:00 starting']),
+                        self.step(feed,state='running',summary='Active 9.40-dev | mode auto | previous none',net=True),
+                        self.step(feed,net=False),self.step(feed,net=True),
+                        self.step(feed,['Waiting for current edits and queued jobs to finish before switching.'],
+                                  state='stopping'),
+                        self.step(feed,state='stopped')])
+        self.assertEqual(code,0)
+        text=self.text()
+        for expected in ('Closing this window does not stop it','[1/7] 9.40-dev | Check | 00:00 starting',
+                         'Running · Active 9.40-dev','Telegram unreachable','Telegram reachable again',
+                         'Waiting for current edits','Stopping after','EditorAI stopped','start it again'):
+            self.assertIn(expected,text)
+        self.assertNotIn('keeps running',text)
+        self.assertEqual(text.count('Running · Active'),1)
+        self.assertTrue(any('Telegram offline' in t for t in self.titles))
+
+    def test_viewer_reports_failure(self):
+        feed=u.StatusFeed(self.path)
+        code=self.view([self.step(feed,['Editor worker unavailable. Verify dependencies and pairing with setup.']),
+                        self.step(feed,state='failed')])
+        self.assertEqual(code,1)
+        text=self.text()
+        self.assertLess(text.index('Editor worker unavailable'),text.index('stopped with an error'))
+
+    def test_viewer_notices_silence_and_recovery(self):
+        feed=u.StatusFeed(self.path)
+        clock=[time.time()]
+        def later():
+            clock[0]+=30
+        def wake():
+            clock[0]=time.time()
+            feed.write()
+        code=self.view([self.step(feed,state='running'),later,wake,self.step(feed,state='stopped')],
+                       now=lambda: clock[0])
+        self.assertEqual(code,0)
+        text=self.text()
+        self.assertIn('No update from the background process for 30 seconds',text)
+        self.assertLess(text.index('No update'),text.index('Updates resumed'))
+        self.assertTrue(any(t.endswith('· no update') for t in self.titles))
+
+    def test_viewer_ignores_a_file_left_by_an_earlier_run(self):
+        feed=u.StatusFeed(self.path)
+        feed.fields['started']=time.time()-3600
+        clock=[time.time()]
+        def later():
+            clock[0]+=100
+        code=self.view([self.step(feed,state='stopped'),later],now=lambda: clock[0])
+        self.assertEqual(code,1)
+        self.assertIn('No status from the background process',self.text())
+        self.assertNotIn('EditorAI stopped',self.text())
+
+    def test_attached_viewer_explains_an_older_launcher(self):
+        clock=[time.time()]
+        def later():
+            clock[0]+=9
+        self.assertEqual(self.view([later],launched=False,now=lambda: clock[0]),1)
+        self.assertIn('already running',self.text())
+        self.assertIn('/stopbot',self.text())
+
+    def test_new_run_takes_over(self):
+        first,second=u.StatusFeed(self.path),u.StatusFeed(self.path)
+        code=self.view([self.step(first,['first run'],state='running'),
+                        self.step(second,['second run'],state='running'),self.step(second,state='stopped')])
+        self.assertEqual(code,0)
+        text=self.text()
+        self.assertLess(text.index('first run'),text.index('took over'))
+        self.assertLess(text.index('took over'),text.index('second run'))
+
+    def test_closing_the_window_leaves_the_bot_running(self):
+        feed=u.StatusFeed(self.path)
+        def close():
+            raise KeyboardInterrupt
+        self.assertEqual(self.view([self.step(feed,state='running'),close]),0)
+        self.assertIn('The bot keeps running.',self.text())
+
+    def test_viewer_never_touches_the_bot(self):
+        blocked={name:Mock(side_effect=AssertionError(name)) for name in ('locked','manage','save','Telegram','Engine')}
+        feed=u.StatusFeed(self.path)
+        with patch.multiple(u,**blocked),patch.object(u.subprocess,'Popen',side_effect=AssertionError), \
+             patch.object(u.subprocess,'run',side_effect=AssertionError), \
+             patch.object(u.urllib.request,'urlopen',side_effect=AssertionError):
+            code=self.view([self.step(feed,['ready'],state='running',net=True),self.step(feed,state='stopped')])
+        self.assertEqual(code,0)
+        for mock in blocked.values():
+            mock.assert_not_called()
+
+    def test_start_when_idle_and_attach_when_running(self):
+        root=self.path.parent
+        root.mkdir(parents=True)
+        self.path.write_text('old')
+        with patch.object(u,'watch',return_value=0) as view:
+            started=Mock(return_value=True)
+            self.assertEqual(u.show_or_start(self.folder,started),0)
+            started.assert_called_once_with()
+            self.assertFalse(self.path.exists())
+            view.assert_called_once_with(self.path)
+            started.reset_mock()
+            view.reset_mock()
+            with u.locked(root):
+                self.assertEqual(u.show_or_start(self.folder,started),0)
+            started.assert_not_called()
+            view.assert_called_once_with(self.path,launched=False)
+            view.reset_mock()
+            self.assertIsNone(u.show_or_start(self.folder,Mock(return_value=False)))
+            view.assert_not_called()
+
+    def test_windows_lock_is_released_explicitly(self):
+        fake=Mock(LK_NBLCK=2,LK_UNLCK=0)
+        root=self.folder/'versions'
+        with patch.dict(sys.modules,msvcrt=fake),patch.object(u.os,'name','nt'):
+            with u.locked(root):
+                fake.locking.assert_called_once()
+        self.assertEqual([c.args[1:] for c in fake.locking.call_args_list],[(2,1),(0,1)])
+        fake.reset_mock()
+        fake.locking.side_effect=OSError
+        with patch.dict(sys.modules,msvcrt=fake),patch.object(u.os,'name','nt'):
+            with self.assertRaises(u.Failure):
+                with u.locked(root):
+                    pass
+            self.assertTrue(u.supervisor_running(root))
+
+    def test_running_check_creates_nothing(self):
+        missing=self.folder/'missing'
+        self.assertFalse(u.supervisor_running(missing))
+        self.assertFalse(missing.exists())
+
+    def test_background_publishes_and_never_prints(self):
+        import ctypes
+        def work(argv):
+            u.announce('[1/7] 9.40-dev | Check | 00:00 starting')
+            u.publish(state='running')
+            return 0
+        with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder)),patch.object(u,'WINDOWS',True), \
+             patch.object(u,'is_admin',return_value=True),patch.object(u,'main',side_effect=work), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(u.background(),0)
+        self.assertEqual(out.getvalue(),'')
+        snap=u.read_status(self.path)
+        self.assertEqual(snap['state'],'stopped')
+        self.assertIn('[1/7] 9.40-dev | Check | 00:00 starting',[t for _,t in snap['lines']])
+        self.assertIsNone(u._status)
+        self.assertIsNone(u._display)
+        with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder)),patch.object(u,'WINDOWS',True), \
+             patch.object(u,'is_admin',return_value=True),patch.object(u,'main',side_effect=RuntimeError), \
+             patch.object(ctypes,'windll',create=True) as win:
+            self.assertEqual(u.background(),1)
+        win.user32.MessageBoxW.assert_called_once()
+        snap=u.read_status(self.path)
+        self.assertEqual(snap['state'],'failed')
+        self.assertIn('Launcher stopped: RuntimeError',[t for _,t in snap['lines']])

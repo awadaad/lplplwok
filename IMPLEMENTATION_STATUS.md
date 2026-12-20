@@ -1,0 +1,53 @@
+# Implementation status
+
+**9.32 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+
+**Development build 9.32.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+
+| Area | Current evidence |
+|---|---|
+| Intake | Three supplied files backed up, checked and audited. No raw reference videos or earlier archives supplied. |
+| Edit pipeline | Real analysis, planning, mixing, FFmpeg encoding, repair, selection, preview export and dashboard exercised with two trials. |
+| Timing | Cumulative frame allocation regression fixed. Bounded ramp correction tested with known timing. Real action detection accuracy unknown. |
+| Memory | SQLite trial history, existing ratings, reference features, study archives and footage library. No validated autonomous technique promotion. |
+| Local reasoning | Existing Ollama integration plus constrained alternate pace and contact-sheet comparison. Schema tests only. |
+| Deployment | Replacement launcher, hardware report, model digest validation and opt-in asset registry. Linux diagnostics and synthetic blob corruption tested. Windows, actual model stores and GPU untested. |
+| Network | Telegram pairing, queue, delivery, discovery and music retrieval retained. Offline Telegram /local dispatch and preview handoff exercised with generated media. No real credentials used or live jobs executed. |
+| Missing | Rights enforcement, durable stage resume, complete model scheduling, independent audio-semantic critique, full compositing engine, blind studies and safe update distribution. |
+
+Read BENCHMARKS.md before interpreting results and KNOWN_ISSUES.md before deployment.
+
+
+## 9.25 evidence
+
+- Fast montage planning now checks transients, compares opening frames and limits transition duration and stacked flashes. The existing per-trial repair, technical comparison, SQLite reports and preview handoff remain in use.
+- Orbit used two trials per version. The selected opening source moment stayed the same. Contrast appeared sooner and three additional cuts coincided with known accents.
+- Anonymous packet generation and tallying are implemented. The held-out inputs are generated, distinct from Orbit and hash-frozen. Human edits and real votes are absent. No artistic preference result exists.
+
+## 9.26 development update
+
+The current build includes bounded decoded-output critique and a single creative revision, distinct same-music treatments, local original scoring, a missing-music status, and a frame-tail regression fixture. Two actual repair attempts were accepted. Rejection conditions were unit tested. See BENCHMARKS.md and evaluation/README.md. Windows, GPU acceleration, online discovery, subject identity, learned aesthetic critique, real-world preference and new scene-integrated typography remain unverified or unfinished. Earlier sections refer to previous builds.
+
+## 9.27 managed updates
+
+The Linux launcher installed and health-checked the authenticated 9.26 snapshot with disposable data. The automated suite exercises version switching and failures with simulated repositories. Windows and live Telegram require separate testing.
+
+## Publication tooling after 9.27
+
+The publisher now validates main history, atomically creates new release pairs and verifies both refs via GitHub. Version selection still reads builds/* only.
+
+## 9.28 installation recovery
+
+The Linux menu reproduced the two-directory first-install failure against published GitHub builds. Fresh environments passed health checks after recovery of both directories. The stable extracted launcher needs one manual replacement.
+
+## 9.29 Telegram supervisor
+
+The supervisor starts verified engines and persists selection after their readiness signal. Existing 9.27 and 9.28 workers accepted the pipe protocol in Linux tests. Telegram transport was simulated. Native batch, DPAPI, Windows locks, GPU and live pairing remain unverified.
+
+## 9.30 Windows installation and startup
+
+The Windows 3.12 x64 wheel plans resolved. Linux editor and speech environments passed pip check and CPU probes. No Windows, NVIDIA, live Telegram or transcription model execution was available. Older installed engines keep their original packages.
+
+## 9.32 Windows speech repair
+
+The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of that import block from the Windows wheel, setuptools 84.2.1 failed and 80.9.0 passed. Pin 80.9.0 in the speech environment. Keep real voice detection mandatory and identify import and inference failures separately. Windows native execution remains unverified. If already paired, launch the extracted 9.32 start_editor_bot.bat directly. Earlier unpinned speech environments may still fail.

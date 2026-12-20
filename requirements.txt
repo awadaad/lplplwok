@@ -1,0 +1,7 @@
+numpy==2.2.6
+opencv-python-headless==4.12.0.88
+pillow>=11
+requests>=2.32
+scipy>=1.14
+yt-dlp[default]>=2025.11.12
+psutil>=6

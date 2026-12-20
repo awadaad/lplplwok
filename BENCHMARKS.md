@@ -101,3 +101,7 @@ The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of 
 ## 9.33 song picker
 
 Run python benchmark.py --automatic for offline motion, music selection, two candidate renders and waveform checks. Generated MP3 tests simulate provider responses and exercise decoding, cached reuse and tamper rejection. At seed 42 the eight-second fast football brief chose Ember at 16.23 seconds. Slow emotional chose Relay at 5.16 seconds. This is a functional comparison, not a preference study.
+
+## 9.34 song timing and Telegram progress
+
+Run `python benchmark.py --timestamp` to generate a deterministic pulse and noise track. At 3.129 s the expected sample is 150192. The initial local render had 96 samples of limiter delay. With latency compensation both six-second candidates and the re-encoded preview measured zero offset at all seven windows. The test allows one sample. Production exact requests require four strong matches within 1 ms. The local historical reference benchmark measured 865 correct nearest-neighbour labels across 2224 cuts from 57 edits. It does not evaluate music quality. The published package excludes those references.

@@ -32,3 +32,7 @@ The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of 
 ## 9.33 song picker
 
 No new model or API key. Music ranking combines metadata, tempo, energy, phrase, drop and silence measurements with recent use and motion estimates.
+
+## 9.34 song timing and Telegram progress
+
+Existing local Whisper can provide candidate lyric phrases when synced lines are absent. Optional local reasoning selects at most three valid lyric IDs from the first 140 lines. No model or dependency added. Named-song research can query LRCLIB with the title. No recording is uploaded for transcription. Model quality and sung-word recognition still need live evaluation.

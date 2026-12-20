@@ -1,10 +1,10 @@
-# EditorAI 9.33-dev review release
+# EditorAI 9.34-dev review release
 
-**9.33 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.34 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.33-dev)
+[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.34-dev)
 
-Engine 9.33.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
+Engine 9.34.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
 
 ## Installation and verification
 
@@ -36,3 +36,7 @@ Use Python 3.12 with Git, FFmpeg, detect-secrets 1.5.0 and authenticated GitHub 
 The publisher stages only reviewed files, generates SHA256SUMS, scans and verifies a clean export, installs dependencies in a temporary environment and runs diagnostics, tests and renders. It records the initial private refs and checks them again after the gate. From the reviewed 9.27 main promotion onward each first-parent commit must promote a newer, parentless builds/* snapshot with identical contents. Unknown changes stop publication. A normal release uses one atomic Git push for the new version and a two-parent main commit. Servers without atomic support fail closed.
 
 A rerun checks an already published pair without moving either ref. If only the exact target snapshot exists, a rerun can complete its missing promotion after all checks. Changed contents under a published version, missing historical refs, unexpected main history, a rejected push or an unverified response require investigation. Compare git ls-remote --heads with the GitHub commit and tree API before retrying. Never reset remote history or weaken branch protections. A successful report requires GitHub verification of both commit IDs, parent lists and the common tree including every manifest entry.
+
+## 9.34 song timing and Telegram progress
+
+Current setup remains compatible. Restart in automatic mode, then check /versions for 9.34-dev. Existing pinned installations keep the selected build. This release adds contextual song sections, precise starts and safe worker progress reporting.

@@ -1,9 +1,9 @@
-# EditorAI 9.33 development build
+# EditorAI 9.34 development build
 
-**9.33 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.34 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 [Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
 
-Extract 9.32 into a fresh folder to get the Windows package repair and seven-stage startup display. Existing 9.29 setup carries forward. A fresh Windows installation requires the 9.30 package plan.
+Extract 9.34 into a fresh folder to get the Windows package repair and seven-stage startup display. Existing 9.29 setup carries forward. A fresh Windows installation requires the 9.30 package plan.
 
 [One-time setup and owner commands](UPDATES.md) explain the new launcher. After setup, double-click to update and start automatically. Use /versions in your private Telegram chat to pin, roll back or follow latest. Existing pins stay in effect.
 
@@ -12,6 +12,10 @@ The editor now compares rendered transitions against decoded audio and can test 
 Fast montages now use attack-aware cuts and multi-frame opening review. See [the comparison protocol](evaluation/README.md) to reproduce the Telegram replay or prepare anonymous ballots against 9.24 and independent human submissions. The original 9.24 ZIP and the media kits are separate downloads.
 
 The Telegram editor and local CLI now share a candidate comparison pipeline. Read [limitations](KNOWN_ISSUES.md) before connecting accounts. This build is for private evaluation.
+
+## Telegram music and progress
+
+Send `Lucia Caminos 15s song: Artist - Title` for automatic section choice. Append `from 1:05.125` or `from 65.125s` for a precise offset into that recording. Use `from the start` for zero. If the remaining music is too short, request an earlier start or shorter duration. For a particular master, upload the audio first and send `Lucia Caminos 15s from 1:05.125`. Save a default with `/song Artist - Title from 45s`. A one-off time or `best part` overrides the saved offset. Check with `/song` and clear with `/nomusic`. Use `/status` for stage and elapsed time, and `/cancel` to stop the active job. Restart the launcher for updates. Check the active version with `/versions`.
 
 ## Windows 11
 

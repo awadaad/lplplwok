@@ -1,8 +1,8 @@
 # Implementation status
 
-**9.33 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
+**9.34 Windows startup** — Extract the complete ZIP first. For first use, double-click `setup_editor_bot.bat`. It starts the editor after successful pairing. If already configured, use `start_editor_bot.bat`. Errors stay visible for two minutes when opened from Explorer. For persistent output, type cmd in the folder address bar, press Enter and run `start_editor_bot.bat`. Keep tokens and pairing codes private.
 
-**Development build 9.33.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 9.34.0-dev.** The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -55,3 +55,7 @@ The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of 
 ## 9.33 song picker
 
 Automatic music now uses reference evidence, licensed catalog search, waveform analysis and original fallback. Live catalog access was blocked by the test network. Provider behavior and real-world editorial quality need verification.
+
+## 9.34 song timing and Telegram progress
+
+Tested private command dispatch, a simulated Windows cp1252 output stream and the worker through a controlled footage search failure. The original build failed before the search. Tested section ranking with generated evidence, plus real FFmpeg decoding and timestamp selection on Linux. No live owner session, online footage guarantee or validated preference score.

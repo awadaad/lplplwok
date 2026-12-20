@@ -13,6 +13,9 @@ class CriticTests(unittest.TestCase):
         ref,proof=score.excerpt(music,4,dict(title='choice'))
         self.assertEqual(proof['start_sample'],192000)
         self.assertTrue(score.verify(ref,ref+effects)['verified'])
+        for shift in (-96,96):
+            shifted=np.roll(ref,shift,axis=0)
+            self.assertFalse(score.verify(ref,shifted,exact=True)['verified'])
         for wrong in (effects,track[:len(ref)],np.zeros_like(effects)):
             self.assertFalse(score.verify(ref,wrong)['verified'])
         self.assertFalse(score.verify(None,effects)['verified'])

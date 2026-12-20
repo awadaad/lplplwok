@@ -26,8 +26,11 @@ What it does for every edit
 import os, sys, re, json, tempfile, time, math, wave, random, shutil, threading, subprocess, traceback, queue, argparse, glob, hashlib
 from pathlib import Path
 
+if hasattr(sys.stdout,"reconfigure"):
+    sys.stdout.reconfigure(errors="backslashreplace")
+
 import numpy as np
-from studio import picker, timing, competition, momentum, score as soundtrack
+from studio import sections, picker, timing, competition, momentum, score as soundtrack
 from studio.runtime import fetch_asset
 import secrets
 
@@ -48,7 +51,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.33.0-dev"                      # shown by /version and in the "online" message
+VERSION = "9.34.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -114,7 +117,17 @@ from studio.speech import Cancelled
 
 
 def log(*a):
-    print(time.strftime("[%H:%M:%S]"), *a, flush=True)
+    # Older launchers redirect stdout to a Windows pipe with the local code page.
+    # A diagnostic must never take down the worker or hide its error handler.
+    try:
+        print(time.strftime("[%H:%M:%S]"), *a, flush=True)
+    except UnicodeEncodeError:
+        try:
+            print(" ".join(map(str,a)).encode("ascii","backslashreplace").decode(), flush=True)
+        except (OSError,ValueError):
+            pass
+    except (OSError,ValueError):
+        pass
 
 
 def sh(cmd, timeout=None, cwd=None):
@@ -1966,6 +1979,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         try:
             sa = load_audio(song_path, 22050, 1)
             song_env, song_dt = onset_envelope(sa, 22050)
+            key += " | "+hashlib.sha256(song_env.tobytes()).hexdigest()[:20]
         except Exception as e:
             log("could not read the song for matching:", e)
     if key in cache and time.time() - cache[key].get("time", 0) < 3 * 86400:
@@ -2099,7 +2113,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             rates[r_] = rates.get(r_, 0) + w_
         rate = max(rates, key=rates.get)
         starts = sorted(a_ for a_, r_, _ in al if r_ == rate)
-        prof.update(song_uses=len(al), song_rate=rate, song_start=float(starts[len(starts) // 2]))
+        prof.update(song_offsets=[float(t) for t,_,_ in al], song_uses=len(al), song_rate=rate, song_start=float(starts[len(starts) // 2]))
     ids_now = {e["id"] for e in watched}
     pool_ += [(v["style"], (0.6 if v.get("pick") else 0.15) * math.log10(v["views"] + 10))
               for k_, v in kb.items() if k_ not in ids_now]
@@ -5432,7 +5446,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             voice[o:o + m] += a[:m] * gain
     mix = voice.copy()
     if music is not None:
-        ms = int(music["start"] * SR)
+        ms = round(music["start"] * SR)
         m = music["audio"][ms: ms + N]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
@@ -5916,7 +5930,7 @@ def song_lyrics(music, total, wd, progress, song_name=None):
     try:
         a = music["audio"]
         st0 = float(music["start"])
-        s0 = int(st0 * SR)
+        s0 = round(st0 * SR)
         seg = a[max(0, s0):s0 + int(total * SR)]
         if len(seg) < SR:
             return []
@@ -8041,7 +8055,7 @@ LOUD_PRE = ("highpass=f=28,equalizer=f=300:width_type=o:width=1.2:g=-1.5,equaliz
             "treble=g=1:f=11000,"
             "acompressor=threshold=-24dB:ratio=3.5:attack=8:release=150:makeup=2,"
             "acompressor=threshold=-12dB:ratio=2.2:attack=4:release=80")
-LOUD_LIMIT = "aresample=192000,alimiter=limit=0.80:attack=2:release=60:level=false,aresample=48000"
+LOUD_LIMIT = "aresample=192000,alimiter=limit=0.80:attack=2:release=60:level=false:latency=true,aresample=48000"
 
 
 def _lufs(path, chain):
@@ -11506,29 +11520,57 @@ def classify_audio(path, max_sec=40.0):
     return out
 
 
+def section_context(mus, opts, insp, progress):
+    refs = (insp or {}).get("song_offsets", []) if opts.get("song") else []
+    lines = []
+    source = "no timed lyrics"
+    if opts.get("song") and opts.get("inspire"):
+        lrc = fetch_lrc(opts["song"], mus["dur"])
+        if lrc and abs(lrc["dur"]-mus["dur"]) <= 2:
+            lines = lrc["lines"]
+            source = "synced lyrics"
+    if not lines and AI_MODE != "off" and opts.get("ai",True) and np.any(mus["acc"]["vocal"] > .5):
+        try:
+            words, _, _ = transcribe(mus["path"], mus["dur"], progress, vad=False)
+            lines = sections.phrases(words)
+            if lines:
+                source = "local transcript"
+        except Cancelled:
+            raise
+        except Exception:
+            progress("Local lyric transcription unavailable.")
+    brief = f"{opts.get('topic','')} {opts.get('pace','')} {opts.get('_music_brief','')}"
+    ask = ai_json if opts.get("ai",True) and AI.get("ok") else None
+    data = sections.evidence(lines, refs, mus["dur"], brief, ask)
+    progress(f"Song analysis · {source} · {len(refs)} aligned references · {len(data['hooks'])} lyric cues")
+    return data
+
+
 def user_song_window(mus, L, o):
-    """A song the user chose: never replaced; played from its start ("from the start"), from its strongest part
-    ("best part" / "the drop"), or by default from its start unless that start is clearly weak (long quiet
-    intro, a pause) — then from the best phrase / downbeat, never from the middle of a sung phrase."""
+    """Choose a section, preserving explicit timestamps on the decoded sample grid."""
     mus["user_song"] = True
-    how = (o or {}).get("song_from", "auto")
-    if how == "time" and o.get("song_at") is not None:
-        # the exact moment you asked for, moved onto the nearest beat if one is within 0.25 s (cuts stay on time)
-        at_ = float(clamp(o["song_at"], 0.0, max(0.0, mus["dur"] - min(L, mus["dur"]))))
-        b_ = np.asarray(mus.get("beats_abs", []), float)
-        if len(b_) and np.min(np.abs(b_ - at_)) < 0.25:
-            at_ = float(b_[np.argmin(np.abs(b_ - at_))])
-        if at_ + L > mus["dur"] + 0.5:
-            log(f"your song: from {o['song_at']:.0f}s leaves only {mus['dur'] - o['song_at']:.0f}s of song")
-        log(f"your song: from {at_:.1f}s (you asked for {o['song_at']:.1f}s)")
-        set_music_window(mus, L, 0, start=at_)
+    how = o.get("song_from", "best")
+    if how == "time":
+        t = float(o["song_at"])
+        if not math.isfinite(t) or t < 0:
+            raise UserError("Invalid song time. Try from 0:45.125.")
+        sample = round(t * SR)
+        available = round(mus["dur"] * SR) - sample
+        if available < round(L * SR):
+            raise UserError(f"Only {max(0,available)/SR:.3f}s remain at {t:.3f}s. "
+                            f"Choose an earlier time or a shorter edit than {L:g}s.")
+        mus["section_why"] = "requested timestamp"
+        set_music_window(mus, L, 0, start=sample/SR)
         return
     if how == "start" or mus["dur"] <= L + 0.5 or mus.get("acc") is None:
+        mus["section_why"] = ("requested start" if how=="start" else
+                              "whole track" if mus["dur"]<=L+.5 else "audio analysis unavailable")
         set_music_window(mus, L, 0, start=0.0)
         return
-    mus["prefer_start"] = 0.0 if how == "best" else 0.9
+    mus["prefer_start"] = 0.0
     secs = song_sections(mus, L, prefer_start=mus["prefer_start"])
     start = float(secs[0]["start"])
+    mus["section_why"] = secs[0]["why"] or "audio energy"
     log(f"your song: {'its start' if start < 0.05 else f'from {start:.1f}s'} "
         f"({secs[0]['why'] or 'strongest part'}; mode {how})")
     set_music_window(mus, L, 0, start=start)
@@ -11548,6 +11590,9 @@ def song_sections(mus, L, prefer_start=0.0):
     ph = np.asarray(mus.get("phrases_abs", []), float)
     drop = mus.get("drop_abs")
     cands = {0.0}
+    context = mus.get("context")
+    if context:
+        cands.update(x for x in context["refs"] + context["lines"] if 0 <= x <= dur-L)
     cands.update(float(x) for x in ph if x + L <= dur)
     cands.update(float(x) for x in db if x + L <= dur)
     if drop is not None:
@@ -11572,7 +11617,8 @@ def song_sections(mus, L, prefer_start=0.0):
         e_all = seg(en, s, s + L)
         e_in = seg(en, s, s + 2.0)
         score = 1.2 * float(np.mean(e_all)) + 0.6 * float(np.percentile(e_all, 90) - np.percentile(e_all, 10))
-        why = []
+        extra, why = sections.bonus(context, s, L)
+        score += extra
         if drop is not None and s <= drop <= s + L:
             pos = (drop - s) / L
             score += 0.8 if 0.12 <= pos <= 0.5 else (0.4 if pos < 0.7 else 0.1)
@@ -11611,7 +11657,7 @@ def song_sections(mus, L, prefer_start=0.0):
         if s < 0.05:
             score += prefer_start
             why.append("song start")
-        out.append({"start": round(s, 2), "score": round(score, 3), "why": ", ".join(why)})
+        out.append({"start": round(s*SR)/SR, "score": round(score, 3), "why": ", ".join(why)})
     out.sort(key=lambda x: -x["score"])
     return out
 
@@ -12144,6 +12190,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         except (UserError,subprocess.TimeoutExpired):
             progress("Requested track unavailable. No replacement will be substituted.")
     insp = None
+    if o.get("song_from") == "time" and not (named or music_path):
+        raise UserError("For a timestamp, name a song or upload a recording first.")
     if o["inspire"]:
         query = f"{topic} edit" if topic else ("podcast clip edit" if mode == "talk" else "velocity edit")
         progress(f"🌐 Researching popular edits online (“{query}”" + (f" + “{o['song']}”" if named else "") + ")…",
@@ -12206,17 +12254,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         progress("🎵 Finding the beat in your song…", stage=True)
         music = prepare_music(named["path"], L)
         sound = named
-        if music:                                      # YOUR song: from its start unless that start is clearly weak
-            user_song_window(music, L, o)
     elif music_path:
         progress("🎵 Finding the beat in your music…", stage=True)
         music = prepare_music(music_path, L)
         sound = {"title": Path(music_path).stem, "source": "yours"}
-        if music:                                      # your own audio file: same rule
-            user_song_window(music, L, o)
     elif o.get("automusic", True) and not o.get("original") and not o.get("song") and not o.get("clip_music"):
         music,sound=automatic_music(o,topic,style,ans,insp,L,wd,seed,progress)
+    if (named or music_path or o.get("song")) and music is None:
+        raise UserError("I couldn't load the requested recording. Send the audio file or choose another version.")
     if music is not None:
+        if o.get("_locked_start") is None and (named or music_path):
+            if o.get("song_from","best") == "best" and music.get("acc") is not None and music["dur"]>L+.5:
+                music["context"] = section_context(music, o, insp, progress)
+            user_song_window(music, L, o)
         if o.get("_locked_start") is not None:
             set_music_window(music,L,0,start=o["_locked_start"])
             sound=o["_locked_sound"]
@@ -12465,7 +12515,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                                                            else None))
     if lyr_mode_ and music is not None and mode == "montage":
         lyric_words = song_lyrics(music, total, wd, progress,
-                                  song_name=(sound or {}).get("song") or (sound or {}).get("title"))
+                                  song_name=(sound or {}).get("song") if o.get("inspire") else None)
         if lyric_words and lyr_mode_ != "full":
             busy_ = [(a_, b_) for a_, b_, _ in title_words] + \
                     [(p["t0"], p["t0"] + p["dur"]) for p in plan if p.get("card") or p.get("dialogue")]
@@ -12596,7 +12646,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     # the edit is rendered once more (same plan, music and timing)
     song_quiet = []                                     # silences that are in the song itself (not our doing)
     if music is not None:
-        ms_ = int(music["start"] * SR)
+        ms_ = round(music["start"] * SR)
         mm_ = np.abs(music["audio"][ms_:ms_ + int(total * SR)]).mean(1)
         hop_ = SR // 10
         lv_ = [20 * np.log10(float(mm_[k:k + hop_].mean()) + 1e-9) for k in range(0, len(mm_) - hop_, hop_)]
@@ -12722,6 +12772,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception as e_s:
         log("contact sheet:", e_s)
     timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","tin","tr_in")} for p in plan]
+    if music and sound and music.get("user_song"):
+        sound["section_reason"] = music.get("section_why") or "song start"
     reference, provenance = soundtrack.excerpt(music,total,sound)
     return {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
@@ -12833,17 +12885,23 @@ def find_viral_sound(queries, wd, progress, avoid=()):
 
 
 # ----------------------------------------------------------------------------- options text parsing
-SONG_AT_RE = re.compile(r"(?i)\b(?:from|start(?:ing)?\s+(?:at|from)|vanaf|begin\s+(?:bij|op))\s+"
-                        r"(?:(\d{1,2}):(\d{2})|(\d{1,3}(?:[.,]\d)?)\s*(?:s|sec|secs|seconds?)\b)")
+TIME_PREFIX = r"\b(?:from|start(?:ing)?\s+(?:at|from)|vanaf|begin\s+(?:bij|op))\s+"
+SONG_AT_RE = re.compile(TIME_PREFIX +
+    r"(?:(\d{1,4}):([0-5]\d(?:[.,]\d{1,3})?)(?:s)?|(\d{1,6}(?:[.,]\d{1,3})?)\s*(?:s|sec|secs|seconds?))"
+    r"\b(?![.,:]\d)", re.I)
+SECTION_WORDS = r"(?i)\b(on the drop|the drop|best part|beste stuk|from (?:the )?(?:start|beginning)|van (?:het )?begin)\b"
 
 
 def song_at(text):
-    """'from 0:45' / 'from 45s' / 'start at 1:10' / 'vanaf 0:30' -> seconds into the song (None if not given)."""
-    m = SONG_AT_RE.search(text or "")
-    if not m:
-        return None, text
-    sec = int(m.group(1)) * 60 + int(m.group(2)) if m.group(1) else float(m.group(3).replace(",", "."))
-    return float(sec), (text[:m.start()] + " " + text[m.end():]).strip()
+    hits = list(SONG_AT_RE.finditer(text or ""))
+    rest = SONG_AT_RE.sub(" ", text or "")
+    if len(hits)>1 or re.search(TIME_PREFIX+r"[-+]?\d+(?::|(?:[.,]\d+)?\s*(?:s\b|sec\w*\b|$))",rest,re.I):
+        raise UserError("Use one song time, for example from 1:05.125 or from 65.125s.")
+    if not hits:
+        return None,text
+    m = hits[0]
+    sec = int(m[1] or 0)*60 + float((m[2] or m[3]).replace(",","."))
+    return round(sec,3),rest.strip()
 
 
 def parse_opts(text):
@@ -12856,6 +12914,10 @@ def parse_opts(text):
     at_, t = song_at(t)                                     # before anything else: "from 45s" is not a length
     if at_ is not None:
         o["song_from"], o["song_at"] = "time", at_
+    section = re.search(SECTION_WORDS,t)
+    if section and at_ is None:
+        o["song_from"] = "start" if section[0].lower().startswith(("from","van")) else "best"
+    t = re.sub(SECTION_WORDS," ",t).strip()
     ms = re.search(r"(?i)\b(?:song|music|sound|audio|nummer|liedje|muziek)\s*[:=]\s*(.+)$", t) or \
         re.search(r"(?i)\b(?:song|nummer|liedje)\s+(?!edit\b|edits\b)(\S+(?:\s+\S+)+)$", t)   # "song X Y" (no colon)
     if ms:
@@ -12991,7 +13053,7 @@ Commands
 /captions on|off
 /layout crop|fit
 /inspire on|off – look at similar edits online
-/song Artist - Title – use this song (research edits with it), /song off
+/song Artist - Title – select best section, or append from 1:05.125 to save a start. /song off clears it.
 /automusic on|off – use automatic song selection
 /format auto|landscape|vertical – auto = what popular edits of the topic use
 /watermark NAME – small name at the bottom, like creators do
@@ -13201,7 +13263,10 @@ class Bot:
     # --- api
     def call(self, method, files=None, timeout=70, **params):
         params = {k: v for k, v in params.items() if v is not None}
-        for attempt in range(4):
+        transient = method == "editMessageText"
+        if transient:
+            timeout = min(timeout, 6)
+        for attempt in range(1 if transient else 4):
             try:
                 if files:
                     data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else str(v)) for k, v in params.items()}
@@ -13212,6 +13277,9 @@ class Bot:
                 if j.get("ok"):
                     return j["result"]
                 if j.get("error_code") == 429:
+                    if transient:
+                        self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
+                        return None
                     time.sleep(int((j.get("parameters") or {}).get("retry_after", 3)) + 1)
                     continue
                 if "message is not modified" not in str(j.get("description")):
@@ -13225,6 +13293,8 @@ class Bot:
                         except Exception:
                             pass
                 log(f"Telegram {method} error: {type(e).__name__}")
+                if transient:
+                    return None
                 time.sleep(2 + attempt * 2)
         return None
 
@@ -13399,8 +13469,13 @@ class Bot:
 
     def enqueue(self, chat, items, text, paths=None, seed=None):
         pend = self.pending_opts.pop(chat, None)
-        if pend and time.time() - pend[1] < 1800:       # "song: X from 23s" sent first, then the clips / name
-            text = ((text or "") + " " + pend[0]).strip()
+        if pend and time.time()-pend[1]<1800:
+            current = parse_opts(text)
+            saved = pend[0]
+            if current.get("song_from"):
+                saved = re.sub(SECTION_WORDS," ",song_at(saved)[1])
+            if not current.get("song"):
+                text = ((text or "") + " " + saved).strip()
         job = {"chat": chat, "items": items, "text": text or "", "paths": paths,
                "seed": seed if seed is not None else random.randint(0, 10 ** 6)}
         pos = self.jobs.qsize() + (1 if self.current else 0)
@@ -13487,6 +13562,11 @@ class Bot:
             self.send(chat, "Executable updates through chat are disabled.")
             return
 
+        try:
+            song_at(text)
+        except UserError as err:
+            self.send(chat,str(err))
+            return
         if text.startswith("/"):
             self.command(chat, c, text)
             return
@@ -13505,11 +13585,16 @@ class Bot:
             except UserError as e:
                 self.send(chat, f"❌ {e}")
                 return
+            c.pop("song_at",None)
+            self.pending_opts.pop(chat,None)
+            if song_at(text)[0] is not None:
+                self.pending_opts[chat] = (f"from {song_at(text)[0]:.3f}s", time.time())
             c["music"] = str(dest)
             c.pop("song", None)
             c["music_name"] = aud.get("title") or aud.get("file_name") or "your audio"
             save_cfg(self.cfg)
-            self.send(chat, f"🎵 Music set: {c['music_name']}. Your next edits are cut on its beat. /nomusic to remove.")
+            section = f"Next edit from {song_at(text)[0]:.3f}s." if chat in self.pending_opts else "Automatic section selection."
+            self.send(chat, f"🎵 Music set: {c['music_name']}. {section} /nomusic to remove.")
             return
 
         # a photo with a name: "this is what the person looks like" (reference face for person edits)
@@ -13592,11 +13677,10 @@ class Bot:
             self.send(chat, "👍 Got it: " + (", ".join(bits) or "noted") + ". Now send the clips, or type who the "
                             "edit is about (e.g. Central Cee).")
             return
-        if text.strip() and len(text) <= 80:
+        if text.strip() and len(text) <= 240:
             name, rest = person_from_text(text)
             if name:
-                self.send(chat, f"🎬 Making an edit of {name}. I'll find the footage, research popular {name} edits, "
-                                f"pick the song and edit it. This takes a while.")
+                self.send(chat, f"🎬 Edit requested for {name}.")
                 self.enqueue(chat, [{"kind": "person", "name": name}], rest)
                 return
         self.send(chat, "Who should the edit be about? Type a name (e.g. LeBron James), or send a video/link. /help")
@@ -13933,29 +14017,38 @@ class Bot:
         elif cmd == "/song":
             raw = " ".join(parts[1:]).strip()
             if not raw:
-                self.send(chat, f"🎵 Song: {c.get('song') or c.get('music_name') or 'none (I pick a trending one)'}.\n"
+                timing = f" from {c['song_at']:.3f}s" if c.get("song_at") is not None else ""
+                self.send(chat, f"🎵 Song: {c.get('song') or c.get('music_name') or 'none'}{timing}.\n"
                                 "Set one with /song Artist - Title (or /song off). For one edit only, add "
                                 "song: Artist - Title to your message.")
             elif raw.lower() in ("off", "none", "auto"):
                 c.pop("song", None)
+                c.pop("song_at",None)
+                self.pending_opts.pop(chat,None)
                 save_cfg(self.cfg)
                 self.send(chat, "🎵 Song removed. Automatic music compares cleared tracks and falls back to original scores.")
             else:
-                at_, raw = song_at(raw)                   # "/song Artist - Title from 23s"
+                at_, raw = song_at(raw)
                 raw = re.sub(r"\s+", " ", raw).strip(" ,-")
+                if not raw:
+                    self.send(chat,"Include a title, e.g. /song Artist - Title from 0:45.125")
+                    return
                 c["song"] = raw[:100]
-                c.pop("song_at", None)                    # a time applies to one edit only (put it in the message)
+                c.pop("song_at", None)
+                if at_ is not None:
+                    c["song_at"] = at_
                 c.pop("music", None)
                 c.pop("music_name", None)
+                self.pending_opts.pop(chat,None)
                 save_cfg(self.cfg)
-                self.send(chat, f"🎵 Song set: {c['song']}. Every edit uses it from 0:00 until /song off. To start "
-                                "somewhere else, add the time to that edit's message, e.g. lebron edit from 23s.")
+                mode = f"from {at_:.3f}s" if at_ is not None else "automatic best section"
+                self.send(chat, f"🎵 Song set: {c['song']} · {mode}. Override in one request or use /song off.")
         elif cmd == "/nomusic":
-            c.pop("song", None)
-            c.pop("music", None)
-            c.pop("music_name", None)
+            for key in ("song","song_at","music","music_name"):
+                c.pop(key,None)
+            self.pending_opts.pop(chat,None)
             save_cfg(self.cfg)
-            self.send(chat, "🔇 Your music is removed. Automatic music compares cleared tracks and falls back to original scores (/automusic off to stop that).")
+            self.send(chat, "Your saved music and timing were cleared.")
         elif cmd == "/music":
             self.send(chat, f"🎵 Music: {c.get('music_name') or 'none'}. Send an audio file to set it.")
         elif cmd == "/again":
@@ -13987,7 +14080,8 @@ class Bot:
             self.enqueue(chat, [{"kind": "local", "path": str(p)} for p in picks], " ".join(rest))
         elif cmd == "/status":
             cur = self.current
-            self.send(chat, (f"⏳ Working: {cur.get('stage', '…')}" if cur else "💤 Idle.") +
+            elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+            self.send(chat, (f"⏳ Working {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}" if cur else "💤 Idle.") +
                       f"\nQueue: {self.jobs.qsize()}")
         elif cmd == "/cancel":
             if self.current:
@@ -14052,6 +14146,7 @@ class Bot:
         while True:
             job = self.jobs.get()
             self.current = job
+            job["started_at"] = time.time()
             self.cancel_flag.clear()
             CANCEL.clear()
             self.mark_running(job, "Starting")
@@ -14059,10 +14154,13 @@ class Bot:
                 self.run_job(job)
             except Exception:
                 log("job crashed:\n" + traceback.format_exc())
-                self.send(job["chat"], "❌ Something went wrong while editing. Details are in the bot window.")
+                self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
                 self.current = None
-                RUNNING_JOB.unlink(missing_ok=True)
+                try:
+                    RUNNING_JOB.unlink(missing_ok=True)
+                except OSError:
+                    log("Could not clear the job marker.")
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -14177,10 +14275,35 @@ class Bot:
             return self.run_study(job)
         chat = job["chat"]
         c = self.chat_cfg(chat)
-        st = self.send(chat, "🎬 Got it! Starting the edit…")
+        job["stage"] = "Checking input and saved footage"
+        st = self.send(chat, "🎬 Checking input and saved footage… /status shows the current step.")
         mid = st["message_id"] if st else None
-        state = {"stage": "Starting", "t": 0.0, "frac": None}
+        state = {"stage": job["stage"], "frac": None}
         t_start = time.time()
+        stop = threading.Event()
+
+        def report():
+            last, sent, failures = "", 0., 0
+            while not stop.wait(1):
+                now = time.monotonic()
+                if now < getattr(self,"next_edit",0) or now-sent < 4:
+                    continue
+                label, frac = state["stage"], state["frac"]
+                if frac is not None:
+                    label += f" · {int(frac*100)}%"
+                if label == last and now-sent < 20:
+                    continue
+                elapsed = int(time.time()-t_start)
+                message = f"{label}\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
+                last, sent = label, now
+                if mid and self.edit(chat,mid,message):
+                    failures = 0
+                else:
+                    failures += 1
+                    if failures == 2 and not stop.is_set():
+                        self.send(chat,"Live updates unavailable. Use /status. Last step: "+label)
+
+        reporter = threading.Thread(target=report,daemon=True)
 
         def progress(text=None, frac=None, stage=False):
             if self.cancel_flag.is_set() or CANCEL.is_set():
@@ -14193,21 +14316,15 @@ class Bot:
             if frac is not None:
                 state["frac"] = frac
             job["stage"] = state["stage"]
-            now = time.time()
-            if mid and (text or now - state["t"] > 4):
-                if now - state["t"] < 1.2 and not text:
-                    return
-                state["t"] = now
-                bar = ""
-                if state["frac"] is not None:
-                    k = int(state["frac"] * 10)
-                    bar = f"\n{'▰' * k}{'▱' * (10 - k)} {int(state['frac'] * 100)}%"
-                self.edit(chat, mid, state["stage"] + bar)
+            if text and not stage and time.monotonic()-state.get("saved",0)>5:
+                state["saved"]=time.monotonic()
+                self.mark_running(job,text)
 
         wd = WORK / f"job_{time.strftime('%Y%m%d_%H%M%S')}_{random.randint(100, 999)}"
         (wd / "src").mkdir(parents=True, exist_ok=True)
         title = ""
         local_subject = False
+        reporter.start()
         try:
             if job.get("paths"):
                 paths = job["paths"]
@@ -14235,12 +14352,18 @@ class Bot:
                             progress(f"📚 {len(lib_)} verified clip(s) of {it['name']} from earlier edits "
                                      f"({len(lib_vids)} videos) — reusing them and searching for new footage too.")
                         progress(f"🔎 Finding footage of {it['name']}…")
-                        got = gather_footage(it["name"], wd / "src", progress,
-                                             n_videos=max(4, 8 - min(4, len(lib_vids))), exclude=lib_vids)
+                        try:
+                            got = gather_footage(it["name"], wd / "src", progress,
+                                                 n_videos=max(4, 8-min(4,len(lib_vids))), exclude=lib_vids)
+                        except UserError:
+                            if not lib_:
+                                raise
+                            progress("No new footage available. Using the verified local collection.")
+                            got = []
                         got = [(x["path"], {"vid": x.get("vid"), "title": x.get("title", ""), "channel": x.get("channel", ""),
                                             "official": x.get("official", False), "library": True})
                                for x in lib_] + got
-                        if not re.search(r"(?i)\bnobroll\b", job["text"] or ""):
+                        if got and not YT_BLOCK["bot"] and not re.search(r"(?i)\bnobroll\b", job["text"] or ""):
                             cat_ = subject_category({"name": it["name"], "topic": job.get("text")},
                                                     [g[1].get("title", "") for g in got if isinstance(g[1], dict)])
                             log(f"subject world: {cat_}")
@@ -14276,26 +14399,19 @@ class Bot:
                 opts.pop("hook", None) if opts.get("hook") == person else None
             if not opts.get("song") and c.get("song") and not opts.get("original"):
                 opts["song"] = c["song"]                     # the song you set with /song
-                # (a time is only used for the edit whose message gives it: no time -> the song starts at 0)
+                if c.get("song_at") is not None and "song_from" not in opts:
+                    opts.update(song_from="time",song_at=c["song_at"])
             opts["ai"] = c.get("ai", True) is not False
             opts["_music_brief"] = job["text"][:500]
             opts["avoid_sounds"] = c.get("recent_sounds", [])
             opts["avoid_songs"] = c.get("recent_songs", [])
             if c.get("ref_style"):
                 opts["ref_style"] = c["ref_style"]
-            if opts.get("song_from") == "time":
-                pass                                         # an exact time ("from 0:45") was given
-            elif re.search(r"(?i)\bfrom (the )?(start|beginning)\b|\bvan (het )?begin\b", job["text"]):
-                opts["song_from"] = "start"
-            elif re.search(r"(?i)\b(best part|the drop|on the drop|beste stuk)\b", job["text"]):
-                opts["song_from"] = "best"
-            elif opts.get("song"):
-                opts["song_from"] = "start"                  # your song, no time given: from 0:00
             if c.get("style_profile") and not c.get("template"):
                 opts["style_profile"] = c["style_profile"]
             if c.get("template") and not re.search(r"(?i)\bno ?template\b", job["text"]):
                 opts["template"] = c["template"]
-                if re.search(r"\b\d+\s*s(ec)?\b", job["text"]):
+                if parse_opts(job["text"]).get("length"):
                     opts["length_set"] = True
             if c.get("watermark"):
                 opts["watermark"] = c["watermark"]
@@ -14339,6 +14455,8 @@ class Bot:
                 snd = res["sound"]
                 lines.append(f"🎵 Sound: {snd.get('title', '')[:70]}" + {"online": " (trending pick)", "named": " (your choice)",
                                                                           "yours": " (your file)"}.get(snd.get("source"), ""))
+                if snd.get("section_reason") and res.get("excerpt"):
+                    lines.append(f"From {res['excerpt']['start_sample']/SR:.3f}s · {snd['section_reason']}")
                 if snd.get("auditions"):
                     source="original instrumental" if snd["source"]=="original synthesis" else "CC0 recording"
                     lines.append(f"{source} · {snd['bpm']} BPM · from {snd['section']:.1f}s · {len(snd['auditions'])} auditioned")
@@ -14428,6 +14546,7 @@ class Bot:
                                   chat_id=chat, caption=cap_txt[:1000])
                 except Exception as e_:
                     log("contact sheet upload:", e_)
+            stop.set()
             if mid:
                 self.call("deleteMessage", chat_id=chat, message_id=mid)
             # keep sources for /again
@@ -14453,8 +14572,9 @@ class Bot:
             self.send(chat, f"❌ {e}")
         except Exception as e:
             log("edit failed:\n" + traceback.format_exc())
-            self.send(chat, f"❌ The edit failed: {str(e)[:300]}")
+            self.send(chat, f"❌ {type(e).__name__} during {job.get('stage','startup')[:180]}. Edit stopped.")
         finally:
+            stop.set()
             shutil.rmtree(wd, ignore_errors=True)
 
 
@@ -15048,6 +15168,8 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     dest_dir.mkdir(parents=True, exist_ok=True)
     DL_ERRORS.clear()
     YT_BLOCK.update(bot=False, login=False)                            # new job: try YouTube again
+    if progress:
+        progress(f"Checking public subject information for {name}…",stage=True)
     # search strategies per kind of subject (an artist is not searched like a footballer or a car)
     try:
         facts_ = fetch_facts(name)                      # Wikidata occupation: "rapper", "association football player"
@@ -15083,9 +15205,11 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
             continue
         got_any = False
         for tab in ("videos", "shorts"):
+            if progress:
+                progress(f"Checking channel @{handle} · {tab}…")
             try:
                 p_ = sh(_ytdlp() + ["--flat-playlist", "-J", "--playlist-end", "25",
-                                    f"https://www.youtube.com/@{handle}/{tab}"], timeout=120)
+                                    f"https://www.youtube.com/@{handle}/{tab}"], timeout=35)
                 j_ = json.loads(p_.stdout.decode("utf-8", "replace") or "{}")
             except Exception:
                 continue
@@ -15109,9 +15233,9 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
             break
 
     def search_set(qs, allow_shorts=False, n_res=12):
-        for q in qs:
+        for index,q in enumerate(qs,1):
             if progress:
-                progress(f"🔎 Looking for footage of {name}: “{q}”…")
+                progress(f"Looking for footage ({index}/{len(qs)}) · {q}")
             for e in _search(q, n_res, "yt"):
                 if e["id"] in seen:
                     continue
@@ -15162,6 +15286,11 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     if len(pool) < 6:                     # still thin: short clips (shorts) of the person count too
         search_set([f"{name}", f"{name} moments"] + [f"{nm}" for nm in (loc or {}).get("names", [])],
                    allow_shorts=True, n_res=20)
+    if not pool and not rejected:
+        raise UserError(f"No usable search results for {name}. Check the subject and internet connection. "
+                        "Search sources may be unavailable.")
+    if progress:
+        progress(f"Checking identity against {len(pool)+len(rejected)} results…")
     # 2. STAGE A: look before downloading. Reference faces (your photos, Wikipedia, their own channel), then every
     #    candidate: metadata + real preview frames -> relevance class and quality prior. The face decides, not the
     #    title. Rejected-on-text videos get the same look (their channel/frames may prove they are about them).
@@ -15474,6 +15603,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out")
     ap.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--song-start",type=float,help="Exact seconds into --music")
     a = ap.parse_args()
     if cv2 is None:
         print("opencv-python-headless is missing: pip install opencv-python-headless")
@@ -15503,6 +15633,8 @@ def main():
     opts = {"mode": a.mode, "length": a.length, "pace": a.pace, "layout": a.layout, "captions": not a.nocaps,
             "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook}
     try:
+        if a.song_start is not None:
+            opts.update(song_from="time",song_at=a.song_start)
         res = make_edit(srcs, opts, progress, wd, seed=a.seed, meta_title=Path(srcs[0]).stem,
                         music_path=a.music, out_path=a.out)
     except UserError as e:

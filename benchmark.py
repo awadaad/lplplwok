@@ -26,7 +26,21 @@ def run(root):
                     '-c:v','libx264','-preset','ultrafast','-c:a','aac',src],check=True)
     opts = dict(mode='montage',length=6,format='landscape',captions=False,inspire=False,preview=True)
     automatic='--automatic' in sys.argv
-    result = editor.make_edit([src],opts,None,editor.WORK/'test',music_path=None if automatic else src)
+    exact='--timestamp' in sys.argv
+    track=src
+    if exact:
+        import numpy as np
+        import wave
+        track=str(root/'fingerprint.wav')
+        samples=np.random.default_rng(934).normal(0,2400,48000*18)
+        samples += 6500*np.sin(np.arange(len(samples))*2*np.pi*120/48000)*np.exp(-9*(np.arange(len(samples))%24000)/48000)
+        with wave.open(track,'wb') as f:
+            f.setparams((1,2,48000,0,'NONE','NONE'))
+            f.writeframes(samples.astype('<i2').tobytes())
+        name, options=editor.person_from_text("Test subject 6s from 0:03.129")
+        opts.update(editor.parse_opts(options))
+        assert name=='Test subject' and opts['song_at']==3.129
+    result = editor.make_edit([src],opts,None,editor.WORK/'test',music_path=None if automatic else track)
     if automatic:
         assert result['sound']['source']=='original synthesis' and not result['degraded']
         assert len(result['sound']['auditions'])>=2
@@ -37,9 +51,19 @@ def run(root):
     assert len(records)==2 and sum(r[1] for r in records)==1
     for raw, chosen in records:
         m = json.loads(raw)['metrics']
+        if exact:
+            assert json.loads(raw)['excerpt']['start_sample']==150192
+            print('Source sample 150192',m['soundtrack'])
+            assert m['soundtrack']['verified'] and max(map(abs,m['soundtrack']['delay_samples']))<=1
         print('selected' if chosen else 'alternate', m)
         assert m['frames']==180 and not m['silent'] and m['av_length_gap_s']<.05
         assert m['over_full_scale']==0
+    if exact:
+        decoded = editor.load_audio(result['preview'],48000,2)
+        ref = editor.load_audio(track,48000,2)[150192:150192+6*48000]
+        check = editor.soundtrack.verify(ref,decoded)
+        print('Preview verification',check)
+        assert check['verified'] and max(map(abs,check['delay_samples']))<=1
     assert Path(result['preview']).stat().st_size>0
     assert (editor.CACHE/'dashboard.html').exists()
     assert Path(result['path']).stat().st_size>0

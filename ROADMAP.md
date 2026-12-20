@@ -15,3 +15,7 @@ Validate whether critic choices agree with blinded independent listeners and vie
 ## 9.27 managed updates
 
 Validate first install and rollback on Windows 11 with CUDA, constrain and verify dependency wheels, test interrupted installations, and add independent release signing before wider distribution.
+
+## 9.34 song timing and Telegram progress
+
+Blind-test song windows by genre against human choices. Measure timestamp agreement on multiple masters. Verify a Windows Telegram session with a slow network, interruption and recovery.

@@ -53,3 +53,7 @@ The Windows CTranslate2 4.6.0 import uses pkg_resources. In an isolated test of 
 ## 9.33 song picker
 
 Added automatic song discovery, context and section ranking, recent-track penalties, cache validation, Telegram selection details and adaptive original arrangements. Named music and uploads keep priority.
+
+## 9.34 song timing and Telegram progress
+
+Named and uploaded songs default to section ranking. Exact millisecond input, saved offsets, bounds errors, signed delay checks and limiter compensation. Protected the worker against Windows console encoding errors. Added elapsed time, search steps and independent Telegram progress updates.

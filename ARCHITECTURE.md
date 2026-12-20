@@ -51,3 +51,7 @@ Windows deployment creates runtime and speech virtual environments per commit. T
 ## 9.33 song picker
 
 The render path reuses dated edit evidence, motion measurements, section scoring and decoded mix verification. studio/picker.py searches genre metadata, checks recording licenses and restricts audio hosts. It tries up to six new recordings and auditions up to eight cached or new MP3s. The cache keeps 48 content-addressed entries. Candidates share one locked excerpt. Trial records include selection evidence.
+
+## 9.34 song timing and Telegram progress
+
+The parser keeps song offset separate from target duration. The worker resolves overrides before passing options to the shared competition. Explicit time bypasses ranking and selects the nearest decoded 48 kHz sample. studio/sections.py contributes bounded scores to song_sections using timed lyrics, observed reference offsets and optional local model votes. Only validated lyric indices enter the score. Locked candidates reuse the selected sample. A background reporter coalesces Telegram updates during a job.

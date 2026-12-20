@@ -43,3 +43,7 @@ Fresh 9.26–9.29 Windows installs lack a required GPU wheel. Windows DLL loadin
 ## 9.33 song picker
 
 The Internet Archive and Openverse integrations depend on provider access and metadata accuracy. CC0 labels do not independently establish ownership. Searches may return no compatible MP3s. The analysis cap is four minutes per catalog track. No claim is made about global chart coverage, live trends or artistic quality.
+
+## 9.34 song timing and Telegram progress
+
+Exact times refer to the loaded recording. Releases with different introductions can differ. The software rejects insufficient remaining duration. A matching title and duration cannot guarantee timed lyric alignment. Repetition and local lyric judgments are proxies. With no usable lyrics or aligned references, selection relies on audio. No live Windows or Telegram test was performed. A heartbeat reports elapsed time and the latest stage, without guaranteeing network progress.

@@ -49,7 +49,8 @@ def inspect_render(result):
     faults = {key:[result['timeline'][i]['t0'] for i in qc.get(key, [])]
               for key in ('black','frozen','flashcut','soft','repeat')}
     return dict(watch=critic.watch(frames,samples,fps,result['timeline']),
-                soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2)),
+                soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2),
+                    exact=(result.get('sound') or {}).get('section_reason')=='requested timestamp'),
                 audio_hash=hashlib.sha256(audio).hexdigest(),
                 frames=len(frames), av_length_gap_s=round(delta,5),
                 video_error_s=round(abs(duration-result['duration']),5),

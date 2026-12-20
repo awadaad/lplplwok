@@ -36,3 +36,43 @@ class TimingProbe(unittest.TestCase):
             print(f'Encoded marker at frame {frame}, audio peak at sample {sample}')
             self.assertEqual(frame,30)
             self.assertLessEqual(abs(sample-24000),1)
+
+
+class SourceClockTests(unittest.TestCase):
+    def test_round_absolute_beat_once(self):
+        from studio.timing import align
+        plan = [dict(dur=.49), dict(s=3,src=0,span=1,dur=1,t0=.49,ramp=True)]
+        align(plan,['clip'],[dict(duration=5)],dict(beats=[1.01]),30,
+              lambda *args,**kw:[(3.5,1)])
+        self.assertEqual(plan[1]['_anchor'], (.5,.5))
+        align(plan,[],[],None,30,None)
+        self.assertNotIn('_pairs',plan[1])
+        self.assertNotIn('_anchor',plan[1])
+
+    def test_alternate_hit_under_speed_limits(self):
+        from studio.timing import choose_anchor
+        for fps in (24,30,60,120):
+            tau = np.arange(fps)/fps
+            speed = np.ones(fps)
+            impossible = (.95,.5,1.)
+            self.assertIsNone(choose_anchor(tau,speed,fps,[impossible]))
+            _, pair, (mapped, v) = choose_anchor(tau,speed,fps,[impossible,(.54,.5,.7)])
+            self.assertEqual(pair,(.54,.5))
+            self.assertAlmostEqual(mapped[fps//2],.54)
+            np.testing.assert_array_equal(mapped[[0,-1]],tau[[0,-1]])
+            self.assertTrue(np.all((v>=.55)&(v<=1.65)))
+
+    def test_camera_follows_source_during_hold_and_rewind(self):
+        from studio.timing import tracked_centers
+        path = [(0,.25),(1,.75)]
+        times = [0,.5,.5,.25,1]
+        np.testing.assert_allclose(tracked_centers(path,times), [.25,.5,.5,.375,.75])
+
+    def test_ease_in_source_time(self):
+        speed = np.ones(60)
+        speed[20:40] = .15
+        tau = np.r_[0,np.cumsum(speed[:-1])/60]
+        event = tau[30]+.05
+        mapped,v = anchor(tau,speed,60,event,.5)
+        self.assertAlmostEqual(mapped[30],event)
+        self.assertTrue(np.all((v>=.55*speed)&(v<=1.65*speed)))

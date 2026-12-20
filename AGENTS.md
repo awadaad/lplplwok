@@ -4,6 +4,33 @@ Read PROJECT_SPEC.md, IMPLEMENTATION_STATUS.md and KNOWN_ISSUES.md before change
 
 Run the unittest suite, reference benchmark and offline render from README.md after pipeline changes. Use separate temporary data directories and one worker per installation. Document hardware, data provenance, failures and limitations. Keep synthetic timing, semantic accuracy and human preference results separate. Update the status, roadmap, benchmarks, model registry and changelog as appropriate. Do not silently downgrade requested quality.
 
+## Working on EditorAI 10 with other contributors
+
+Start from the latest verified `v10-creative-engine` commit. The goal is one
+Telegram request producing an original, coherent edit on a 3080 Ti with 16 GB
+host memory and local inference. Evaluate the finished video. Keep the 9.40
+installation usable. Development checkpoints are not complete builds. Do not
+publish them to main or builds/*.
+
+1. Read PROJECT_SPEC.md, ROADMAP.md, IMPLEMENTATION_STATUS.md, KNOWN_ISSUES.md
+   and BENCHMARKS.md. Check recent commits and active work before choosing a task.
+2. Use a separate worktree and a topic branch such as `v10/C1-camera-tracks`.
+   Push the branch or record the task, branch, owner and base SHA on the shared
+   board when authorized. Check other contributors' branches for overlap.
+3. Keep each change focused. Prefer modules and dedicated tests. Coordinate
+   edits to editor_ai.py by function. Avoid unrelated formatting changes.
+   Never assume another session's local checkout reflects the current remote.
+4. Use a separate temporary EDITOR_DATA per worker. Replay uses simulated
+   transport. Do not run a second live bot or touch owner settings.
+5. Include the problem, changed behavior, exact test commands, results, unresolved
+   issues and next action in each handoff. Distinguish observed output from goals.
+   Keep generated footage and local state out of Git.
+6. Before integration, refresh the target branch, reconcile other commits and
+   retest the combined code. Regenerate SHA256SUMS from the reviewed file list
+   on integration, never by scanning the working directory. Coordinate new
+   runtime files with the release allowlist. Use fast-forward updates only.
+   Verify the remote commit and changed paths after pushing.
+
 ## Dual publication
 
 For each complete new EditorAI build run `python publish_review.py --publish` automatically. The owner authorizes private awadaad/auto-ai-edit (ID 1500521373) only. Publish the tested source snapshot to a new builds/<version> and promote that identical tree onto main with its history intact. Do not ask for routine approval within this scope. Follow RELEASE.md. Never force, delete, rewrite an existing build, disable protections, publish publicly or send to any other destination. Stop and report unexpected refs, failed gates, scanner findings, permission problems or incomplete verification. Check both GitHub commits, their parents, shared tree and blobs before reporting success.

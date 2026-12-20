@@ -39,3 +39,30 @@ Validate on Windows 11: QuickEdit selection, Pause, Ctrl+C and closing the windo
 4. Profile decoding, model changes, compositing and encoding on the RTX 3080 Ti with
    16 GB host RAM. Reuse shared analysis only when inputs and settings match.
    Keep one active job until process-global format and model state are isolated.
+
+## Shared v10 task board
+
+Integration branch: `v10-creative-engine`. No open item below is assigned.
+Use a topic branch containing the task ID. Add a row to the work log with
+task, owner, branch, base commit and next check when claiming shared work.
+
+| ID | Scope | Primary files or functions | Acceptance evidence |
+|---|---|---|---|
+| C1 | Keyframed layer transforms | New composition module and unit tests | Bézier endpoints, bounded zoom, subframe sampling and deterministic 9:16 render |
+| V1 | Measure tracking drift | evaluation/fixture.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
+| D1 | Ground creative briefs | studio/momentum.py and tests/test_momentum.py | Handle negation, combined styles and ambiguous names while preserving song offsets |
+| A1 | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
+| Q1 | Evaluate visual judge | studio/competition.py and tests/test_studio.py | Compare swapped candidate order, missing model and refusal cases with recorded decisions |
+| P1 | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
+| I1 | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
+
+C1, V1, D1, A1, Q1 and P1 can proceed independently. Coordinate any new file
+allowlist changes at integration. The next creative milestone is C1 followed by I1.
+V1 supplies independent evidence for the crop changes. No task requires publishing a release.
+
+### Work log
+
+- Experiment 1, integrated at `0bafb55`. Brief parsing, shot preferences, comparative
+  review eligibility and deferred preview encoding. See BENCHMARKS.md.
+- T1, timing and crop synchronization, integrated by Codex.
+  Scope includes studio/timing.py, editor_ai.py rendering functions and replay tests.

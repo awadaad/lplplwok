@@ -2916,12 +2916,21 @@ def time_map(p, n):
     else:
         v = np.full(n, float(p["speed"]))
     tau = np.concatenate([[0.0], np.cumsum(v[:-1])]) / FPS
-    if p.get("_anchor"):
-        adjusted = timing.anchor(tau, v, FPS, *p["_anchor"])
-        if adjusted is not None:
-            p["anchor_applied"] = True
-            return adjusted
     return tau, v
+
+
+def align_render_curve(p, tau, speed):
+    """Apply the anchor after source-end protection, before decoding."""
+    if p.get("_pairs"):
+        choice = timing.choose_anchor(tau, speed, FPS, p["_pairs"])
+        if choice:
+            _, p["_anchor"], adjusted = choice
+            p["anchor_applied"] = True
+            p["anchor_status"] = "applied"
+            return adjusted
+        p.pop("_anchor", None)
+        p["anchor_status"] = "outside speed bounds"
+    return tau, speed
 
 
 PALETTES = {      # base look, alternate looks, intro look  (learned from your reference edits)
@@ -6626,12 +6635,12 @@ def pick_subject(tracks, nF, prior_cx=None, prior_w=0.0):
     return out
 
 
-def subject_path(path, s, span, speed, prior_cx, fw_ratio, prior_w=0.0):
+def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0):
     """Where the action is, frame by frame (horizontal, 0..1 of the source width). Optical flow on small frames
     with the camera's own pan removed; moving regions separated into subjects and tracked (a still person is never
     followed, two movers are never averaged into the empty space between them); the most active subject is kept,
     switching only with hysteresis; held through occlusion; then a dead zone + critically damped spring so the
-    virtual camera moves like an operator. Returns [(output_time, cx)] or None when there is nothing to follow."""
+    virtual camera moves like an operator. Returns [(source_offset, cx)] or None when there is nothing to follow."""
     global _DIS_TRK
     if span < 0.4:
         return None
@@ -6697,7 +6706,7 @@ def subject_path(path, s, span, speed, prior_cx, fw_ratio, prior_w=0.0):
         a = om * om * (goal - x) - 2 * om * v
         v += a * dt
         x += v * dt
-        out.append((t_ / max(0.05, speed), float(clamp(x, fw_ratio / 2, 1 - fw_ratio / 2))))
+        out.append((t_, float(clamp(x, fw_ratio / 2, 1 - fw_ratio / 2))))
     if max(o_[1] for o_ in out) - min(o_[1] for o_ in out) < 0.02 and abs(out[0][1] - prior_cx) < 0.05:
         return None                                       # it barely moves and sits where planned: keep it still
     return out
@@ -8236,6 +8245,7 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                 tau = tau * k_
                 vel = vel * k_
                 qc_log.append(f"shot {pi}: source {float(tau[-1]) / k_:.2f}s > {avail:.2f}s left, time-stretched")
+            tau, vel = align_render_curve(p, tau, vel)
             box = tuple(info.get("box", (0.0, 0.0, 1.0, 1.0)))
             sfps = int(round(clamp(info.get("fps", 30), 15, 60)))
             if p.get("card"):
@@ -8301,18 +8311,18 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                     cy = clamp((p["cy"] - box[1]) / max(1e-3, box[3] - box[1]), 0, 1) * fh
 
                 if i == 0:
-                    p["_xpath"] = None
+                    centers = None
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.5 and not p.get("no_track"):
                         try:
-                            p["_xpath"] = subject_path(srcs[p["src"]], p["s"], p["span"], p.get("speed", 1.0) or 1.0,
-                                                       p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0)
+                            path = subject_path(srcs[p["src"]], p["s"], p["span"],
+                                                p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0)
+                            if path:
+                                centers = timing.tracked_centers(path, tau)
+                                track_n[0] += 1
                         except Exception as ex_:
                             log("subject tracking failed:", ex_)
-                    if p["_xpath"]:
-                        track_n[0] += 1
-                if p.get("_xpath") and not fit:
-                    xp_ = p["_xpath"]
-                    cx = float(np.interp(i / FPS, [a_[0] for a_ in xp_], [a_[1] for a_ in xp_])) * fw
+                if centers is not None:
+                    cx = float(centers[i]) * fw
 
                 def warp(t):
                     z, dx, dy, ang = camera(p, t, T, pi)
@@ -12804,7 +12814,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","tin","tr_in")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","tin","tr_in")} for p in plan]
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
     reference, provenance = soundtrack.excerpt(music,total,sound)

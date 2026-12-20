@@ -156,3 +156,15 @@ Both final masters verified the soundtrack and had zero decoded duration gap.
 Timing did not improve. This generated 640x360 flight sequence tests plumbing,
 not face recognition, taste or preference. No live Telegram, Windows, NVIDIA,
 Qwen, speech model or human trials ran. Visual voting tests used mock responses.
+
+## T1 — source timing
+
+125 tests passed on Linux CPU after fixing nonzero shot offsets. The six-reference
+synthetic smoke run and offline render completed. Compare with 0bafb55 using the
+previous Orbit protocol. For 360x640 set EDITOR_REPLAY_BRIEF to
+"/local 1 8s aura edit vertical from start" with the new replay script for both.
+One previously rejected anchor was recovered in the alternate landscape candidate.
+The landscape winner was byte-identical. Both vertical winners had 240 frames,
+7/8 aligned cuts, no flagged repeats or freezes, and six dark opening frames.
+Visual inspection found the craft frequently outside the crop, including the opening.
+The technical metrics missed this. No real media or GPU validation.

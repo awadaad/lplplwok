@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as root:
     import editor_ai as editor
     sys.addaudithook(offline)
     editor.FORMATS['landscape']=(640,360)
+    editor.FORMATS['vertical']=(360,640)
     random.seed(421)
     editor.np.random.seed(421)
     bot=editor.Bot('offline')

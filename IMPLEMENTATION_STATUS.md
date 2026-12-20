@@ -104,3 +104,11 @@ The judge gets ordered sheets and measured audio and detail summaries. It still
 cannot watch full motion or hear the recording. If comparison is unavailable the
 technical ranking applies. Each trial logs the style and comparison status when
 applicable. Only the selected master gets a Telegram preview after any repairs.
+
+## T1 — source clock
+
+The renderer tries measured event/beat combinations after bounding the source span.
+It keeps the 55–165% local speed limits, rounds absolute beat frames once and reports
+the anchor status in each timeline. Vertical crops sample the same source clock as
+the decoded frame during holds, reversals and ramps. Background motion can still
+distract the tracker. Prioritize visible subjects before adding camera effects.

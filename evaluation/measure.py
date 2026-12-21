@@ -99,3 +99,87 @@ def reveal_comparison(before, after, accents, fps):
     return dict(same_source_windows=sources(a)==sources(b),
                 same_decoded_audio=a['metrics']['audio_hash']==b['metrics']['audio_hash'],
                 peaks=peaks)
+
+
+def register_crop(source, portrait):
+    """Locate a full-height unrotated crop in its decoded source, without tracker data."""
+    h, w = source.shape[:2]
+    oh, ow = portrait.shape[:2]
+    scale = oh / h
+    width = ow / scale
+    if not 16 <= width < w:
+        raise ValueError('Invalid portrait geometry')
+    gray = cv2.cvtColor(source,cv2.COLOR_BGR2GRAY)
+    small = cv2.warpAffine(cv2.cvtColor(portrait,cv2.COLOR_BGR2GRAY),
+                           np.float32([[1/scale,0,0],[0,1/scale,0]]),(int(width),h))
+    # Search all horizontal positions, even when the subject has been cropped out.
+    # Row subsampling bounds cost. A repetitive or blank view cannot establish position.
+    scores = cv2.matchTemplate(gray[::3], small[::3], cv2.TM_CCOEFF_NORMED)[0]
+    left = int(np.argmax(scores))
+    score = float(scores[left])
+    alternate = np.abs(np.arange(len(scores))-left) > width*.08
+    gap = score - float(np.max(scores[alternate], initial=-1.))
+    if not np.isfinite(score+gap) or score < .80 or gap < .01:
+        raise ValueError(f'Uncertain registration (match {score:.4f}, margin {gap:.4f})')
+    return left + width/2, score, gap
+
+
+def drift_stats(trace, fps):
+    """Separate fully exposed frames from deliberately obstructed portions."""
+    error = np.abs([f['offset'] for f in trace])
+    clear = np.array([f['cover']=='clear' for f in trace])
+    radius = np.array([f['radius'] for f in trace])
+    if not clear.any():
+        raise ValueError('No unoccluded frames to score')
+    recovery = []
+    for i in range(1,len(trace)):
+        if not clear[i] or clear[i-1]:
+            continue
+        # The first frame in a stable three-frame run within 10% of output width.
+        delay = None
+        for j in range(i,len(trace)-2):
+            if not clear[j:j+3].all():
+                break
+            if (error[j:j+3] <= .1).all():
+                delay = round((j-i)*1000/fps,1)
+                break
+        recovery.append(delay)
+    return dict(clear=int(clear.sum()), obstructed=int((~clear).sum()),
+                mean_pct=round(float(error[clear].mean()*100),2),
+                p95_pct=round(float(np.percentile(error[clear],95)*100),2),
+                clipped=int(((error+radius > .5) & clear).sum()),
+                center_out=int(((error > .5) & clear).sum()),
+                fully_out=int(((error-radius > .5) & clear).sum()),
+                recovery_ms=recovery)
+
+
+def measure_tracking(source_path, output_path, cases, fps):
+    """Score paired constant-speed frames. Designed for Transit, not arbitrary edits."""
+    source = cv2.VideoCapture(str(source_path))
+    result = cv2.VideoCapture(str(output_path))
+    measured = {}
+    try:
+        if any(cap.get(cv2.CAP_PROP_FPS)!=fps for cap in (source,result)):
+            raise ValueError('Unexpected frame rate')
+        for label, annotations in cases.items():
+            trace = []
+            for i, truth in enumerate(annotations):
+                a, src = source.read()
+                b, frame = result.read()
+                if not a or not b:
+                    raise ValueError(f'Short decode at {label} frame {i}')
+                width = frame.shape[1]*src.shape[0]/frame.shape[0]
+                try:
+                    cx, score, gap = register_crop(src,frame)
+                except ValueError as exc:
+                    raise ValueError(f'{label} frame {i}: {exc}') from exc
+                trace.append(dict(cover=truth['cover'],offset=(truth['x']-cx)/width,
+                                  radius=truth['half_width']/width,
+                                  crop_x=cx, match=score, margin=gap))
+            measured[label] = dict(metrics=drift_stats(trace,fps),trace=trace)
+        if result.read()[0]:
+            raise ValueError('Unexpected extra output frames')
+    finally:
+        source.release()
+        result.release()
+    return measured

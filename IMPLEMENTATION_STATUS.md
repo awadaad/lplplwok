@@ -159,3 +159,15 @@ the camera fixed. `EDITOR_REVEAL=0` disables the review and the effect.
 
 Tracking now stops at the source span. Slow, sustained travel across a
 narrow crop can qualify when the full-width movement is small.
+
+## V1 — foreground tracking
+
+For portrait crops with no face prior the fallback tracker can align small
+grayscale previews using background corners and find persistent moving regions
+against the temporal median. It compares size, luminance, contrast polarity
+and position before bridging a brief disappearance. Conflicting tracks defer
+to existing motion analysis. The tracker buffers at most eight seconds at
+15 Hz. Eligible shots under 1.5 seconds can reuse a path from the same
+detected 1.5–4 second scene within a render. This optional pass can cost
+another thumbnail decode. No new model weights or network calls are required.
+Short shots with a face prior now receive motion scores of the correct length.

@@ -84,3 +84,10 @@ The quality check still uses -xerror, so any real decode error in a rendered can
 ## 9.40 status window
 
 The window shows launcher status only. Edit progress stays in Telegram /status. Status updates are best effort. Windows can refuse a replace while the window reads the file, so the next beat retries and a long quiet period shows a note rather than an error. Closing the window no longer stops the bot. Use /stopbot. Ctrl+C in the window can make cmd ask whether to terminate the batch job. That prompt only concerns the window. The window runs with standard rights and reads a file written by the elevated supervisor in the same profile. Native Windows execution is unverified.
+
+## V1 limitations
+
+A consistently moving object can still be the wrong subject. Appearance
+changes, crowded scenes, missed cuts, camera rotation and long disappearances
+can break the motion estimate. The controlled measurements use a generated
+car, fixed zoom and known timing. They do not measure identity or viewer taste.

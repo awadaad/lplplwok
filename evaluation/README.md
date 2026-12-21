@@ -137,3 +137,22 @@ to the final edit. Check history.json for a matching seed, source windows
 and decoded audio before comparing. The local framing review records
 estimated fractions in opening, peak and hold order. Review each decoded
 result visually, including samples between the three probes.
+
+## V1 — Transit tracking
+
+Use the current scripts and a separate BASE checkout at 1873647. Use fresh
+directories. The fixed comparison uses no models, network or credentials.
+
+    python evaluation/transit.py generate ../kitV1
+    python evaluation/transit.py render BASE ../kitV1 ../before
+    python evaluation/transit.py render . ../kitV1 ../after
+    python evaluation/replay.py . ../kitV1 ../bot
+
+Compare the metrics and frame traces in each trace.json. Registration matches
+the decoded full-height portrait crop to its corresponding source frame.
+Uncertain positions fail the run. Only unobstructed frames count toward error
+and clipping. Recovery begins when the car fully clears the post and needs
+three consecutive frames within 10% of center. Null means no such run.
+The separate bot replay types "Transit 8s hard edit vertical from start"
+with an exact local clip and supplied score in a disposable profile. Cut times,
+effects and speed can change, so fixed-frame registration is inappropriate here.

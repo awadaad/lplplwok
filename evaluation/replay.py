@@ -24,11 +24,16 @@ with tempfile.TemporaryDirectory() as root:
     bot.hq=None
     dest.mkdir(parents=True,exist_ok=True)
     held=(fixture/'frozen.json').exists()
+    transit=not held and (fixture/'Transit.mp4').is_file() and (fixture/'truth.json').is_file()
     if held:
         from blind import assets
         assert assets(fixture)==json.loads((fixture/'frozen.json').read_text())
         source,=list((fixture/'footage').glob('*.mp4'))
         music=fixture/'music.wav'
+    elif transit:
+        source=fixture/'Transit.mp4'
+        music=fixture/'score.wav'
+        editor.FORMATS['vertical']=(540,960)
     else:
         source=fixture/'Orbit.mp4'
         music=fixture/'pulse.wav'
@@ -36,7 +41,10 @@ with tempfile.TemporaryDirectory() as root:
     bot.chat_cfg(1).update(format='landscape',mode='montage',inspire=False,ai=False,
                            captions=False,music=str(music))
     brief=os.environ.get('EDITOR_REPLAY_BRIEF', '/local 1 8s fast from start')
-    if not brief.startswith('/local 1 '):
+    if transit:
+        # Exercise plain text subject lookup against the one generated clip in the inbox.
+        brief='Transit 8s hard edit vertical from start'
+    elif not brief.startswith('/local 1 '):
         raise ValueError('Replay must use the generated local input')
     sent=[]
     def intercept(method,**kw):

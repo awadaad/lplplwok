@@ -23,7 +23,7 @@ studio/momentum.py studio/runtime.py studio/score.py studio/timing.py studio/pic
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
 tests/test_momentum.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
 evaluation/blind.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
-evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/framing.py
+evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
 
 

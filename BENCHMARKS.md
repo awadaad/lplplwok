@@ -242,3 +242,28 @@ The estimates use rectangles before final effects. The center patch count
 is a separate Orbit-only decoded brightness check. These development cases
 provide no evidence of real-world identity accuracy or human preference.
 Windows, CUDA, live Telegram and real model inference remain untested.
+
+## V1 — Transit against 1873647
+
+Linux CPU with Python 3.12, OpenCV 4.12 and FFmpeg 7.1.6. The 156 unit
+tests, reference smoke, offline benchmark and fixed Orbit comparisons passed.
+See evaluation/README.md for the Transit commands. The four generated 3 s
+scenes used seed 73, 30 fps and 540×960 output. Error is mean horizontal
+distance from frame center in percent of portrait width. It can exceed 100
+when the target is outside the crop.
+
+| Scene | Clear frames | Previous error | V1 error | Fully outside before / after |
+|---|---:|---:|---:|---:|
+| Night | 90 | 52.77 | 0.51 | 33 / 0 |
+| Day | 90 | 5.11 | 0.25 | 0 / 0 |
+| Overpass | 66 | 78.88 | 0.62 | 33 / 0 |
+| Viaduct | 68 | 128.37 | 0.59 | 52 / 0 |
+
+All 360 frames registered. Exclude 46 partially or fully obstructed frames.
+The first stable recovery started on the first fully exposed frame in both
+V1 cases. The previous tracker never recovered on Overpass and took 67 ms
+on Viaduct before losing the car again. These are development examples.
+The initial short-cut replay still showed empty road, which prompted
+scene-level reuse. The separate simulated Telegram run exercises two
+candidates and preview delivery. No native Windows, NVIDIA, live Telegram,
+real footage or human preference evaluation.

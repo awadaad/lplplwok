@@ -30,7 +30,7 @@ if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
 
 import numpy as np
-from studio import composition, sections, picker, timing, competition, momentum, score as soundtrack
+from studio import composition, sections, picker, timing, tracking, competition, momentum, score as soundtrack
 from studio.runtime import fetch_asset
 import secrets
 
@@ -6614,8 +6614,11 @@ def pick_subject(tracks, nF, prior_cx=None, prior_w=0.0):
     k = np.ones(11) / 11
     act = []
     for tr in tracks:
-        a = np.convolve(tr["e"], k, mode="same")
-        pres = np.convolve((~np.isnan(tr["x"])).astype(float), k, mode="same")
+        # "same" returns the longer input. Crop explicitly for shots shorter
+        # than the 11-sample kernel, including the face-prior multiplier below.
+        mid = len(k) // 2
+        a = np.convolve(tr["e"], k, mode="full")[mid:mid+nF]
+        pres = np.convolve((~np.isnan(tr["x"])).astype(float), k, mode="full")[mid:mid+nF]
         a = a * (0.4 + 0.6 * pres)
         if prior_cx is not None and prior_w > 0:             # the identified person (face recognition) is favoured
             xs_ = np.nan_to_num(tr["x"], nan=tr["px"])
@@ -6730,22 +6733,42 @@ def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0, probes=None):
     global _DIS_TRK
     if span < 0.4:
         return None
-    if _DIS_TRK is None:
-        _DIS_TRK = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     w, h = 192, 108
     fps_ = float(composition.TRACK_FPS)
+
+    def thumbnails():
+        # Even two extra frames from the next scene can invalidate the entire track.
+        for k, f in enumerate(ffmpeg_frames(path, w, h, start=s, dur=span, fps=fps_)):
+            if k / fps_ >= span:
+                break
+            if probes is not None and k in probes:
+                probes[k] = f
+            yield cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+
+    frames = thumbnails()
+    buffered = not prior_w and span <= tracking.MAX_SECONDS
+    if buffered:
+        # Keep at most eight seconds of grayscale previews. A confident crop
+        # can skip dense flow, and ambiguous shots reuse these same frames.
+        frames = list(frames)
+        if len(frames) < 5:
+            return None
+        hint = sustained_focus([isolated_focus(g) for g in frames], fps_, fw_ratio)
+        if hint:
+            return hint
+        try:
+            hint = tracking.foreground_path(frames, fps_, fw_ratio)
+        except cv2.error:
+            hint = None
+        if hint:
+            return hint
+    if _DIS_TRK is None:
+        _DIS_TRK = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
     blobs_, ts, focus_x, focus_s = [], [], [], []
     isolated = []
     prev = None
-    k = 0
-    # Even two extra frames from the next scene can invalidate the entire track.
-    for f in ffmpeg_frames(path, w, h, start=s, dur=span, fps=fps_):
-        if k / fps_ >= span:
-            break
-        if probes is not None and k in probes:
-            probes[k] = f
-        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-        if not prior_w:
+    for k, g in enumerate(frames):
+        if not prior_w and not buffered:
             isolated.append(isolated_focus(g))
         # focus map: local detail at full source detail, so in-focus regions stand out from blurred background
         lap_ = np.abs(cv2.Laplacian(g, cv2.CV_32F))
@@ -6761,7 +6784,6 @@ def subject_path(path, s, span, prior_cx, fw_ratio, prior_w=0.0, probes=None):
             # how much the frame has a clear in-focus region (shallow depth of field) vs sharp everywhere
             focus_s.append(float(np.percentile(sharp, 95) / (np.percentile(sharp, 50) + 1e-3)))
         prev = g
-        k += 1
     if len(blobs_) < 4:
         return None
     if isolated:
@@ -8367,6 +8389,7 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
     if style.get("keephue"):
         log(f"car colour: {'hue ' + str(keep_hue) if keep_hue is not None else 'no clear colour, plain grade'}")
     censor_stat = [0, 0]
+    scene_paths = {}
     track_n = [0]
     rife_n = [0]
     vig_mask = [None]
@@ -8482,11 +8505,29 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                     probes = {index: None for _, index in indices}
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
-                            path = subject_path(srcs[p["src"]], p["s"], p["span"],
-                                                p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
-                                                probes=probes if pending else None)
-                            if path:
-                                centers = timing.tracked_centers(path, tau)
+                            window = None if pending or p.get("face") else tracking.scene_window(
+                                info, p["s"], p["span"])
+                            if window:
+                                key = (p["src"], window)
+                                if key not in scene_paths:
+                                    try:
+                                        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in
+                                                  ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
+                                                                dur=window[1],fps=composition.TRACK_FPS)]
+                                        scene_paths[key] = tracking.foreground_path(
+                                            frames, composition.TRACK_FPS, cw0/fw)
+                                        del frames
+                                    except (cv2.error, OSError):
+                                        scene_paths[key] = None
+                                if scene_paths[key]:
+                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]))
+                            if centers is None:
+                                path = subject_path(srcs[p["src"]], p["s"], p["span"],
+                                                    p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
+                                                    probes=probes if pending else None)
+                                if path:
+                                    centers = timing.tracked_centers(path, tau)
+                            if centers is not None:
                                 track_n[0] += 1
                         except Exception as ex_:
                             probes.clear()
@@ -12208,6 +12249,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     for k, (p, inf) in enumerate(pairs):
         progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
         ans.append(analyze(p, inf, progress))
+        inf["cut_times"] = ans[-1].get("cut_times", [])
         inf["box"] = ans[-1].get("box", (0.0, 0.0, 1.0, 1.0))
 
     mode = o["mode"]

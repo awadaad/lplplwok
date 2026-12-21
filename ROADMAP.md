@@ -50,18 +50,15 @@ task, owner, branch, base commit and next check when claiming shared work.
 |---|---|---|---|
 | C1 (integrated) | Keyframed layer transforms | New composition module and unit tests | Bézier endpoints, bounded zoom, subframe sampling and deterministic 9:16 render |
 | C2 (integrated) | Decide when to pull back | studio/composition.py, editor_ai.py, evaluation/framing.py | Matched camera choices and decoded controls, including a rejected effect |
-| V1 | Measure tracking drift | evaluation/fixture.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
+| V1 (integrated) | Measure tracking drift | evaluation/transit.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
 | D1 | Ground creative briefs | studio/momentum.py and tests/test_momentum.py | Handle negation, combined styles and ambiguous names while preserving song offsets |
 | A1 | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
 | Q1 | Evaluate visual judge | studio/competition.py and tests/test_studio.py | Compare swapped candidate order, missing model and refusal cases with recorded decisions |
 | P1 | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
 | I1 (integrated) | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
 
-V1, D1, A1, Q1 and P1 can proceed independently. Coordinate new files at
-integration. Next, use an independently generated target for V1. Measure
-center error, time off screen and reacquisition latency through occlusion,
-including static distractors and both contrast polarities. Keep Orbit as a
-regression control. No task requires publishing a release.
+D1, A1, Q1 and P1 can proceed independently. Coordinate new files at
+integration. Next, prioritize D1 and test mixed or negative style requests through the plain-text handler. Keep Transit and Orbit as regression controls.
 
 ### Work log
 
@@ -79,3 +76,6 @@ regression control. No task requires publishing a release.
   whole shot. Shortening the analysis window also exposed a slow-motion tracking
   miss. Both cases now have regression tests. See BENCHMARKS.md and
   evaluation/README.md for the two controls and full replay. V1 remains open.
+- V1, Codex on v10/V1-occlusion-tracking from 1873647. See evaluation/README.md
+  and BENCHMARKS.md. Future tracking work should test crowded real footage,
+  distractors with similar appearance and recovery across longer obstructions.

@@ -2,6 +2,7 @@
 import hashlib
 import json
 from . import score as soundtrack, critic
+from .speech import Cancelled
 import os
 import shutil
 import sqlite3
@@ -134,10 +135,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         raise ValueError('EDITOR_CANDIDATES must be 1 through 4')
     job = uuid.uuid4().hex
     report, best, best_rank = [], None, None
+    failed_trial = None
     db = sqlite3.connect(cache/'trials.sqlite3')
     try:
         db.execute('CREATE TABLE IF NOT EXISTS trials(job TEXT, trial INTEGER, report TEXT, '
                    'chosen INTEGER DEFAULT 0, PRIMARY KEY(job,trial))')
+        db.execute('CREATE TABLE IF NOT EXISTS trial_failures(job TEXT, trial INTEGER, error_type TEXT, '
+                   'PRIMARY KEY(job,trial))')
         for i in range(count):
             settings = dict(opts, preview=False, _anticipate=bool(i%2))
             proposal = dict(source='original planner', pace=opts.get('pace','auto'))
@@ -157,13 +161,26 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             locked = best and best.get('_music_path') and best['excerpt']
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
-            result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
-                            music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
-            proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
-                            subject_context=result.get("subject_context"))
-            if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
-                raise ValueError('Candidate soundtrack excerpt changed')
-            metrics = inspect_render(result)
+            try:
+                result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
+                                music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
+                proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
+                                subject_context=result.get("subject_context"))
+                if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
+                    raise ValueError('Candidate soundtrack excerpt changed')
+                metrics = inspect_render(result)
+            except Cancelled:
+                raise
+            except Exception as error:
+                if best is None:
+                    raise
+                failed_trial = dict(trial=i + 1, error_type=type(error).__name__)
+                with db:
+                    db.execute('INSERT INTO trial_failures(job,trial,error_type) VALUES (?,?,?)',
+                               (job, i, failed_trial['error_type']))
+                if progress:
+                    progress(f"Candidate {i+1} failed ({type(error).__name__}). Keeping the completed candidate.", stage=True)
+                break
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
             result['degraded'] = required and not metrics['soundtrack']['verified']
@@ -227,7 +244,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         with db:
             db.execute('UPDATE trials SET chosen=1 WHERE job=? AND trial=?',(job,winner))
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
-                    metrics=report[winner]['metrics']))
+                    metrics=report[winner]['metrics'], failed_trial=failed_trial))
         if 'repair' in info:
             best['competition']['revision']=dict(time_s=weak['time_s'],accepted=info['repair']['accepted'])
         if progress:

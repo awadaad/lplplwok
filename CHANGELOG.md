@@ -1,5 +1,9 @@
 # Changelog
 
+## v10 development checkpoint — failed candidate recovery
+
+- Keep an already completed candidate if a later render or inspection fails. Record the failed attempt and report it in progress. Cancellation still stops the job.
+
 ## v10 development checkpoint — shot repair
 
 - Preserve the original render when a repair introduces new detected defects or does not improve the measured result.

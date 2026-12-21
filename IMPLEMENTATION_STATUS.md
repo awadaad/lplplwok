@@ -200,3 +200,7 @@ No model change or new runtime dependency was required.
 ## Shot repair selection
 
 A replacement render is now kept only when at least one measured defect is removed and no new defects are detected. Otherwise the previous video and timeline are restored. QC heuristics can miss subjective quality regressions.
+
+## Candidate failure recovery
+
+If a later candidate fails during rendering or independent inspection, the job retains the earlier completed candidate and records the error type in trial_failures. A first-candidate failure is reported normally. Cancellation is never treated as a recoverable failure. This does not resume a job after a process crash.

@@ -347,3 +347,20 @@ The reference benchmark returned 198/240 nearest-neighbor and 161/240
 majority matches. The standard synthetic render benchmark completed.
 The repair regression tests check improvements, unchanged results and newly
 introduced defects. Detected defects remain heuristics, not human judgments.
+
+## Candidate failure recovery
+
+On Linux, Python 3.12.16 and CPU FFmpeg, the recovery regression simulates
+an I/O failure after a complete first candidate and verifies that the output
+is retained and the error type is journaled. It separately verifies that
+cancellation propagates. The full suite passed 171 tests. The reference and
+synthetic rendering benchmarks also ran.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_MIXED=1 python evaluation/replay.py . ../kitV1 ../resilience-replay
+
+Failures before any complete candidate, process crashes and hardware errors
+still require separate recovery and testing. This is not a Windows or live
+Telegram result.

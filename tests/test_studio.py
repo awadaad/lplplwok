@@ -338,3 +338,38 @@ class BlindReviewTests(unittest.TestCase):
             rows, warning = gpu_snapshot()
             self.assertIsNone(warning)
             self.assertEqual((rows[0]['used_mib'], rows[0]['busy_percent']), (124, 53))
+
+
+class CandidateFailureTests(unittest.TestCase):
+    def test_failed_alternative_preserves_first_and_cancel_propagates(self):
+        import os
+        from studio import competition
+        from studio.speech import Cancelled
+        metrics = dict(soundtrack=dict(verified=True),watch=dict(joins=[],weak=None,mean_cost=.1),
+                       faults_s={k:[] for k in ('black','frozen','flashcut','soft','repeat')},
+                       frames=90,silent=False,av_length_gap_s=0,video_error_s=0,
+                       over_full_scale=0,near_static_s=[])
+        def exercise(error):
+            with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                 mock.patch.object(competition,'inspect_render',return_value=metrics), \
+                 mock.patch.object(competition,'refresh'):
+                root = Path(d)
+                def render(srcs,settings,progress,work,**kw):
+                    if kw['seed']:
+                        raise error
+                    work.mkdir()
+                    kw['out_path'].write_bytes(b'first candidate')
+                    return dict(path=kw['out_path'],mode='montage',timeline=[],excerpt={},music=True,
+                                pace=.5,_preview=lambda path:path)
+                if isinstance(error, Cancelled):
+                    with self.assertRaises(Cancelled):
+                        competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                    return
+                result = competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                self.assertEqual(Path(result['path']).read_bytes(),b'first candidate')
+                self.assertEqual(result['competition']['failed_trial'],dict(trial=2,error_type='OSError'))
+                import sqlite3
+                with sqlite3.connect(root/'trials.sqlite3') as db:
+                    self.assertEqual(db.execute('select trial,error_type from trial_failures').fetchall(),[(1,'OSError')])
+        exercise(OSError('source unavailable'))
+        exercise(Cancelled())

@@ -1,5 +1,9 @@
 # Changelog
 
+## v10 development checkpoint — shot repair
+
+- Preserve the original render when a repair introduces new detected defects or does not improve the measured result.
+
 ## v10 development checkpoint — subject context, rhythm and review
 
 - Remove the D1 artist shortcut. Use occupation and distinct title votes before soundtrack hints.

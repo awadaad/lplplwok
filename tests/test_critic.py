@@ -40,3 +40,13 @@ class CriticTests(unittest.TestCase):
         report=critic.watch(frames,track,30,[{},dict(t0=1,tin='flash'),dict(t0=2,tin='zoom')])
         self.assertEqual(report['weak']['time_s'],1.)
         self.assertGreater(report['weak']['accent'],.9)
+
+
+class ShotRepairTests(unittest.TestCase):
+    def test_repair_must_improve_without_new_defects(self):
+        from studio.critic import accept_shot_repair
+        before = dict(frozen=[1], black=[], flashcut=[2], repeat=[], soft=[])
+        self.assertTrue(accept_shot_repair(before, dict(before, frozen=[])))
+        self.assertFalse(accept_shot_repair(before, dict(before)))
+        self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], black=[1])))
+        self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], flashcut=[3])))

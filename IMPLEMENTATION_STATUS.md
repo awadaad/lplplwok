@@ -196,3 +196,7 @@ compares eligible contact sheets twice, reversing measurements with images.
 The second vote must identify the same underlying cut. Votes and status stay
 in the SQLite trial record. Optional resource sampling runs in offline replay.
 No model change or new runtime dependency was required.
+
+## Shot repair selection
+
+A replacement render is now kept only when at least one measured defect is removed and no new defects are detected. Otherwise the previous video and timeline are restored. QC heuristics can miss subjective quality regressions.

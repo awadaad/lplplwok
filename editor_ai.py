@@ -12973,6 +12973,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                      + qc.get("repeat", []) + qc.get("soft", [])[:2]
                      if not plan[k].get("dialogue") and not plan[k].get("card")))
     if fix and mode == "montage":
+        import copy
+        original_plan = copy.deepcopy(plan)
+        original_render_qc = copy.deepcopy(style.get("_render_qc"))
+        original_render = wd / "before_shot_repair.mp4"
+        shutil.copyfile(tmp_out, original_render)
         progress(f"🔁 Quality check found {len(fix)} bad moment(s) (frozen / black / repeated / blurry / a cut of the "
                  "source inside a shot): replacing them and rendering again…", stage=True)
         for k in fix:
@@ -12991,7 +12996,18 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             f"{len(qc2.get('flashcut', []))} unplanned cuts, {len(qc2.get('repeat', []))} repeats, "
             f"{len(qc2.get('soft', []))} blurry"
             + (" — " + "; ".join(qc2["notes"]) if qc2["notes"] else ""))
-        qc = qc2
+        if competition.critic.accept_shot_repair(qc, qc2):
+            qc = qc2
+            log("QC repair accepted: measured defects improved")
+        else:
+            shutil.copyfile(original_render, tmp_out)
+            plan = original_plan
+            if original_render_qc is None:
+                style.pop("_render_qc", None)
+            else:
+                style["_render_qc"] = original_render_qc
+            log("QC repair rejected: keeping the original render")
+        original_render.unlink(missing_ok=True)
     def revise(index):
         import copy
         edited = copy.deepcopy(plan)

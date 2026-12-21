@@ -339,3 +339,11 @@ within 35 ms. This controlled case does not measure real singing, fast rolls
 or dense mixes. BlindReviewTests uses mock replies for swapped images and
 evidence, refusals, fixed-position votes, missing models and timeouts.
 Independent human agreement remains unknown.
+
+## Shot repair selection
+
+On Linux with Python 3.12.16 and CPU FFmpeg, 170 unit tests passed.
+The reference benchmark returned 198/240 nearest-neighbor and 161/240
+majority matches. The standard synthetic render benchmark completed.
+The repair regression tests check improvements, unchanged results and newly
+introduced defects. Detected defects remain heuristics, not human judgments.

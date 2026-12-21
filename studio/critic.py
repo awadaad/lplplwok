@@ -46,3 +46,11 @@ def accept(old,new,index):
         return False
     return (local(new)+.08<local(old) and new['watch']['mean_cost']<old['watch']['mean_cost']
             and all(b['cost']<=a['cost']+.05 for a,b in zip(old['watch']['joins'],new['watch']['joins'])))
+
+
+def accept_shot_repair(before, after):
+    """Keep a repaired render only when measured defects improve without new defects."""
+    keys = ('frozen', 'black', 'flashcut', 'repeat', 'soft')
+    old = {k: set(before.get(k, ())) for k in keys}
+    new = {k: set(after.get(k, ())) for k in keys}
+    return all(not (new[k] - old[k]) for k in keys) and any(old[k] - new[k] for k in keys)

@@ -300,3 +300,42 @@ replay checks both timelines for flash and dip transitions and verifies matching
 excerpt hashes. Synthetic inputs and intercepted Telegram delivery test routing
 and rendering only. Human preference, photosensitivity, online sourcing and
 performance on the owner's PC remain untested.
+
+## D1 follow-up, A1, Q1 and P1
+
+Linux x86-64, Python 3.12.16, CPU libx264. Use isolated temporary data.
+The test suite passed 169 tests. The synthetic reference benchmark got
+198/240 nearest-neighbor and 161/240 majority classifications. The normal,
+timestamp and automatic music benchmarks passed. The timestamp preview
+matched at all seven points with zero sample delay.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    python benchmark.py --timestamp
+    python benchmark.py --automatic
+    EDITOR_PROFILE=1 EDITOR_REPLAY_MIXED=1 python evaluation/replay.py . ../kitV1 ../advTransit
+    EDITOR_PROFILE=1 EDITOR_REPLAY_BRIEF='/local 1 8s aura edit vertical from start' python evaluation/replay.py . ../fixture ../advOrbit
+
+Reuse the generated D1 assets. These runs overlapped other tests and renders.
+Timings describe this run only. Both jobs rendered two 240-frame candidates,
+verified both soundtracks, tested a revision and produced a preview. Both
+comparisons were outside the technical tolerance. No live visual model ran.
+
+| Fixture | Job seconds | Inclusive render seconds | Sampled peak tree RSS MiB |
+|---|---:|---:|---:|
+| Transit | 76.594 | 53.822 | 659.2 |
+| Orbit | 67.529 | 35.011 | 464.7 |
+
+The initial profiling attempt hit the offline guard when processor discovery
+tried to spawn a system utility. Architecture and logical thread count now
+use local calls. NVIDIA telemetry was unavailable. The Windows probe parser
+and missing tool path have simulated tests. No Windows timing or VRAM claim.
+
+AccentTests uses 24 seeds at each of 16 and 48 kHz. Compare the same input
+against studio/momentum.py at 3a0b3a3. Sustained harmonic false triggers
+fell from 48 to zero. Both detectors matched 144 of 144 decaying drum events
+within 35 ms. This controlled case does not measure real singing, fast rolls
+or dense mixes. BlindReviewTests uses mock replies for swapped images and
+evidence, refusals, fixed-position votes, missing models and timeouts.
+Independent human agreement remains unknown.

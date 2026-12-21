@@ -69,3 +69,27 @@ def bonus(data, start, length):
         score += weight
         reasons.append(desc)
     return score, reasons
+
+
+def transient_mask(level, candidates, hop_s):
+    """Check attack shape on a 5 ms RMS envelope, independent of track gain.
+
+    A sustained vowel can rise abruptly. Require an early release or a
+    short overshoot relative to the subsequent bed. Use medians across
+    several cycles so bass oscillation alone cannot create a release.
+    """
+    import numpy as np
+    span = max(1, round(.025 / hop_s))
+    for index in candidates:
+        onset = level[index:index + span]
+        tail = level[index + 2 * span:index + 4 * span]
+        if not len(onset):
+            continue
+        if len(tail) < span:
+            # At the boundary accept a short pulse only with observed decay.
+            tail = level[index + span:index + 2 * span]
+            if len(tail) < span:
+                continue
+        attack = np.percentile(onset, 85)
+        if attack > 0 and np.median(tail) < .78 * attack:
+            yield index

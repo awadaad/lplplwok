@@ -60,7 +60,7 @@ class BriefTests(unittest.TestCase):
         for artist in ('NLE Choppa', 'Nle Choppa', 'N.L.E. Choppa'):
             name, opts = self.request(artist + ' edit')
             self.assertEqual(name, artist)
-            self.assertEqual(self.editor.subject_category(dict(name=name)), 'rap')
+            self.assertEqual(self.editor.subject_category(dict(name=name)), 'other')
             self.assertNotIn('preset', opts)
             self.assertNotIn('intent', opts)
 
@@ -108,3 +108,39 @@ class BriefTests(unittest.TestCase):
             constrain_effects([shot], dict(no_flash=True, no_glow=True))
         self.assertFalse(shot['flash'] or shot['aura'])
         self.assertEqual((shot['tin'], shot['tout'], shot['hits']), ('hard', 'hard', [(0,'stutter',3)]))
+
+    def test_evidence_has_priority_over_soundtrack(self):
+        classify = self.editor.subject_evidence
+        for name in ('NLE Choppa', 'Keva Mist', 'Arvo Cloud'):
+            opts = dict(name=name, song='Football mix', facts=[('WORK', 'RAPPER')])
+            self.assertEqual(classify(opts), ('rap', 'occupation'))
+            opts['facts'] = [('WORK', 'VOCALIST')]
+            self.assertEqual(classify(opts), ('performance', 'occupation'))
+            opts.pop('facts')
+            self.assertEqual(classify(opts, ['Rap set', 'Rap battle']), ('rap', 'title consensus'))
+            self.assertEqual(classify(opts, ['Rap set', 'Rap set!']), ('football', 'sound or hook'))
+            self.assertEqual(classify(dict(name=name), ['Rap show', 'Rap show 2', 'NBA play', 'NBA goals']),
+                             ('other', 'insufficient evidence'))
+
+    def test_broll_cannot_establish_identity(self):
+        metadata = {k:dict(title='Rap set '+k, broll=True) for k in ('one','two')}
+        self.assertEqual(self.editor.subject_category(dict(src_meta=metadata)), 'other')
+
+
+class AccentTests(unittest.TestCase):
+    def test_sustained_harmonics_and_drum_attacks(self):
+        for fs in (16000, 48000):
+            for seed in range(24):
+                rng = np.random.default_rng(seed)
+                x = rng.normal(0, .002, fs * 3)
+                t = np.arange(int(fs * .64)) / fs
+                phase = 2*np.pi*rng.uniform(140,310)*t + .4*np.sin(2*np.pi*5*t)
+                x[fs//4:fs//4+len(t)] += (.55*np.sin(phase)+.17*np.sin(2*phase))*np.minimum(1,t/.012)
+                hits = (1.25, 1.75, 2.25)
+                for at in hits:
+                    q = int(fs * at)
+                    y = (np.sin(2*np.pi*rng.uniform(54,130)*t) if at != 1.75
+                         else rng.uniform(-1,1,len(t)))
+                    x[q:q+len(t)] += y*np.exp(-rng.uniform(8,21)*t)
+                found = attacks(dict(start=0, audio=np.column_stack([x,x])), 3, fs)
+                np.testing.assert_allclose([i for i,_ in found], hits, atol=.035)

@@ -22,16 +22,21 @@ The Telegram editor and local CLI now share a candidate comparison pipeline. Rea
 
 ## Telegram briefs on v10-creative-engine
 
-- `NLE Choppa edit` searches for the artist and lets the planner choose among styles using rap context.
+- `Keva Mist edit` uses the full subject name. The editor checks available occupation and footage evidence. When those are inconclusive, music and motion can guide the edit.
 - `Transit dark cinematic aura edit 8s vertical no flashes from start` requests aura, reduced shake, a dark grade and portrait output. The last primary style before “edit” wins. An explicit `preset:drill` takes precedence unless excluded.
 - `Transit hard edit 12s song: Artist - Sad Edit from 1:05.125` keeps the title and starts at 65.125 seconds. Put style and effect requests before the song.
 - `subject:"The Edit" smooth edit` protects names containing command words. Put the literal subject first.
 
 “Hard edit” and “velocity edit” select velocity. Smooth, sad and emotional edits use the cinematic preset. “No aura” disables the aura effect and excludes that preset. “No flashes” suppresses generated flash transitions, flash hits and title strobes. Source footage and abrupt cuts can still flash.
 
+The local render history shows the category, its source, preset and palette.
+For close trials, visual review compares the same sheets in both orders.
+If the model changes its mind or abstains, the technical score decides.
+See [offline profiling](evaluation/README.md) to measure a generated test run.
+
 ## Telegram music and progress
 
-Send `Lucia Caminos 15s song: Artist - Title` for automatic section choice. Append `from 1:05.125` or `from 65.125s` for a precise offset into that recording. Use `from the start` for zero. If the remaining music is too short, request an earlier start or shorter duration. For a particular master, upload the audio first and send `Lucia Caminos 15s from 1:05.125`. Save a default with `/song Artist - Title from 45s`. A one-off time or `best part` overrides the saved offset. Check with `/song` and clear with `/nomusic`. Use `/status` for stage and elapsed time, and `/cancel` to stop the active job. Restart the launcher for updates. Check the active version with `/versions`.
+Send `Transit 15s song: Artist - Title` for automatic section choice. Append `from 1:05.125` or `from 65.125s` for a precise offset into that recording. Use `from the start` for zero. If the remaining music is too short, request an earlier start or shorter duration. For a particular master, upload the audio first and send `Transit 15s from 1:05.125`. Save a default with `/song Artist - Title from 45s`. A one-off time or `best part` overrides the saved offset. Check with `/song` and clear with `/nomusic`. Use `/status` for stage and elapsed time, and `/cancel` to stop the active job. Restart the launcher for updates. Check the active version with `/versions`.
 
 ## Windows 11
 

@@ -52,13 +52,14 @@ task, owner, branch, base commit and next check when claiming shared work.
 | C2 (integrated) | Decide when to pull back | studio/composition.py, editor_ai.py, evaluation/framing.py | Matched camera choices and decoded controls, including a rejected effect |
 | V1 (integrated) | Measure tracking drift | evaluation/transit.py and evaluation/measure.py | Separate moving target with known center, compare decoded crop error and occlusion recovery |
 | D1 (integrated) | Ground creative briefs | studio/momentum.py and tests/test_momentum.py | Handle negation, combined styles and ambiguous names while preserving song offsets |
-| A1 | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
-| Q1 | Evaluate visual judge | studio/competition.py and tests/test_studio.py | Compare swapped candidate order, missing model and refusal cases with recorded decisions |
-| P1 | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
+| A1 (synthetic tested) | Music accents | studio/sections.py and focused tests | Distinguish percussive hits from sustained vocals on unseen permitted audio |
+| Q1 (logic integrated) | Evaluate visual judge | studio/competition.py and tests/test_studio.py | Compare swapped candidate order, missing model and refusal cases with recorded decisions |
+| P1 (harness integrated) | Measure local hardware | New offline profiling harness | Report stage time, peak RAM and VRAM, device and fallback reasons on Windows |
 | I1 (integrated) | Wire C1 into renderer | editor_ai.py render and camera | After C1, conserve duration, avoid double transforms and compare identical source inputs |
 
-A1, Q1 and P1 can proceed independently. Coordinate new files at
-integration. Next, prioritize A1 and measure false accents from sustained vocals. Keep Transit and Orbit as regression controls.
+Next, run the profiler on Windows, evaluate the detector against annotated
+licensed songs and compare visual votes to independent blind ratings.
+Keep Transit and Orbit as regression controls.
 
 ### Work log
 
@@ -82,3 +83,7 @@ integration. Next, prioritize A1 and measure false accents from sustained vocals
 - D1, Codex on v10/D1-creative-briefs from 6ede884. See BENCHMARKS.md for
   commands and outcomes. Future parser work should evaluate less structured
   language, multiple competing intents and song titles containing timing words.
+- D1 follow-up, A1, Q1 and P1, Codex on v10/general-direction-audio-review
+  from 3a0b3a3. See BENCHMARKS.md for results and evaluation/README.md for
+  commands. Open validation needs real vocals, a working local visual model
+  and Windows GPU access. Keep the 9.40 release in place until validated.

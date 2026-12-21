@@ -179,6 +179,20 @@ landscape inside a style phrase and enable effects after a negation. The shared
 style parser now selects a primary intent and preserves dark and cinematic
 modifiers. CLI topics use the same style grammar. Telegram also accepts an
 explicit literal subject. Trial history includes preset and palette.
-NLE Choppa is a specific name rule in the existing category table. Unrecognized
-artists still depend on other context. This is a bounded grammar. Verify
+The original D1 name override was removed in the follow-up below. This is a bounded grammar. Verify
 unusual names, real media retrieval and the Windows GPU path separately.
+
+## Direction, accents, review and profiling
+
+Occupation evidence is available before music selection. Distinct normalized
+source titles can establish a category with at least two votes, a unique
+leader and 30% coverage. B-roll is excluded. The same rules handle unknown
+names. Explicit presets and intent remain separate from category inference.
+Legacy category keywords and some older aliases remain. Names alone cannot
+guarantee identity or a correct genre. The local dashboard shows the basis.
+
+Fast cuts can use an RMS decay test to ignore sustained onsets. The critic
+compares eligible contact sheets twice, reversing measurements with images.
+The second vote must identify the same underlying cut. Votes and status stay
+in the SQLite trial record. Optional resource sampling runs in offline replay.
+No model change or new runtime dependency was required.

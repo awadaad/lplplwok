@@ -1,5 +1,12 @@
 # Changelog
 
+## v10 development checkpoint — subject context, rhythm and review
+
+- Remove the D1 artist shortcut. Use occupation and distinct title votes before soundtrack hints.
+- Reject sustained note onsets during fast cut refinement. Match music words at word boundaries.
+- Require visual agreement after reversing candidate order and expose review status in history.
+- Add opt-in resource measurements for an isolated, generated replay.
+
 ## v10 development checkpoint — Telegram briefs
 
 - Separate names from style requests and protect literal names with subject quotes.

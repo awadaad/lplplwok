@@ -39,6 +39,14 @@ class Picker(unittest.TestCase):
         self.assertEqual(rank(slow,[]),'88')
         self.assertEqual(rank(fast,['141']),'88')
 
+    def test_music_words_have_boundaries(self):
+        from studio.picker import direction
+        for name in ('Carla', 'Photography', 'Rockwell', 'Sadie'):
+            self.assertEqual(direction(name,.4,None,[]), direction('unknown',.4,None,[]))
+        self.assertGreater(direction('hard edit',.1,None,[])['energy'],
+                           direction('smooth edit',.9,None,[])['energy'])
+        self.assertIn('hip hop', direction('unknown rap',.3,None,[])['genres'])
+
     def test_openverse_license_and_dedup(self):
         p=dict(genres=['ambient'])
         row=dict(category='music',license='cc0',license_url=picker.CC0,id='a'*36,

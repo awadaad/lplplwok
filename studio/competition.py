@@ -80,7 +80,7 @@ def rank(m):
             round(sum(b-a for a,b in m['near_static_s']),2))
 
 
-def review_pair(first, second, leader_rank, rank_now, brief, ask, enabled):
+def review_pair(first, second, leader_rank, rank_now, brief, ask, enabled, audit=None):
     """Technical faults take precedence. Allow close transition costs to compete."""
     if leader_rank[:-1] != rank_now[:-1] or abs(leader_rank[-1]-rank_now[-1]) > .05:
         return None, "outside comparison window"
@@ -88,8 +88,24 @@ def review_pair(first, second, leader_rank, rank_now, brief, ask, enabled):
         return None, "disabled"
     if not first.get("ai") or not second.get("ai"):
         return None, "model unavailable"
-    decision = compare_sheets(first, second, brief, ask)
-    return decision, "visual comparison" if decision else "missing sheets or invalid response"
+    votes = []
+    for reverse in (False, True):
+        pair = (second, first) if reverse else (first, second)
+        context = brief
+        if reverse and isinstance(brief, dict) and "measurements" in brief:
+            context = dict(brief, measurements=brief["measurements"][::-1])
+        try:
+            decision = compare_sheets(*pair, context, ask)
+        except (OSError, TimeoutError, ValueError):
+            return None, "model unavailable"
+        if not decision:
+            return None, "missing sheets or invalid response"
+        votes.append(decision)
+        if audit is not None:
+            audit.append(dict(order=[2, 1] if reverse else [1, 2], **decision))
+    if votes[0]["winner"] == votes[1]["winner"]:
+        return None, "order disagreement"
+    return votes[0], "visual comparison"
 
 
 def prefers_challenger(score, best_rank, critique):
@@ -143,7 +159,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
             result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
                             music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
-            proposal.update(preset=result.get("style_name"), palette=result.get("palette"))
+            proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
+                            subject_context=result.get("subject_context"))
             if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
                 raise ValueError('Candidate soundtrack excerpt changed')
             metrics = inspect_render(result)
@@ -157,9 +174,11 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),
                                                      evidence(result, metrics)])
-                critique, status = review_pair(best, result, best_rank, score, context, ask, enabled)
+                record["visual_votes"] = []
+                critique, status = review_pair(best, result, best_rank, score, context, ask, enabled,
+                                               record["visual_votes"])
                 record.update(against=winner, critique=critique, review_status=status)
-                if progress and status in ("model unavailable", "missing sheets or invalid response"):
+                if progress and status in ("model unavailable", "missing sheets or invalid response", "order disagreement"):
                     progress(f"Visual review skipped ({status}). Using technical comparison.")
             report.append(record)
             with db:
@@ -237,6 +256,6 @@ def compare_sheets(first, second, brief, ask):
                 "Do not infer sound or smoothness. Return JSON with winner (integer 1 or 2), "
                 "reason (under 300 characters). Brief data: "+json.dumps(brief), images=images)
     if (isinstance(reply,dict) and set(reply)=={'winner','reason'} and type(reply['winner']) is int
-            and reply['winner'] in (1,2) and isinstance(reply['reason'],str) and 0<len(reply['reason'])<=300):
+            and reply['winner'] in (1,2) and isinstance(reply['reason'],str) and 0<len(reply['reason'])<=300 and reply['reason'].strip()):
         return reply
     return None

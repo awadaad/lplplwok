@@ -70,7 +70,12 @@ with tempfile.TemporaryDirectory() as root:
             shutil.copyfile(path, dest / (name + '.mp4'))
             return inspect(result)
         comp.inspect_render = capture
-    bot.run_job(job)
+    if os.getenv("EDITOR_PROFILE") == "1":
+        from resources import profile
+        with profile(editor, dest / 'resources.json'):
+            bot.run_job(job)
+    else:
+        bot.run_job(job)
     assert sent==['sendVideo']
     shutil.copyfile(next(editor.OUT_DIR.glob('*.mp4')),dest/'edit.mp4')
     with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:

@@ -21,19 +21,19 @@ GENRES=('phonk','trap','electronic','techno','hip hop','orchestral','cinematic',
 
 def direction(brief, motion, reference_bpm, trends):
     text=brief.lower()
-    soft=re.search(r'calm|slow|sad|emotional|luxury|melanchol|relax|gentle',text)
-    hard=re.search(r'insane|fast|aggress|hardest|phonk|explosive|hype',text)
+    soft=re.search(r'\b(?:calm|slow|smooth|sad|emotional|luxury|melanchol\w*|relax\w*|gentle)\b',text)
+    hard=re.search(r'\b(?:insane|fast|aggress\w*|hardest|hard edit|velocity|phonk|explosive|hype)\b',text)
     target=.18 if soft else .94 if hard else .28+.46*motion
-    genres=[g for g in GENRES if g in text]
+    genres=[g for g in GENRES if re.search(r'\b'+re.escape(g)+r'\b', text)]
     if not genres:
         if soft:
             genres=['piano','ambient']
-        elif re.search('football|sport|fight|boxing|ronaldo|action',text):
+        elif re.search(r'\b(?:football|sports?|fight|boxing|action)\b',text):
             genres=['phonk','trap']
             target=max(.8,target)
-        elif re.search('car|bmw|race|auto|lamborghini',text):
+        elif re.search(r'\b(?:cars?|bmw|race|racing|auto|lamborghini)\b',text):
             genres=['synthwave','techno']
-        elif 'rap' in text:
+        elif re.search(r'\b(?:rap|rapper|drill)\b',text):
             genres=['hip hop','trap']
         else:
             genres=['electronic','rock'] if target>.55 else ['cinematic','ambient']

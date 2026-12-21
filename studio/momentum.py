@@ -18,10 +18,13 @@ def attacks(music, length, rate):
     prior = np.convolve(np.pad(level, (8, 0)), np.ones(8)/8, 'valid')[:n]
     rise = np.maximum(0, level - prior)
     events = []
-    for i in np.argsort(-rise):
-        if rise[i] < .28 * peak:
-            break
-        if level[i] < .52 * peak or any(abs(i-j) < 16 for j,_ in events):
+    from .sections import transient_mask
+    strong = np.flatnonzero((rise >= .28 * peak) & (level >= .52 * peak))
+    maxima = strong[(rise[strong] >= rise[np.maximum(0, strong - 1)]) &
+                    (rise[strong] > rise[np.minimum(n - 1, strong + 1)])]
+    ranked = maxima[np.argsort(-rise[maxima])]
+    for i in transient_mask(level, ranked, hop / rate):
+        if any(abs(i-j) < 16 for j,_ in events):
             continue
         j = i
         while j > max(0,i-5) and level[j-1] > prior[i] + .25*rise[i]:

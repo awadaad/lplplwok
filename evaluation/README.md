@@ -156,3 +156,27 @@ three consecutive frames within 10% of center. Null means no such run.
 The separate bot replay types "Transit 8s hard edit vertical from start"
 with an exact local clip and supplied score in a disposable profile. Cut times,
 effects and speed can change, so fixed-frame registration is inappropriate here.
+
+## Profiling the offline Telegram replay
+
+Use the checked-out development source, an installed Python 3.12 environment
+with the editor dependencies, FFmpeg and two fresh directories. In PowerShell
+from the repository root run
+
+    python evaluation/transit.py generate ../probe-media
+    $env:EDITOR_PROFILE = '1'
+    $env:EDITOR_REPLAY_MIXED = '1'
+    python evaluation/replay.py . ../probe-media ../probe-result
+    Get-Content ../probe-result/resources.json
+    Remove-Item Env:EDITOR_PROFILE, Env:EDITOR_REPLAY_MIXED
+
+The replay intercepts Telegram, disables external models and network
+requests, and uses synthetic footage. It writes local resources.json,
+history.json and edit.mp4. The profiler measures the job including preview
+delivery. Stage durations include nested calls and retries. Do not sum them.
+RSS is sampled across Python and descendants roughly every 200 ms and can
+double-count shared pages. NVIDIA readings use nvidia-smi roughly once a
+second. They cover the entire device, including other programs. A missing
+reading is unknown. Short spikes can escape sampling. The selected encoder
+and any probe fallback are reported separately. This test cannot predict
+model memory or full-resolution performance.

@@ -2298,34 +2298,49 @@ CATEGORY_RE = [
     ("football", r"football|soccer|f[uú]tbol|futebol|calcio|fu[sß]ball|voetbal|ronaldo|\bmessi\b|neymar|mbapp|"
                  r"haaland|yamal|vin[ií]cius|bellingham|premier league|la liga|champions league|\bstriker\b|"
                  r"\bwinger\b|goalkeeper|midfielder|\bdefender\b"),
-    ("rap", r"\bn\.?l\.?e\.?\s+choppa\b|\brap(?:per|pers)?\b|hip.?hop|\btrap\b|\bgrime\b|\bmc\b|\bphonk\b"),
+    ("rap", r"\brap(?:per|pers)?\b|hip.?hop|\btrap\b|\bgrime\b|\bmc\b|\bphonk\b"),
+    ("performance", r"\b(?:singer|songwriter|musician|vocalist|concert|live performance|music video)\b"),
 ]
 
 
-def subject_category(o, titles=None):
-    """Which world the edit belongs to, from the subject, song and the Wikidata occupation (facts WORK). For people
-    who aren't famous (no Wikidata), the titles of their own videos decide: two or more titles of one world."""
+def subject_evidence(o, titles=None):
+    """Prioritize occupation and subject context over soundtrack metadata."""
+    def classify(text):
+        for category, pattern in CATEGORY_RE:
+            if re.search(pattern, text, re.I):
+                return category
+        return None
+
     work = " ".join(str(v) for k, v in (o.get("facts") or []) if k == "WORK")
-    txt = " ".join(str(o.get(k) or "") for k in ("name", "topic", "hook", "song")) + " " + work
-    if re.search(ESDEE_RE, txt):
-        return "rap"
-    for cat, rx in CATEGORY_RE:
-        if re.search(rx, txt, re.I):
-            return cat
+    subject = " ".join(str(o.get(k) or "") for k in ("name", "topic"))
+    role = classify(work)
+    if role and role != "performance":
+        return role, "occupation"
+    category = classify(subject)
+    if category:
+        return category, "subject"
     if titles is None:
         titles = [m.get("title", "") for m in (o.get("src_meta") or {}).values()
                   if isinstance(m, dict) and not m.get("broll")]
+    unique = {re.sub(r"\W+", " ", str(t).casefold()).strip() for t in titles if t}
     votes = {}
-    for t_ in titles or []:
-        for cat, rx in CATEGORY_RE:
-            if re.search(rx, str(t_), re.I):
-                votes[cat] = votes.get(cat, 0) + 1
-                break
+    for title in unique:
+        tag = classify(title)
+        if tag:
+            votes[tag] = votes.get(tag, 0) + 1
     if votes:
-        cat, n_ = max(votes.items(), key=lambda kv: kv[1])
-        if n_ >= 2 and n_ >= 0.3 * len(titles):
-            return cat
-    return "other"
+        count = max(votes.values())
+        leaders = [k for k, v in votes.items() if v == count]
+        if len(leaders) == 1 and count >= max(2, .3 * len(unique)):
+            return leaders[0], "title consensus"
+    if role:
+        return role, "occupation"
+    hint = classify(" ".join(str(o.get(k) or "") for k in ("hook", "song")))
+    return (hint, "sound or hook") if hint else ("other", "insufficient evidence")
+
+
+def subject_category(o, titles=None):
+    return subject_evidence(o, titles)[0]
 
 
 def category_weights(cat, music, o):
@@ -2334,6 +2349,8 @@ def category_weights(cat, music, o):
     mood = (music or {}).get("mood")
     song = str(o.get("song") or "") + " " + str((o.get("_sound") or {}).get("title") or "")
     phonk = bool(re.search(r"(?i)phonk|funk|montagem|brazil", song))
+    if cat == "performance":
+        return {"lyric": 1.6, "cinematic": 1.4 if mood == "calm" else .5, "montage": 1., "aura": .7}
     if cat == "drill":
         return {"drill": 4.0, "darkrap": 0.8, "underground": 0.4}
     if cat == "rap":
@@ -12489,7 +12506,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             brief["hashtags"] = ["#" + re.sub(r"\W", "", str(h)) for h in t_["hashtags"] if re.sub(r"\W", "", str(h))][:6]
     ref = o.get("ref_style") or (insp if insp and insp.get("learned") else None)
     style = make_style(mode, o["pace"], insp, ref, rng)
-    style["_category"] = o.get("_category") or subject_category(o)
+    if o.get("name") and mode == "montage" and not o.get("facts"):
+        try:
+            o["facts"] = fetch_facts(o["name"])
+            if o["facts"]:
+                log("facts:", o["facts"])
+        except Exception:
+            o["facts"] = []
+    style["_category"], category_reason = subject_evidence(o)
     style["breaks_on"] = bool(o.get("breaks_on"))
     style["eyes_on"] = bool(o.get("eyes_on"))
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
@@ -12599,13 +12623,6 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             music["from_source"] = True
             sound = {"title": "original sound", "source": "video"}
 
-    if o.get("name") and mode == "montage" and not o.get("facts"):
-        try:
-            o["facts"] = fetch_facts(o["name"])
-            if o["facts"]:
-                log("facts:", o["facts"])
-        except Exception:
-            o["facts"] = []
     style_name = choose_edit_style(o, insp, music, rng) if mode == "montage" else "talk"
     if style_name == "esdee":
         sh = style["shot"]
@@ -13070,6 +13087,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
+            "subject_context": dict(category=style["_category"], source=category_reason),
             "ai": AI.get("model") if AI.get("ok") else None,
             "ai_notes": ((insp or {}).get("ai_notes") or [])[:2], "viewers": ((insp or {}).get("viewers") or {}).get("summary"),
             "footage": sorted({(o.get("src_meta") or {}).get(p_, {}).get("title", "") for p_ in srcs} - {""})[:4],
@@ -13102,7 +13120,7 @@ LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "e
 def fetch_song(song, progress=None, allow_variant=None):
     """Download the audio of the song the user named (best title match among popular uploads). Sped-up / slowed /
     nightcore / reverb versions only when the user asked for one; a song the bot chose itself is always the
-    original (v9.18: "nle choppa - gang baby [sped up] lyrics" was picked from trend research and sounded wrong)."""
+    original when trend research picked an unwanted sped-up version."""
     if allow_variant is False:
         song = re.sub(r"(?i)[\(\[]?\s*(sped ?up|slowed( ?\+? ?reverb)?|reverb|nightcore|8d( audio)?|bass ?boosted?)\s*[\)\]]?",
                       " ", song)
@@ -15153,6 +15171,9 @@ def fetch_facts(name):
         role = re.sub(r"\(.*?\)", "", desc).strip()
         role = re.sub(r"(?i)^(english|british|american|french|spanish|german|dutch|belgian|portuguese|brazilian|"
                       r"argentine|italian|canadian|australian|nigerian|norwegian)\s+", "", role)
+        # Keep a complete primary occupation when a list would not fit a title card.
+        if len(role) > 18 or len(role.split()) > 2:
+            role = re.split(r"(?i),| and | & ", role)[0].strip()
         if role and len(role) <= 18 and len(role.split()) <= 2:
             facts.append(("WORK", role.upper()))
     except Exception as ex:
@@ -15489,7 +15510,7 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
         facts_ = []
     cat_ = subject_category({"name": name, "topic": name, "facts": facts_})
     log(f"footage search for {name}: category {cat_}")
-    if cat_ in ("rap", "drill"):
+    if cat_ in ("rap", "drill", "performance"):
         queries = [f"{name}", f"{name} official music video", f"{name} live performance", f"{name} live concert 4k",
                    f"{name} interview", f"{name} studio session", f"{name} behind the scenes", f"{name} documentary",
                    f"{name} performing live crowd"]

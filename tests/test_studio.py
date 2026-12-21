@@ -258,10 +258,10 @@ class CreativeTests(unittest.TestCase):
         shot = dict(sheet=__file__,ai='fake')
         ask = mock.Mock()
         for winner in (1,2):
-            ask.return_value = dict(winner=winner,reason='test')
+            ask.side_effect = [dict(winner=i,reason='test') for i in (winner,3-winner)]
             result,_ = review_pair(shot,shot,(0,.12),(0,.11),'subject',ask,True)
             self.assertEqual(prefers_challenger((0,.11),(0,.12),result),winner==2)
-        ask.reset_mock()
+        ask.reset_mock(side_effect=True)
         for other, enabled in [((1,.12),True),((0,.24),True),((0,.12),False)]:
             self.assertIsNone(review_pair(shot,shot,(0,.12),other,'',ask,enabled)[0])
         ask.assert_not_called()
@@ -291,3 +291,50 @@ class CreativeTests(unittest.TestCase):
             result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
             self.assertEqual(result["preview"],"preview.mp4")
             preview.assert_called_once_with(root/'trial_0'/'candidate.mp4')
+
+
+class BlindReviewTests(unittest.TestCase):
+    def test_swaps_images_and_evidence(self):
+        from studio.competition import review_pair
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = [Path(folder)/f'{x}.jpg' for x in ('a','b')]
+            a.write_bytes(b'A')
+            b.write_bytes(b'B')
+            seen, audit = [], []
+            def ask(prompt, images):
+                seen.append((json.loads(prompt.split('Brief data: ')[1])['measurements'], images))
+                return dict(winner=len(seen), reason='portrait more legible')
+            context = dict(measurements=['left','right'])
+            decision, status = review_pair(dict(sheet=a,ai=True),dict(sheet=b,ai=True),
+                                           (0,.1),(0,.12),context,ask,True,audit)
+            self.assertEqual(status, 'visual comparison')
+            self.assertEqual(decision['winner'], 1)
+            self.assertEqual(seen[1], (seen[0][0][::-1], seen[0][1][::-1]))
+            self.assertEqual(context['measurements'], ['left','right'])
+            self.assertEqual([x['order'] for x in audit], [[1,2],[2,1]])
+
+    def test_abstention_and_order_bias(self):
+        from studio.competition import review_pair, prefers_challenger
+        shot = dict(sheet=__file__, ai=True)
+        for response, expected in [(dict(winner=1,reason='same slot'), 'order disagreement'),
+                                   (dict(winner=2,reason='  '), 'missing sheets or invalid response'),
+                                   (dict(refusal=True), 'missing sheets or invalid response'),
+                                   (None, 'missing sheets or invalid response')]:
+            decision, status = review_pair(shot,shot,(0,.02),(0,.03),{},mock.Mock(return_value=response),True)
+            self.assertIsNone(decision)
+            self.assertEqual(status, expected)
+            self.assertFalse(prefers_challenger((0,.03),(0,.02),decision))
+        ask = mock.Mock(side_effect=TimeoutError)
+        for other in (dict(ai=False), shot):
+            self.assertEqual(review_pair(shot,other,(0,.1),(0,.1),{},ask,True), (None,'model unavailable'))
+        ask.assert_called_once()
+
+    def test_gpu_probe(self):
+        from evaluation.resources import gpu_snapshot
+        with mock.patch('shutil.which', return_value=None):
+            self.assertEqual(gpu_snapshot(), ([], 'nvidia-smi unavailable'))
+        with mock.patch('shutil.which', return_value='nvidia-smi'), mock.patch(
+                'subprocess.check_output', return_value='0, Test GPU, 124, 12000, 53\n'):
+            rows, warning = gpu_snapshot()
+            self.assertIsNone(warning)
+            self.assertEqual((rows[0]['used_mib'], rows[0]['busy_percent']), (124, 53))

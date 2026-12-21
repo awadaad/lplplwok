@@ -171,3 +171,14 @@ to existing motion analysis. The tracker buffers at most eight seconds at
 detected 1.5–4 second scene within a render. This optional pass can cost
 another thumbnail decode. No new model weights or network calls are required.
 Short shots with a face prior now receive motion scores of the correct length.
+
+## D1 — creative briefs
+
+The free-text route used to include “edit” in a name, interpret cinematic as
+landscape inside a style phrase and enable effects after a negation. The shared
+style parser now selects a primary intent and preserves dark and cinematic
+modifiers. CLI topics use the same style grammar. Telegram also accepts an
+explicit literal subject. Trial history includes preset and palette.
+NLE Choppa is a specific name rule in the existing category table. Unrecognized
+artists still depend on other context. This is a bounded grammar. Verify
+unusual names, real media retrieval and the Windows GPU path separately.

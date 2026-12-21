@@ -2298,7 +2298,7 @@ CATEGORY_RE = [
     ("football", r"football|soccer|f[uú]tbol|futebol|calcio|fu[sß]ball|voetbal|ronaldo|\bmessi\b|neymar|mbapp|"
                  r"haaland|yamal|vin[ií]cius|bellingham|premier league|la liga|champions league|\bstriker\b|"
                  r"\bwinger\b|goalkeeper|midfielder|\bdefender\b"),
-    ("rap", r"\brap(?:per|pers)?\b|hip.?hop|\btrap\b|\bgrime\b|\bmc\b|\bphonk\b"),
+    ("rap", r"\bn\.?l\.?e\.?\s+choppa\b|\brap(?:per|pers)?\b|hip.?hop|\btrap\b|\bgrime\b|\bmc\b|\bphonk\b"),
 ]
 
 
@@ -2385,9 +2385,15 @@ def choose_edit_style(o, insp, music, rng):
     """Which kind of edit fits: the user's choice, else weighed from subject, song and research."""
     if isinstance(o.get("preset"), str):
         o["preset"] = PRESET_ALIASES.get(o["preset"], o["preset"])
+    blocked = o.get("excluded_presets", ())
+    if o.get("preset") in blocked:
+        o["preset"] = None
     if isinstance(o.get("preset"), str) and o["preset"] in EDIT_STYLES and \
             (o["preset"] != "facts" or len(o.get("facts") or []) >= 2):
         return o["preset"]
+    requested = momentum.requested_preset(o)
+    if requested and requested not in blocked:
+        return requested
     if not isinstance(o.get("avoid_style"), str):
         o["avoid_style"] = None
     w = {"montage": 1.0, "aura": 0.55, "velocity": 0.55, "lyric": 0.25, "esdee": 0.2,
@@ -2427,7 +2433,7 @@ def choose_edit_style(o, insp, music, rng):
         o["preset"] = None
     if o.get("avoid_style") in w:
         w[o["avoid_style"]] *= 0.15                        # "another version" should look different
-    names = list(w)
+    names = [name for name in w if name not in blocked]
     return rng.choices(names, [w[n] for n in names])[0]
 
 
@@ -8346,6 +8352,7 @@ def loud_chain(path):
 
 def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout, progress, fontsdir, breaks=(),
            titles=None):
+    momentum.constrain_effects(plan, style)
     counts = timing.frame_counts([p["dur"] for p in plan], FPS)
     enc = pick_encoder()
     vf = [f"eq=contrast={style['contrast']:.3f}:saturation={1.0 if style.get('looks', True) else style['sat']:.3f}"]
@@ -12611,10 +12618,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         style.update(upd)
         style["shot"] = upd.get("shot", style["shot"]) * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
     style["name"] = style_name
+    if o.get("cinematic"):
+        style.update(shake=min(.1, style["shake"]), palette="film")
+    if o.get("dark_grade"):
+        style["palette"] = "dark"
+    style.update(no_flash=o.get("no_flash"), no_glow=o.get("no_glow"))
     if not o.get("fx3d_on") and not o.get("template"):
         style["fx3d"] = 0.0                            # (again: the edit style above may have switched them on)
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
     style["aura_on"] = bool(o.get("aura_on"))          # the green / gold person aura: opt-in ("aura")
+    if o.get("no_flash"):
+        style.update(flash=0., flicker=False)
+    if o.get("no_glow"):
+        style.update(aura_on=False, glow=0.)
     AUDIO_EXTRAS.update(sfx=bool(o.get("sfx")), bed=bool(o.get("crowd")))
     style["slow_pace"] = o.get("pace") == "slow" or STYLE_WORLD.get(style_name, "") in ("cinematic", "car")
     style["fast_flow"] = (o.get("pace") in ("fast", "insane") or
@@ -12869,7 +12885,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if tfx is not None and music is not None:
         tfx.beats = [float(b_) for b_ in music.get("beats", [])]
     if tfx is not None:
-        tfx.strobe = STYLE_WORLD.get(style.get("name"), "") == "rap" and style.get("glitch", 0) >= 0.4
+        tfx.strobe = not o.get("no_flash") and STYLE_WORLD.get(style.get("name"), "") == "rap" and style.get("glitch", 0) >= 0.4
     if tfx is not None and tfx.ok:
         title_words_ass = None                  # drawn in the picture (glow, shadow, person in front)
     else:
@@ -13216,10 +13232,8 @@ def parse_opts(text):
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
-    low, intent = momentum.creative_intent(low)
-    if intent:
-        o["intent"] = intent
-        o["mode"] = "montage"
+    low, brief = momentum.parse_brief(low)
+    o.update(brief)
     rest = []
     for tok in low.split():
         l = tok.lower().strip(",.;:!")
@@ -13293,6 +13307,10 @@ def parse_opts(text):
             o["inspire"] = False
         else:
             rest.append(tok)
+    if o.get("no_flash"):
+        o["flicker"] = False
+    if o.get("no_glow"):
+        o["aura_on"] = False
     topic = " ".join(rest).strip()
     if topic:
         o["topic"] = topic[:60]
@@ -15765,16 +15783,20 @@ def settings_only(text):
 def person_from_text(text):
     """'edit of lebron james 30s fast' -> ('Lebron James', '30s fast')"""
     t = text.strip()
-    while True:
-        t2 = re.sub(r"(?i)^(make|maak|create|do|edit|an?|een|of|van|about|over|please|pls|me|for|on|op)\b[\s:,]*", "", t)
-        if t2 == t:
-            break
-        t = t2
+    literal = re.match(r'(?i)subject:\s*"([^"]{2,60})"', t)
+    if literal and len(literal[1].strip()) >= 2:
+        return literal[1].strip(), t[literal.end():].strip()
+    # Only remove filler after a request verb. Names can start with A, Of or Van.
+    if re.match(r"(?i)^(make|maak|create|do|edit|please|pls)\b", t):
+        t = re.sub(r"(?i)^(?:(?:make|maak|create|do|edit|an?|een|please|pls|me)\b[\s:,]*)+", "", t)
+        t = re.sub(r"(?i)^(of|van|about|over|for|on|op)\b[\s:,]*", "", t)
     o = parse_opts(t)
     name = (o.get("topic") or "").strip(" .,!?")
     rest = t
     if name:
         rest = t.replace(o["topic"], " ", 1).strip()
+        if o.get("intent") and re.match(r"(?i)^.+?\bedit\s+(?:of|for|about)\s+", t):
+            name = re.sub(r"(?i)^(?:of|for|about)\s+", "", name)
     if not name or len(name) < 2 or name.lower() in {"hi", "hello", "hey", "hallo", "yo", "thanks", "thank you", "ok",
                                                       "oke", "merci", "dank je", "bedankt", "help", "test", "go"}:
         return None, ""
@@ -15928,10 +15950,11 @@ def main():
             "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook}
     try:
         if a.topic:
-            subject, intent = momentum.creative_intent(a.topic)
-            if intent:
-                opts.update(topic=subject, intent=intent, _music_brief=a.topic)
-                if a.mode == "auto":
+            subject, brief = momentum.parse_brief(a.topic)
+            if brief or subject != a.topic:
+                brief.pop("mode", None)
+                opts.update(brief, topic=subject, _music_brief=a.topic)
+                if a.mode == "auto" and brief.get("intent"):
                     opts["mode"] = "montage"
         if a.song_start is not None:
             opts.update(song_from="time",song_at=a.song_start)

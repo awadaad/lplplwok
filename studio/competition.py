@@ -143,6 +143,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
             result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
                             music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
+            proposal.update(preset=result.get("style_name"), palette=result.get("palette"))
             if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
                 raise ValueError('Candidate soundtrack excerpt changed')
             metrics = inspect_render(result)

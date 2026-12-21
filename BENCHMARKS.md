@@ -267,3 +267,36 @@ The initial short-cut replay still showed empty road, which prompted
 scene-level reuse. The separate simulated Telegram run exercises two
 candidates and preview delivery. No native Windows, NVIDIA, live Telegram,
 real footage or human preference evaluation.
+
+## D1 — creative briefs
+
+Linux CPU, Python 3.12.16 and libx264. Use isolated EDITOR_DATA and the
+generated Orbit and Transit assets from evaluation/README.md. Reproduce in a
+POSIX shell with fresh output directories.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    python evaluation/fixture.py ../fixture
+    python evaluation/transit.py generate ../kitV1
+    python evaluation/replay.py . ../kitV1 ../D1transit
+    EDITOR_REPLAY_MIXED=1 python evaluation/replay.py . ../kitV1 ../D1final
+    EDITOR_REPLAY_BRIEF='/local 1 8s aura edit vertical from start' python evaluation/replay.py . ../fixture ../D1orbit
+
+162 tests passed. The synthetic reference benchmark produced 198/240 correct
+nearest-neighbor classifications and 161/240 majority matches. The offline
+benchmark completed two renders. Optional vision and speech models were unavailable.
+
+| Replay | Presets across trials | Selected trial | Selected shots | Portrait dimensions |
+|---|---|---:|---:|---|
+| Transit hard | velocity both | 1 | 10 | 540 × 960 |
+| Transit dark cinematic aura, no flashes | aura and dark palette both | 2 | 9 | 540 × 960 |
+| Orbit aura | aura both | 1 | 9 | 360 × 640 |
+
+Each selected export had 240 frames and eight seconds of audio and video
+according to ffprobe. All six trial soundtracks passed verification. The
+hard replay repaired an unplanned source cut on its second trial. The mixed
+replay checks both timelines for flash and dip transitions and verifies matching
+excerpt hashes. Synthetic inputs and intercepted Telegram delivery test routing
+and rendering only. Human preference, photosensitivity, online sourcing and
+performance on the owner's PC remain untested.

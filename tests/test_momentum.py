@@ -34,3 +34,77 @@ class MomentumTests(unittest.TestCase):
         self.assertIsNone(plan[1]['tout'])
         self.assertIsNone(plan[2]['tin'])
         self.assertIsNone(plan[2]['sfx'])
+
+
+class BriefTests(unittest.TestCase):
+    def setUp(self):
+        import editor_ai as editor
+        from unittest.mock import Mock
+        self.editor = editor
+        self.bot = editor.Bot.__new__(editor.Bot)
+        self.bot.cfg = {'chats': {}}
+        self.bot.pending_opts = {}
+        self.bot.is_allowed = lambda *a: True
+        self.bot.enqueue = Mock()
+        self.bot.send = Mock()
+
+    def request(self, text):
+        self.bot.enqueue.reset_mock()
+        self.bot.handle({'chat': {'id': 1}, 'from': {'id': 1}, 'text': text})
+        self.bot.enqueue.assert_called_once()
+        chat, items, rest = self.bot.enqueue.call_args.args
+        self.assertEqual((chat, items[0]['kind']), (1, 'person'))
+        return items[0]['name'], self.editor.parse_opts(rest)
+
+    def test_auto(self):
+        for artist in ('NLE Choppa', 'Nle Choppa', 'N.L.E. Choppa'):
+            name, opts = self.request(artist + ' edit')
+            self.assertEqual(name, artist)
+            self.assertEqual(self.editor.subject_category(dict(name=name)), 'rap')
+            self.assertNotIn('preset', opts)
+            self.assertNotIn('intent', opts)
+
+    def test_mixed(self):
+        import random
+        name, opts = self.request('Lucia Caminos dark cinematic aura edit, 12s no flashes '
+                                  'song: Artist - Sad Edit from 1:05.125')
+        self.assertEqual(name, 'Lucia Caminos')
+        self.assertEqual((opts['length'], opts['song'], opts['song_at']), (12, 'Artist - Sad Edit', 65.125))
+        self.assertTrue(opts['dark_grade'] and opts['cinematic'] and opts['no_flash'])
+        self.assertNotIn('format', opts)
+        self.assertEqual(self.editor.choose_edit_style(opts, {}, {}, random.Random(3)), 'aura')
+        opts.update(preset='drill')
+        self.assertEqual(self.editor.choose_edit_style(opts, {}, {}, random.Random(3)), 'drill')
+
+    def test_prefix_and_name_words(self):
+        for name in ('A Tribe Called Quest', 'Of Monsters and Men', 'Van Halen'):
+            self.assertEqual(self.request(name + ' edit')[0], name)
+        name, opts = self.request('Make a dark cinematic aura edit of Lucia Caminos')
+        self.assertEqual((name, opts['intent']), ('Lucia Caminos', 'aura'))
+
+    def test_literal_names(self):
+        for subject in ('The Edit', 'A Tribe Called Quest', 'Hard', 'Aura', 'The 1975'):
+            name, opts = self.request(f'subject:"{subject}" smooth edit 15s')
+            self.assertEqual((name, opts['intent'], opts['length']), (subject, 'smooth', 15))
+        self.assertEqual(self.request('Smooth Operator edit')[0], 'Smooth Operator')
+
+    def test_exclusions(self):
+        import random
+        for neg in ('no aura edit', 'without dark aura edit', 'not aura edit', 'no aura'):
+            name, opts = self.request('Transit ' + neg + ' strobe without flashes')
+            self.assertEqual(name, 'Transit')
+            self.assertNotIn('intent', opts)
+            self.assertFalse(opts['aura_on'] or opts['flicker'])
+            for seed in range(20):
+                self.assertNotEqual(self.editor.choose_edit_style(opts, {}, {}, random.Random(seed)), 'aura')
+
+    def test_template_and_retry_limits(self):
+        from studio.momentum import constrain_effects
+        shot = dict(tin='flash', tout='dip', flash=True, aura=True,
+                    hits=[(0, k, 3) for k in ('stutter', 'exposure', 'strobe', 'black', 'glitch', 'look')])
+        constrain_effects([shot], {})
+        self.assertTrue(shot['flash'])
+        for _ in range(2):
+            constrain_effects([shot], dict(no_flash=True, no_glow=True))
+        self.assertFalse(shot['flash'] or shot['aura'])
+        self.assertEqual((shot['tin'], shot['tout'], shot['hits']), ('hard', 'hard', [(0,'stutter',3)]))

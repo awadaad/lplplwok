@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory() as root:
     if transit:
         # Exercise plain text subject lookup against the one generated clip in the inbox.
         brief='Transit 8s hard edit vertical from start'
+        if os.getenv('EDITOR_REPLAY_MIXED') == '1':
+            brief='Transit dark cinematic aura edit 8s vertical no flashes from start'
     elif not brief.startswith('/local 1 '):
         raise ValueError('Replay must use the generated local input')
     sent=[]
@@ -75,4 +77,10 @@ with tempfile.TemporaryDirectory() as root:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(
             'select report,chosen from trials order by trial')]
     assert len(records)==2
+    if transit and os.getenv('EDITOR_REPLAY_MIXED') == '1':
+        for record in records:
+            assert record['proposal']['preset'] == 'aura'
+            assert record['proposal']['palette'] == 'dark'
+            assert all(p['tin'] not in ('flash', 'dip') for p in record['timeline'])
+        assert records[0]['excerpt']['sha256'] == records[1]['excerpt']['sha256']
     (dest/'history.json').write_text(json.dumps(dict(brief=brief,records=records),indent=2))

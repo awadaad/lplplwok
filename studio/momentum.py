@@ -110,14 +110,81 @@ def clean_joins(plan, events, fps):
             a['tr_out'] = b['tr_in'] = width
 
 
-def creative_intent(text):
-    """Extract explicit style phrases. Bare names and track titles stay intact."""
+_PRESETS = {"hard": "velocity", "velocity": "velocity", "smooth": "cinematic",
+            "sad": "cinematic", "emotional": "cinematic", "cinematic": "cinematic",
+            "aura": "aura"}
+
+
+def parse_brief(text):
+    """Parse style phrases after isolating song titles and quoted hooks."""
     import re
-    match = re.search(
-        r"(?i)(?<!\S)((?:dark\s+)?(?:aura|sad|emotional|hard|smooth))\s*edit\b", text)
-    if not match or re.search(r"(?i)\b(?:no|without|not)\s+$", text[:match.start()]):
-        return text, ""
-    return (text[:match.start()] + " " + text[match.end():]).strip(" ,"), match[1].lower().split()[-1]
+    options = {}
+    blocked = set()
+    word = r"(?:dark|cinematic|aura|hard|smooth|sad|emotional|velocity)"
+    phrase = rf"{word}(?:\s+(?:and\s+)?{word})*"
+    negative = r"(?:no|without|not)"
+
+    def style(m):
+        words = [w for w in m[2].lower().split() if w != 'and']
+        if m[1]:
+            for w in words:
+                if w == 'aura':
+                    options['no_glow'] = True
+                if w in _PRESETS:
+                    blocked.add(_PRESETS[w])
+            if 'dark' in words:
+                options['dark_grade'] = False
+            return ' '
+        if 'dark' in words:
+            options['dark_grade'] = True
+        if 'cinematic' in words:
+            options['cinematic'] = True
+        primary = next((w for w in reversed(words) if w not in ('dark', 'cinematic')), 'cinematic')
+        if _PRESETS[primary] not in blocked:
+            options.update(intent='hard' if primary == 'velocity' else primary, mode='montage')
+        return ' '
+
+    def effect(m):
+        if m[1].lower() in ('aura', 'glow'):
+            options['no_glow'] = True
+            if m[1].lower() == 'aura':
+                blocked.add('aura')
+        else:
+            options['no_flash'] = True
+        return ' '
+
+    text = re.sub(rf"(?i)(?<!\S)(?:({negative})\s+)?({phrase})\s+edit\b[,.!?]*", style, text)
+    text = re.sub(rf"(?i)(?<!\S){negative}\s+(aura|glow|flash(?:es|ing)?|strobes?|"
+                  r"strobing|flicker(?:ing)?)\b[,.!?]*", effect, text)
+    if blocked:
+        options['excluded_presets'] = sorted(blocked)
+        if requested_preset(options) in blocked:
+            options.pop('intent')
+    text = re.sub(r"(?i)(?<!\S)edit[,.!?]*(?=\s|$)", " ", text)
+    return text.strip(" ,"), options
+
+
+def creative_intent(text):
+    subject, options = parse_brief(text)
+    return subject, options.get("intent", "")
+
+
+def requested_preset(options):
+    return _PRESETS.get(options.get("intent"))
+
+
+def constrain_effects(plan, style):
+    """Remove generated effects again on retries and template renders."""
+    for shot in plan:
+        if style.get('no_glow'):
+            shot['aura'] = False
+        if style.get('no_flash'):
+            shot['flash'] = False
+            for key in ('tin', 'tout'):
+                if shot.get(key) in ('flash', 'dip'):
+                    shot[key] = 'hard'
+            shot['hits'] = [h for h in shot.get('hits', ())
+                            if h[1] not in ('exposure', 'black', 'strobe', 'glitch', 'look')]
 
 
 def moment_bias(features, intent, role):

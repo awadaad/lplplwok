@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — Telegram briefs
+
+- Separate names from style requests and protect literal names with subject quotes.
+- Honor mixed styles and effect exclusions through render retries. Keep song offsets intact.
+- Record the actual preset and palette for each candidate in trial history.
+
 ## v10 development checkpoint — adaptive framing
 
 - Compare the original camera with two pullback sizes using the same subject

@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — durable queue
+
+- Persist accepted edit and study jobs before enqueueing and restore unfinished jobs on startup.
+- Claim jobs once per worker run and record completion after the job returns.
+- Preserve the latest crash marker atomically and report queue storage errors.
+
 ## v10 development checkpoint — subject and creative direction
 
 - Apply validated local-model style suggestions to unspecified settings and reuse them across candidates.

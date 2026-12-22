@@ -38,6 +38,7 @@ class BotTests(unittest.TestCase):
             b.current=None
             b.pending_opts={}
             b.jobs=queue.Queue()
+            b.journal=e.JobJournal(Path(d)/'jobs.sqlite3')
             b.cancel_flag=threading.Event()
             b.is_allowed=lambda *a:True
             b.send=Mock(return_value={'message_id':7})

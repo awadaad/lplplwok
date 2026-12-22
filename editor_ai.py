@@ -32,7 +32,9 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, score as soundtrack
 from studio.runtime import fetch_asset
+from studio.jobs import JobJournal
 import secrets
+import sqlite3
 
 try:
     import cv2
@@ -13616,6 +13618,7 @@ class Bot:
         self.cfg.setdefault("chats", {})
         self.lock = threading.Lock()
         self.jobs = queue.Queue()
+        self.journal = JobJournal(CACHE / "jobs.sqlite3")
         self.current = None
         self.cancel_flag = threading.Event()
         self.albums = {}
@@ -13795,11 +13798,13 @@ class Bot:
         for rec in (self.cfg.get("outputs") or {}).values():
             if self.hq and rec.get("token") and rec.get("path") and Path(rec["path"]).exists():
                 self.hq.add(rec["path"], rec["token"])
-        threading.Thread(target=self.worker, daemon=True).start()
         try:
             self.recover_after_crash()
+            self.restore_jobs()
         except Exception as ex_:
             log("crash recovery:", ex_)
+            raise
+        threading.Thread(target=self.worker, daemon=True).start()
         offset = self.cfg.get("offset")
         while True:
             try:
@@ -13847,9 +13852,28 @@ class Bot:
         job = {"chat": chat, "items": items, "text": text or "", "paths": paths,
                "seed": seed if seed is not None else random.randint(0, 10 ** 6)}
         pos = self.jobs.qsize() + (1 if self.current else 0)
-        self.jobs.put(job)
+        if self.submit_job(job) is None:
+            return
         if pos:
             self.send(chat, f"📥 Added to the queue (position {pos + 1}).")
+
+    def submit_job(self, job):
+        """Persist before admitting a job to the in-memory worker queue."""
+        try:
+            saved = self.journal.add(job)
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            if job.get("chat"):
+                self.send(job["chat"], "⚠️ I could not save this job to the local queue. Check disk space and permissions.")
+            return None
+        self.jobs.put(saved)
+        return saved
+
+    def restore_jobs(self):
+        pending = self.journal.recover()
+        for job in pending:
+            self.jobs.put(job)
+        if pending:
+            log(f"restored {len(pending)} queued job(s)")
 
     def music_research(self, chat, subject):
         """/musicresearch: run the live trend discovery for a subject and show the evidence (validation)."""
@@ -14309,8 +14333,8 @@ class Bot:
                                 "/cancel stops; the same /study continues later.")
             else:
                 pos_ = self.jobs.qsize() + (1 if self.current else 0)
-                self.jobs.put({"chat": chat, "study": raw_, "items": [], "text": ""})
-                if pos_:
+                queued_ = self.submit_job({"chat": chat, "study": raw_, "items": [], "text": ""})
+                if queued_ is not None and pos_:
                     self.send(chat, f"📥 Learning run queued (position {pos_ + 1}); it starts after the edits before it.")
         elif cmd == "/learn":
             urls = re.findall(r"https?://\S+", text)
@@ -14519,6 +14543,10 @@ class Bot:
     def worker(self):
         while True:
             job = self.jobs.get()
+            job_id = job.get("_queue_id")
+            if job_id and not self.journal.claim(job_id):
+                log("queued job missing from journal; skipped")
+                continue
             self.current = job
             job["started_at"] = time.time()
             self.cancel_flag.clear()
@@ -14531,6 +14559,8 @@ class Bot:
                 self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
                 self.current = None
+                if job_id:
+                    self.journal.finish(job_id)
                 try:
                     RUNNING_JOB.unlink(missing_ok=True)
                 except OSError:
@@ -14546,7 +14576,9 @@ class Bot:
                 rec["job"] = job
             except Exception:
                 pass
-            RUNNING_JOB.write_text(json.dumps(rec))
+            temp = RUNNING_JOB.with_suffix(".tmp")
+            temp.write_text(json.dumps(rec), encoding="utf-8")
+            os.replace(temp, RUNNING_JOB)
         except Exception:
             pass
 
@@ -14560,6 +14592,11 @@ class Bot:
         except Exception:
             rec = {}
         RUNNING_JOB.unlink(missing_ok=True)
+        saved_job = rec.get("job") if isinstance(rec.get("job"), dict) else None
+        saved_id = saved_job.get("_queue_id") if saved_job else None
+        if saved_id and not self.journal.contains(saved_id):
+            # The journal was cleared after completion but the marker remained.
+            return
         guard = {}
         try:
             guard = json.loads(CRASH_GUARD.read_text())
@@ -14597,7 +14634,12 @@ class Bot:
                             + " Details are in .editor_cache\\crash_trace.txt."
                             + ("\n\n" + trace if trace else ""))
         if retry:
-            self.jobs.put(rec["job"])
+            if saved_id:
+                self.journal.update(saved_job)
+            else:
+                self.journal.add(rec["job"])
+        elif saved_id:
+            self.journal.finish(saved_id)
 
 
     def run_study(self, job):

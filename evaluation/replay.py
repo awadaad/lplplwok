@@ -98,10 +98,19 @@ with tempfile.TemporaryDirectory() as root:
             print(kw.get('text',''))
         return {'message_id':1}
     bot.call=intercept
+    worker_mode = os.getenv('EDITOR_REPLAY_WORKER') == '1'
+    if worker_mode:
+        from engine_bridge import DrainQueue
+        bot.jobs = DrainQueue()
     bot.handle({'from':{'id':1},'chat':{'id':1},'text':brief})
-    job=bot.jobs.get_nowait()
-    job['seed']=0
-    bot.current=job
+    if worker_mode:
+        with bot.jobs.mutex:
+            bot.jobs.queue[0]['seed'] = 0
+        job = None
+    else:
+        job=bot.jobs.get_nowait()
+        job['seed']=0
+        bot.current=job
     if os.getenv('EDITOR_CAPTURE_TRIALS') == '1':
         import studio.competition as comp
         inspect = comp.inspect_render
@@ -111,7 +120,15 @@ with tempfile.TemporaryDirectory() as root:
             shutil.copyfile(path, dest / (name + '.mp4'))
             return inspect(result)
         comp.inspect_render = capture
-    if os.getenv("EDITOR_PROFILE") == "1":
+    if worker_mode:
+        import threading
+        worker = threading.Thread(target=bot.worker, daemon=True)
+        worker.start()
+        bot.jobs.put(None)
+        worker.join(timeout=1800)
+        assert not worker.is_alive()
+        assert bot.journal.pending() == []
+    elif os.getenv("EDITOR_PROFILE") == "1":
         from resources import profile
         with profile(editor, dest / 'resources.json'):
             bot.run_job(job)

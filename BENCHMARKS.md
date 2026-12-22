@@ -393,3 +393,23 @@ labels and invented subject splits. Tests include simulated cancellation and
 conflicting responses. Updater and publisher tests use disposable local Git
 repositories and simulated public/private metadata. They do not prove a
 Windows launcher can connect or that a model gives good creative advice.
+
+## Durable queue
+
+Linux, Python 3.12.16 and CPU FFmpeg. The full suite passed 190 tests. A
+subprocess test killed the real bot worker during a simulated running job
+with another job queued, then restored both in order and drained them. Other
+tests cover a stale marker, duplicate claims, cancellation completion,
+unserializable data and storage failure. These tests use disposable local data.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_WORKER=1 EDITOR_REPLAY_MIXED=1 python evaluation/replay.py . ../kitV1 ../durable-worker-final
+
+The worker replay sent one simulated Telegram preview, cleared the journal
+after completion and produced a 540 × 960 video with 240 frames and eight
+seconds of audio. Both candidates' soundtracks passed verification. The
+subprocess test killed a process, not the computer. Native Windows shutdown,
+disk failure, Telegram delivery and the supervisor acknowledgement gap remain
+untested.

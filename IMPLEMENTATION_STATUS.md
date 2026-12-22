@@ -232,3 +232,20 @@ The update client and publisher now target the owner's renamed public
 repository by its unchanged ID, name and URL. Older extracted launchers still
 contain the earlier private-repository check. No validated new build has been
 published, so the change is not yet available through their update menu.
+
+
+## Durable job queue
+
+The bot records a job in a local SQLite journal before putting it on the worker
+queue. On restart, queued and interrupted jobs are requeued in their original
+order. A claimed job cannot be claimed a second time until recovery. The journal
+entry is removed after the worker finishes, including cancellation or a
+reported failure. An atomic running marker carries the most recent job data.
+The managed worker's drain still waits for the queue. The journal stores
+request text, subject names and media identifiers locally.
+
+Restart repeats the entire job rather than resuming individual stages. A
+crash after Telegram delivery but before completion is recorded can deliver
+the same job twice. The supervisor still advances the Telegram offset before
+dispatch, leaving a separate pre-journal loss window. Incomplete albums and
+pending option-only messages remain memory-backed.

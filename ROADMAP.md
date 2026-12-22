@@ -93,3 +93,8 @@ Keep Transit and Orbit as regression controls.
   BENCHMARKS.md. Next compare local model choices and name splits against
   manually annotated unfamiliar subjects, test wrong-subject rates, and
   verify the renamed repository path on an actual Windows launcher.
+
+- Durable queue, Codex on v10/durable-queue from f35d845. Next test native
+  Windows power loss, fix the supervisor's pre-dispatch acknowledgement gap,
+  persist incomplete albums and add restartable stage artifacts. Delivery
+  is at least once after an interrupted job, not exactly once.

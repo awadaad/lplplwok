@@ -164,6 +164,7 @@ class SubjectRoutingTests(unittest.TestCase):
             bot.current = None
             bot.pending_opts = {}
             bot.jobs = queue.Queue()
+            bot.journal = editor.JobJournal(Path(folder) / "jobs.sqlite3")
             bot.cancel_flag = threading.Event()
             bot.is_allowed = lambda *args: True
             bot.send = mock.Mock(return_value={"message_id": 1})

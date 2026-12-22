@@ -46,6 +46,11 @@ For close trials, visual review compares the same sheets in both orders.
 If the model changes its mind or abstains, the technical score decides.
 See [offline profiling](evaluation/README.md) to measure a generated test run.
 
+Accepted edit and study jobs are stored locally until they finish. After a
+process crash, the editor requeues unfinished jobs when it starts again.
+A restarted job begins again, and a crash immediately after delivery can lead
+to a duplicate delivery. Keep enough free disk space for the local queue.
+
 ## Telegram music and progress
 
 Send `Transit 15s song: Artist - Title` for automatic section choice. Append `from 1:05.125` or `from 65.125s` for a precise offset into that recording. Use `from the start` for zero. If the remaining music is too short, request an earlier start or shorter duration. For a particular master, upload the audio first and send `Transit 15s from 1:05.125`. Save a default with `/song Artist - Title from 45s`. A one-off time or `best part` overrides the saved offset. Check with `/song` and clear with `/nomusic`. Use `/status` for stage and elapsed time, and `/cancel` to stop the active job. Restart the launcher for updates. Check the active version with `/versions`.

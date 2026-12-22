@@ -1,0 +1,81 @@
+name: Windows prerequisite smoke (development only)
+on:
+  push:
+    branches:
+      - v10/windows-prereq-smoke
+    paths:
+      - .github/workflows/windows-prereq-smoke.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact public test revision in a path with spaces
+        run: |
+          $p = Join-Path $env:RUNNER_TEMP 'Editor AI prereq'
+          git clone --no-checkout https://github.com/awadaad/lplplwok.git "$p"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git -C "$p" checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((git -C "$p" rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { exit 1 }
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+      - name: Inventory pre-existing tools (no installation)
+        run: |
+          foreach ($n in 'winget','py','git','gh','ffmpeg','ffprobe','deno','ollama') {
+            $available = $null -ne (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue)
+            Write-Host "$n present before setup: $available"
+          }
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version }
+          if (Get-Command py -ErrorAction SilentlyContinue) {
+            py -3.12 -I -c "import struct,sys; print(sys.version.split()[0], struct.calcsize('P') * 8)"
+          }
+          exit 0
+      - name: Native batch rejects missing helper
+        shell: cmd
+        run: |
+          mkdir "%RUNNER_TEMP%\Editor AI incomplete"
+          copy /y "%RUNNER_TEMP%\Editor AI prereq\install_prerequisites.bat" "%RUNNER_TEMP%\Editor AI incomplete\install_prerequisites.bat" >nul
+          pushd "%RUNNER_TEMP%\Editor AI incomplete"
+          call install_prerequisites.bat <nul > "%RUNNER_TEMP%\missing-helper.log" 2>&1
+          set "smoke_rc=%errorlevel%"
+          popd
+          echo Missing-helper exit: %smoke_rc%
+          if not "%smoke_rc%"=="1" exit /b 1
+          findstr /C:"Extract all project files" "%RUNNER_TEMP%\missing-helper.log" >nul
+          if errorlevel 1 exit /b 1
+          exit /b 0
+      - name: Run real prerequisite batch (disposable runner only)
+        shell: cmd
+        run: |
+          pushd "%RUNNER_TEMP%\Editor AI prereq"
+          if errorlevel 1 exit /b 1
+          call install_prerequisites.bat <nul > "%RUNNER_TEMP%\prereq-smoke.log" 2>&1
+          set "smoke_rc=%errorlevel%"
+          popd
+          findstr /B /C:"Installing " /C:"Still unavailable:" /C:"External programs are available." /C:"Windows Package Manager is unavailable." /C:"Python 3.12 64-bit could not be located." "%RUNNER_TEMP%\prereq-smoke.log"
+          echo Installer exit: %smoke_rc%
+          exit /b %smoke_rc%
+      - name: Fresh-shell prerequisite check
+        if: always()
+        run: |
+          Set-Location (Join-Path $env:RUNNER_TEMP 'Editor AI prereq')
+          py -3.12 -I windows_prerequisites.py
+          exit $LASTEXITCODE
+      - name: FFmpeg audio and video round trip
+        if: always()
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'prerequisite-smoke.mp4'
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            Write-Host 'FFmpeg or ffprobe not on fresh-shell PATH.'
+            exit 1
+          }
+          ffmpeg -hide_banner -loglevel error -nostdin -y -f lavfi -i 'color=c=blue:s=160x90:r=30' -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 1 -c:v mpeg4 -c:a aac "$file"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $streams = @(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$file")
+          if ($LASTEXITCODE -ne 0 -or $streams -notcontains 'audio' -or $streams -notcontains 'video') { exit 1 }
+          Write-Host 'Round trip: decoded metadata includes audio and video.'

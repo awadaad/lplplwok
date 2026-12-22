@@ -19,9 +19,9 @@ IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py start_editor_bot.bat setup_editor_bot.bat requirements.txt windows.txt
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
-studio/momentum.py studio/director.py studio/jobs.py studio/outbox.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
+studio/momentum.py studio/director.py studio/jobs.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
-tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
+tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
 evaluation/blind.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())

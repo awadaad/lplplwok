@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory() as root:
     elif not brief.startswith('/local 1 '):
         raise ValueError('Replay must use the generated local input')
     calls = []
+    title_calls = []
     subject_case = os.getenv('EDITOR_REPLAY_SEARCH_SUBJECT')
     identity_calls = []
     if subject_case:
@@ -79,11 +80,16 @@ with tempfile.TemporaryDirectory() as root:
         editor.AI.update(ok=True, model='fixture:local', pause_until=0)
         editor.ai_ready = lambda *args, **kwargs: True
         editor.ai_label_footage = lambda *args, **kwargs: False
-        editor.ai_texts = lambda *args, **kwargs: {}
+        if os.getenv('EDITOR_REPLAY_TITLE') != '1':
+            editor.ai_texts = lambda *args, **kwargs: {}
         def fake_ai(prompt, **kwargs):
             if prompt.startswith('Choose a coherent treatment'):
                 calls.append(prompt)
                 return dict(preset='cinematic', pace='slow', palette='dark')
+            if prompt.startswith('Write optional on-screen'):
+                title_calls.append(prompt)
+                return dict(intro_words='Transit', title='Transit is 999999 years old',
+                            hashtags=['#Transit', '#999999'])
             return None
         editor.ai_json = fake_ai
         os.environ['EDITOR_AI'] = 'auto'
@@ -93,6 +99,8 @@ with tempfile.TemporaryDirectory() as root:
             sent.append(method)
             if subject_case:
                 assert 'could not be verified' in kw.get('caption', '')
+            if os.getenv('EDITOR_REPLAY_TITLE') == '1':
+                assert '999999' not in kw.get('caption', '')
             assert kw['files']['video'][1].read(32)[4:8]==b'ftyp'
             if os.getenv('EDITOR_REPLAY_RETRY') == '1' and len(sent) == 1:
                 return None
@@ -154,6 +162,8 @@ with tempfile.TemporaryDirectory() as root:
     if subject_case:
         assert bool(identity_calls) == (subject_case == 'unknown')
         assert all(r['proposal']['identity']['verified'] is False for r in records)
+    if os.getenv('EDITOR_REPLAY_TITLE') == '1':
+        assert len(title_calls) == 1
     if os.getenv('EDITOR_REPLAY_DIRECTOR') == '1':
         assert len(calls) == 1
         assert all(r['proposal']['preset'] == 'cinematic' and

@@ -450,3 +450,27 @@ The combined simulated worker replay rendered two candidates, retried a failed
 preview upload and verified both soundtracks. The final video had 240 frames.
 These tests do not establish native Windows or real Telegram behavior. Incomplete
 albums, option-only messages and legacy launchers retain separate recovery gaps.
+
+## General subjects and generated text
+
+Linux, Python 3.12 and CPU FFmpeg. The full automated suite passed 209 tests.
+The following replay uses simulated Telegram and a fake local model, with the
+normal editing pipeline and generated fixture media.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_AUTOFORMAT=1 EDITOR_REPLAY_DIRECTOR=1 EDITOR_REPLAY_TITLE=1 EDITOR_REPLAY_WORKER=1 python evaluation/replay.py . ../kitV1 ../captions-clean
+
+Both candidate soundtracks passed verification. The selected portrait output
+contained 240 frames and eight seconds of video and audio. The fake model was
+called once for title suggestions across both candidates, and an unsupported
+number in its response did not appear in the simulated preview caption. These
+checks do not establish factual accuracy for nonnumeric claims, transcription
+accuracy, real model behavior or creative quality on real footage.
+
+An exploratory subject-visibility preference was compared against the same
+synthetic car fixture before the subject-role routing correction. Both runs
+selected the same source spans, so the preference and its temporary test harness
+were removed. This observation does not establish how visibility scoring would
+perform on real footage or with the corrected routing.

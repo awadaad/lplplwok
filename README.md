@@ -29,6 +29,17 @@ The Telegram editor and local CLI now share a candidate comparison pipeline. Rea
 
 “Hard edit” and “velocity edit” select velocity. Smooth, sad and emotional edits use the cinematic preset. “No aura” disables the aura effect and excludes that preset. “No flashes” suppresses generated flash transitions, flash hits and title strobes. Source footage and abrupt cuts can still flash.
 
+Individual artist names no longer trigger dedicated presets automatically.
+The editor uses available occupation, footage and music evidence to choose a
+direction. Explicit presets remain available through the preset option. Use
+literal subject syntax when a name contains an option word.
+Shot roles use the inferred subject category. When the category is unknown,
+the editor uses general motion-based roles.
+
+Generated titles are optional. The editor asks the local model to avoid
+unsupported factual claims, checks their length and rejects numbers absent
+from the subject and transcript. This cannot verify every claim.
+
 Automatic format now defaults to portrait. Explicit landscape settings still
 take precedence. When the local model is available, it can suggest a preset,
 pace and palette from the brief and observed footage. Explicit style, pace and

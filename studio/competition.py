@@ -161,6 +161,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if best and best.get("_direction_attempted"):
                 settings["_direction_attempted"] = True
                 settings["_creative_direction"] = best.get("creative_direction")
+            if best and best.get("_text_attempted"):
+                settings["_text_attempted"] = True
+                settings["_text_suggestion"] = best.get("_text_suggestion")
             locked = best and best.get('_music_path') and best['excerpt']
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
@@ -239,7 +242,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if progress:
                 progress("Making the selected Telegram preview…", stage=True)
             best["preview"] = str(best["_preview"](best["path"]))
-        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted'):
+        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion'):
             best.pop(key,None)
         dest = Path(out_path) if out_path else out_dir/f'edit_{job[:12]}.mp4'
         dest.parent.mkdir(parents=True,exist_ok=True)

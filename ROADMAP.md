@@ -109,3 +109,8 @@ Keep Transit and Orbit as regression controls.
   ordinary-update handoff and durable deduplication are tested with a
   simulated lost acknowledgement. Next validate a real supervisor and
   engine restart on Windows. Albums and pending options remain in memory.
+
+
+- General names and generated titles, Codex on v10/grounded-text from 14f9b5e.
+  Next evaluate title factuality and creative quality on unfamiliar authorized
+  footage with a running local model and independent viewers.

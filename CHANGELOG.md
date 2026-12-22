@@ -1,5 +1,12 @@
 # Changelog
 
+## v10 development checkpoint — subject names and generated titles
+
+- Stop interpreting a person's name as a preset command and remove automatic person-name category shortcuts.
+- Validate optional model-generated title fields and reject unsupported numeric claims.
+- Reuse the validated text across candidate renders.
+- Choose moment roles from subject evidence instead of the selected visual preset.
+
 ## v10 development checkpoint — Telegram handoff
 
 - Advance the supervisor offset after an ordinary update has reached the engine.

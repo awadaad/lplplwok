@@ -64,6 +64,32 @@ class BriefTests(unittest.TestCase):
             self.assertNotIn('preset', opts)
             self.assertNotIn('intent', opts)
 
+    def test_visual_preset_does_not_invent_a_subject_category(self):
+        plan = self.editor.planning_world
+        self.assertEqual(plan(dict(name="velocity", _category="other")), "hype")
+        self.assertEqual(plan(dict(name="velocity", _category="rap")), "rap")
+        self.assertEqual(plan(dict(name="velocity", _category="drill")), "rap")
+        self.assertEqual(plan(dict(name="cinematic", _category="car")), "car")
+        self.assertEqual(plan(dict(name="velocity")), "football")
+
+    def test_unseen_person_is_classified_from_evidence(self):
+        for name in ("Central Cee", "LeBron James", "Unknown Artist"):
+            self.assertEqual(self.editor.subject_category(dict(name=name)), "other")
+        self.assertEqual(self.editor.subject_category(dict(name="Unknown Artist", facts=[("WORK", "RAPPER")])), "rap")
+        self.assertEqual(self.editor.subject_category(dict(name="Unknown Player", facts=[("WORK", "BASKETBALL PLAYER")])),
+                         "basketball")
+
+    def test_artist_name_is_not_treated_as_a_preset(self):
+        import random
+        name, opts = self.request("EsDeeKid edit")
+        self.assertEqual(name, "EsDeeKid")
+        self.assertNotIn("preset", opts)
+        for seed in range(50):
+            self.assertNotEqual(self.editor.choose_edit_style(dict(name=name), {}, {}, random.Random(seed)), "esdee")
+        name, explicit = self.request("Mara preset:esdee")
+        self.assertEqual(name, "Mara")
+        self.assertEqual(self.editor.choose_edit_style(explicit, {}, {}, random.Random(1)), "esdee")
+
     def test_mixed(self):
         import random
         name, opts = self.request('Lucia Caminos dark cinematic aura edit, 12s no flashes '

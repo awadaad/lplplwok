@@ -124,12 +124,15 @@ class CandidateReuseTests(unittest.TestCase):
                     kw["out_path"].write_bytes(b"candidate")
                     return dict(path=kw["out_path"], mode="montage", timeline=[], excerpt={}, music=True,
                                 pace=.5, qc=dict(notes=[]), ai=None, _direction_attempted=True,
-                                creative_direction=direction)
+                                creative_direction=direction, _text_attempted=True,
+                                _text_suggestion={"intro_words": "Subject"})
                 competition.compete(render, None, root, root, [], dict(ai=False, pace="fast", preview=False),
                                     None, root)
             self.assertNotIn("_direction_attempted", seen[0])
             self.assertTrue(seen[1]["_direction_attempted"])
             self.assertEqual(seen[1]["_creative_direction"], direction)
+            self.assertTrue(seen[1]["_text_attempted"])
+            self.assertEqual(seen[1]["_text_suggestion"], {"intro_words": "Subject"})
 
 
 class SubjectRoutingTests(unittest.TestCase):
@@ -180,10 +183,6 @@ class SubjectRoutingTests(unittest.TestCase):
             self.assertIn("dreamy", job["text"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SubjectScreeningTests(unittest.TestCase):
     def test_uninspected_source_is_not_rejected_and_response_must_be_a_list(self):
         import editor_ai as editor
@@ -205,3 +204,6 @@ class SubjectScreeningTests(unittest.TestCase):
         self.assertEqual(run(dict(keep=["a"], reason="visible")), [0, 2])
         self.assertEqual(run(dict(keep="a", reason="invalid")), [0, 1, 2])
         self.assertEqual(run(dict(keep=["unknown"], reason="invalid")), [0, 1, 2])
+
+if __name__ == "__main__":
+    unittest.main()

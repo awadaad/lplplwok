@@ -1,5 +1,11 @@
 # Known issues and release blockers
 
+## Generated titles
+
+The title filter checks formatting and whether numbers appear in the subject
+or transcript. It does not fact-check nonnumeric claims, assess tone or verify
+that recognized speech is accurate. The local-model test uses mock output.
+
 ## v10 subject and style direction
 
 Local model suggestions and subject parsing have only been exercised with

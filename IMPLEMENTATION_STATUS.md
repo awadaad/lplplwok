@@ -188,8 +188,8 @@ Occupation evidence is available before music selection. Distinct normalized
 source titles can establish a category with at least two votes, a unique
 leader and 30% coverage. B-roll is excluded. The same rules handle unknown
 names. Explicit presets and intent remain separate from category inference.
-Legacy category keywords and some older aliases remain. Names alone cannot
-guarantee identity or a correct genre. The local dashboard shows the basis.
+Category keywords and vehicle brands remain. Person names are not used as
+category shortcuts. Names alone cannot guarantee identity or a correct genre. The local dashboard shows the basis.
 
 Fast cuts can use an RMS decay test to ignore sustained onsets. The critic
 compares eligible contact sheets twice, reversing measurements with images.
@@ -276,3 +276,20 @@ This protection requires both updated launcher and engine. Incomplete albums,
 option-only messages and legacy engines still have separate recovery gaps.
 An update that the handler explicitly rejects can be acknowledged without
 a job. Telegram upload acknowledgement loss can still cause duplicate video.
+
+
+## General subject names and generated text
+
+Person names are no longer hardcoded as category or preset shortcuts. A legacy
+named style remains available only through an explicit preset. When metadata
+or the local model is unavailable, the editor falls back to general footage
+and soundtrack analysis. Moment-role planning uses subject evidence
+instead of inferring football solely from the velocity preset. Unknown
+subjects use general motion-based roles.
+
+Generated intro text, captions and hashtags pass field, length and link checks.
+Numbers must occur in the subject or transcript. The prompt asks the local
+model not to invent facts. Validated text is reused across candidates after
+rechecking against the current source transcript. This avoids an additional
+model call. These safeguards cannot verify nonnumeric claims or establish that
+a transcript is correct.

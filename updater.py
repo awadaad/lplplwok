@@ -1111,19 +1111,26 @@ class Control:
         uid=update['update_id']
         if type(uid) is not int or uid<self.info['offset']:
             return
-        self.info['offset']=uid+1
-        save(safe(self.root/'telegram.json'),self.info)
+
+        def advance():
+            updated=dict(self.info,offset=uid+1)
+            save(safe(self.root/'telegram.json'),updated)
+            self.info['offset']=uid+1
+
         msg=update.get('message') or {}
         if msg.get('text')=='/stopbot' and private_sender(msg)==self.owner:
+            advance()
             self.send('Stopping after active and queued edits finish.')
             return 'stop'
         text=msg.get('text') or msg.get('caption') or ''
         if re.match(r'^/(versions?|pin|rollback|latest)(?:\s|@|$)',text):
+            advance()
             if msg.get('text'):
                 self.controls(msg)
             return
         if msg or update.get('callback_query'):
             self.engine.exchange({'updates':[update]})
+        advance()
 
     def run(self):
         try:

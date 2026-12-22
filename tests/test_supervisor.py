@@ -94,6 +94,58 @@ class Supervisor(unittest.TestCase):
                 u.main([],self.source,self.home)
             self.assertEqual(self.state()['active'],'9.29-dev')
 
+    def test_ordinary_update_is_acknowledged_only_after_worker_handoff(self):
+        self.bot.switch('run')
+        self.engine.return_value.exchange.reset_mock()
+        self.engine.return_value.exchange.side_effect=[u.Failure("worker unavailable"), None]
+        with self.assertRaises(u.Failure):
+            self.bot.dispatch(message(2, 'Mara edit'))
+        self.assertEqual(self.info['offset'], 1)
+        self.bot.dispatch(message(2, 'Mara edit'))
+        self.assertEqual(self.info['offset'], 3)
+        self.assertEqual(json.loads((self.root/'telegram.json').read_text())['offset'], 3)
+        self.assertEqual(self.engine.return_value.exchange.call_count, 2)
+
+    def test_lost_worker_ack_replays_without_duplicate_job(self):
+        import queue
+        import editor_ai as editor
+        from studio.jobs import JobJournal
+        self.bot.switch('run')
+        self.engine.return_value.exchange.reset_mock()
+        journal = JobJournal(self.home/'jobs.sqlite3')
+        def editor_bot():
+            bot = editor.Bot.__new__(editor.Bot)
+            bot.bot_key = str(self.api.bot)
+            bot._incoming_event = None
+            bot.cfg = {'chats': {}}
+            bot.current = None
+            bot.pending_opts = {}
+            bot.jobs = queue.Queue()
+            bot.journal = journal
+            bot.is_allowed = lambda *args: True
+            bot.send = Mock()
+            return bot
+        first = editor_bot()
+        second = editor_bot()
+        attempts = []
+        def exchange(request):
+            target = first if not attempts else second
+            target.dispatch_update(request['updates'][0])
+            attempts.append(True)
+            if len(attempts) == 1:
+                raise u.Failure('lost worker acknowledgement')
+        self.engine.return_value.exchange.side_effect = exchange
+        update = message(2, 'Mara edit')
+        with self.assertRaises(u.Failure):
+            self.bot.dispatch(update)
+        self.assertEqual(self.info['offset'], 1)
+        second.restore_jobs()
+        self.bot.dispatch(update)
+        self.assertEqual(self.info['offset'], 3)
+        self.assertEqual(second.jobs.qsize(), 1)
+        self.assertEqual(len(journal.pending()), 1)
+        self.assertEqual(second.jobs.get_nowait()['items'][0]['name'], 'Mara')
+
     def test_private_owner_only_no_replays(self):
         self.bot.switch('run')
         code=self.code(1)

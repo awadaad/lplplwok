@@ -246,8 +246,9 @@ request text, subject names and media identifiers locally.
 
 Restart repeats the entire job rather than resuming individual stages. A
 crash after Telegram delivery but before completion is recorded can deliver
-the same job twice. The supervisor still advances the Telegram offset before
-dispatch, leaving a separate pre-journal loss window. Incomplete albums and
+the same job twice. The updated supervisor advances the Telegram offset after ordinary
+updates return from the engine. A persistent accepted-update ledger suppresses
+duplicate job submissions if the acknowledgement is lost. Incomplete albums and
 pending option-only messages remain memory-backed.
 
 
@@ -260,3 +261,18 @@ back off to at most one every 15 minutes. A success removes the journal row
 and stored preview. The full-quality master stays in the edits folder.
 The status command includes a pending-preview count. Disk or metadata errors
 can still prevent a retry. The tests use simulated Telegram transport.
+
+
+## Telegram handoff acknowledgement
+
+For ordinary updates, the current supervisor saves the new offset after the
+engine handles the update. The engine atomically records the bot ID, Telegram
+update ID and queued job. Replaying the same update is idempotent even after
+the job completes. Launcher control commands retain their existing handling.
+The ledger contains bot IDs and update numbers, and grows with accepted jobs.
+The tests simulate a lost worker acknowledgement after the job was saved.
+
+This protection requires both updated launcher and engine. Incomplete albums,
+option-only messages and legacy engines still have separate recovery gaps.
+An update that the handler explicitly rejects can be acknowledged without
+a job. Telegram upload acknowledgement loss can still cause duplicate video.

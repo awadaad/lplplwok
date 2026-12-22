@@ -13614,6 +13614,9 @@ class Bot:
         self.rq = requests.Session()
         self.rq.trust_env = False
         self._http_local = threading.local()
+        prefix = token.split(":", 1)[0]
+        self.bot_key = prefix if prefix.isdecimal() else None
+        self._incoming_event = None
         self.api = f"https://api.telegram.org/bot{token}"
         self.fapi = f"https://api.telegram.org/file/bot{token}"
         self.cfg = load_cfg()
@@ -13879,22 +13882,28 @@ class Bot:
             if ups is None:
                 time.sleep(3)
             for u in ups or []:
-                offset = u["update_id"] + 1
-                self.cfg["offset"] = offset
-                save_cfg(self.cfg)
                 try:
-                    if u.get("callback_query"):
-                        self.on_button(u["callback_query"])
-                    else:
-                        self.handle(u.get("message") or {})
+                    self.dispatch_update(u)
                 except SystemExit:
+                    self.cfg["offset"] = u["update_id"] + 1
+                    save_cfg(self.cfg)
                     raise
                 except Exception:
                     log("handler error:\n" + traceback.format_exc())
-            if ups:
+                offset = u["update_id"] + 1
                 self.cfg["offset"] = offset
                 save_cfg(self.cfg)
             self.flush_albums()
+
+    def dispatch_update(self, update):
+        self._incoming_event = (self.bot_key, update["update_id"]) if self.bot_key else None
+        try:
+            if update.get("callback_query"):
+                self.on_button(update["callback_query"])
+            else:
+                self.handle(update.get("message") or {})
+        finally:
+            self._incoming_event = None
 
     def flush_albums(self, force=False):
         now = time.time()
@@ -13924,10 +13933,13 @@ class Bot:
     def submit_job(self, job):
         """Persist before admitting a job to the in-memory worker queue."""
         try:
-            saved = self.journal.add(job)
+            saved = self.journal.add(job, event=getattr(self, "_incoming_event", None))
         except (OSError, sqlite3.Error, TypeError, ValueError):
             if job.get("chat"):
                 self.send(job["chat"], "⚠️ I could not save this job to the local queue. Check disk space and permissions.")
+            return None
+        if saved is None:
+            log("duplicate queued update ignored")
             return None
         self.jobs.put(saved)
         return saved

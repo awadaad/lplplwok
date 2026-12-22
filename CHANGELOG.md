@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — Telegram handoff
+
+- Advance the supervisor offset after an ordinary update has reached the engine.
+- Persist the bot and update IDs atomically with the queued job to suppress replayed submissions.
+- Keep existing launcher control-command behavior.
+
 ## v10 development checkpoint — preview retry
 
 - Save failed Telegram previews locally and retry with bounded backoff.

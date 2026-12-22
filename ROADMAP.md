@@ -95,7 +95,7 @@ Keep Transit and Orbit as regression controls.
   verify the renamed repository path on an actual Windows launcher.
 
 - Durable queue, Codex on v10/durable-queue from f35d845. Next test native
-  Windows power loss, fix the supervisor's pre-dispatch acknowledgement gap,
+  Windows power loss, verify the newer supervisor acknowledgement behavior,
   persist incomplete albums and add restartable stage artifacts. Delivery
   is at least once after an interrupted job, not exactly once.
 
@@ -103,3 +103,9 @@ Keep Transit and Orbit as regression controls.
 - Preview retry, Codex on v10/durable-delivery from d41cbe5. Next validate
   real Telegram interruptions and Windows file recovery. A lost upload
   acknowledgement can still cause a duplicate.
+
+
+- Reliable dispatch, Codex on v10/reliable-dispatch from 01a824a. The
+  ordinary-update handoff and durable deduplication are tested with a
+  simulated lost acknowledgement. Next validate a real supervisor and
+  engine restart on Windows. Albums and pending options remain in memory.

@@ -55,6 +55,28 @@ time.sleep(30)
                 proc.communicate(timeout=10)
             self.assertEqual([x["text"] for x in JobJournal(path).pending()], ["running", "queued"])
 
+    def test_update_deduplication_survives_completion_and_is_scoped_to_bot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            journal = JobJournal(Path(folder) / "jobs.sqlite3")
+            first = journal.add(dict(chat=1, text="edit"), event=("123", 44))
+            self.assertIsNotNone(first)
+            self.assertIsNone(journal.add(dict(chat=1, text="edit"), event=("123", 44)))
+            journal.finish(first["_queue_id"])
+            self.assertIsNone(JobJournal(journal.path).add(dict(chat=1, text="edit"), event=("123", 44)))
+            self.assertIsNotNone(journal.add(dict(chat=1, text="new bot"), event=("124", 44)))
+            self.assertIsNotNone(journal.add(dict(chat=1, text="new update"), event=("123", 45)))
+
+    def test_update_and_job_are_committed_together(self):
+        with tempfile.TemporaryDirectory() as folder:
+            journal = JobJournal(Path(folder) / "jobs.sqlite3")
+            with sqlite3.connect(journal.path) as db:
+                db.execute("CREATE TRIGGER reject_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(FAIL,'blocked'); END")
+            with self.assertRaises(sqlite3.IntegrityError):
+                journal.add(dict(chat=1, text="edit"), event=("123", 44))
+            with sqlite3.connect(journal.path) as db:
+                db.execute("DROP TRIGGER reject_job")
+            self.assertIsNotNone(journal.add(dict(chat=1, text="edit"), event=("123", 44)))
+
     def test_invalid_or_unserializable_job_is_not_silently_discarded(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "jobs.sqlite3"
@@ -69,6 +91,27 @@ time.sleep(30)
 
 
 class BotJournalTests(unittest.TestCase):
+    def test_same_telegram_update_enqueues_only_once(self):
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as folder:
+            bot = editor.Bot.__new__(editor.Bot)
+            bot.bot_key = "123"
+            bot._incoming_event = None
+            bot.cfg = {"chats": {}}
+            bot.current = None
+            bot.pending_opts = {}
+            bot.jobs = queue.Queue()
+            bot.journal = JobJournal(Path(folder) / "jobs.sqlite3")
+            bot.is_allowed = lambda *args: True
+            bot.send = mock.Mock()
+            update = dict(update_id=44, message=dict(chat=dict(id=1), text="Mara edit"))
+            bot.dispatch_update(update)
+            job = bot.jobs.get_nowait()
+            bot.journal.finish(job["_queue_id"])
+            bot.dispatch_update(update)
+            self.assertTrue(bot.jobs.empty())
+            self.assertIsNone(bot._incoming_event)
+
     def test_worker_finishes_journalled_jobs_and_drains(self):
         import editor_ai as editor
         from engine_bridge import DrainQueue

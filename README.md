@@ -51,6 +51,11 @@ process crash, the editor requeues unfinished jobs when it starts again.
 A restarted job begins again, and a crash immediately after delivery can lead
 to a duplicate delivery. Keep enough free disk space for the local queue.
 
+The updated launcher acknowledges ordinary Telegram updates after the editor
+handles them. The editor records each submitted job and its update ID together.
+If the handoff is repeated after a restart, it will not queue that job twice.
+This applies to the updated launcher and engine together.
+
 If a Telegram preview upload fails, the editor keeps a copy locally and
 retries while the bot is running. Retries continue after restart. The /status
 command shows how many previews are waiting. The original HQ video stays in

@@ -431,3 +431,22 @@ restored the saved preview after temporary work cleanup and delivered it on
 the next simulated attempt. The outbox was empty afterward. Both soundtracks
 were verified and the final video contained 240 frames. A real network outage,
 Windows filesystem failure and lost server acknowledgement remain untested.
+
+## Telegram handoff acknowledgement
+
+Linux, Python 3.12.16 and CPU FFmpeg. The full suite passed 201 tests.
+The supervisor tests simulate an engine failure before acknowledgement and
+verify the saved offset stays unchanged. A second test saves a real queued job,
+simulates a lost worker acknowledgement, replays the same update and checks
+that exactly one queued job remains. Journal tests cover replay after job
+completion, separation by bot ID, and rollback if job insertion fails.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_WORKER=1 EDITOR_REPLAY_MIXED=1 EDITOR_REPLAY_RETRY=1 python evaluation/replay.py . ../kitV1 ../dispatch-worker
+
+The combined simulated worker replay rendered two candidates, retried a failed
+preview upload and verified both soundtracks. The final video had 240 frames.
+These tests do not establish native Windows or real Telegram behavior. Incomplete
+albums, option-only messages and legacy launchers retain separate recovery gaps.

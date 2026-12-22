@@ -413,3 +413,21 @@ seconds of audio. Both candidates' soundtracks passed verification. The
 subprocess test killed a process, not the computer. Native Windows shutdown,
 disk failure, Telegram delivery and the supervisor acknowledgement gap remain
 untested.
+
+## Preview upload retry
+
+Linux, Python 3.12.16 and CPU FFmpeg. The full suite passed 196 tests.
+Six focused outbox tests cover persistence, bounded retry, a missing file,
+corrupt metadata, recipient authorization and eventual simulated success.
+The transport is simulated, with no Telegram credentials.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_WORKER=1 EDITOR_REPLAY_MIXED=1 EDITOR_REPLAY_RETRY=1 python evaluation/replay.py . ../kitV1 ../delivery-verified
+
+The worker replay rendered two candidates, simulated one failed preview upload,
+restored the saved preview after temporary work cleanup and delivered it on
+the next simulated attempt. The outbox was empty afterward. Both soundtracks
+were verified and the final video contained 240 frames. A real network outage,
+Windows filesystem failure and lost server acknowledgement remain untested.

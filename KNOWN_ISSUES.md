@@ -18,6 +18,14 @@ identity or the relevance of a music cue. When the evidence is unclear,
 the ordinary crop can still be wrong. Some close shots still clip wing tips
 in the Orbit test. Tracking can still fail on a cut inside a shot.
 
+## Preview delivery
+
+Pending previews are stored locally until Telegram accepts them. If Telegram
+accepted an upload but the acknowledgement is lost, the retry may send it
+again. Retrying requires the bot to be running and can use disk space while
+the network is unavailable. Missing or corrupt outbox files require local
+attention. The outbox uses OS file permissions and is not encrypted.
+
 ## Deployment and evaluation
 
 - The original batch file exposed a Telegram credential. Revoke through BotFather. The private backup and original attachments remain sensitive. Only explicit setup accepts a hidden prompt. Avoid placing tokens in shell history.

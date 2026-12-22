@@ -33,6 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal
+from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
 
@@ -13612,6 +13613,7 @@ class Bot:
         import requests
         self.rq = requests.Session()
         self.rq.trust_env = False
+        self._http_local = threading.local()
         self.api = f"https://api.telegram.org/bot{token}"
         self.fapi = f"https://api.telegram.org/file/bot{token}"
         self.cfg = load_cfg()
@@ -13619,6 +13621,8 @@ class Bot:
         self.lock = threading.Lock()
         self.jobs = queue.Queue()
         self.journal = JobJournal(CACHE / "jobs.sqlite3")
+        self.outbox = PreviewOutbox(CACHE)
+        self.delivery_stop = threading.Event()
         self.current = None
         self.cancel_flag = threading.Event()
         self.albums = {}
@@ -13635,15 +13639,16 @@ class Bot:
     def call(self, method, files=None, timeout=70, **params):
         params = {k: v for k, v in params.items() if v is not None}
         transient = method == "editMessageText"
+        rq = getattr(self._http_local, "session", self.rq)
         if transient:
             timeout = min(timeout, 6)
         for attempt in range(1 if transient else 4):
             try:
                 if files:
                     data = {k: (json.dumps(v) if isinstance(v, (dict, list)) else str(v)) for k, v in params.items()}
-                    r = self.rq.post(f"{self.api}/{method}", data=data, files=files, timeout=timeout)
+                    r = rq.post(f"{self.api}/{method}", data=data, files=files, timeout=timeout)
                 else:
-                    r = self.rq.post(f"{self.api}/{method}", json=params, timeout=timeout)
+                    r = rq.post(f"{self.api}/{method}", json=params, timeout=timeout)
                 j = r.json()
                 if j.get("ok"):
                     return j["result"]
@@ -13694,6 +13699,64 @@ class Bot:
         except Exception:
             raise UserError("Telegram download failed") from None
         return dest
+
+    def send_preview(self, chat, source, caption, width, height, duration, markup, master):
+        payload = dict(chat=chat, caption=caption, width=width, height=height,
+                       duration=duration, markup=markup, master=str(master))
+        with open(source, "rb") as f:
+            ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
+                           timeout=600, chat_id=chat, caption=caption, supports_streaming=True,
+                           width=width, height=height, duration=duration, reply_markup=markup)
+        if ok:
+            return True
+        try:
+            self.outbox.add(source, payload)
+            self.send(chat, "⚠️ Upload failed. I saved the preview and will retry automatically.")
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            self.send(chat, f"⚠️ Upload failed and I could not save a retry. The HQ edit is on the PC: {master}")
+        return False
+
+    def retry_deliveries(self, now=None):
+        for item in self.outbox.due(now):
+            data = item["payload"]
+            if not valid_payload(data):
+                log("pending preview metadata is invalid")
+                self.outbox.defer(item["id"], item["attempts"], now)
+                continue
+            if not self.is_allowed(data["chat"], data["chat"], ""):
+                log("pending preview recipient is no longer authorized")
+                self.outbox.defer(item["id"], item["attempts"], now)
+                continue
+            try:
+                with self.outbox.path(item["id"]).open("rb") as f:
+                    ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
+                                   timeout=600, chat_id=data["chat"], caption=data["caption"],
+                                   supports_streaming=True, width=data["width"], height=data["height"],
+                                   duration=data["duration"], reply_markup=data["markup"])
+            except OSError:
+                log("pending preview could not be read; retry deferred")
+                self.outbox.defer(item["id"], item["attempts"], now)
+                continue
+            if ok:
+                self.outbox.complete(item["id"])
+            else:
+                self.outbox.defer(item["id"], item["attempts"], now)
+
+    def delivery_worker(self):
+        import requests
+        session = requests.Session()
+        session.trust_env = False
+        self._http_local.session = session
+        try:
+            while not self.delivery_stop.is_set():
+                try:
+                    self.retry_deliveries()
+                except (OSError, sqlite3.Error, TypeError, ValueError, KeyError) as error:
+                    log("preview retry failed:", type(error).__name__)
+                if self.delivery_stop.wait(15):
+                    return
+        finally:
+            session.close()
 
     # --- settings
     def chat_cfg(self, chat):
@@ -13805,6 +13868,7 @@ class Bot:
             log("crash recovery:", ex_)
             raise
         threading.Thread(target=self.worker, daemon=True).start()
+        threading.Thread(target=self.delivery_worker, daemon=True).start()
         offset = self.cfg.get("offset")
         while True:
             try:
@@ -14479,8 +14543,13 @@ class Bot:
         elif cmd == "/status":
             cur = self.current
             elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+            pending = 0
+            try:
+                pending = self.outbox.count() if getattr(self, "outbox", None) else 0
+            except (OSError, sqlite3.Error):
+                pass
             self.send(chat, (f"⏳ Working {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}" if cur else "💤 Idle.") +
-                      f"\nQueue: {self.jobs.qsize()}")
+                      f"\nQueue: {self.jobs.qsize()}" + (f" · Previews awaiting upload: {pending}" if pending else ""))
         elif cmd == "/cancel":
             if self.current:
                 self.cancel_flag.set()
@@ -14945,13 +15014,8 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            with open(res["preview"], "rb") as f:
-                ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
-                               timeout=600, chat_id=chat, caption="\n".join(lines)[:1000],
-                               supports_streaming=True, width=res.get("w", 1280), height=res.get("h", 720), duration=int(res["duration"]),
-                               reply_markup=kb)
-            if not ok:
-                self.send(chat, f"⚠️ Upload to Telegram failed. The edit is saved on the PC:\n{res['path']}")
+            sent_now = self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
+                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"])
             # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
                 eid = f"{int(time.time())}_{oid}"
@@ -14962,8 +15026,9 @@ class Bot:
                                  "qc": (res.get("qc") or {}).get("notes", [])[:6] if isinstance(res.get("qc"), dict) else None})
                 c["rate_edit"] = eid
                 save_cfg(self.cfg)
-                self.send(chat, "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
-                                "(e.g. “3 too slow”, “5 great transitions”, “2 wrong person”).")
+                if sent_now:
+                    self.send(chat, "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
+                                    "(e.g. “3 too slow”, “5 great transitions”, “2 wrong person”).")
             except Exception as e_fb:
                 log("feedback:", e_fb)
             if res.get("sheet") and Path(res["sheet"]).exists():

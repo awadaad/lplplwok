@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — preview retry
+
+- Save failed Telegram previews locally and retry with bounded backoff.
+- Keep retry traffic separate from the render worker and check recipient authorization.
+- Show pending preview count in status.
+
 ## v10 development checkpoint — durable queue
 
 - Persist accepted edit and study jobs before enqueueing and restore unfinished jobs on startup.

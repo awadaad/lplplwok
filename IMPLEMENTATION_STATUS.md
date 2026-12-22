@@ -249,3 +249,14 @@ crash after Telegram delivery but before completion is recorded can deliver
 the same job twice. The supervisor still advances the Telegram offset before
 dispatch, leaving a separate pre-journal loss window. Incomplete albums and
 pending option-only messages remain memory-backed.
+
+
+## Preview delivery recovery
+
+A failed preview upload is copied to a local outbox and retried by a separate
+thread without rendering again. The outbox survives process restart, checks
+the recipient is still authorized and uses a separate HTTP session. Retries
+back off to at most one every 15 minutes. A success removes the journal row
+and stored preview. The full-quality master stays in the edits folder.
+The status command includes a pending-preview count. Disk or metadata errors
+can still prevent a retry. The tests use simulated Telegram transport.

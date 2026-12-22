@@ -98,3 +98,8 @@ Keep Transit and Orbit as regression controls.
   Windows power loss, fix the supervisor's pre-dispatch acknowledgement gap,
   persist incomplete albums and add restartable stage artifacts. Delivery
   is at least once after an interrupted job, not exactly once.
+
+
+- Preview retry, Codex on v10/durable-delivery from d41cbe5. Next validate
+  real Telegram interruptions and Windows file recovery. A lost upload
+  acknowledgement can still cause a duplicate.

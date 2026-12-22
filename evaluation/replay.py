@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory() as root:
             if subject_case:
                 assert 'could not be verified' in kw.get('caption', '')
             assert kw['files']['video'][1].read(32)[4:8]==b'ftyp'
+            if os.getenv('EDITOR_REPLAY_RETRY') == '1' and len(sent) == 1:
+                return None
         if method=='sendMessage':
             print(kw.get('text',''))
         return {'message_id':1}
@@ -134,7 +136,14 @@ with tempfile.TemporaryDirectory() as root:
             bot.run_job(job)
     else:
         bot.run_job(job)
-    assert sent==['sendVideo']
+    if os.getenv('EDITOR_REPLAY_RETRY') == '1':
+        assert bot.outbox.count() == 1
+        bot.retry_deliveries(now=10**12)
+        assert bot.outbox.count() == 0
+        assert sent == ['sendVideo', 'sendVideo']
+    else:
+        assert sent==['sendVideo']
+        assert bot.outbox.count() == 0
     shutil.copyfile(next(editor.OUT_DIR.glob('*.mp4')),dest/'edit.mp4')
     with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(

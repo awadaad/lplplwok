@@ -293,3 +293,11 @@ model not to invent facts. Validated text is reused across candidates after
 rechecking against the current source transcript. This avoids an additional
 model call. These safeguards cannot verify nonnumeric claims or establish that
 a transcript is correct.
+
+## Windows prerequisites development checkpoint
+
+A WinGet bootstrap installs missing external tools and checks executables.
+Managed Python environments and model downloads remain the launcher's job.
+Unit tests simulate package installation and failures on Linux. No Windows
+installer, driver, GPU, actual downloads or live Telegram test was performed.
+The managed launcher still selects published builds, not the v10 branch.

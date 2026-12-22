@@ -114,3 +114,12 @@ A consistently moving object can still be the wrong subject. Appearance
 changes, crowded scenes, missed cuts, camera rotation and long disappearances
 can break the motion estimate. The controlled measurements use a generated
 car, fixed zoom and known timing. They do not measure identity or viewer taste.
+
+## Windows prerequisite bootstrap
+
+WinGet IDs and installation behavior have not been tested on native Windows.
+Package availability, permissions, PATH refresh, installer prompts, disk
+capacity, application licenses and NVIDIA drivers require validation on the
+target machine. Executable version checks do not prove FFmpeg codec support,
+GPU inference, model operation or Telegram connectivity. The helper does not
+change the launcher's builds-only selection.

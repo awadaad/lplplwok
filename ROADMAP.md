@@ -114,3 +114,9 @@ Keep Transit and Orbit as regression controls.
 - General names and generated titles, Codex on v10/grounded-text from 14f9b5e.
   Next evaluate title factuality and creative quality on unfamiliar authorized
   footage with a running local model and independent viewers.
+
+## Windows prerequisite bootstrap
+
+Validate clean and existing Windows installations, WinGet package availability,
+PATH refresh, FFmpeg codecs, GitHub authentication, driver and CUDA execution,
+model download and Telegram pairing before publishing a complete build.

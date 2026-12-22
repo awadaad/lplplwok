@@ -474,3 +474,10 @@ synthetic car fixture before the subject-role routing correction. Both runs
 selected the same source spans, so the preference and its temporary test harness
 were removed. This observation does not establish how visibility scoring would
 perform on real footage or with the corrected routing.
+
+## Windows prerequisite bootstrap
+
+The full suite passed 215 tests on Linux. Offline tests simulate tool discovery, WinGet arguments, success,
+failed installation, a missing ffprobe, incompatible Python and a timed-out
+probe. They do not execute WinGet or install software. No native Windows test
+was available for this checkpoint.

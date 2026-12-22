@@ -152,3 +152,9 @@ The window opened by start_editor_bot.bat stays visible as a read-only status wi
   scene tracks for fast cuts. Preserve the face-prior path on short shots.
 - Add Transit, a generated driving sequence with frame annotations, decoded
   crop registration and a plain-text Telegram replay.
+
+## Windows prerequisites development checkpoint
+
+- Add an explicit WinGet bootstrap for Python and external editor tools.
+- Check availability, skip working programs and report incomplete installation.
+- Keep Python package provisioning and model downloads in the managed launcher.

@@ -106,3 +106,22 @@ The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path
 Send a brief such as “fast football edit” or “slow emotional piano edit”. With automatic music and research enabled, the editor uses relevant edit metadata and footage motion to guide an Internet Archive and Openverse search. It compares eligible recordings, scores excerpts and reports the winning title, BPM and start time. A trend is evidence of use only. The picker requires CC0 metadata for external recordings. Review the source before publishing.
 
 A saved song, upload or explicit music instruction takes precedence. Use /nomusic to clear saved music, /automusic on to enable picking and /research off to skip new catalog and reference searches. Offline selection uses matching cached recordings or compares three newly synthesized alternatives. Use /automusic off to disable automatic picking. A Telegram /musicresearch request reports usage evidence separately.
+
+## Windows prerequisite installer (development checkpoint)
+
+Run `install_prerequisites.bat` from a fully extracted project folder. It uses
+Windows Package Manager (App Installer) to install missing Python 3.12 x64,
+Git, GitHub CLI, FFmpeg, Deno and Ollama. It accepts their WinGet package and
+source agreements and may trigger Windows installer prompts. Existing working
+programs are left alone. Downloads require internet access and disk space.
+
+Then use `setup_editor_bot.bat` for the existing managed installation and
+Telegram pairing. That launcher fetches **published builds**, so it does not
+install the experimental v10 development branch. Python libraries are installed
+into separate managed environments and Ollama model weights are downloaded on
+first use. GitHub CLI may need authentication for the existing updater. The
+prerequisite installer does not install or update NVIDIA drivers.
+
+To check external programs without installing them, run
+`py -3.12 windows_prerequisites.py` in a Windows terminal. Native Windows
+execution, package downloads, GPU inference and live Telegram remain unverified.

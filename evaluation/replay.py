@@ -38,20 +38,61 @@ with tempfile.TemporaryDirectory() as root:
         source=fixture/'Orbit.mp4'
         music=fixture/'pulse.wav'
     shutil.copyfile(source,editor.INBOX/source.name)
-    bot.chat_cfg(1).update(format='landscape',mode='montage',inspire=False,ai=False,
-                           captions=False,music=str(music))
+    bot.chat_cfg(1).update(format='auto' if os.getenv('EDITOR_REPLAY_AUTOFORMAT') == '1' else 'landscape',
+                           mode='montage',inspire=False,ai=False,captions=False,music=str(music))
     brief=os.environ.get('EDITOR_REPLAY_BRIEF', '/local 1 8s fast from start')
     if transit:
         # Exercise plain text subject lookup against the one generated clip in the inbox.
         brief='Transit 8s hard edit vertical from start'
         if os.getenv('EDITOR_REPLAY_MIXED') == '1':
             brief='Transit dark cinematic aura edit 8s vertical no flashes from start'
+        if os.getenv('EDITOR_REPLAY_AUTOFORMAT') == '1':
+            brief='Transit 8s hard edit from start'
     elif not brief.startswith('/local 1 '):
         raise ValueError('Replay must use the generated local input')
+    calls = []
+    subject_case = os.getenv('EDITOR_REPLAY_SEARCH_SUBJECT')
+    identity_calls = []
+    if subject_case:
+        if not transit or subject_case not in ('object', 'unknown'):
+            raise ValueError('Subject replay requires generated Transit')
+        (editor.INBOX / source.name).unlink()
+        editor.wikidata_is_human = lambda name: False if subject_case == 'object' else None
+        def no_face(*args, **kwargs):
+            identity_calls.append(True)
+            return None
+        editor.reference_identity = no_face
+        editor.fetch_facts = lambda *args, **kwargs: []
+        editor.gather_broll = lambda *args, **kwargs: []
+        def generated_search(name, dest, progress, **kwargs):
+            dest.mkdir(parents=True, exist_ok=True)
+            copy = dest / 'generated.mp4'
+            shutil.copyfile(source, copy)
+            return [(str(copy), dict(vid='generated', title='Generated Transit scene'))]
+        editor.gather_footage = generated_search
+    if os.getenv('EDITOR_REPLAY_DIRECTOR') == '1':
+        if not transit or os.getenv('EDITOR_REPLAY_AUTOFORMAT') != '1':
+            raise ValueError('Director replay requires generated Transit and autoformat')
+        brief = 'Transit 8s from start'
+        bot.chat_cfg(1)['ai'] = True
+        editor.AI_MODE = 'auto'
+        editor.AI.update(ok=True, model='fixture:local', pause_until=0)
+        editor.ai_ready = lambda *args, **kwargs: True
+        editor.ai_label_footage = lambda *args, **kwargs: False
+        editor.ai_texts = lambda *args, **kwargs: {}
+        def fake_ai(prompt, **kwargs):
+            if prompt.startswith('Choose a coherent treatment'):
+                calls.append(prompt)
+                return dict(preset='cinematic', pace='slow', palette='dark')
+            return None
+        editor.ai_json = fake_ai
+        os.environ['EDITOR_AI'] = 'auto'
     sent=[]
     def intercept(method,**kw):
         if method=='sendVideo':
             sent.append(method)
+            if subject_case:
+                assert 'could not be verified' in kw.get('caption', '')
             assert kw['files']['video'][1].read(32)[4:8]==b'ftyp'
         if method=='sendMessage':
             print(kw.get('text',''))
@@ -82,6 +123,16 @@ with tempfile.TemporaryDirectory() as root:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(
             'select report,chosen from trials order by trial')]
     assert len(records)==2
+    if os.getenv('EDITOR_REPLAY_AUTOFORMAT') == '1':
+        assert editor.W < editor.H, "Automatic short-form output must be portrait"
+    if subject_case:
+        assert bool(identity_calls) == (subject_case == 'unknown')
+        assert all(r['proposal']['identity']['verified'] is False for r in records)
+    if os.getenv('EDITOR_REPLAY_DIRECTOR') == '1':
+        assert len(calls) == 1
+        assert all(r['proposal']['preset'] == 'cinematic' and
+                   r['proposal']['palette'] == 'dark' and
+                   r['proposal']['creative_direction']['pace'] == 'slow' for r in records)
     if transit and os.getenv('EDITOR_REPLAY_MIXED') == '1':
         for record in records:
             assert record['proposal']['preset'] == 'aura'

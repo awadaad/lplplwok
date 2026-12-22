@@ -1,4 +1,4 @@
-"""Atomic private snapshot and history-preserving main promotion. No credentials or history imported."""
+"""Atomic snapshot and history-preserving main promotion. No credentials or history imported."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-REPO = 'awadaad/auto-ai-edit'
+REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
 .gitignore .env.example updater.py engine_bridge.py cuda.txt speech.txt studio/speech.py studio/runtime_smoke.py tests/test_install.py tests/test_supervisor.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
@@ -19,9 +19,9 @@ IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py start_editor_bot.bat setup_editor_bot.bat requirements.txt windows.txt
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
-studio/momentum.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
+studio/momentum.py studio/director.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
-tests/test_momentum.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
+tests/test_momentum.py tests/test_director.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
 evaluation/blind.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
@@ -69,9 +69,12 @@ def api(cwd, path):
 
 def destination(cwd):
     repo = api(cwd,'')
-    require(repo['id']==1500521373 and repo['full_name']==REPO and repo['private'] is True
-            and repo['visibility']=='private' and repo['permissions']['push'] and not repo['archived']
-            and repo['clone_url']==URL and repo['default_branch']=='main', 'Destination mismatch or no push')
+    allowed_visibility = ((repo.get('private') is True and repo.get('visibility') == 'private') or
+                          (repo.get('private') is False and repo.get('visibility') == 'public'))
+    require(repo.get('id') == 1500521373 and repo.get('full_name') == REPO and allowed_visibility
+            and repo.get('permissions', {}).get('push') is True and repo.get('archived') is False
+            and repo.get('clone_url') == URL and repo.get('default_branch') == 'main',
+            'Destination mismatch or no push')
     for flag in ([],['--push']):
         require(run(cwd,'git','remote','get-url',*flag,'--all','publication')==URL,'Unexpected URL rewrite')
     lines=run(cwd,'git','ls-remote','--heads',URL,'refs/heads/main','refs/heads/builds/*')

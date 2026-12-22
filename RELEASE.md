@@ -8,7 +8,7 @@ Use /diagnostics for the launcher version, model issue and last failure. Use /st
 
 If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
 
-[All private review branches](https://github.com/awadaad/auto-ai-edit/branches) · [This build](https://github.com/awadaad/auto-ai-edit/tree/builds/9.40-dev)
+[All review branches](https://github.com/awadaad/lplplwok/branches) · [This build](https://github.com/awadaad/lplplwok/tree/builds/9.40-dev)
 
 Engine 9.40.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
 
@@ -39,7 +39,7 @@ This release includes the dual publisher. Advance the engine, compatibility file
 
 Use Python 3.12 with Git, FFmpeg, detect-secrets 1.5.0 and authenticated GitHub CLI access. Run `python publish_review.py` for local checks. The production release entry point is `python publish_review.py --publish`. Run it for every complete build. No background service or GitHub Actions runner is required.
 
-The publisher stages only reviewed files, generates SHA256SUMS, scans and verifies a clean export, installs dependencies in a temporary environment and runs diagnostics, tests and renders. It records the initial private refs and checks them again after the gate. From the reviewed 9.27 main promotion onward each first-parent commit must promote a newer, parentless builds/* snapshot with identical contents. Unknown changes stop publication. A normal release uses one atomic Git push for the new version and a two-parent main commit. Servers without atomic support fail closed.
+The publisher stages only reviewed files, generates SHA256SUMS, scans and verifies a clean export, installs dependencies in a temporary environment and runs diagnostics, tests and renders. It records the initial remote refs and checks them again after the gate. From the reviewed 9.27 main promotion onward each first-parent commit must promote a newer, parentless builds/* snapshot with identical contents. Unknown changes stop publication. A normal release uses one atomic Git push for the new version and a two-parent main commit. Servers without atomic support fail closed.
 
 A rerun checks an already published pair without moving either ref. If only the exact target snapshot exists, a rerun can complete its missing promotion after all checks. Changed contents under a published version, missing historical refs, unexpected main history, a rejected push or an unverified response require investigation. Compare git ls-remote --heads with the GitHub commit and tree API before retrying. Never reset remote history or weaken branch protections. A successful report requires GitHub verification of both commit IDs, parent lists and the common tree including every manifest entry.
 

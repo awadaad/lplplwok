@@ -30,7 +30,7 @@ if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
 
 import numpy as np
-from studio import composition, sections, picker, timing, tracking, competition, momentum, score as soundtrack
+from studio import composition, sections, picker, timing, tracking, competition, momentum, director, score as soundtrack
 from studio.runtime import fetch_asset
 import secrets
 
@@ -3313,30 +3313,26 @@ For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|cl
 "medium" (whole person clearly visible), "small" (far away, tiny in the picture), "none" (not visible),
 "bad": true if unusable in an edit (text screen, logo, end card, ad, blurry, black, mostly watermark)}}]}}""",
                     imgs, timeout=240)
-        tiles = (j or {}).get("tiles") if isinstance(j, dict) else None
-        if not isinstance(tiles, list):
-            continue
-        for tl in tiles:
-            try:
-                k = int(tl.get("n", 0)) - 1
-                si, t, _ = batch[k]
-            except Exception:
-                continue
+        for tl in director.valid_tiles(j, len(batch)):
+            k = tl["n"] - 1
+            si, t, _ = batch[k]
             an = ans[si]
             for key, dflt in (("ai_hype", np.nan), ("ai_bad", 0.0), ("ai_subject", np.nan), ("ai_face", 0.0),
                               ("ai_size", np.nan)):
                 an.setdefault(key, np.full(an["n"], dflt))
             i0, i1 = max(0, int((t - step / 2) / STEP)), min(an["n"], int((t + step / 2) / STEP) + 1)
-            try:
-                an["ai_hype"][i0:i1] = clamp(float(tl.get("hype", 5)), 0, 10)
-            except Exception:
-                pass
-            an["ai_bad"][i0:i1] = 1.0 if tl.get("bad") is True else 0.0
-            an["ai_subject"][i0:i1] = 1.0 if tl.get("subject") is True else 0.0
+            if "hype" in tl:
+                an["ai_hype"][i0:i1] = tl["hype"]
+            if "bad" in tl:
+                an["ai_bad"][i0:i1] = float(tl["bad"])
+            if "subject" in tl:
+                an["ai_subject"][i0:i1] = float(tl["subject"])
             sz = {"big": 3.0, "medium": 2.0, "small": 0.6, "none": 0.0}.get(str(tl.get("size", "")).lower())
             if sz is not None:
                 an["ai_size"][i0:i1] = sz
-            an["ai_face"][i0:i1] = 1.0 if str(tl.get("type", "")).lower() in ("closeup", "face", "interview") else 0.0
+            if "type" in tl:
+                an["ai_face"][i0:i1] = float(tl["type"] in ("closeup", "face", "interview"))
+                an.setdefault("_observed_types", []).append(tl["type"])
             n_done += 1
     for an in ans:                    # fold the AI's opinion into the numbers the planner uses
         if "ai_hype" in an:
@@ -3347,9 +3343,10 @@ For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|cl
             an["facesize"] = np.maximum(an["facesize"], 0.2 * an["ai_face"])
             an["vis"] = visibility(an)
             an["vis_ok"] = True
-    if ref_img is not None:
+    if ref_img is not None and n_done:
         for an in ans:
-            an["ai_had_ref"] = True
+            if "ai_subject" in an:
+                an["ai_had_ref"] = True
     log(f"AI labelled {n_done} moments of footage")
     return n_done > 0
 
@@ -3380,7 +3377,12 @@ Describe the MAIN person/subject shown. Return JSON: {{"main_subject": "max 12 w
 "category": "music|sport|film|gaming|vlog|other", "people": "one person|several|none"}}""",
                         [grid_jpeg(frames[:9])], timeout=180)
             if isinstance(j, dict):
-                desc[vid] = j
+                subject_ = j.get("main_subject")
+                category_ = j.get("category")
+                if isinstance(subject_, str) and subject_.strip():
+                    desc[vid] = {"main_subject": subject_.strip()[:160],
+                                 "category": category_ if category_ in ("music", "sport", "film", "gaming",
+                                                                        "vlog", "other") else "other"}
         if len(desc) >= 2:
             lines = []
             for vid, d in desc.items():
@@ -3390,13 +3392,19 @@ Describe the MAIN person/subject shown. Return JSON: {{"main_subject": "max 12 w
                              f'{d.get("main_subject", "")} [{d.get("category", "")}]')
             j = ai_json(f"""An edit must be ONLY about "{name}". These source videos were found:
 {chr(10).join(lines)}
-Videos from the official channel show {name} for sure. A compilation of a different person (for example a footballer
-whose video only uses {name}'s song) is NOT about {name}. Return JSON: {{"keep": ["ids that really show {name}"],
-"reason": "max 20 words"}}""", timeout=180)
-            ok_ids = set(map(str, (j or {}).get("keep") or [])) if isinstance(j, dict) else set()
-            if ok_ids:
-                keep = [i for i in keep if str((meta.get(srcs[i]) or {}).get("vid", srcs[i])) in ok_ids]
-                log("AI subject check:", (j or {}).get("reason"))
+An official channel may contain other people or objects. Judge only the evidence shown.
+A compilation of a different subject using the requested subject's music is not enough.
+Return JSON: {{"keep": ["ids that appear to show the subject"], "reason": "max 20 words"}}""", timeout=180)
+            values = j.get("keep") if isinstance(j, dict) else None
+            if isinstance(values, list) and all(isinstance(v, str) for v in values):
+                seen_ids = {str(v) for v in desc}
+                ok_ids = set(values) & seen_ids
+                if ok_ids:
+                    keep = [i for i in keep
+                            if str((meta.get(srcs[i]) or {}).get("vid", srcs[i])) not in seen_ids
+                            or str((meta.get(srcs[i]) or {}).get("vid", srcs[i])) in ok_ids]
+                    reason_ = j.get("reason")
+                    log("AI subject check:", reason_[:160] if isinstance(reason_, str) else "")
     else:
         # face recognition: the person seen in the official videos (or most often) is the reference
         if find_main_person(ans):
@@ -12197,7 +12205,7 @@ def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
         progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking cleared recordings.",stage=True)
     motion=[float(np.mean(a["motion"])) for a in ans if len(a.get("motion",[]))]
     energy=float(np.clip(np.mean(motion)/6,0,1)) if motion else .5
-    brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("style"),o.get("_music_brief")))
+    brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
     mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
         o.get("avoid_sounds") or [],o["inspire"],prepare_music,track_fit,
         {"rate":1/max(.1,style["shot"])},progress,seed)
@@ -12247,7 +12255,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     o = dict(DEFAULTS)
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
     progress = progress or (lambda *a, **k: None)
-    set_format(o.get("format") if o.get("format") in FORMATS else "landscape")
+    set_format(o.get("format") if o.get("format") in FORMATS else "vertical")
 
     progress("Checking source video metadata…",stage=True)
     pairs = []
@@ -12290,24 +12298,33 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         main_i = [i for i, an in enumerate(ans) if not an["broll"]]
         b_srcs, b_infos, b_ans = [srcs[i] for i in br], [infos[i] for i in br], [ans[i] for i in br]
         srcs, infos, ans = [srcs[i] for i in main_i], [infos[i] for i in main_i], [ans[i] for i in main_i]
-        for an in ans:
-            an["person_mode"] = True
-            an["own_footage"] = bool(o.get("own_footage"))
+        own_footage = bool(o.get("own_footage"))
+        human = None if own_footage else wikidata_is_human(o["name"])
         ident = None
-        try:
-            ident = reference_identity(o["name"], o.get("src_meta") or {}, progress)
-        except Exception as e:
-            log("identity:", e)
+        if human is not False:
+            try:
+                ident = reference_identity(o["name"], o.get("src_meta") or {}, progress)
+            except Cancelled:
+                raise
+            except Exception as e:
+                log("identity:", e)
+        for an in ans:
+            an["person_mode"] = bool(own_footage or human is True or ident is not None)
+            an["own_footage"] = own_footage
         o["_ident"] = ident
         if o.get("ai", True) and ai_ready(progress):
             release_whisper()
-        keep = list(range(len(srcs))) if o.get("own_footage") else \
-            check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress)
+        # The no-model fallback clusters whichever faces appear most often. That cannot establish
+        # the requested identity, so do not discard sources based on that cluster.
+        keep = list(range(len(srcs)))
+        if not own_footage and AI.get("ok"):
+            keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress)
         if len(keep) < len(srcs):
             srcs = [srcs[i] for i in keep]
             infos = [infos[i] for i in keep]
             ans = [ans[i] for i in keep]
-        find_main_person(ans, ident)
+        if ident is not None or own_footage:
+            find_main_person(ans, ident)
         for an in ans:
             an["needs_id"] = ident is not None and not o.get("own_footage")
         if ident is not None and not o.get("own_footage"):
@@ -12357,13 +12374,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 o["length"] = int(max(6, min(float(o["length"]), secs_ * 1.2)))
                 progress(f"⚠️ Only {secs_:.0f}s of confirmed {o['name']} footage: the edit is shortened to "
                          f"{o['length']}s instead of being filled with other people.")
-        elif ident is None and not o.get("own_footage") and wikidata_is_human(o["name"]) is not False:
-            # a person without a trustworthy reference: refuse rather than guess. Subjects Wikidata knows are NOT
-            # people (a car, a club, a brand) keep working without a face reference.
-            raise UserError(f"I couldn't get a trustworthy reference photo of {o['name']} (Wikipedia / Wikimedia "
-                            "Commons / their own videos), so I can't tell them apart from the other people in the "
-                            f"footage. Send a clear photo of {o['name']} with “{o['name']}” as the caption, then ask "
-                            "again. (I won't guess from whoever appears most: that is how other artists got in.)")
+        elif ident is None and not own_footage:
+            o["_identity_report"] = {"confirmed": 0, "probable_or_unverified": len(ans),
+                                     "rejected": 0, "confirmed_seconds": 0, "verified": False}
+            progress(f"⚠️ I could not verify the identity of {o['name']} in these sources. "
+                     "I will use the best available footage and mark the result as unverified.", stage=True)
         if ident is not None:                  # drop whole clips that only ever show somebody else
             drop = [i for i, an in enumerate(ans) if an.get("id_ref") and an["other"].sum() > 0
                     and an["main"].sum() == 0 and len(an.get("embs", [])) >= 3]
@@ -12505,7 +12520,6 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if isinstance(t_.get("hashtags"), list) and t_["hashtags"]:
             brief["hashtags"] = ["#" + re.sub(r"\W", "", str(h)) for h in t_["hashtags"] if re.sub(r"\W", "", str(h))][:6]
     ref = o.get("ref_style") or (insp if insp and insp.get("learned") else None)
-    style = make_style(mode, o["pace"], insp, ref, rng)
     if o.get("name") and mode == "montage" and not o.get("facts"):
         try:
             o["facts"] = fetch_facts(o["name"])
@@ -12513,15 +12527,36 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log("facts:", o["facts"])
         except Exception:
             o["facts"] = []
-    style["_category"], category_reason = subject_evidence(o)
+    category, category_reason = subject_evidence(o)
+    direction = director.validate(o.get("_creative_direction"))
+    direction_attempted = bool(o.get("_direction_attempted"))
+    explicit_style = bool(o.get("preset") or o.get("intent"))
+    if mode == "montage" and not o.get("template") and not o.get("style_profile"):
+        if (direction is None and not direction_attempted and AI.get("ok") and o.get("ai", True)
+                and (not explicit_style or o.get("pace") in (None, "auto"))):
+            direction_attempted = True
+            from collections import Counter
+            observed = Counter(t for an in ans for t in an.get("_observed_types", ()))
+            context = dict(subject=topic[:60], request=str(o.get("_music_brief") or "")[:300],
+                           category=category, category_source=category_reason,
+                           footage=dict(clips=len(ans), seconds=round(total_src, 1),
+                                        observed_types=dict(observed.most_common(8))),
+                           excluded_presets=o.get("excluded_presets", ()))
+            progress("🧠 Planning a style for this footage…", stage=True)
+            direction = director.suggest(context, ai_json)
+            if direction is None:
+                progress("Local style planning was unavailable. Using footage and music analysis.", stage=True)
+        director.apply(o, direction)
+    ref = o.get("ref_style") or (insp if insp and insp.get("learned") else None)
+    style = make_style(mode, o["pace"], insp, ref, rng)
+    style["_category"] = category
     style["breaks_on"] = bool(o.get("breaks_on"))
     style["eyes_on"] = bool(o.get("eyes_on"))
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
     if not o.get("fx3d_on") and not o.get("template"):
         style["fx3d"] = 0.0                            # one-off 3D cards broke the look of the edit: opt-in ("3d")
-    if o.get("format") not in FORMATS:          # auto: the format most popular edits of this topic use
-        # what the popular edits of this topic use; else landscape (33 of the user's 41 reference edits are 16:9)
-        set_format((insp or {}).get("format") if (insp or {}).get("format") in FORMATS else "landscape")
+    if o.get("format") not in FORMATS:
+        set_format("vertical")                # short-form default, unless the user chose another format
     log("style:", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in style.items()})
 
     L = float(o["length"])
@@ -12635,6 +12670,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         style.update(upd)
         style["shot"] = upd.get("shot", style["shot"]) * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
     style["name"] = style_name
+    if direction and not explicit_style and not o.get("dark_grade") and not o.get("cinematic") and not o.get("template"):
+        style["palette"] = direction["palette"]
     if o.get("cinematic"):
         style.update(shake=min(.1, style["shake"]), palette="film")
     if o.get("dark_grade"):
@@ -13104,6 +13141,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),
+            "creative_direction": direction, "_direction_attempted": direction_attempted,
             "ai": AI.get("model") if AI.get("ok") else None,
             "ai_notes": ((insp or {}).get("ai_notes") or [])[:2], "viewers": ((insp or {}).get("viewers") or {}).get("summary"),
             "footage": sorted({(o.get("src_meta") or {}).get(p_, {}).get("title", "") for p_ in srcs} - {""})[:4],
@@ -14011,7 +14049,7 @@ class Bot:
             name, rest = person_from_text(text)
             if name:
                 self.send(chat, f"🎬 Edit requested for {name}.")
-                self.enqueue(chat, [{"kind": "person", "name": name}], rest)
+                self.enqueue(chat, [{"kind": "person", "name": name, "brief": text}], rest)
                 return
         self.send(chat, "Who should the edit be about? Type a name (e.g. LeBron James), or send a video/link. /help")
 
@@ -14682,6 +14720,16 @@ class Bot:
                             title = it["name"]
                             local_subject = True
                             continue
+                        if (it.get("brief") and len(it["name"].split()) >= 2
+                                and re.search(r"(?i)\bedit\b", it["brief"])
+                                and not re.search(r'(?i)\bsubject\s*:\s*"', it["brief"])
+                                and c.get("ai", True) is not False and AI_MODE != "off"
+                                and ai_ready(progress)):
+                            refined = director.refine_subject(it["brief"], it["name"], ai_json)
+                            if refined:
+                                it["name"], descriptor = refined
+                                job["text"] = (descriptor + " edit " + job["text"]).strip()
+                                progress(f"🧠 Subject: {it['name']}. Using your style description.", stage=True)
                         lib_ = library_load(it["name"])
                         lib_vids = {x.get("vid") for x in lib_ if x.get("vid")}
                         if lib_:
@@ -14770,6 +14818,8 @@ class Bot:
             progress("📤 Sending the preview…")
             took = time.time() - t_start
             lines = []
+            if (res.get("identity") or {}).get("verified") is False:
+                lines.append("⚠️ The subject's identity or visual match could not be verified automatically.")
             if res["title"]:
                 lines.append(res["title"])
             lines.append(" ".join(res["hashtags"]))
@@ -15137,7 +15187,7 @@ def wikidata_is_human(name):
             ent = requests.get(f"https://www.wikidata.org/wiki/Special:EntityData/{qid}.json", headers=hdr,
                                timeout=15).json()["entities"][qid]["claims"]
             ids = {c["mainsnak"]["datavalue"]["value"]["id"] for c in ent.get("P31", []) if "datavalue" in c["mainsnak"]}
-            res = "Q5" in ids
+            res = ("Q5" in ids) if ids else None
     except Exception as ex:
         log("is_human:", ex)
     _HUMAN_CACHE[key] = res

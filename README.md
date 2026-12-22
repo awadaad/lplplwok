@@ -8,7 +8,7 @@ Use /diagnostics for the launcher version, model issue and last failure. Use /st
 
 If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
 
-[Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/auto-ai-edit/branches)
+[Review release and installation](RELEASE.md) · [All builds](https://github.com/awadaad/lplplwok/branches)
 
 
 
@@ -28,6 +28,18 @@ The Telegram editor and local CLI now share a candidate comparison pipeline. Rea
 - `subject:"The Edit" smooth edit` protects names containing command words. Put the literal subject first.
 
 “Hard edit” and “velocity edit” select velocity. Smooth, sad and emotional edits use the cinematic preset. “No aura” disables the aura effect and excludes that preset. “No flashes” suppresses generated flash transitions, flash hits and title strobes. Source footage and abrupt cuts can still flash.
+
+Automatic format now defaults to portrait. Explicit landscape settings still
+take precedence. When the local model is available, it can suggest a preset,
+pace and palette from the brief and observed footage. Explicit style, pace and
+effect exclusions remain in control. A model suggestion uses only supported
+settings and is reused across candidate renders.
+
+For unfamiliar descriptions, the local model may separate trailing style words
+from the subject before search. Two matching answers and an exact split of the
+original name are required. Use the literal subject syntax when a name could
+be mistaken for a style. Without a trusted identity reference the editor can
+continue, but it marks the output as unverified. Review the footage.
 
 The local render history shows the category, its source, preset and palette.
 For close trials, visual review compares the same sheets in both orders.

@@ -11,9 +11,14 @@ If the local model cannot be verified, the editor warns the owner and continues 
 ## One-time Windows setup
 
 1. Close old launchers and wait for edits to finish. Extract 9.32 into a fresh user-writable folder and keep it. An older launcher cannot update itself to this supervisor. Keep your original EDITOR_DATA setting, Windows account and version store. The existing active version, previous version, installed builds and any earlier local pin carry over. Use /latest with a fresh code in Telegram to release a pin.
-2. Install Python 3.12 with the Windows py launcher, Git for Windows, GitHub CLI and FFmpeg including ffprobe. Use Ollama and Deno for AI and discovery. Keep your existing GitHub sign-in. For first access run `gh auth login --hostname github.com --web --git-protocol https` with private repository read access.
+2. Install Python 3.12 with the Windows py launcher, Git for Windows, GitHub CLI and FFmpeg including ffprobe. Use Ollama and Deno for AI and discovery. Keep your existing GitHub sign-in. For first access run `gh auth login --hostname github.com --web --git-protocol https` with access to the configured repository.
 3. If 9.29 setup already succeeded with this account and data path, skip steps 3 and 4. Otherwise, in Command Prompt in the extracted folder run `start_editor_bot.bat setup`. Use a replacement bot token from BotFather if the original was ever exposed. Enter it at the hidden prompt. Setup verifies the bot and stores the token protected by Windows DPAPI for this Windows user. It can also import an existing process token. Never put secrets in a batch file. Non-Windows test hosts require TELEGRAM_BOT_TOKEN supplied by a trusted environment on every run.
 4. Setup keeps an existing paired private owner. For an unpaired installation it prints a five-minute /start command. Send that command privately to your bot. Protect that code. Run setup again only for configuration changes such as token rotation. Never share telegram.json or the editor configuration.
+
+The repository is now named awadaad/lplplwok and is public. Launchers extracted
+before this change still check the old name and private visibility. They cannot
+discover future updates through the renamed repository until replaced by a
+validated launcher that contains the updated repository checks.
 
 ## Ordinary launch
 
@@ -27,7 +32,7 @@ Telegram reports the background launch and active version. A startup error dialo
 
 | Stage | Work |
 |---|---|
-| 1/7 | Check the fixed private GitHub repository unless pinned |
+| 1/7 | Check the configured GitHub repository unless pinned |
 | 2/7 | Fetch exact commit contents |
 | 3/7 | Verify checksums and compatibility |
 | 4/7 | Create Python environments |

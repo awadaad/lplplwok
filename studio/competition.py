@@ -158,6 +158,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             work = Path(wd)/f'trial_{i}'
             if progress:
                 progress(f"Candidate {i+1}/{count} · {proposal['source']} · {proposal['pace']}", stage=True)
+            if best and best.get("_direction_attempted"):
+                settings["_direction_attempted"] = True
+                settings["_creative_direction"] = best.get("creative_direction")
             locked = best and best.get('_music_path') and best['excerpt']
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
@@ -165,7 +168,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
                                 music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
                 proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
-                                subject_context=result.get("subject_context"))
+                                subject_context=result.get("subject_context"),
+                            creative_direction=result.get("creative_direction"),
+                            identity=result.get("identity"))
                 if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
                     raise ValueError('Candidate soundtrack excerpt changed')
                 metrics = inspect_render(result)
@@ -234,7 +239,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if progress:
                 progress("Making the selected Telegram preview…", stage=True)
             best["preview"] = str(best["_preview"](best["path"]))
-        for key in ('_reference','_revise','_preview','_music_path'):
+        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted'):
             best.pop(key,None)
         dest = Path(out_path) if out_path else out_dir/f'edit_{job[:12]}.mp4'
         dest.parent.mkdir(parents=True,exist_ok=True)

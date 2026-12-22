@@ -87,3 +87,9 @@ Keep Transit and Orbit as regression controls.
   from 3a0b3a3. See BENCHMARKS.md for results and evaluation/README.md for
   commands. Open validation needs real vocals, a working local visual model
   and Windows GPU access. Keep the 9.40 release in place until validated.
+
+
+- Grounded direction, Codex on v10/grounded-direction from fccad22. See
+  BENCHMARKS.md. Next compare local model choices and name splits against
+  manually annotated unfamiliar subjects, test wrong-subject rates, and
+  verify the renamed repository path on an actual Windows launcher.

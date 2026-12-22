@@ -364,3 +364,32 @@ synthetic rendering benchmarks also ran.
 Failures before any complete candidate, process crashes and hardware errors
 still require separate recovery and testing. This is not a Windows or live
 Telegram result.
+
+## Grounded direction, subject routing and renamed repository
+
+Tests ran on Linux with Python 3.12.16 and CPU FFmpeg. The local model and
+online retrieval were simulated. The fixture footage and score were generated
+by the project. Reproduce with fresh generated Transit and Orbit directories.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_AUTOFORMAT=1 EDITOR_REPLAY_DIRECTOR=1 python evaluation/replay.py . ../kitV1 ../creative-director-final
+    EDITOR_REPLAY_AUTOFORMAT=1 EDITOR_REPLAY_SEARCH_SUBJECT=object python evaluation/replay.py . ../kitV1 ../creative-object
+    EDITOR_REPLAY_AUTOFORMAT=1 EDITOR_REPLAY_SEARCH_SUBJECT=unknown python evaluation/replay.py . ../kitV1 ../creative-unknown
+    EDITOR_REPLAY_BRIEF='/local 1 8s hard edit from start' python evaluation/replay.py . ../fixture ../creative-landscape
+
+The direction replay supplied a mock model response, verified a single call
+and checked that both candidates used its preset and palette. Object and
+unknown-source replays intercepted search, checked identity-reference routing
+and required an unverified warning in the video caption. Each produced two
+candidates with verified soundtracks and an eight-second, 240-frame portrait
+export. The explicit-landscape replay exported 640 × 360. The portrait fixtures
+exported 540 × 960. The default does not establish that the subject, creative
+direction or song suits a real clip.
+
+Model schema tests reject invalid tile indices, non-finite scores, duplicate
+labels and invented subject splits. Tests include simulated cancellation and
+conflicting responses. Updater and publisher tests use disposable local Git
+repositories and simulated public/private metadata. They do not prove a
+Windows launcher can connect or that a model gives good creative advice.

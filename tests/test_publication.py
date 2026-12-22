@@ -81,6 +81,26 @@ class Publish(unittest.TestCase):
             self.cli()
         self.assertEqual(self.refs(),saved)
 
+    def test_authorized_public_destination_and_inconsistent_metadata(self):
+        api = self.api
+        def public(cwd, path):
+            result = api(cwd, path)
+            if not path:
+                result.update(private=False, visibility="public")
+            return result
+        with patch.object(pub, "api", side_effect=public):
+            self.cli()
+        saved = self.refs()
+        def inconsistent(cwd, path):
+            result = public(cwd, path)
+            if not path:
+                result["private"] = True
+            return result
+        with patch.object(pub, "api", side_effect=inconsistent):
+            with self.assertRaisesRegex(SystemExit, "Destination mismatch"):
+                self.cli("9.29")
+        self.assertEqual(self.refs(), saved)
+
     def test_failed_checks(self):
         saved=self.refs()
         self.gate.side_effect=SystemExit('failed gate')

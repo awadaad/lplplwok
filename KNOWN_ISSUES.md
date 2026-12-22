@@ -1,5 +1,14 @@
 # Known issues and release blockers
 
+## v10 subject and style direction
+
+Local model suggestions and subject parsing have only been exercised with
+mock responses. Agreement can still shorten a real name incorrectly. Subject
+metadata, model frame descriptions and face references can be wrong.
+Unverified output may show the wrong person or object. The best-effort
+identity warning is not an identity guarantee. The visual model cannot be
+validated on this host. No public release has been built from this work.
+
 ## v10 portrait framing
 
 The three framing probes use nearby 15 Hz source frames. Their rectangle

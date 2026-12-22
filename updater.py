@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 
-REPO = 'awadaad/auto-ai-edit'
+REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 LEGACY = '635399a81c5308bae1246bd36b3bf496c4dcbff1'  # pragma: allowlist secret -- verified 9.26 Git commit ID
 LEGACY_HASH = 'f549084ff8da28a07f48bfd59829af230d8f9c21a99ece66500b2b77d32277c5'  # pragma: allowlist secret -- verified 9.26 SHA256SUMS digest
@@ -460,7 +460,7 @@ def execute(args, cwd, timeout=60, env=None, stage=None):
         elif tool=='gh' and any(x in detail for x in (b'gh auth login',b'http 401',b'bad credentials')):
             hint='Sign in with gh auth login --hostname github.com --web --git-protocol https.'
         elif tool in ('git','gh'):
-            hint='Check network access, gh auth status and private repository permissions.'
+            hint='Check network access, gh auth status and repository permissions.'
         elif b'no space left' in detail or b'winerror 112' in detail:
             hint='Free space on the installation and temporary drives before retrying.'
         elif b'winerror 206' in detail or b'long path' in detail:
@@ -485,8 +485,11 @@ class Github:
 
     def releases(self):
         info=self.api('')
-        check(info['id']==1500521373 and info['private'] is True and info['visibility']=='private'
-              and info['full_name']==REPO and info['clone_url']==URL,'Wrong GitHub repository or visibility')
+        allowed_visibility = ((info.get('private') is True and info.get('visibility') == 'private') or
+                              (info.get('private') is False and info.get('visibility') == 'public'))
+        check(info.get('id') == 1500521373 and allowed_visibility
+              and info.get('full_name') == REPO and info.get('clone_url') == URL,
+              'Wrong GitHub repository or visibility')
         result={}
         for item in self.api('/git/matching-refs/heads/builds/'):
             prefix='refs/heads/builds/'
@@ -866,7 +869,7 @@ def main(argv=None,source=None,home=None):
     return 1
 
 
-# The supervisor owns the sole Telegram poll and the private repository client.
+# The supervisor owns the sole Telegram poll and the repository client.
 # Tokens never go into the worker arguments, selection file or diagnostic output.
 def protect(raw, decrypt=False):
     import ctypes as c

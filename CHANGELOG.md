@@ -1,5 +1,14 @@
 # Changelog
 
+## v10 development checkpoint — subject and creative direction
+
+- Apply validated local-model style suggestions to unspecified settings and reuse them across candidates.
+- Preserve user choices and reject invalid or duplicate model frame labels.
+- Separate a trailing description from a subject only after two matching local-model answers.
+- Default short-form jobs to portrait and preserve explicit formats.
+- Distinguish non-person subjects, mark unverified matches and retain uninspected sources.
+- Point updater and publication checks at the renamed repository and allow its authorized public visibility.
+
 ## v10 development checkpoint — failed candidate recovery
 
 - Keep an already completed candidate if a later render or inspection fails. Record the failed attempt and report it in progress. Cancellation still stops the job.

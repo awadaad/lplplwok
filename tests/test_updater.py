@@ -158,6 +158,19 @@ class Updates(unittest.TestCase):
             with self.assertRaises(u.Failure):
                 u.Github().releases()
 
+    def test_renamed_public_and_private_repository_identity(self):
+        for private, visibility in ((False, "public"), (True, "private")):
+            good = dict(id=1500521373, private=private, visibility=visibility,
+                        full_name=u.REPO, clone_url=u.URL)
+            with patch.object(u.Github, "api", side_effect=[good, []]):
+                self.assertEqual(u.Github().releases(), {})
+            for changes in (dict(id=1), dict(full_name="another/repo"),
+                            dict(clone_url="https://example.com/a.git"),
+                            dict(private=not private)):
+                with patch.object(u.Github, "api", return_value=dict(good, **changes)):
+                    with self.assertRaises(u.Failure):
+                        u.Github().releases()
+
     def test_unpin_failure_preserves_pin(self):
         self.call('pin','9.27-dev')
         self.source.offline=True

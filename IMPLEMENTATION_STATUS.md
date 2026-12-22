@@ -204,3 +204,31 @@ A replacement render is now kept only when at least one measured defect is remov
 ## Candidate failure recovery
 
 If a later candidate fails during rendering or independent inspection, the job retains the earlier completed candidate and records the error type in trial_failures. A first-candidate failure is reported normally. Cancellation is never treated as a recoverable failure. This does not resume a job after a process crash.
+
+
+## Local direction and subject routing
+
+The local model can suggest one supported preset, pace and palette from the
+brief and observed frame labels. Explicit preset, intent, pace, palette
+modifiers and exclusions take precedence. Candidate two reuses the suggestion
+or the failed-attempt marker. Invalid output falls back to existing analysis
+with a progress message. The model cannot select files, issue commands or
+change effect exclusions. A model-directed synthetic replay uses a mock model.
+
+Before online subject search, an ambiguous trailing descriptor can be removed
+only when two local model replies agree and exactly partition the heuristic
+name. Literal subjects and unavailable or conflicting responses keep their
+original search. Model agreement does not prove a name is correct.
+
+Automatic short-form output defaults to vertical. Explicit saved and per-job
+formats override it. Non-human Wikidata subjects bypass face reference checks.
+If a face reference is missing, the editor reports an unverified result rather
+than claiming identity. It no longer discards source clips using a cluster of
+the most frequent faces when the local model is unavailable. Subject screening
+keeps sources for which the model saw no frames. None of these steps establishes
+that footage depicts the requested subject.
+
+The update client and publisher now target the owner's renamed public
+repository by its unchanged ID, name and URL. Older extracted launchers still
+contain the earlier private-repository check. No validated new build has been
+published, so the change is not yet available through their update menu.

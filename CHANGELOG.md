@@ -158,3 +158,9 @@ The window opened by start_editor_bot.bat stays visible as a read-only status wi
 - Add an explicit WinGet bootstrap for Python and external editor tools.
 - Check availability, skip working programs and report incomplete installation.
 - Keep Python package provisioning and model downloads in the managed launcher.
+
+## Candidate recovery development checkpoint
+
+- Attempt remaining candidates after a failed render or inspection and keep an
+  indexed record of every failure.
+- Keep an inspected original when an optional transition repair fails.

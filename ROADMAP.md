@@ -120,3 +120,14 @@ Keep Transit and Orbit as regression controls.
 Validate clean and existing Windows installations, WinGet package availability,
 PATH refresh, FFmpeg codecs, GitHub authentication, driver and CUDA execution,
 model download and Telegram pairing before publishing a complete build.
+
+## Candidate recovery
+
+Validate failures on the target Windows PC and real media, including exhausted
+disk space, GPU errors, cancellation, preview generation and network delivery.
+Add restartable stage artifacts separately; a restarted job still begins again.
+
+Work log: candidate recovery, Codex on `v10/candidate-recovery`, based on
+`67f16e3340902aa0e9ea56cbf1f50f45c9b7be44`. Offline unit tests and simulated
+Telegram replay cover injected failures. Next validate on Windows with real
+media and investigate durable stage resume and preview-generation failure.

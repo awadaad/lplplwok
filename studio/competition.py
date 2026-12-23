@@ -134,8 +134,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     if not 1 <= count <= 4:
         raise ValueError('EDITOR_CANDIDATES must be 1 through 4')
     job = uuid.uuid4().hex
-    report, best, best_rank = [], None, None
-    failed_trial = None
+    report, best, best_rank = {}, None, None
+    failed_trials = []
     db = sqlite3.connect(cache/'trials.sqlite3')
     try:
         db.execute('CREATE TABLE IF NOT EXISTS trials(job TEXT, trial INTEGER, report TEXT, '
@@ -150,7 +150,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 if pace:
                     proposal.update(pace=pace, source="brief")
                     settings["pace"] = pace
-            if i and proposal['pace'] in ('auto',None):
+            if i and best is not None and proposal['pace'] in ('auto',None):
                 proposal = direction(best, brief, ask if enabled and best.get('ai') else lambda _: None)
                 settings['pace'] = proposal['pace']
             proposal['intent_style'] = intent
@@ -180,15 +180,19 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             except Cancelled:
                 raise
             except Exception as error:
-                if best is None:
-                    raise
-                failed_trial = dict(trial=i + 1, error_type=type(error).__name__)
+                failure = dict(trial=i + 1, error_type=type(error).__name__)
+                failed_trials.append(failure)
                 with db:
                     db.execute('INSERT INTO trial_failures(job,trial,error_type) VALUES (?,?,?)',
-                               (job, i, failed_trial['error_type']))
+                               (job, i, failure['error_type']))
                 if progress:
-                    progress(f"Candidate {i+1} failed ({type(error).__name__}). Keeping the completed candidate.", stage=True)
-                break
+                    message = ("Keeping the completed candidate." if best is not None
+                               else "Trying another candidate." if i + 1 < count
+                               else "No candidate completed.")
+                    progress(f"Candidate {i+1} failed ({type(error).__name__}). {message}", stage=True)
+                if i + 1 == count and best is None:
+                    raise
+                continue
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
             result['degraded'] = required and not metrics['soundtrack']['verified']
@@ -205,7 +209,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 record.update(against=winner, critique=critique, review_status=status)
                 if progress and status in ("model unavailable", "missing sheets or invalid response", "order disagreement"):
                     progress(f"Visual review skipped ({status}). Using technical comparison.")
-            report.append(record)
+            report[i] = record
             with db:
                 db.execute('INSERT INTO trials(job,trial,report) VALUES (?,?,?)',
                            (job,i,json.dumps(record,default=float)))
@@ -220,19 +224,29 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             index = weak['index']
             if progress:
                 progress(f"Testing a clean cut at {weak['time_s']}s instead of {weak['kind']}",stage=True)
-            path, checked = best['_revise'](index)
-            revised = [dict(p) for p in best['timeline']]
-            revised[index].update(tin=None,tr_in=None)
-            new = inspect_render(dict(best,path=path,qc=checked,timeline=revised))
-            accepted = critic.accept(old,new,index)
-            info['repair'] = dict(proposal=weak,action='replace transition with clean cut',accepted=accepted,
-                                  before=old,after=new)
-            if accepted:
-                best.update(path=str(path),qc=checked,timeline=revised,sheet=None)
-                if weak['kind'] in best['transitions']:
-                    best['transitions'][weak['kind']]-=1
-                info.update(metrics=new,timeline=revised,original_timeline=info['timeline'],
-                            original_rank=info['rank'],rank=(0,)+rank(new)+(new['watch']['mean_cost'],))
+            try:
+                path, checked = best['_revise'](index)
+                revised = [dict(p) for p in best['timeline']]
+                revised[index].update(tin=None,tr_in=None)
+                new = inspect_render(dict(best,path=path,qc=checked,timeline=revised))
+                accepted = critic.accept(old,new,index)
+            except Cancelled:
+                raise
+            except Exception as error:
+                accepted = False
+                info['repair'] = dict(proposal=weak, action='replace transition with clean cut',
+                                      accepted=False, error_type=type(error).__name__)
+                if progress:
+                    progress(f"Optional repair failed ({type(error).__name__}). Keeping the original candidate.")
+            else:
+                info['repair'] = dict(proposal=weak,action='replace transition with clean cut',accepted=accepted,
+                                      before=old,after=new)
+                if accepted:
+                    best.update(path=str(path),qc=checked,timeline=revised,sheet=None)
+                    if weak['kind'] in best['transitions']:
+                        best['transitions'][weak['kind']]-=1
+                    info.update(metrics=new,timeline=revised,original_timeline=info['timeline'],
+                                original_rank=info['rank'],rank=(0,)+rank(new)+(new['watch']['mean_cost'],))
             with db:
                 db.execute('UPDATE trials SET report=? WHERE job=? AND trial=?',
                            (json.dumps(info,default=float),job,winner))
@@ -252,12 +266,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         with db:
             db.execute('UPDATE trials SET chosen=1 WHERE job=? AND trial=?',(job,winner))
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
-                    metrics=report[winner]['metrics'], failed_trial=failed_trial))
+                    metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,
+                    failed_trials=failed_trials))
         if 'repair' in info:
             best['competition']['revision']=dict(time_s=weak['time_s'],accepted=info['repair']['accepted'])
         if progress:
-            method = 'technical QC + local visual review' if any(r.get('critique') for r in report) else 'technical QC'
-            progress(f"Selected candidate {winner+1} of {len(report)} by {method}")
+            method = 'technical QC + local visual review' if any(r.get('critique') for r in report.values()) else 'technical QC'
+            progress(f"Selected candidate {winner+1} ({len(report)} of {count} completed) by {method}")
         return best
     finally:
         db.close()

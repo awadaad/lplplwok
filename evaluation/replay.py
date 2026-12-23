@@ -121,6 +121,15 @@ with tempfile.TemporaryDirectory() as root:
         job=bot.jobs.get_nowait()
         job['seed']=0
         bot.current=job
+    if os.getenv('EDITOR_REPLAY_FIRST_FAILURE') == '1':
+        render = editor.render_candidate
+        attempts = []
+        def fail_first(*args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise OSError('simulated first candidate failure')
+            return render(*args, **kwargs)
+        editor.render_candidate = fail_first
     if os.getenv('EDITOR_CAPTURE_TRIALS') == '1':
         import studio.competition as comp
         inspect = comp.inspect_render
@@ -156,7 +165,12 @@ with tempfile.TemporaryDirectory() as root:
     with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(
             'select report,chosen from trials order by trial')]
-    assert len(records)==2
+    if os.getenv('EDITOR_REPLAY_FIRST_FAILURE') == '1':
+        assert len(attempts) == 2 and len(records) == 1 and records[0]['selected']
+        with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
+            assert db.execute('select trial,error_type from trial_failures').fetchall() == [(0,'OSError')]
+    else:
+        assert len(records)==2
     if os.getenv('EDITOR_REPLAY_AUTOFORMAT') == '1':
         assert editor.W < editor.H, "Automatic short-form output must be portrait"
     if subject_case:

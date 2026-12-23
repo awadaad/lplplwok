@@ -301,3 +301,11 @@ Managed Python environments and model downloads remain the launcher's job.
 Unit tests simulate package installation and failures on Linux. No Windows
 installer, driver, GPU, actual downloads or live Telegram test was performed.
 The managed launcher still selects published builds, not the v10 branch.
+
+## Candidate recovery development checkpoint
+
+Failed candidate renders or inspections are recorded and remaining candidates
+are attempted. Completed candidates remain eligible even if another fails.
+An optional transition repair that fails retains the original render. Explicit
+cancellation still propagates. This does not add checkpointed stage resume or
+establish that the retained candidate meets the user's creative goal.

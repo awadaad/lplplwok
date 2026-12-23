@@ -481,3 +481,19 @@ The full suite passed 215 tests on Linux. Offline tests simulate tool discovery,
 failed installation, a missing ffprobe, incompatible Python and a timed-out
 probe. They do not execute WinGet or install software. No native Windows test
 was available for this checkpoint.
+
+## Candidate recovery
+
+Linux CPU, disposable local data and simulated Telegram. The suite passed 221 tests. Focused tests cover
+first and middle failures, all attempts failing, a failed optional repair and
+cancellation. The injected-failure replay intentionally raises an OSError
+before the first candidate render and lets the second candidate render normally.
+The second candidate was selected and a preview was sent through simulated transport.
+
+    python -m unittest discover -s tests
+    python reference_benchmark.py
+    python benchmark.py
+    EDITOR_REPLAY_AUTOFORMAT=1 EDITOR_REPLAY_DIRECTOR=1 EDITOR_REPLAY_TITLE=1 EDITOR_REPLAY_WORKER=1 EDITOR_REPLAY_FIRST_FAILURE=1 python evaluation/replay.py . ../kitV1 ../candidate-failure-replay
+
+The model and Telegram transport are simulated, and source footage is generated.
+This does not validate real Windows, GPU failures or human artistic preference.

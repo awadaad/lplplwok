@@ -1,4 +1,29 @@
-# EditorAI 9.40 development build
+# EditorAI v10 Windows pilot
+
+To run the development snapshot, send `/stopbot` to any running installation
+and wait for shutdown. Extract the **whole** trusted GitHub branch ZIP. On a
+fresh PC run `install_prerequisites.bat` first. Then open **start_v10.bat**
+under your usual Windows account. Leave its window open while editing.
+
+The first launch installs the editor and speech environments from this copy's
+dependency lists. Allow time and disk space for downloads. Existing pairing,
+preferences, outputs and the job queue are shared with the managed installation.
+For a new bot enter its token only at the hidden local prompt and send the
+displayed pairing code privately. Wait for the pilot startup message, then
+send a subject with optional style, length or song instructions. Use `/status`
+for progress and `/stopbot` before switching back to the managed launcher.
+
+The pilot runs in the foreground without GitHub sign-in or release discovery.
+`/versions` reports its manifest ID. Version switches are disabled in this
+mode. Each distinct manifest creates a separate runtime. The inherited engine
+version still reads 9.40. Checksums detect damaged files and do not authenticate
+the download. Use an unmodified trusted ZIP. Native Windows testing is pending.
+
+For a local test before pairing, run `py -3.12 -I -B pilot.py --check` from
+the extracted directory. This provisions missing runtimes, checks dependencies
+and renders two synthetic cuts with AI off. It does not contact Telegram.
+
+## Managed release launcher
 
 ## 9.40 Windows startup and status window
 

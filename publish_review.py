@@ -17,7 +17,7 @@ FILES = set("""
 .gitignore .env.example updater.py engine_bridge.py cuda.txt speech.txt studio/speech.py studio/runtime_smoke.py tests/test_install.py tests/test_supervisor.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
 IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
-reference_benchmark.py publish_review.py start_editor_bot.bat setup_editor_bot.bat install_prerequisites.bat windows_prerequisites.py tests/test_prerequisites.py tests/test_candidate_recovery.py requirements.txt windows.txt
+reference_benchmark.py publish_review.py pilot.py start_v10.bat tests/test_pilot.py start_editor_bot.bat setup_editor_bot.bat install_prerequisites.bat windows_prerequisites.py tests/test_prerequisites.py tests/test_candidate_recovery.py requirements.txt windows.txt
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
 studio/momentum.py studio/director.py studio/jobs.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py

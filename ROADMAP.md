@@ -131,3 +131,7 @@ Work log: candidate recovery, Codex on `v10/candidate-recovery`, based on
 `67f16e3340902aa0e9ea56cbf1f50f45c9b7be44`. Offline unit tests and simulated
 Telegram replay cover injected failures. Next validate on Windows with real
 media and investigate durable stage resume and preview-generation failure.
+
+## Local v10 pilot
+
+Codex, v10/local-pilot from 459aaa8. Validate start_v10.bat on clean and previously paired Windows profiles, profile a real portrait edit and compare blind ratings across unfamiliar subjects.

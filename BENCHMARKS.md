@@ -497,3 +497,9 @@ The second candidate was selected and a preview was sent through simulated trans
 
 The model and Telegram transport are simulated, and source footage is generated.
 This does not validate real Windows, GPU failures or human artistic preference.
+
+## Local v10 pilot
+
+Linux, Python 3.12. Run `python -m unittest discover -s tests` and `python reference_benchmark.py`. Five pilot tests exercise initial pairing, existing binding and pin preservation, tampering, installation failure, lock exclusion and check-only operation with simulated dependencies and Telegram.
+
+A disposable Linux harness substituted a virtual environment using existing packages for network installation. The first attempt lacked system dependencies for requests. Including the installed system packages fixed the fixture. The real pilot check then passed pip check, doctor, self-test and benchmark.py (two synthetic renders, 180 frames each). The actual engine bridge started, acknowledged an empty poll and drained cleanly. The harness used no Telegram credentials and was not retained. On Windows run `py -3.12 -I -B pilot.py --check` to exercise native provisioning. This test does not measure creative quality.

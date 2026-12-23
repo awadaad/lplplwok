@@ -164,3 +164,7 @@ The window opened by start_editor_bot.bat stays visible as a read-only status wi
 - Attempt remaining candidates after a failed render or inspection and keep an
   indexed record of every failure.
 - Keep an inspected original when an optional transition repair fails.
+
+## Local v10 pilot
+
+Added start_v10.bat for running the extracted development source without GitHub release lookup. Existing managed startup remains available.

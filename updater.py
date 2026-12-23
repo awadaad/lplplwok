@@ -704,7 +704,7 @@ def reserve_slot(root,sha,installed):
 
 
 def prepare(root,source,version,sha,installed):
-    with phase(2,version,'Fetch source from GitHub'):
+    with phase(2,version,getattr(source,'label','Fetch source from GitHub')):
         files=source.files(sha)
     with phase(3,version,'Verify commit package and compatibility'):
         record=[version,sha,verify(files,version,sha)]
@@ -940,7 +940,7 @@ def private_sender(msg):
         return uid
 
 
-def setup(root,data):
+def setup(root,data,pilot=False):
     import getpass
     token=os.environ.get('TELEGRAM_BOT_TOKEN','')
     if not token and os.name=='nt':
@@ -978,8 +978,12 @@ def setup(root,data):
     if os.name=='nt':
         info['protected']=protect(token.encode()).hex()
     save(binding,info)
-    api.send(owner,'Setup complete. Start EditorAI, then send /versions for owner controls.')
-    announce('Paired. Start start_editor_bot.bat normally.')
+    if pilot:
+        api.send(owner,'Paired. Starting the v10 pilot now.')
+        announce('Paired. Starting the local pilot.')
+    else:
+        api.send(owner,'Setup complete. Start EditorAI, then send /versions for owner controls.')
+        announce('Paired. Start start_editor_bot.bat normally.')
     return 0
 
 
@@ -1017,6 +1021,7 @@ class Engine:
 
 
 class Control:
+    restart = 'start_editor_bot.bat'
     def __init__(self,root,data,source,api,info):
         self.root,self.data,self.source=root,data,source
         self.api,self.info=api,info
@@ -1156,13 +1161,13 @@ class Control:
                     if self.dispatch(update)=='stop':
                         publish(state='stopping')
                         self.close()
-                        self.send('EditorAI stopped. Double-click start_editor_bot.bat to start it again.')
+                        self.send(f'EditorAI stopped. Double-click {self.restart} to start it again.')
                         return 0
         finally:
             self.close()
 
 
-def serve(root,data,source):
+def serve(root,data,source,control=Control):
     path=safe(root/'telegram.json')
     check(path.is_file(),'First use: double-click setup_editor_bot.bat once to configure Telegram.')
     info=json.loads(path.read_text())
@@ -1172,7 +1177,7 @@ def serve(root,data,source):
            else os.getenv('TELEGRAM_BOT_TOKEN',''))
     api=Telegram(token)
     check(info['bot']==api.bot,'Bot identity changed. Run setup.')
-    return Control(root,data,source,api,info).run()
+    return control(root,data,source,api,info).run()
 
 
 def request_admin(parameters):

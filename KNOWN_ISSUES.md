@@ -123,3 +123,7 @@ capacity, application licenses and NVIDIA drivers require validation on the
 target machine. Executable version checks do not prove FFmpeg codec support,
 GPU inference, model operation or Telegram connectivity. The helper does not
 change the launcher's builds-only selection.
+
+## Local v10 pilot
+
+The pilot shares chat settings, queued work and outputs with the managed editor. Keep the console open and stop via /stopbot before changing launchers. Each changed manifest uses another runtime directory and consumes disk space. Local checksums detect damage but do not establish provenance. Windows installation, driver behavior, model inference, live messaging and real footage remain unverified.

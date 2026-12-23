@@ -309,3 +309,7 @@ are attempted. Completed candidates remain eligible even if another fails.
 An optional transition repair that fails retains the original render. Explicit
 cancellation still propagates. This does not add checkpointed stage resume or
 establish that the retained candidate meets the user's creative goal.
+
+## Local v10 pilot
+
+The foreground start_v10.bat uses a verified local source copy, the same launcher and worker locks, existing pairing and data, and its own runtime record. It leaves published version pins alone and disables version switching during pilot operation. Run pilot.py --check for a synthetic render before pairing.

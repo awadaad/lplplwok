@@ -1,0 +1,83 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch, Mock
+
+import pilot
+import updater as u
+
+
+class PilotTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.data = self.home / 'EditorAI'
+        self.root = self.home / 'EditorAI-versions'
+        self.root.mkdir()
+        self.enterContext(patch.object(u, 'WINDOWS', False))
+        self.enterContext(patch.object(u, 'Github', side_effect=AssertionError))
+        def runtime(slot):
+            exe = u.python(slot)
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+        self.install = self.enterContext(patch.object(u, 'provision', side_effect=runtime))
+        self.health = self.enterContext(patch.object(u, 'health'))
+
+    def test_paired_launch_reuses_slot_and_preserves_selection(self):
+        selection = self.root / 'selection.json'
+        sha = '1' * 40
+        pinned = dict(active='9.40-dev', selected='9.40-dev', previous=None,
+                      installed={'9.40-dev':['9.40-dev',sha,'2'*64]})
+        selection.write_text(json.dumps(pinned))
+        binding = dict(owner=11, bot=22, data=str(self.data), offset=7)
+        (self.root/'telegram.json').write_text(json.dumps(binding))
+        api = Mock(bot=22)
+        api.poll.return_value = [dict(update_id=7,message=dict(text='/stopbot',
+            chat=dict(id=11,type='private'), **{'from':dict(id=11,is_bot=False)}))]
+        with patch.object(u,'setup',side_effect=AssertionError), patch.object(u,'Telegram',return_value=api), \
+             patch.object(u,'Engine') as engine, patch.object(u,'protect',return_value=b'fixture'):
+            binding['protected']='00'
+            (self.root/'telegram.json').write_text(json.dumps(binding))
+            engine.return_value.close.return_value=0
+            api.poll.side_effect=[api.poll.return_value,AssertionError()]
+            self.assertEqual(pilot.run(self.home,pilot.HERE,self.data),0)
+            slot = engine.call_args.args[0]
+            self.assertEqual(slot,pilot.Snapshot(pilot.HERE).install(self.root))
+            self.assertEqual(json.loads(selection.read_text()),pinned)
+            self.assertEqual(json.loads((self.root/'telegram.json').read_text())['offset'],8)
+            self.install.assert_called_once()
+            (slot/'app'/'editor_ai.py').write_bytes(b'changed')
+            with self.assertRaises(u.Failure):
+                pilot.Snapshot(pilot.HERE).install(self.root)
+
+    def test_first_launch_pairs_then_serves_same_data(self):
+        api = Mock(bot=22)
+        api.call.return_value = {'id':22}
+        api.poll.return_value = [dict(update_id=4,message=dict(text='/start fixture',
+            chat=dict(id=11,type='private'), **{'from':dict(id=11,is_bot=False)}))]
+        with patch.object(u,'Telegram',return_value=api), patch.object(u.secrets,'token_hex',return_value='fixture'), \
+             patch.dict(u.os.environ,TELEGRAM_BOT_TOKEN='fixture'), patch.object(u,'protect',return_value=b'fixture'), \
+             patch.object(u,'serve',return_value=0) as serve:
+            api.poll.side_effect=[api.poll.return_value,AssertionError()]
+            self.assertEqual(pilot.run(self.home,pilot.HERE,self.data),0)
+            binding=json.loads((self.root/'telegram.json').read_text())
+            self.assertEqual((binding['owner'],binding['bot'],binding['offset']),(11,22,5))
+            self.assertEqual(serve.call_args.args[:2],(self.root,self.data))
+            self.assertIs(serve.call_args.kwargs['control'],pilot.PilotControl)
+
+    def test_check_does_not_pair(self):
+        with patch.object(u,'setup',side_effect=AssertionError), patch.object(u,'serve',side_effect=AssertionError), patch.object(u,'execute') as execute:
+            self.assertEqual(pilot.run(self.home,pilot.HERE,self.data,True),0)
+            self.assertTrue(self.health.called)
+            self.assertIn('benchmark.py',execute.call_args.args[0])
+
+    def test_interrupted_install_never_marks_ready(self):
+        self.health.side_effect = u.Failure('broken runtime')
+        with self.assertRaises(u.Failure):
+            pilot.run(self.home,pilot.HERE,self.data)
+        self.assertFalse(list(self.root.glob('pilot-*.json')))
+
+    def test_conflicting_worker_blocks_provisioning(self):
+        with u.locked(self.root/'engine-guard'), self.assertRaises(u.Failure):
+            pilot.run(self.home,pilot.HERE,self.data)
+        self.install.assert_not_called()

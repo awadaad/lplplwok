@@ -1,0 +1,109 @@
+name: Windows v10 pilot smoke (development only)
+on:
+  push:
+    branches:
+      - v10/windows-pilot-smoke
+    paths:
+      - .github/workflows/windows-pilot-smoke.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Extract exact public pilot ZIP in a path with spaces
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/2a9c17021e6b1912148ba7a7b32fe1d84cf6fa98.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
+          $dir = $folders[0].FullName
+          if (!(Test-Path -LiteralPath (Join-Path $dir 'SHA256SUMS')) -or !(Test-Path -LiteralPath (Join-Path $dir 'pilot.py'))) { throw 'Incomplete pilot' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('PILOT_DIR=' + $dir) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host ('Temporary drive free GiB: ' + [math]::Round((Get-Item $env:RUNNER_TEMP).PSDrive.Free / 1GB, 2))
+      - name: Inventory before setup and run existing prerequisite tests
+        run: |
+          foreach ($n in 'winget','py','git','gh','ffmpeg','ffprobe','deno','ollama') {
+            $available = $null -ne (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue)
+            Write-Host "$n present before setup: $available"
+          }
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version }
+          Set-Location -LiteralPath $env:PILOT_DIR
+          py -3.12 -B -m unittest discover -s tests -p test_prerequisites.py
+          exit $LASTEXITCODE
+      - name: Actual prerequisite batch
+        shell: cmd
+        run: |
+          pushd "%PILOT_DIR%"
+          if errorlevel 1 exit /b 1
+          call install_prerequisites.bat <nul > "%RUNNER_TEMP%\pilot-prereq.log" 2>&1
+          set "smoke_rc=%errorlevel%"
+          popd
+          findstr /B /C:"Installing " /C:"Still unavailable:" /C:"External programs are available." /C:"Windows Package Manager is unavailable." /C:"Python 3.12 64-bit could not be located." "%RUNNER_TEMP%\pilot-prereq.log"
+          echo Installer exit: %smoke_rc%
+          exit /b %smoke_rc%
+      - name: Compare ordinary shell resolution
+        if: always()
+        run: |
+          foreach ($n in 'ffmpeg','ffprobe') {
+            $command = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($command) { Write-Host "$n ordinary shell: found" } else { Write-Host "$n ordinary shell: missing" }
+          }
+          exit 0
+      - name: Media round trip with exact launcher PATH (no global PATH change)
+        shell: cmd
+        run: |
+          set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Python312;%PATH%"
+          where ffmpeg
+          set "media_ffmpeg=%errorlevel%"
+          where ffprobe
+          set "media_ffprobe=%errorlevel%"
+          echo Launcher PATH ffmpeg exit=%media_ffmpeg% ffprobe exit=%media_ffprobe%
+          if not "%media_ffmpeg%"=="0" exit /b 1
+          if not "%media_ffprobe%"=="0" exit /b 1
+          ffmpeg -hide_banner -loglevel error -nostdin -y -f lavfi -i "color=c=blue:s=160x90:r=30" -f lavfi -i "sine=frequency=440:sample_rate=48000" -t 1 -c:v mpeg4 -c:a aac "%RUNNER_TEMP%\pilot-smoke.mp4"
+          if errorlevel 1 exit /b 1
+          ffmpeg -hide_banner -loglevel error -xerror -nostdin -i "%RUNNER_TEMP%\pilot-smoke.mp4" -f null NUL
+          if errorlevel 1 exit /b 1
+          ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "%RUNNER_TEMP%\pilot-smoke.mp4" > "%RUNNER_TEMP%\pilot-streams.txt"
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"video" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"audio" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if errorlevel 1 exit /b 1
+          echo Encoded and decoded both audio and video using launcher PATH.
+      - name: Offline pilot check in disposable state (not ordinary bot launch)
+        shell: cmd
+        run: |
+          pushd "%PILOT_DIR%"
+          if errorlevel 1 exit /b 1
+          set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Python312;%PATH%"
+          set "LOCALAPPDATA=%RUNNER_TEMP%\pilot-home"
+          set "EDITOR_DATA=%RUNNER_TEMP%\pilot-data"
+          set "TELEGRAM_BOT_TOKEN="
+          set "GH_TOKEN="
+          set "GITHUB_TOKEN="
+          if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
+          if not exist "%EDITOR_DATA%" mkdir "%EDITOR_DATA%"
+          py -3.12 -I -c "import struct,sys; sys.exit(struct.calcsize('P') != 8 or sys.version_info[:2] != (3,12))"
+          if errorlevel 1 exit /b 1
+          py -3.12 -I -B pilot.py --check
+          set "pilot_rc=%errorlevel%"
+          popd
+          echo Offline pilot exit: %pilot_rc%
+          exit /b %pilot_rc%
+      - name: Verify no live pairing or managed selection was used
+        if: always()
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pilot-home\EditorAI-versions'
+          foreach ($n in 'telegram.json','selection.json') {
+            if (Test-Path -LiteralPath (Join-Path $root $n)) { throw "Unexpected managed state: $n" }
+          }
+          Write-Host 'No Telegram binding or managed selection created in the disposable profile.'

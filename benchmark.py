@@ -1,23 +1,56 @@
 """Generate a synthetic input and exercise the real planner, mixer, renderer and QC."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+
+
+TOOLS = ('ffmpeg', 'ffprobe', 'nvidia-smi')
 
 
 def offline(event, args):
     if event == 'socket.connect':
         raise RuntimeError('No network during benchmark')
-    if event == 'subprocess.Popen' and Path(args[0]).stem not in ('ffmpeg','ffprobe','nvidia-smi'):
-        raise RuntimeError('External program disabled during benchmark')
+    if event == 'subprocess.Popen':
+        executable = args[0]
+        if not isinstance(executable, (str, os.PathLike)) or Path(executable).stem.lower() not in TOOLS:
+            raise RuntimeError('External program disabled during benchmark')
+
+
+def windows_tool(name):
+    if not isinstance(name, (str, os.PathLike)):
+        return False
+    return PureWindowsPath(name).name.lower() in TOOLS + tuple(t + '.exe' for t in TOOLS)
+
+
+def explicit_windows_popen(base, search=shutil.which):
+    """Pin the allowed executable before CPython's Windows audit event.
+
+    With the default executable=None, Windows audits None and a command-line
+    string, unlike POSIX. Do not guess the program from that string or bypass
+    the existing offline audit. Give CreateProcess the resolved executable.
+    """
+    class ExplicitPopen(base):
+        def __init__(self, args, bufsize=-1, executable=None, *rest, **kwargs):
+            if executable is None:
+                if not isinstance(args, (list, tuple)) or not args or not windows_tool(args[0]):
+                    raise RuntimeError('External program disabled during benchmark')
+                executable = search(os.fspath(args[0]))
+            if not windows_tool(executable) or PureWindowsPath(executable).suffix.lower() != '.exe':
+                raise RuntimeError('External program disabled or unavailable during benchmark')
+            super().__init__(args, bufsize, executable, *rest, **kwargs)
+    return ExplicitPopen
 
 
 def run(root):
     os.environ.update(EDITOR_AI='off',EDITOR_FPS='30',EDITOR_VISION='off',EDITOR_RIFE='off',
                       EDITOR_CANDIDATES='2',EDITOR_DATA=str(root))
     import editor_ai as editor
+    if os.name == 'nt':
+        subprocess.Popen = explicit_windows_popen(subprocess.Popen)
     sys.addaudithook(offline)
     editor.FORMATS['landscape']=(480,270)
     src = str(root/'input.mp4')

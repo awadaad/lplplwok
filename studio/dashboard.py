@@ -1,4 +1,5 @@
 """Generate a read-only local dashboard. No server, media or prompt content."""
+from contextlib import closing
 import html
 import json
 import sqlite3
@@ -14,7 +15,7 @@ def framing_note(record):
 
 
 def refresh(cache):
-    with sqlite3.connect(cache/'trials.sqlite3') as db:
+    with closing(sqlite3.connect(cache/'trials.sqlite3')) as db:
         rows = db.execute('SELECT job,trial,report,chosen FROM trials ORDER BY rowid DESC LIMIT 100').fetchall()
     body = []
     for job, trial, raw, chosen in rows:

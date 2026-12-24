@@ -781,3 +781,12 @@ The bundled JSON preserves the measured records and attribution, without
 raw images, video, audio or model weights. Bootstrap validates its hash
 and scope, inserts missing records once without overriding any existing
 user profile, and omits diagnostic-grid descriptions from creative advice.
+
+Separate-frame Qwen experiments failed before producing evidence: run
+51646383053 exceeded the 8192-token context (9657 input tokens); run
+51648475013 with a 16384-token context timed out after 600 seconds
+on CPU. Do not retain that impractical request path or count either run.
+The next candidate keeps all nine source frames in one diagnostic sheet
+and explicitly requests three visible-subject observations, not inferred
+editing structure, transitions or speed ramps across unobserved gaps.
+Decoded visual measurements still supply pace and other objective values.

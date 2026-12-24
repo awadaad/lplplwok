@@ -321,8 +321,14 @@ class CuratedReferencesTests(unittest.TestCase):
         import editor_ai as editor
         st=dict(_thumbs=[np.zeros((16,16,3),np.uint8)]*3,
                 _sample_times=[1.0,51.25,99.5],shot=.8,bw=0.)
-        with mock.patch.object(editor,"ai_json",return_value=dict(content="landscape")) as ask:
-            editor.ai_look_at_edit(st,dict(title="reviewed footage"))
+        reply=dict(content="landscape",sample_progression=["forest","lake","mountain"],
+                   structure="diagnostic grid",speedramps=.9)
+        with mock.patch.object(editor,"ai_json",return_value=reply) as ask:
+            observed=editor.ai_look_at_edit(st,dict(title="reviewed footage"))
+        self.assertEqual(observed,dict(content="landscape",sample_progression=["forest","lake","mountain"]))
+        compact=references.compact_profile(dict(shot=1.,ai=observed))
+        self.assertEqual(compact["ai"]["sample_progression"],["forest","lake","mountain"])
+        self.assertEqual(len(ask.call_args.args[1]),1)
         prompt=ask.call_args.args[0]
         self.assertIn("1.0s, 51.2s, 99.5s",prompt)
         self.assertIn("not its complete duration",prompt)

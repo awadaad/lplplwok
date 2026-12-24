@@ -313,3 +313,7 @@ Added start_v10.bat for running the extracted development source without GitHub 
   with provenance. The CLI and Telegram engine import missing profiles
   once into their selected data directory, without downloading source media
   or replacing an existing reference record.
+
+- Curated sparse visual references now describe observed subjects in three
+  sample groups, rather than asking a still-frame model to infer complete
+  editing structure, transition effects or temporal continuity.

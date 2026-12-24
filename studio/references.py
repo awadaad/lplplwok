@@ -62,6 +62,11 @@ def compact_profile(style, audio_allowed=False):
         result["ai"]={k:ai[k][:160] for k in TECHNIQUE_TEXT if isinstance(ai.get(k),str)}
         result["ai"].update({k:round(float(ai[k]),3) for k in TECHNIQUE_NUMBERS if
                              type(ai.get(k)) in (int,float) and 0<=ai[k]<=1})
+        # Separate observed source subject groups from unverified structure.
+        # This is intentionally not an inferred full-edit sequence.
+        seq=ai.get("sample_progression")
+        if isinstance(seq,list) and len(seq)==3 and all(isinstance(x,str) and x.strip() for x in seq):
+            result["ai"]["sample_progression"]=[x[:120] for x in seq]
         for k in ("effects","transitions"):
             if isinstance(ai.get(k),list):
                 result["ai"][k]=[v[:60] for v in ai[k][:12] if isinstance(v,str)]

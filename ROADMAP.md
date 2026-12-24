@@ -167,3 +167,8 @@ technique memory instead of bulk-downloading videos. Relevance, diversity,
 selective analysis and bounded caches are first steps. Next: semantic embedding
 retrieval, richer technique clusters and quality/failure labels learned from
 held-out results and blind preferences. Treat views as weak evidence.
+
+Work log: authorized-music-selection from b779ec2. Library selection and
+sample-verified source excerpts, with explicit missing/uncertain fit status.
+Next validate real authorized recordings, sound direction across genres,
+multimodal decoded critique and quality-preserving revision.

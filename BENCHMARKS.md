@@ -546,3 +546,16 @@ and per-phase cards are source-diverse. The positive control now uses three
 independently moving patterns, and the Linux selected render retains all three
 anchors before and after repair with no flagged QC defects. This does not
 assert that anchors must survive genuine defects on arbitrary footage.
+
+## Authorized soundtrack checkpoint
+`python benchmark.py --automatic` now tests two existing nonmusical calibration
+recordings (one retimed copy), no external audio or synthesized music. The
+Linux run auditioned both, retained the selected sample excerpt for alternate
+cuts, independently decoded 180 frames and verified the soundtrack and A/V
+duration. Named track tests reject missing/ambiguous names, test precise
+offsets and deduplicate matching bytes. Older original-score results above
+are historical, not reproducible by reconstruction.
+`python benchmark.py --timestamp` also passed on Linux: 3.129 seconds equals
+150,192 samples at 48 kHz, with zero measured delay across seven windows in
+both master and preview. Remote video-only selection is checked with a mocked
+transport; no network audio retrieval was performed.

@@ -195,3 +195,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Give diverse sources a fair first look and test independent moving patterns.
 - Mirror tested development checkpoints onto main. Release publisher accepts
   only explicitly recorded, exact verified first-parent development ranges.
+
+### v10 authorized soundtrack direction
+- Resolve exact authorized local recordings; refuse missing or ambiguous names.
+- Audition relevant and exploratory existing tracks, rank excerpts against
+  emotional energy and phrase timing, record reasons and confidence.
+- Preserve exact source samples; remove external audio downloader and musical
+  synthesis fallback. No available recording means an explicit missing-music
+  status rather than fabricated replacement.

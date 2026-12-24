@@ -1869,6 +1869,10 @@ def setup_ytdlp(force=False):
         return _YT_SETUP
 
 
+# Never fall back to a muxed remote recording: it may contain an external
+# soundtrack. Audio is taken only from authorized local/uploaded recordings.
+REMOTE_VIDEO_FORMAT = "bv[height<=1080][acodec=none]/bv[acodec=none]"
+
 def _ytdlp():
     js = setup_ytdlp()["js"]
     cmd = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--ignore-errors"]   # warnings kept: they name the real cause
@@ -2619,9 +2623,9 @@ def music_moments(mus):
     return {"vocal_entries": ve, "bass_hits": bh, "builds": builds}
 
 
-def prepare_music(path, L):
+def prepare_music(path, L, max_seconds=None):
     """Load a song, find tempo, beats and the drop. The window used is chosen with set_music_window()."""
-    m = load_audio(path, SR, 2)
+    m = load_audio(path, SR, 2, dur=max_seconds)
     if len(m) < SR * 3:
         return None
     dur = len(m) / SR
@@ -12072,8 +12076,20 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
     """How well a whole track suits this edit (0..~2): its best section, enough length, tempo in the style's
     range, energy matching the footage's visual energy, a clear structure (drop / contrast)."""
     secs = song_sections(mus, L)
-    best = secs[0]
-    score = best["score"]
+    target=float((style or {}).get("target_energy",footage_energy))
+    # Audition excerpts in the context of the desired emotional arc rather
+    # than selecting the loudest section regardless of the brief.
+    acc=mus.get("acc")
+    def section_fit(section):
+        value=float(section["score"])
+        if acc is not None:
+            start=int(section["start"]*AM_HZ)
+            arr=acc["energy"][start:start+max(1,int(L*AM_HZ))]
+            if len(arr):
+                value -= .85*abs(float(np.mean(arr))-target)
+        return value
+    best=max(secs,key=section_fit)
+    score=section_fit(best)
     if mus["dur"] < L * 0.8:
         score -= 1.0                                          # too short for this edit
     bpm = float(mus.get("bpm") or 120)
@@ -12090,14 +12106,8 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
 
 
 def music_library():
-    """Songs already on this PC: downloaded sounds, fetched songs, user uploads, reference edits' sound."""
-    roots = [CACHE / "sounds", CACHE / "songs", CACHE / "music", TEMPLATES_DIR]
-    files = []
-    for r in roots:
-        if r.exists():
-            for ext in ("*.mp3", "*.m4a", "*.wav", "*.opus", "*.webm", "*.ogg", "*.mp4"):
-                files += [str(x) for x in r.glob(ext)]
-    return sorted(set(files))
+    """Only recordings in the expressly authorized library."""
+    return [str(p) for p,_ in picker.inventory(picker.library_path(CACHE))]
 
 
 # ----------------------------------------------------------------------------- trend-aware music discovery
@@ -12311,17 +12321,19 @@ def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
     trends=evidence["candidates"]
     if o["inspire"]:
-        progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking cleared recordings.",stage=True)
+        progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking authorized local recordings.",stage=True)
     motion=[float(np.mean(a["motion"])) for a in ans if len(a.get("motion",[]))]
     energy=float(np.clip(np.mean(motion)/6,0,1)) if motion else .5
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
     mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
-        o.get("avoid_sounds") or [],o["inspire"],prepare_music,track_fit,
+        o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
         {"rate":1/max(.1,style["shot"])},progress,seed)
     if mus:
         set_music_window(mus,L,0,start=sound["section"])
         sound["trend_matches"]=len(trends)
         progress(f"Picked {sound['title']} from {len(sound['auditions'])} auditions, starting at {mus['start']:.1f}s.")
+        if sound.get("fit_confidence")=="low":
+            progress("Soundtrack fit is uncertain; the best decodable authorized track had a low heuristic match.")
     return mus,sound
 
 
@@ -13307,78 +13319,17 @@ LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "e
 
 
 def fetch_song(song, progress=None, allow_variant=None):
-    """Download the audio of the song the user named (best title match among popular uploads). Sped-up / slowed /
-    nightcore / reverb versions only when the user asked for one; a song the bot chose itself is always the
-    original when trend research picked an unwanted sped-up version."""
-    if allow_variant is False:
-        song = re.sub(r"(?i)[\(\[]?\s*(sped ?up|slowed( ?\+? ?reverb)?|reverb|nightcore|8d( audio)?|bass ?boosted?)\s*[\)\]]?",
-                      " ", song)
-        song = re.sub(r"(?i)\blyrics?\b|\(\s*\)|\[\s*\]", " ", song)
-        song = re.sub(r"\s+", " ", song).strip(" -")
-    sdir = CACHE / "sounds"
-    sdir.mkdir(exist_ok=True)
-    want = set(re.findall(r"\w+", song.lower())) - {"the", "a", "de", "het", "feat", "ft"}
-    variant = re.search(r"(?i)slowed|sped ?up|reverb|nightcore", song) and allow_variant is not False
-    best = None
-    for q in (f"{song} audio", f"{song} official audio", song):
-        for e in _search(q, 12, "yt"):
-            t = (e["title"] or "").lower()
-            d = e["duration"] or 0
-            if not 40 <= d <= 600 or re.search(r"1 hour|10 hours|mix 20|compilation|full album|reaction|\bedit\b", t):
-                continue
-            if not variant and re.search(r"slowed|sped ?up|nightcore|8d|bass ?boost", t):
-                continue
-            match = len(want & set(re.findall(r"\w+", t))) / max(1, len(want))
-            val = match * 3 + math.log10((e["views"] or 0) + 10) * 0.3 + (0.5 if "audio" in t or "lyric" in t else 0)
-            if match >= 0.5 and (best is None or val > best[0]):
-                best = (val, e)
-        if best and best[0] > 3:
-            break
-    if not best:
-        raise UserError(f"I couldn't find the song “{song}”. Check the spelling, or send the audio file instead.")
-    e = best[1]
-    have = [f for f in sdir.glob(f"{e['id']}.*") if f.suffix not in (".part", ".ytdl")]
-    if not have:
-        if progress:
-            progress(f"🎵 Downloading your song: “{e['title'][:60]}”…")
-        sh(_ytdlp() + ["-f", "ba[ext=m4a]/ba/b", "--no-playlist", "-o", str(sdir / "%(id)s.%(ext)s"),
-                       f"https://www.youtube.com/watch?v={e['id']}"], timeout=300)
-        have = [f for f in sdir.glob(f"{e['id']}.*") if f.suffix not in (".part", ".ytdl")]
-    if not have:
-        raise UserError(f"I found “{e['title']}” but couldn't download it. Try again, or send the audio file.")
-    return {"path": str(have[0]), "title": e["title"], "id": e["id"], "source": "named", "song": song}
-
-
-def find_viral_sound(queries, wd, progress, avoid=()):
-    """Search YouTube for viral edit sounds/audios, pick a popular one that wasn't used recently, download its audio."""
-    sdir = CACHE / "sounds"
-    sdir.mkdir(exist_ok=True)
-    ytdlp = _ytdlp()
-    for q in queries:
-        p = sh(ytdlp + ["--flat-playlist", "-J", f"ytsearch20:{q}"], timeout=90)
-        try:
-            entries = json.loads(p.stdout.decode("utf-8", "replace")).get("entries") or []
-        except Exception:
-            entries = []
-        entries = [e for e in entries if e and e.get("id") and e["id"] not in avoid
-                   and 12 <= float(e.get("duration") or 0) <= 360
-                   and not re.search(r"(?i)\b(full album|1 hour|10 hours|compilation|mix 20)", e.get("title") or "")]
-        entries.sort(key=lambda e: -(e.get("view_count") or 0))
-        pool = entries[:6]
-        random.shuffle(pool)       # variety between edits, still among the most viewed
-        for e in pool[:3]:
-            have = [f for f in sdir.glob(f"{e['id']}.*") if f.suffix not in (".part", ".ytdl")]
-            if not have:
-                sh(ytdlp + ["-f", "ba[ext=m4a]/ba/b", "--no-playlist", "-o", str(sdir / "%(id)s.%(ext)s"),
-                            f"https://www.youtube.com/watch?v={e['id']}"], timeout=300)
-                have = [f for f in sdir.glob(f"{e['id']}.*") if f.suffix not in (".part", ".ytdl")]
-            if have:
-                title = e.get("title") or e["id"]
-                if progress:
-                    progress(f"🎵 Picked sound: “{title[:60]}”")
-                return {"path": str(have[0]), "title": title, "id": e["id"], "views": e.get("view_count") or 0,
-                        "url": f"https://www.youtube.com/watch?v={e['id']}", "source": "online"}
-    return None
+    """Resolve the requested exact existing recording in the authorized library."""
+    try:
+        match=picker.exact_named(picker.library_path(CACHE),song)
+    except ValueError as error:
+        raise UserError(str(error)) from error
+    if not match:
+        raise UserError(f"I couldn't find the exact recording “{song}” in your authorized music library. Upload it or add it to the library.")
+    path,row=match
+    if progress:
+        progress("Using the matching authorized local recording.")
+    return dict(row,path=str(path),source="authorized local library",song=song)
 
 
 # ----------------------------------------------------------------------------- options text parsing
@@ -15405,7 +15356,7 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
             d = float(e["duration"])
             a = clamp(d * rng.uniform(0.25, 0.6), 2, max(2, d - clip_len - 1))
             url = f"https://www.youtube.com/watch?v={e['id']}"
-            sh(_ytdlp() + ["-f", "bv*[height<=1080]/b[height<=1080]/b", "--merge-output-format", "mp4",
+            sh(_ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
                            "-o", str(dest_dir / f"broll_{e['id']}.%(ext)s"), "--no-playlist",
                            "--download-sections", f"*{a:.1f}-{a + clip_len:.1f}", url], timeout=300)
             f = next((x for x in dest_dir.glob(f"broll_{e['id']}.*") if x.suffix not in (".part", ".ytdl")), None)
@@ -16053,7 +16004,7 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
         secs = sorted(secs[:per_video + (1 if e["official"] else 0) + (2 if "interview" in e["q"] else 0)])
         if progress:
             progress(f"📥 Getting the best moments of “{(m.get('title') or '')[:50]}” ({vi + 1}/{len(picks)})…")
-        cmd = _ytdlp() + ["-f", "bv*[height<=1080]+ba/b[height<=1080]/b", "--merge-output-format", "mp4",
+        cmd = _ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
                           "-o", str(dest_dir / f"{e['id']}_%(section_start)s.%(ext)s"), "--no-playlist"]
         for c in secs:
             a = max(0.0, c - clip_len / 2)
@@ -16064,21 +16015,20 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                 _dl_error(r_.stderr)
                 if YT_BLOCK["bot"]:
                     raise subprocess.TimeoutExpired("yt-dlp", 0)   # bot check: no retries
-                # retry: other YouTube player clients + a single pre-merged file (avoids most 403 / format errors)
-                cmd2 = [c_ if c_ != "bv*[height<=1080]+ba/b[height<=1080]/b" else "b[height<=1080]/b" for c_ in cmd]
-                r_ = sh(cmd2 + ["--extractor-args", "youtube:player_client=tv,web_safari,mweb", e["url"]], timeout=900)
+                # Retry only the video-only formats, never a muxed fallback.
+                r_ = sh(cmd + ["--extractor-args", "youtube:player_client=tv,web_safari,mweb", e["url"]], timeout=900)
                 if not list(dest_dir.glob(f"{e['id']}_*.mp4")):
                     _dl_error(r_.stderr)
                     if dur and dur <= 420 and not YT_BLOCK["bot"]:            # sections failed: whole (short) video, cut here
                         full = dest_dir / f"{e['id']}_full.mp4"
-                        r_ = sh(_ytdlp() + ["-f", "b[height<=1080]/b", "--extractor-args",
+                        r_ = sh(_ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4", "--extractor-args",
                                             "youtube:player_client=tv,web_safari,mweb", "-o", str(full),
                                             "--no-playlist", e["url"]], timeout=900)
                         if full.exists():
                             for c in secs:
                                 a = max(0.0, c - clip_len / 2)
                                 sh([FFMPEG, "-y", "-v", "error", "-ss", f"{a:.2f}", "-t", f"{clip_len:.2f}", "-i", str(full),
-                                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-c:a", "aac",
+                                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-an",
                                     str(dest_dir / f"{e['id']}_{int(a)}.mp4")])
                             full.unlink(missing_ok=True)
                         else:
@@ -16243,7 +16193,7 @@ def download_link(url, dest_dir, i=0, extra=()):
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     cmd = _ytdlp() + list(extra) + ["--no-playlist", "--no-simulate",
-           "-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b", "--merge-output-format", "mp4",
+           "-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
            "-o", str(dest_dir / f"link_{i}.%(ext)s"),
            "--print", "after_move:filepath", "--print", "after_move:title", url]
     p = sh(cmd, timeout=3600)
@@ -16257,7 +16207,7 @@ def download_link(url, dest_dir, i=0, extra=()):
         if files:
             return str(files[0]), lines[-1] if lines else ""
         err = p.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise UserError("I couldn't download that link: " + (err[-1][:200] if err else "unknown error"))
+        raise UserError("No accessible video-only format for this link. Upload the authorized clip if its audio is needed. " + (err[-1][:160] if err else ""))
     return lines[-2], lines[-1]
 
 

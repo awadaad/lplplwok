@@ -1,4 +1,4 @@
-"""Generated music, real decoding and scoring, no live services."""
+"""Authorized existing recording selection using nonmusical calibration fixtures."""
 import hashlib
 import json
 import os
@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from studio import picker, score
+from studio import picker
 
 
 class Picker(unittest.TestCase):
@@ -16,14 +16,16 @@ class Picker(unittest.TestCase):
         self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ,EDITOR_DATA=str(self.home)))
 
-    def test_license_before_download(self):
-        for license in ('','https://creativecommons.org/licenses/by-nc/4.0/'):
-            data={'metadata':dict(identifier='track',mediatype='audio',licenseurl=license)}
-            with patch.object(picker,'request',return_value=json.dumps(data).encode()) as get:
-                self.assertIsNone(picker.download({'identifier':'track'},self.home,99))
-                get.assert_called_once()
-        with self.assertRaises(ValueError):
-            picker.request('https://archive.org.example.com/file',100,1e15)
+    def test_named_exact_and_ambiguous_never_download(self):
+        library=self.home/"music-library"; library.mkdir()
+        (library/"Artist - Track.wav").write_bytes(b"recording a")
+        (library/"Artist - Track slowed.wav").write_bytes(b"recording b")
+        self.assertEqual(picker.exact_named(library,"Artist - Track")[0].name,"Artist - Track.wav")
+        self.assertIsNone(picker.exact_named(library,"Artist - Track remix"))
+        other=library/"another.wav";other.write_bytes(b"other")
+        other.with_suffix(".wav.json").write_text(json.dumps(dict(title="Track",artist="Artist")))
+        with self.assertRaisesRegex(ValueError,"Multiple recordings"):
+            picker.exact_named(library,"Artist - Track")
 
     def test_reference_direction_and_replay(self):
         fast=picker.direction('football',.8,None,[dict(channels=4,newest_days=2,title='New techno track')])
@@ -47,44 +49,28 @@ class Picker(unittest.TestCase):
                            direction('smooth edit',.9,None,[])['energy'])
         self.assertIn('hip hop', direction('unknown rap',.3,None,[])['genres'])
 
-    def test_openverse_license_and_dedup(self):
-        p=dict(genres=['ambient'])
-        row=dict(category='music',license='cc0',license_url=picker.CC0,id='a'*36,
-                 title='Calm',url='https://cdn.freesound.org/demo.mp3')
-        with patch.object(picker,'request',side_effect=[
-                json.dumps(dict(results=[dict(row,license='by'),row])).encode(),b'fixture']) as req:
-            self.assertEqual(len(list(picker.openverse(p,self.home,100))),1)
-            self.assertEqual(req.call_count,2)
-
-    def test_catalog_mp3_selection_and_offline_cache(self):
+    def test_local_recording_selection_and_no_fabricated_fallback(self):
         import editor_ai as editor
-        path=score.compose(self.home,'fast',16)
-        raw=subprocess.check_output(['ffmpeg','-loglevel','error','-i',str(path),'-f','mp3','-'])
-        entry=dict(identifier='sample',mediatype='audio',licenseurl=picker.CC0,
-                   subject='phonk',title='Demo')
-        meta=dict(metadata=entry,files=[dict(name='Demo.mp3',size=len(raw),
-                                               sha1=hashlib.sha1(raw).hexdigest())])
-        def request(url,*args,**kwargs):
-            if 'advancedsearch' in url:
-                return json.dumps(dict(response=dict(docs=[entry]))).encode()
-            if '/metadata/' in url:
-                return json.dumps(meta).encode()
-            if '/download/' in url:
-                return raw
-            return b'{"results":[]}'
-        def pick(online):
-            return picker.pick(self.home,self.home,'fast football',.8,None,[],6,[],online,
+        library=self.home/"music-library";library.mkdir()
+        # Nonmusical calibration pulses exercise decode, selection and timing.
+        pulse=library/"Fast diagnostic.wav"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",
+                        r"aevalsrc=0.25*sin(2*PI*120*t)*exp(-9*mod(t\,0.5)):s=48000:d=16",
+                        "-ac","2",str(pulse)],check=True)
+        other=library/"Ambient diagnostic.wav"
+        subprocess.run(["ffmpeg","-v","error","-i",str(pulse),"-af","atempo=0.8",str(other)],check=True)
+        (library/"duplicate.wav").write_bytes(pulse.read_bytes())
+        def pick():
+            return picker.pick(self.home,self.home,'fast football',.8,None,[],6,[],True,
                                editor.prepare_music,editor.track_fit,None,lambda *_:None,1)
-        with patch.object(picker,'request',side_effect=request):
-            mus,sound=pick(True)
-        self.assertEqual(sound['title'],'Demo')
-        self.assertEqual(sound['id'],hashlib.sha256(raw).hexdigest())
-        self.assertTrue(0<=sound['section']<=mus['dur']-6+.01)
-        with patch.object(picker,'request',side_effect=AssertionError):
-            self.assertEqual(pick(False)[1]['id'],sound['id'])
-            (self.home/'cc0_music'/(sound['id']+'.mp3')).write_bytes(b'changed')
-            with patch.dict(os.environ,EDITOR_ORIGINAL_SCORE='0'):
-                self.assertEqual(pick(False),(None,None))
+        with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)):
+            mus,sound=pick()
+        self.assertEqual(sound["source"],"authorized local library")
+        self.assertTrue(0<=sound["section"]<=mus["dur"]-6+.01)
+        self.assertEqual(len(sound["auditions"]),2)
+        self.assertEqual(sum(r.get("selected",False) for r in sound["auditions"]),1)
+        with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(self.home/"missing")):
+            self.assertEqual(pick(),(None,None))
 
 
 class SongSelection(unittest.TestCase):
@@ -150,3 +136,24 @@ class SongSelection(unittest.TestCase):
         for why in ('aligned reference','brief match','local lyric choice','repeated lyric'):
             self.assertIn(why,best['why'])
         self.assertFalse(sections.evidence([(0,'a single line')],[],10,'',lambda _:dict(ids=[-1,True,45]))['hooks'])
+
+    def test_exact_named_resolution_does_not_search_external_audio(self):
+        e=self.e
+        with tempfile.TemporaryDirectory() as td:
+            library=Path(td)
+            (library/"Artist - Song.wav").write_bytes(b"existing recording")
+            with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=td),patch.object(e,"_search",side_effect=AssertionError):
+                self.assertEqual(e.fetch_song("Artist - Song")["source"],"authorized local library")
+                with self.assertRaises(e.UserError):
+                    e.fetch_song("Artist - Missing")
+
+    def test_remote_video_only_format_never_selects_muxed_audio(self):
+        e=self.e
+        self.assertEqual(e.REMOTE_VIDEO_FORMAT,"bv[height<=1080][acodec=none]/bv[acodec=none]")
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/"link_0.mp4";p.write_bytes(b"fixture")
+            completed=type("Result",(),dict(returncode=0,stdout=(str(p)+"\nTitle\n").encode(),stderr=b""))()
+            with patch.object(e,"_ytdlp",return_value=["mock"]),patch.object(e,"sh",return_value=completed) as sh:
+                self.assertEqual(e.download_link("https://example.test/clip",td),(str(p),"Title"))
+            cmd=sh.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("-f")+1],e.REMOTE_VIDEO_FORMAT)

@@ -39,7 +39,7 @@ If the local model cannot be verified, the editor warns the owner and continues 
 
 [One-time setup and owner commands](UPDATES.md) explain the new launcher. After setup, double-click to update and start automatically. Use /versions in your private Telegram chat to pin, roll back or follow latest. Existing pins stay in effect.
 
-The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic music compares recordings marked CC0 and falls back to original local arrangements. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
+The editor now compares rendered transitions against decoded audio and can test one targeted clean cut. Automatic music compares existing authorized local recordings; it never downloads or fabricates a replacement. Explicit soundtracks take precedence. Check for a degraded status when the mix cannot be verified. See [the reproduction commands](evaluation/README.md#926-critique-and-soundtrack-reproduction).
 
 Fast montages now use attack-aware cuts and multi-frame opening review. See [the comparison protocol](evaluation/README.md) to reproduce the Telegram replay or prepare anonymous ballots against 9.24 and independent human submissions. The original 9.24 ZIP and the media kits are separate downloads.
 
@@ -128,7 +128,7 @@ The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path
 
 ## Automatic song picker
 
-Send a brief such as “fast football edit” or “slow emotional piano edit”. With automatic music and research enabled, the editor uses relevant edit metadata and footage motion to guide an Internet Archive and Openverse search. It compares eligible recordings, scores excerpts and reports the winning title, BPM and start time. A trend is evidence of use only. The picker requires CC0 metadata for external recordings. Review the source before publishing.
+Send a brief such as “fast football edit” or “slow emotional piano edit”. With automatic music and research enabled, the editor uses relevant edit metadata and footage motion to audition recordings in the expressly authorized library. It scores excerpts for mood, energy, phrase boundaries and timing, reports the winning title, BPM and start time, and verifies the selected recording in the final mix. A trend is evidence of use only; no external audio is fetched. Configure EDITOR_MUSIC_LIBRARY or place authorized recordings in the music-library subfolder of EDITOR_DATA. A named song must match the exact recording or be uploaded. Missing tracks are reported, not reconstructed.
 
 A saved song, upload or explicit music instruction takes precedence. Use /nomusic to clear saved music, /automusic on to enable picking and /research off to skip new catalog and reference searches. Offline selection uses matching cached recordings or compares three newly synthesized alternatives. Use /automusic off to disable automatic picking. A Telegram /musicresearch request reports usage evidence separately.
 
@@ -165,3 +165,7 @@ hash and does not copy them. Metadata-only records and measured profiles are
 separate. Missing audio timing is not guessed. Popularity is a retrieval signal,
 not proof of creative quality; actual model and blind preference tests remain
 required.
+
+Online footage and references are sampled as video-only; if original dialogue
+or audio is important, provide the authorized local or uploaded clip. The
+software never substitutes an unavailable named song with a different one.

@@ -365,3 +365,21 @@ patterns validate anchor retention. Windows retest is required. The owner's
 December 24 publication instruction makes main a verified development mirror;
 published builds remain immutable. Exact known development ranges preserve
 the release publisher's fail-closed history checks.
+
+## Authorized soundtrack selection checkpoint
+Named requests resolve an exact recording from the owner-authorized local
+library or uploaded audio. Automatic selection ranks metadata and musical
+analysis, auditions a bounded diverse shortlist, evaluates section energy
+against the requested treatment, avoids recent recordings, deduplicates
+identical bytes and records all audition outcomes. Invalid or absent audio is
+reported; a weak heuristic match is identified rather than silently discarded.
+The render retains sample-level excerpt provenance and waveform verification.
+No protected external audio is retrieved by soundtrack selection and there is
+no oscillator-composed musical fallback. The automatic benchmark uses existing
+nonmusical calibration pulses and a retimed copy in a disposable authorized
+library. Actual creative music preference still needs real authorized inputs.
+Remote footage acquisition now explicitly selects video-only streams and will
+not fall back to muxed online recordings. Original dialogue and music can be
+used from supplied or authorized local recordings. The synthetic timestamp
+test verified source sample 150192 and zero-sample offset in both master and
+preview; actual audio rights and creative song preference remain separate.

@@ -153,3 +153,11 @@ Cross-style summaries are illustrative, not evidence that a technique fits
 the current subject. A still frame cannot establish motion or sound. The index
 does not bypass provider access controls, fetch external reference audio or
 claim that a raw view count measures human preference.
+
+## Authorized soundtrack selection limits
+An empty authorized recording library cannot satisfy a requested soundtrack.
+Provide the exact recording or populate the local library once; the program
+does not fetch protected songs or fabricate a substitute. Tags and tempo are
+not proof a track is aesthetically ideal, so low heuristic confidence is
+explicit. Automatic auditions inspect a bounded sample of recordings and up to
+four minutes per track, not a guarantee of every possible excerpt.

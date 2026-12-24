@@ -122,6 +122,15 @@ def run(root):
         editor.ai_texts=lambda *a,**k: {}
         os.environ['EDITOR_AI']='auto'
         opts.update(ai=True,topic='Synthetic source-window story')
+    if automatic:
+        # Use the existing diagnostic pulse recording and a retimed copy in an
+        # explicitly authorized disposable test library, never generate music.
+        library=root/'music-library';library.mkdir()
+        pulse=library/'Fast diagnostic.wav'
+        subprocess.run(['ffmpeg','-v','error','-i',src,'-vn','-ac','2',str(pulse)],check=True)
+        subprocess.run(['ffmpeg','-v','error','-i',str(pulse),'-af','atempo=0.8',
+                        str(library/'Ambient diagnostic.wav')],check=True)
+        os.environ['EDITOR_MUSIC_LIBRARY']=str(library)
     result = editor.make_edit(sources,opts,None,editor.WORK/'test',music_path=None if automatic else track)
     if story_fixture:
         assert len(directed)==2, directed
@@ -130,7 +139,7 @@ def run(root):
         assert len(checks)==3 and all(c['retained'] for c in checks), checks
         print('Story anchor retention before and after repair:', result.get('story_before_repair'),checks,flush=True)
     if automatic:
-        assert result['sound']['source']=='original synthesis' and not result['degraded']
+        assert result['sound']['source']=='authorized local library' and not result['degraded']
         assert len(result['sound']['auditions'])>=2
         print('Auditioned',result['sound']['auditions'])
     import sqlite3

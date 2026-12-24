@@ -144,6 +144,62 @@ class Index:
                 self._index_terms(key,json.loads(row[0]),data)
         return True
 
+    def register_curated_visual(self, path, source, style):
+        """Import one explicitly reviewed, local visual-only source without a copy.
+
+        Network discovery cannot call this from scraped metadata. The caller
+        supplies an approved provenance record plus actual measured windows.
+        The source bytes are hashed, never persisted or deleted here.
+        """
+        if not isinstance(source, dict) or source.get("approved_visual_only") is not True:
+            return False
+        for field in ("url","rights_url","credit","title","license"):
+            if not isinstance(source.get(field),str) or not source[field].strip() or len(source[field])>512:
+                return False
+        for field in ("url","rights_url"):
+            try:
+                u=urlparse(source[field])
+                if u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.query:
+                    return False
+            except ValueError:
+                return False
+        duration=finite(source.get("source_duration"))
+        windows=source.get("sample_windows")
+        if not 3<=duration<=86400 or not isinstance(windows,list) or not 1<=len(windows)<=4:
+            return False
+        ends=[]
+        for w in windows:
+            if not isinstance(w,list) or len(w)!=2 or not all(type(x) in (float,int) and math.isfinite(x) for x in w):
+                return False
+            a,b=w
+            if not 0<=a<b<=duration+.05 or b-a<2.9 or (ends and a<ends[-1]):
+                return False
+            ends.append(b)
+        compact=compact_profile(style,False)
+        if not compact or abs(compact.get("dur",0)-sum(b-a for a,b in windows))>.25:
+            return False
+        path=Path(path)
+        if not path.is_file() or path.is_symlink(): return False
+        with path.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+        key="curated:"+digest
+        data={k:source[k].strip() for k in ("url","rights_url","title","credit","license")}
+        data.update(site="curated",source_duration=round(duration,3),sample_windows=windows,
+                    tags=[x[:60] for x in source.get("tags",[])[:25] if isinstance(x,str)] if isinstance(source.get("tags"),list) else [],
+                    sha256=digest)
+        with self.db:
+            # One content hash means one measured work, not one per sample.
+            # Do not let a later alias replace the reviewed attribution.
+            old=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()
+            if old:
+                prior=json.loads(old[0])
+                if any(prior.get(k)!=data[k] for k in ("url","rights_url","credit","license")):
+                    return False
+            self._put(key,data,data["credit"],time.time(),not old)
+            self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
+                            (json.dumps(compact),"curated-visual-only",key))
+            self._index_terms(key,data,compact)
+        return True
+
     def _remember_local(self,key,title):
         old=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()
         data=json.loads(old[0]) if old else dict(title=title,site="local",tags=[])

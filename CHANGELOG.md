@@ -299,3 +299,12 @@ Added start_v10.bat for running the extracted development source without GitHub 
   the story anchor and the next shot's source-time mapping. Verify the
   expanded source window and restore the original if QC is not better.
 - Correct obsolete documentation about automatic soundtrack synthesis.
+
+### Curated visual-only references (development)
+
+- Import reviewed silent video files with provenance and one record per
+  source hash. Measure bounded start/middle/end windows for longer works,
+  rather than silently treating opening footage as an entire edit.
+- Give the local model a single diagnostic grid with actual source times.
+  Reuse compact technique summaries after the original temporary files
+  are removed. Distinguish sparse visual evidence from full-work or audio evidence.

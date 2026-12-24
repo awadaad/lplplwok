@@ -248,3 +248,92 @@ class ReferenceIndexTests(unittest.TestCase):
             self.assertEqual(index.stats()["indexed"],1)
             index.mark_preferred("https://www.youtube.com/shorts/"+r["id"])
             self.assertTrue(index.retrieve("boxing")[0]["preferred"])
+
+
+class CuratedReferencesTests(unittest.TestCase):
+    def test_scoped_measurement_and_nonpersistent_provenance(self):
+        import numpy as np
+        from studio import curated_references
+        calls=[]
+        def sample(path,*,max_sec,start_sec,thumbs,visual_only):
+            calls.append((start_sec,max_sec,visual_only))
+            return dict(dur=max_sec,shot=1.+start_sec/100,hits=0.,bw=0.,lum=100.,sat=80.,hue=10.,
+                        aspect=1.77,cuts=12,palette="gold",format="landscape",
+                        _thumbs=np.zeros((48,8,8,3),np.uint8),bpm=99,fade_out=True,
+                        motion_arc=[1.,2.,3.,4.])
+        model=mock.Mock(return_value=dict(content="mountain architecture",why_good="visual evidence"))
+        style,scope=curated_references.measure("source",100.,sample,ask=model)
+        self.assertEqual(calls,[(0.,12.,True),(44.,12.,True),(88.,12.,True)])
+        self.assertEqual(scope,[[0.,12.],[44.,56.],[88.,100.]])
+        self.assertEqual(len(model.call_args.args[0]["_thumbs"]),9)
+        self.assertEqual(len(model.call_args.args[0]["_sample_times"]),9)
+        self.assertNotIn("fade_out",style)
+        self.assertNotIn("motion_arc",style)
+        self.assertNotIn("bpm",style)
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td); p=root/"sample.webm";p.write_bytes(b"controlled fixture")
+            source=dict(approved_visual_only=True,url="https://example.org/ref",rights_url="https://example.org/license",
+                        credit="Documented editor",title="architecture cinematic",license="CC BY 4.0",
+                        source_duration=100.,sample_windows=scope)
+            with references.Index(root/"index.sqlite3") as index:
+                self.assertFalse(index.register_curated_visual(p,dict(source,approved_visual_only=False),style))
+                self.assertFalse(index.register_curated_visual(p,dict(source,sample_windows=[[0.,40.]]),style))
+                self.assertTrue(index.register_curated_visual(p,source,style))
+                self.assertTrue(index.register_curated_visual(p,source,style))
+                self.assertFalse(index.register_curated_visual(p,dict(source,credit="different editor"),style))
+                p.unlink()
+                rec=index.retrieve("mountain",measured=True)[0]
+                self.assertEqual(rec["mode"],"curated-visual-only")
+                self.assertEqual(rec["sample_windows"],scope)
+                self.assertNotIn("_thumbs",rec["profile"])
+                self.assertNotIn("bpm",rec["profile"])
+                self.assertEqual(index.stats(),dict(indexed=1,measured=1))
+                self.assertEqual(index.retrieve("football",measured=True),[])
+                self.assertNotIn(str(p),str(rec))
+
+    def test_short_sources_cover_full_duration(self):
+        from studio.curated_references import windows
+        self.assertEqual(windows(18.5),[(0.,18.5)])
+        for d in (0.,float("nan"),float("inf")):
+            with self.assertRaises(ValueError): windows(d)
+
+    def test_real_measure_clip_seeks_to_requested_visual_window(self):
+        import subprocess
+        import editor_ai as editor
+        from studio import curated_references
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/"test.mp4"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=c=gray:s=160x90:r=10:d=3",
+                            "-f","lavfi","-i","color=c=white:s=160x90:r=10:d=3",
+                            "-filter_complex","[0:v][1:v]concat=n=2:v=1:a=0[v]","-map","[v]",
+                            "-c:v","libx264","-pix_fmt","yuv420p",str(p)],check=True)
+            a=editor.measure_clip(str(p),max_sec=3.,start_sec=0.,visual_only=True)
+            b=editor.measure_clip(str(p),max_sec=3.,start_sec=3.,visual_only=True)
+            self.assertGreater(b["lum"],a["lum"]+80)
+            self.assertAlmostEqual(a["dur"],3.)
+            self.assertAlmostEqual(b["dur"],3.)
+            profile,scope=curated_references.measure(str(p),6.,editor.measure_clip)
+            self.assertEqual(scope,[[0.,6.]])
+            self.assertEqual(profile["dur"],6.)
+
+    def test_sparse_model_samples_use_source_times(self):
+        import numpy as np
+        import editor_ai as editor
+        st=dict(_thumbs=[np.zeros((16,16,3),np.uint8)]*3,
+                _sample_times=[1.0,51.25,99.5],shot=.8,bw=0.)
+        with mock.patch.object(editor,"ai_json",return_value=dict(content="landscape")) as ask:
+            editor.ai_look_at_edit(st,dict(title="reviewed footage"))
+        prompt=ask.call_args.args[0]
+        self.assertIn("1.0s, 51.2s, 99.5s",prompt)
+        self.assertIn("not its complete duration",prompt)
+        self.assertIn("audio timing not analyzed",prompt)
+
+    def test_curated_cli_accepts_editor_progress_keywords(self):
+        from evaluation.curated_corpus import progress
+        with mock.patch("builtins.print") as output:
+            progress("Checking model",stage=True)
+            progress(None,frac=.5)
+            progress(None)
+        self.assertEqual(output.call_args_list,[
+            mock.call("Checking model",flush=True),
+            mock.call("Model download: 50%",flush=True)])

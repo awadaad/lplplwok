@@ -525,3 +525,12 @@ repair may trim a static tail and extend the following eligible source
 window without changing total duration or sound. The feature is limited to
 untimed, silent clean cuts to avoid altering music, dialogue or overlays.
 The controlled real-render test passes; repeat the genuine model pilot.
+
+## Curated reference expansion
+
+An offline manifest-driven importer uses only explicitly reviewed video-only
+masters, records source URL, attribution, rights, hash and sample windows,
+and retains no media copies. Related curated visual summaries participate
+in real reference retrieval, including model-observed content and measured
+pacing. Larger works are sampled in three bounded sections, not purported
+to have been watched in full. An actual cloud corpus test remains pending.

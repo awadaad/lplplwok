@@ -746,3 +746,22 @@ tail at an anchor-safe boundary eliminates the independently measured
 1.47–2.80s hold, keeps both narrative anchors, 120 frames, and identical
 decoded audio. This is a technical fixture, not evidence of human taste.
 Repeat genuine Qwen cloud pilot before promoting the new change.
+
+### Real model severity-aware pacing and curated reference sampling
+
+Run 51629249661 returned all 17 valid model decisions. Both edits
+retained all anchors and independently decoded to 360 frames and 10.67 ms
+A/V gap. All window swaps were safely rejected; the winning opening still
+held for 1.3 seconds, and 1.9 seconds of flagged hold intervals were measured
+across the alternate's defective shot. The earlier-cut path did not run
+on those real proposals. The controlled silent render demonstrated the
+path on eligible input only. Windows 51629258701 and 311 tests passed.
+
+Next reference checkpoint supports curated visual-only works with explicit
+source URL, creator, review/rights URL, source SHA256, measured time windows
+and actual AI observations. For works longer than 40s it measures 12s from
+the beginning, middle and end; one source counts once. Sparse profiles
+omit unobserved full-work arcs and audio techniques. The local operator
+manifest imports preauthorized video-only files; media is not downloaded
+or copied by the importer. Actual human-edited silent sources on a hosted
+pilot will test coverage after the raw files are removed.

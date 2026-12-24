@@ -247,3 +247,9 @@ anchors and fixed reference labels, yet both openers remained partially
 static. Test safe earlier cuts, severity-aware acceptance and identical
 audio; validate on the same real model fixture, and separately measure
 creative preference and broader reference coverage.
+
+Work log: curated references from 8f842702. Verified duration-aware repair
+and real render (remaining static opener), now expand genuine reference
+coverage beyond two raw b-roll clips. Test multiple edited silent works,
+provenance and compact replay after media removal. Continue diverse
+authorized creative examples and independent matched human evaluation.

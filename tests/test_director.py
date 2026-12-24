@@ -386,3 +386,48 @@ class MotivatedEffectTests(unittest.TestCase):
                     [dict(index=0,operation="glitch",reason="forbidden")],
                     raw["adjustments"]+raw["adjustments"]):
             self.assertIsNone(director.validate_effects(dict(adjustments=bad),cards))
+
+
+class TemporalEvidenceTests(unittest.TestCase):
+    def card(self,n=1,impulse=4.02):
+        return dict(n=n,source=n-1,at=4.,times=[3.65,4.,4.35],impulse=impulse)
+
+    def reply(self,n=1,role="payoff",**fields):
+        row=dict(n=n,role=role,same_subject=True,clear=True,before="Arm approaching object",
+                 after="Arm extended beyond object")
+        row.update(fields)
+        return row
+
+    def test_payoff_needs_independent_acceleration_and_specific_row(self):
+        cards=[self.card(),self.card(2,None)]
+        result=director.temporal_reply(dict(observations=[self.reply(),self.reply(2),self.reply(3)]),cards)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["measured_impulse"],4.02)
+        self.assertEqual(result[0]["evidence"],[3.65,4.,4.35])
+        self.assertEqual(result[0]["status"],"model advisory")
+
+    def test_ambiguous_malformed_duplicate_and_invented_times_rejected(self):
+        for row in (self.reply(clear=False),self.reply(same_subject=False),
+                    self.reply(n=0),self.reply(role="victory"),self.reply(time=4.),
+                    self.reply(after="Arm approaching object"),self.reply(role=[])):
+            self.assertEqual(director.temporal_reply(dict(observations=[row]),[self.card()]),[])
+        self.assertEqual(director.temporal_reply(dict(observations=[self.reply(),self.reply(role="build")]),
+                                                  [self.card()]),[])
+
+    def test_build_not_a_payoff_and_no_model_fallback(self):
+        c=self.card(impulse=None)
+        r=director.observe_actions([c],"image",{},mock.Mock(return_value=dict(observations=[self.reply(role="build")])))
+        self.assertEqual(r[0]["role"],"build")
+        self.assertIsNone(r[0]["measured_impulse"])
+        self.assertEqual(director.observe_actions([c],"image",{},mock.Mock(side_effect=RuntimeError)),[])
+        with self.assertRaises(Cancelled):
+            director.observe_actions([c],"image",{},mock.Mock(side_effect=Cancelled))
+
+    def test_payoff_event_retention_separate_from_still_anchor(self):
+        story=dict(status="directed",anchors=dict(payoff=dict(source=0,at=4.,
+              temporal=dict(source=0,measured_impulse=4.12))))
+        shot=dict(story_phase="payoff",src=0,s=3.8,span=.25)
+        self.assertEqual(director.story_alignment([shot],story),
+                         [dict(phase="payoff",retained=True,measured_impulse_retained=False)])
+        shot["span"]=.4
+        self.assertTrue(director.story_alignment([shot],story)[0]["measured_impulse_retained"])

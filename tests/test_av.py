@@ -204,6 +204,22 @@ class ActionClockTests(unittest.TestCase):
                                 "-r","30","-i","-","-c:v","libx264","-preset","ultrafast","-crf","12",
                                 "-pix_fmt","yuv420p",str(p)],input=np.array(frames).tobytes(),check=True)
                 results[mode]=e.visual_impulses(str(p),0,2,30)
+            # Even an overconfident model cannot turn a camera-only pan stop
+            # into an action-payoff vote. Actual decoded local motion can.
+            import json
+            paths=[str(Path(td)/(mode+".mp4")) for mode in ("camera","action")]
+            pool=[dict(si=i,t=1.,v=2-i) for i in range(2)]
+            analyses=[dict(dur=2.,scene=np.zeros(8),motion=np.ones(8),
+                           facesize=np.zeros(8),cut_times=[]) for _ in paths]
+            center={i:e.grab_frame(path,1.) for i,path in enumerate(paths)}
+            def ask(prompt,**kw):
+                cards=json.loads(prompt.split("Data: ",1)[1])["cards"]
+                return dict(observations=[dict(n=c["n"],role="payoff",same_subject=True,clear=True,
+                    before="Rectangle approaching",after="Rectangle stopped") for c in cards])
+            observed=e.observe_action_rows(pool,center,analyses,paths,{},ask)
+            self.assertNotIn(0,observed)
+            self.assertIn(1,observed)
+            self.assertLessEqual(abs(observed[1]["measured_impulse"]-1.),.16)
         self.assertEqual(results["camera"],[])
         self.assertTrue(results["action"])
         self.assertLessEqual(abs(results["action"][0][0]-1.),.14)

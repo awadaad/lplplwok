@@ -447,3 +447,14 @@ edits using locked same-input briefs, paired playback, unique reviewer rosters,
 and independent case-level preferences. This is separate from automated QC.
 It changes no editor score and creates no votes; real study recruitment,
 qualified human submissions and actual blinded ratings are still required.
+
+## Temporal source grounding
+A bounded alternate candidate now gathers three ordered, clean source frames
+from diverse eligible moments. The local multimodal editor observes
+preparation, culmination, reaction, resting detail or context; a payoff
+requires an independently measured local-motion event near the middle frame.
+Unknown, conflicting and malformed observations remain unclassified.
+Validated roles are advisory boosts, not source exclusions; shot-level
+identity and QC still apply. The selected payoff prefers corroborated
+action timing when independently reproduced, and retention is separately
+measured through revisions. Baseline direction remains available.

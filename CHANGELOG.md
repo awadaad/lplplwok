@@ -242,3 +242,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Validate portrait/landscape masters and decoded cadence; blind two-way playback.
 - Seal mappings, reject mismatched inputs and incomplete preference conclusions,
   and calculate a conservative case-level statistical gate across genres.
+
+## v10 development checkpoint — temporal action grounding
+- Sample ordered before/middle/after source frames for a bounded alternative.
+- Require measured local events for claimed action payoffs; reject camera-only
+  and ambiguous payoff observations.
+- Use advisory role choices in shot planning and retain the evidence ledger.

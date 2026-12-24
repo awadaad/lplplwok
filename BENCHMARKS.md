@@ -626,3 +626,13 @@ hashes. Simulated ballot tests cover counterbalanced orders, insufficient
 sample size, missing votes, conservative ties, tampering and the exact
 case-level decision rule. Synthetic ballot fixtures test the arithmetic only;
 they are not viewer feedback or evidence that AI beats humans.
+
+## Temporal source observations
+The decoded camera-pan-stop / local-action-stop control now passes both
+three-frame rows through a deliberately overconfident controlled model
+answer. The camera-only payoff is rejected for lack of independent residual
+motion; the local stop is accepted near its known one-second location.
+The real alternative story render records a controlled same-source temporal
+observation, retains all three story anchors and its directed effects.
+These establish evidence routing and guardrails, not real Qwen semantic
+accuracy or human preference.

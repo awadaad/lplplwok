@@ -114,6 +114,11 @@ def run(root):
                 reply=max(candidates,key=lambda x:x[0])[1]
                 directed.append(reply)
                 return reply
+            if prompt.startswith('Observe the numbered THREE-frame rows'):
+                data=json.loads(prompt.split('Data: ',1)[1])
+                return dict(observations=[dict(n=c["n"], role="establish", same_subject=True,
+                    clear=True, before="Controlled source pattern", after="Same source pattern")
+                    for c in data["cards"][:1]])
             if prompt.startswith('Direct the visual effects'):
                 data=json.loads(prompt.split('Data: ',1)[1])
                 for card in data["cards"]:
@@ -160,6 +165,9 @@ def run(root):
     if story_fixture:
         assert len(effect_replies)==1, effect_replies
         design=json.loads(records[1][0])
+        assert design["story"].get("temporal_observations"), design["story"]
+        assert design["story"]["temporal_observations"][0]["role"]=="establish"
+        print("Temporal observation retained in alternative trial:",design["story"]["temporal_observations"],flush=True)
         assert design["effect_plan"]["status"]=="directed"
         assert design["effect_plan"]["adjustments"]==effect_replies[0]["adjustments"]
         assert any(p.get("directed_effect") for p in design["timeline"])

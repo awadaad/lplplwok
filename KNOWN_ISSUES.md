@@ -202,3 +202,9 @@ Exact hashes cannot prove semantic corpus separation, real human authorship,
 source rights or honest reviewers. The organizer must verify these independently.
 The statistical gate measures the preregistered case distribution, not all
 editing genres; no genuine independent ballots have been collected.
+
+## Temporal action grounding
+Three sampled frames and residual motion are not a full video-understanding
+model or evidence of real-world facts. Advice may still misclassify events;
+it cannot eliminate clips or override identity or source-window constraints.
+Real Qwen temporal labeling and independent viewer preference are unverified.

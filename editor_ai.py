@@ -4016,8 +4016,51 @@ def source_capacity(an, typical):
     return max(1, int(usable * change / max(0.4, 1.6 * typical)) + 1)
 
 
+def observe_action_rows(pool, frames, ans, srcs, context, ask):
+    """Sample short, clean temporal windows from several source candidates.
+
+    Center stills are reused. Only the alternative requests bounded semantic
+    evidence, and no uncertain row is removed from the candidate pool.
+    """
+    ranked=sorted(frames, key=lambda j: -pool[j]["v"])
+    first={}
+    for j in ranked:
+        first.setdefault(pool[j]["si"],j)
+    order=list(first.values())
+    chosen=set(order)
+    order.extend(j for j in ranked if j not in chosen)
+    cards, tiles, columns=[],[],[]
+    for j in order[:16]:
+        if len(cards)>=4:
+            break
+        c=pool[j]; si=c["si"]; t=float(c["t"]); an=ans[si]
+        a,b=t-.35,t+.35
+        if (si>=len(srcs) or a<.04 or b>min(an["dur"],an.get("dead_from",an["dur"]))-.04
+                or an.get("broll") or not shot_is_them(an,a,b)[0] or not shot_is_clean(an,a,b)
+                or window_penalty(an,a,b,False)>=1.5):
+            continue
+        try:
+            before,after=grab_frame(srcs[si],a),grab_frame(srcs[si],b)
+            if before is None or after is None:
+                continue
+            hits=timing.away_from_cuts(visual_impulses(srcs[si],a,b),an.get("cut_times"),30.)
+        except Cancelled:
+            raise
+        except (OSError,ValueError,subprocess.SubprocessError,cv2.error):
+            continue
+        event=next((round(float(when),4) for when,_ in hits if abs(when-t)<=.16),None)
+        cards.append(dict(n=len(cards)+1,source=int(si),at=round(t,4),
+                          times=[round(a,4),round(t,4),round(b,4)],impulse=event))
+        tiles.extend([before,frames[j],after]);columns.append(j)
+    if not cards:
+        return {}
+    labels=[str(c["n"])+suffix for c in cards for suffix in ("a","b","c")]
+    observations=director.observe_actions(cards,grid_jpeg(tiles,labels=labels,cols=3,tw=220),context or {},ask)
+    return {columns[r["n"]-1]:r for r in observations}
+
+
 def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent="",
-                  story=None, story_context=None, ask_story=None):
+                  story=None, story_context=None, ask_story=None, temporal=False):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
     than its capacity, never the same moment twice, no two shots of one source next to each other unless one
     is the run-up to the other; the build-up before a payoff comes from the seconds before it in the same clip
@@ -4106,6 +4149,19 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             z_ = (ae_ - np.median(ae_)) / (np.std(ae_) + 1e-6)
             for k_, j in enumerate(idx_):
                 qual[j] += float(np.clip(z_[k_], -2, 2))
+    if temporal and ask_story is not None and srcs and story is not None:
+        try:
+            observations=observe_action_rows(pool,dict(zip(idx_,frames_)),ans,srcs,story_context,ask_story)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            log("temporal observation unavailable:",error_site(exc))
+            observations={}
+        story["temporal_observations"]=list(observations.values())
+        for j, evidence in observations.items():
+            pool[j]["temporal"]=evidence
+            role_key=evidence["role"]+"_n"
+            pool[j]["aff"][role_key] += .35  # advisory; never an exclusion or hard assignment
     cost = np.zeros((n, len(pool)))
     for i in range(n):
         for j, c in enumerate(pool):
@@ -4150,7 +4206,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             eligible = [phase for phase in director.STORY_PHASES if fits(j, phase)]
             cards.append(dict(n=num, source=int(c["si"]), at=round(float(c["t"]), 4),
                               fits=eligible, motion=round(float(c["feat"]["mot"]), 3),
-                              face=round(float(c["feat"]["face"]), 3), observed=c.get("vlabel", "unknown")))
+                              face=round(float(c["feat"]["face"]), 3), observed=c.get("vlabel", "unknown"),
+                              temporal=c.get("temporal")))
             images.append(frame_by_col[j])
         slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
                                 energy=round(float(energy[i]),3)) for phase,i in slots.items()}
@@ -4633,7 +4690,8 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             st["_story"] = story
             order = plan_by_roles(ans, cands, cuts, durs, music, L, world_, drop_t, typical, blocked, rng,
                                   st.get("_srcs") or [], st.get("intent"), story,
-                                  st.get("_story_context"), ai_json if AI.get("ok") else None) or order
+                                  st.get("_story_context"), ai_json if AI.get("ok") else None,
+                                  temporal=bool(st.get("anticipate"))) or order
         except Cancelled:
             raise
         except Exception as e_:
@@ -4999,6 +5057,15 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                 imps = []
             if imps:
                 tgt_out = bts[0] if bts else min(0.1, d * 0.3)
+                # Prefer the same independently measured local event that
+                # corroborated the model's selected payoff, not another peak.
+                # If it cannot be reproduced, retain ordinary measured sync.
+                observed=(narrative.get("anchors",{}).get("payoff",{}).get("temporal") or {})
+                if (i==narrative.get("slots",{}).get("payoff") and observed.get("source")==si
+                        and observed.get("measured_impulse") is not None):
+                    same=[hit for hit in imps if abs(hit[0]-observed["measured_impulse"])<=.08]
+                    if same:
+                        imps=same
                 ti, _v = imps[0]
                 s2 = ti - tgt_out * speed
                 s2c = clamp(s2, 0, max(0.0, usable - need - 0.05))

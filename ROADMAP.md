@@ -203,3 +203,7 @@ Work log: matched-evaluation from 009fde5. Direct blinded AI-versus-human
 comparisons with preregistered formats, source hashes, roster and conservative
 case-level gate. Next execute real independent matched comparisons; don't
 confuse synthetic test ballots with viewer judgments.
+
+Work log: action-grounding from ab93173. Bounded actual temporal rows plus
+independent local action corroboration and anchor retention; next validate
+real Qwen event recognition and expand motivated compositing and stage reuse.

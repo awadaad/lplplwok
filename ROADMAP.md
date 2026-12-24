@@ -212,3 +212,8 @@ Work log: layered-treatment from 2015d94. Foreground-preserving background
 defocus and tone layers with whole-shot clean fallback. Next improve
 intermediate work reuse without re-analyzing or rerendering successful
 candidate stages, and actual local model integration/profile.
+
+Work log: analysis-reuse from eaa06a1. Bound private per-job raw observation
+reuse, independent candidate scores and exact source fingerprints. Next
+persist verifiable intermediate candidate masters and safe restart selection;
+real target machine validation remains necessary.

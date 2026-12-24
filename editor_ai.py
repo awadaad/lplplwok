@@ -12498,6 +12498,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     wd.mkdir(parents=True, exist_ok=True)
     o = dict(DEFAULTS)
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
+    memo=o.pop("_analysis_memo",None)
     progress = progress or (lambda *a, **k: None)
     set_format(o.get("format") if o.get("format") in FORMATS else "vertical")
 
@@ -12532,9 +12533,41 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     else:
         AI["ok"] = False
     ans = []
+    signatures=[]
+    # Only reusable raw observations: no identity decisions or candidate
+    # scores. Model asset availability changes invalidate a prior observation.
+    def analysis_config(inf):
+        assets=[]
+        for path in sorted(CACHE.glob("*")):
+            if path.suffix.lower() not in (".onnx",".tflite",".pth",".pt",".task"):
+                continue
+            try:
+                st=path.stat()
+                assets.append((path.name,st.st_size,st.st_mtime_ns))
+            except OSError:
+                continue
+        return (STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+                tuple(assets),AI_MODE,bool(AI.get("ok")),
+                tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
-        progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
-        ans.append(analyze(p, inf, progress))
+        sig=None
+        if memo is not None:
+            try:
+                sig=memo.source(p)
+            except OSError:
+                pass  # hash unavailable: ordinary source analysis
+        signatures.append(sig)
+        def examine():
+            progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
+            return analyze(p, inf, progress)
+        if sig is not None:
+            raw,reused=memo.get(sig,"raw",analysis_config(inf),examine)
+        else:
+            raw,reused=examine(),False
+        if reused:
+            progress(f"Reusing verified source analysis {k + 1}/{len(pairs)}…",stage=True)
+        ans.append(raw)
+        source_review[source_indices[k]]["analysis_reused"]=reused
         ans[-1]["source_index"] = source_indices[k]
         source_review[source_indices[k]].update(quality=round(float(ans[-1].get("qclip", 1)), 4),
             quality_reasons=list(ans[-1].get("qreasons") or []))
@@ -12545,8 +12578,20 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if True:   # always listen: needed for the language, captions and choosing the mode
         for k, (p, inf) in enumerate(pairs):
             if inf["has_audio"]:
-                progress(f"📝 Listening to the speech ({k + 1}/{len(pairs)})…", stage=True)
-                ans[k]["words"], ans[k]["sents"], ans[k]["lang"] = transcribe(p, inf["duration"], progress)
+                def listen():
+                    progress(f"📝 Listening to the speech ({k + 1}/{len(pairs)})…", stage=True)
+                    return transcribe(p, inf["duration"], progress)
+                sig=signatures[k]
+                if sig is not None:
+                    text,reused=memo.get(sig,"speech",(inf["duration"],tuple(os.getenv(k) for k in
+                                         ("EDITOR_LANG","EDITOR_GPU_MODEL","EDITOR_CPU_MODEL"))),
+                                         listen,cacheable=lambda v: bool(v[0]) and bool(v[2]))
+                else:
+                    text,reused=listen(),False
+                if reused:
+                    progress(f"Reusing verified speech observations {k + 1}/{len(pairs)}…",stage=True)
+                source_review[source_indices[k]]["speech_reused"]=reused
+                ans[k]["words"], ans[k]["sents"], ans[k]["lang"] = text
     for i_, an in enumerate(ans):
         an["group"] = ((o.get("src_meta") or {}).get(srcs[i_]) or {}).get("vid", srcs[i_])
         an["broll"] = bool(((o.get("src_meta") or {}).get(srcs[i_]) or {}).get("broll"))

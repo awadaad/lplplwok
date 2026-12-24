@@ -469,3 +469,13 @@ or interrupted mattes invalidate the entire treatment; any painted frames
 are rerendered clean before candidate QC. A source change drops the
 nomination. Rendered comparison controls passed; real matte quality and
 viewer taste remain unverified.
+
+## Job-scoped analysis reuse
+The competition fingerprints authorized sources and uses a bounded in-memory
+memo for raw video/audio analysis and successful transcription. Each trial
+gets a pristine copy before any labels, identity scoring, window rejection or
+story decisions; content changes invalidate the comparison and model asset
+or settings changes require new analysis. Failed/empty ASR is retried.
+The memo is cleared at competition exit; it never creates a persistent copy
+of source data or embeddings. Restart recovery still uses verified stage
+checkpoints and does not yet recover incomplete candidate renders.

@@ -215,3 +215,10 @@ complete hair/clothing coverage. The conservative gate can omit the effect
 entirely on fast or crowded shots. Model-driven actual footage and preference
 tests are still needed; the fixture provides a controlled alpha, not real
 model output.
+
+## Source analysis reuse constraints
+The 96 MiB job-local cache may evict large analyses; source fingerprints
+incur bounded disk reads. Only unchanged raw observations are reused;
+candidate-specific planning and actual rendering remain independent work.
+The cache does not survive a crash and successful real-world ASR and target
+GPU speed are not benchmarked here.

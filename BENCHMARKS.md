@@ -648,3 +648,12 @@ decoded frames equal the clean control exactly. Pixel-level controls cover
 background tone too, no foreground-color bleed, and reject nonfinite, full,
 multiple or jumping mattes. This tests compositing, not a real segmentation
 model's accuracy or aesthetic preference.
+
+## Candidate source-analysis reuse
+The actual two-candidate controlled story render now reports the first pass
+analyzed all three private test sources and the second reused all three raw
+observations. The temporal director, actual rendering, decoded comparison,
+and selection/repair still run independently; grounded story anchors remain.
+Tests mutate candidate scores, arrays and word records and confirm reuse
+returns pristine copies, rejects changed source bytes, does not cache failed
+ASR, and bounds memory. No real GPU performance claim is made.

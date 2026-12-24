@@ -254,3 +254,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Restrict effects to background with conservative soft subject protection;
   exclude foreground colors from blur and avoid incompatible effect stacking.
 - Rerender clean if the frame-local matte becomes missing, unstable or useless.
+
+## v10 development checkpoint — job-scoped source analysis reuse
+- Share verified raw decoded source measurements between alternative cuts;
+  keep candidate-specific identity, labels and shot scoring independent.
+- Reuse successful speech observations without sharing mutable state.
+- Reject changed source bytes, invalidate settings/asset changes and bound RAM.

@@ -3,6 +3,7 @@ import hashlib
 import json
 from . import score as soundtrack, critic
 from .speech import Cancelled
+from .analysis_memo import AnalysisMemo
 import os
 import shutil
 import sqlite3
@@ -153,6 +154,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     if not 1 <= count <= 4:
         raise ValueError('EDITOR_CANDIDATES must be 1 through 4')
     job = uuid.uuid4().hex
+    memo=AnalysisMemo() if count>1 else None
     report, best, best_rank = {}, None, None
     failed_trials = []
     db = sqlite3.connect(cache/'trials.sqlite3')
@@ -163,6 +165,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                    'PRIMARY KEY(job,trial))')
         for i in range(count):
             settings = dict(opts, preview=False, _anticipate=bool(i%2), _design_variant=(i>0 or count==1))
+            if memo is not None:
+                settings['_analysis_memo']=memo
             proposal = dict(source='original planner', pace=opts.get('pace','auto'))
             if not i and proposal["pace"] in ("auto", None):
                 pace = {"sad":"slow", "emotional":"slow", "hard":"fast"}.get(intent)
@@ -319,6 +323,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             progress(f"Selected candidate {winner+1} ({len(report)} of {count} completed) by {method}")
         return best
     finally:
+        if memo is not None:
+            memo.clear()
         db.close()
         try:
             refresh(cache)

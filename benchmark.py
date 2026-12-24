@@ -164,7 +164,11 @@ def run(root):
     assert len(records)==2 and sum(r[1] for r in records)==1
     if story_fixture:
         assert len(effect_replies)==1, effect_replies
+        baseline=json.loads(records[0][0])
         design=json.loads(records[1][0])
+        assert not any(x.get("analysis_reused") for x in baseline["source_review"])
+        assert all(x.get("analysis_reused") for x in design["source_review"]), design["source_review"]
+        print("Verified raw source reuse on alternative:",[x["analysis_reused"] for x in design["source_review"]],flush=True)
         assert design["story"].get("temporal_observations"), design["story"]
         assert design["story"]["temporal_observations"][0]["role"]=="establish"
         print("Temporal observation retained in alternative trial:",design["story"]["temporal_observations"],flush=True)

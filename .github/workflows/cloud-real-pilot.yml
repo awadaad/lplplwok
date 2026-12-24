@@ -1,4 +1,4 @@
-name: Strict crop-motion retime pilot (development only)
+name: Instrumented actual render motion diagnosis (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/7a5ac1ae8221cc122d12a2aac0ff5b13cd6cae11.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/9ba74f029ca33beb201e1341a175f9d9dc51fb4b.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-7a5ac1ae8221cc122d12a2aac0ff5b13cd6cae11" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-9ba74f029ca33beb201e1341a175f9d9dc51fb4b" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -65,11 +65,60 @@ jobs:
             test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
           done
           rm nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
-      - name: Controlled same-source retime replay
+      - name: Add diagnostic-only frame motion tracing to disposable source
         run: |
           set -euo pipefail
           cd "$PILOT_REPO"
-          python -u evaluation/static_retime_probe.py "$PILOT_ROOT"
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("editor_ai.py")
+          s=p.read_text()
+          def inject(old,new):
+              global s
+              assert s.count(old)==1,old
+              s=s.replace(old,new,1)
+          # Only trace actual rendered first shots of this public, silent
+          # test. Do not retain or upload any pixels or audio samples.
+          inject('            n = counts[pi]\n            if p.get("layered_treatment")',
+                 '            n = counts[pi]\n            diag=[] if pi==0 else None\n            if p.get("layered_treatment")')
+          inject('                if color_luts[pi] is not None:\n                    fr = cv2.LUT(fr, color_luts[pi])',
+                 '                if diag is not None:\n                    diag.append(dict(t=round(float(i/FPS),4),source=round(float(p["s"]+tau[i]),4),reader_idx=int(reader.idx),ended=bool(reader.ended),raw=cv2.resize(cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY),(48,27),interpolation=cv2.INTER_AREA).astype(np.float32)))\n                if color_luts[pi] is not None:\n                    fr = cv2.LUT(fr, color_luts[pi])')
+          inject('                out, c0 = warp(t)\n                # motion blur:',
+                 '                out, c0 = warp(t)\n                if diag is not None:\n                    diag[-1].update(cx=round(float(cx/fw),5),cy=round(float(cy/fh),5),camera=[round(float(v),5) for v in c0],warp=cv2.resize(cv2.cvtColor(out,cv2.COLOR_BGR2GRAY),(24,42),interpolation=cv2.INTER_AREA).astype(np.float32))\n                # motion blur:')
+          inject('                proc.stdin.write(np.ascontiguousarray(out).tobytes())\n                done += 1',
+                 '                if diag is not None:\n                    diag[-1]["final"]=cv2.resize(cv2.cvtColor(out,cv2.COLOR_BGR2GRAY),(24,42),interpolation=cv2.INTER_AREA).astype(np.float32)\n                proc.stdin.write(np.ascontiguousarray(out).tobytes())\n                done += 1')
+          inject('            reader.close()\n            if foreground is not None:',
+                 '''            if diag:
+                          import json as _dj
+                          def plain(v):
+                              if v is None or type(v) in (str,int,float,bool): return v
+                              if isinstance(v,(list,tuple)): return [plain(x) for x in v]
+                              if isinstance(v,dict): return {str(k):plain(x) for k,x in v.items() if not str(k).startswith("_")}
+                              if isinstance(v,np.generic): return plain(v.item())
+                              return None
+                          q=max(1,round(.25*FPS))
+                          rows=[]
+                          for a in range(0,len(diag),q):
+                              b=min(a+q,len(diag)-1)
+                              r={k:v for k,v in diag[a].items() if k not in ("raw","warp","final")}
+                              r["end"]=diag[b]["t"]
+                              r["source_end"]=diag[b]["source"]
+                              for k in ("raw","warp","final"):
+                                  r[k+"_delta"]=round(float(np.abs(diag[b][k]-diag[a][k]).mean()),4)
+                              r["center_range"]=[round(float(min(x["cx"] for x in diag[a:b+1])),5),round(float(max(x["cx"] for x in diag[a:b+1])),5)]
+                              rows.append(r)
+                          print("ACTUAL FIRST SHOT TRACE "+_dj.dumps(dict(plan=plain(p),style=plain(style),layout=layout,box=box,dimensions=[W,H,dw,dh],tracked=centers is not None,rows=rows),ensure_ascii=True),flush=True)
+                      reader.close()
+                      if foreground is not None:''')
+          p.write_text(s)
+          compile(s,str(p),"exec")
+          p=Path("evaluation/cloud_pilot.py")
+          s=p.read_text()
+          old='        log("QUALITY WARNING: selected candidate still has independently flagged static/frozen footage")'
+          assert old in s
+          s=s.replace(old,'        failures.append("Selected candidate still has independently flagged static/frozen footage")')
+          p.write_text(s)
+          PY
       - name: Install checksum-verified CPU Ollama release
         run: |
           set -euo pipefail
@@ -93,7 +142,7 @@ jobs:
           ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
           ollama list
           cd "$PILOT_REPO"
-          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct --require-clean-opener
+          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct
       - name: Record reference and render gate status, not media
         if: always()
         run: |

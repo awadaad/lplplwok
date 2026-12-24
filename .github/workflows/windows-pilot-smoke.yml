@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/4c6722c7d64eae4765161a70669d3aa89772b1d2.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/a13b7687268041377f45550ec825d9ebf62f4fc3.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }

@@ -135,6 +135,10 @@ jobs:
             & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p $suite -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          foreach ($suite in 'test_checkpoints.py','test_bot.py') {
+            & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p $suite -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B benchmark.py --story-fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B benchmark.py --automatic

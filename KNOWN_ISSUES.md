@@ -137,3 +137,9 @@ The final gate checks existing identity observations, not the actual rendered
 face, and does not establish that an unverified subject is correctly depicted.
 Real-world identity/recall, semantic ordering, aesthetic choices and preference
 remain release blockers.
+
+## Narrative direction
+A model's three selected still frames cannot establish a full causal story,
+the exact action or whether an edit feels emotional. Anchor retention measures
+source-window fidelity only. Evaluate more varied footage and a running local
+model, whole-video critique and matched blind human preferences before release.

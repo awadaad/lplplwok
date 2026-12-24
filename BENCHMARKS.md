@@ -513,3 +513,12 @@ A disposable Linux harness substituted a virtual environment using existing pack
   verified the pulse track and selected a cut with no flagged black, frozen,
   flashcut, soft or repeated shots. A synthetic reference classifier smoke
   test exercised 240 cuts; no inference on real reference edits is claimed.
+
+## Grounded narrative direction
+Run `python benchmark.py --story-fixture` (three synthetic test patterns,
+nonmusical pulse fixture, controlled model reply, actual render, no network).
+Before reserving anchor windows and protecting eligible anchors from purely
+heuristic similarity replacements, the selected candidate retained only one
+of three intended moments. After the fix, the selected candidate retained all
+three, verified the audio and decoded 180 frames with no flagged QC defects.
+This is a controlled narrative-wiring test, not a taste or real AI benchmark.

@@ -156,3 +156,8 @@ Work log: core-source-evidence, based on e80a4d56. Scope: source-level
 eligibility, stable trial evidence, final verified-identity windows and
 optional shot repair preservation. Further work: annotated sources, richer
 narrative treatments and audio-aware independent critique. Development only.
+
+Work log: core-narrative-direction from e16d7f9. Grounded three-beat plan,
+actual source-window reservation and final alignment audit. Next: richer
+semantic visual reasoning, reference retrieval tailored to the brief, and
+independent real creative-quality evaluation.

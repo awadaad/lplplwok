@@ -174,3 +174,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Audit original input IDs, byte-identical duplicates and final shot usage.
 - Prevent unchecked neighbor extensions and validate verified identity after
   planning and repair. Keep a completed render if optional repair fails.
+
+### v10 grounded narrative direction checkpoint
+- Direct hooks, payoffs and resolutions from eligible numbered source frames.
+- Preserve story anchors through assignment, clip timing and optional review;
+  report actual retention after render.
+- Evaluate the real renderer with a controlled director reply.

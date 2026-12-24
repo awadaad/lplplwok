@@ -4063,7 +4063,8 @@ def source_capacity(an, typical):
     return max(1, int(usable * change / max(0.4, 1.6 * typical)) + 1)
 
 
-def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent=""):
+def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent="",
+                  story=None, story_context=None, ask_story=None):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
     than its capacity, never the same moment twice, no two shots of one source next to each other unless one
     is the run-up to the other; the build-up before a payoff comes from the seconds before it in the same clip
@@ -4150,6 +4151,60 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             usable = min(ans[c["si"]]["dur"], ans[c["si"]].get("dead_from", ans[c["si"]]["dur"]))
             if durs[i] > usable - 0.15:                  # would have to crawl in slow motion
                 cost[i, j] += 1.5 * (durs[i] - usable + 0.15) / max(durs[i], 0.1)
+    forced = {}
+    if story is not None and ask_story is not None and srcs and n >= 3:
+        # Keep the soundtrack's measured drop. If an interior drop is absent,
+        # choose the strongest interior slot; the opener and ending stay distinct.
+        energy = slot_energy(cuts, music, L)
+        peak = drop_i if drop_i is not None and 0 < drop_i < n-1 else max(range(1, n-1), key=lambda k: energy[k])
+        slots = {"hook": 0, "payoff": peak, "resolution": n-1}
+        role_for = {"hook": "establish", "payoff": "payoff", "resolution": "reaction"}
+        cards, images, chosen_cols = [], [], []
+        frame_by_col = dict(zip(idx_, frames_))
+        def fits(j, phase):
+            c = pool[j]
+            an = ans[c["si"]]
+            span = durs[slots[phase]]
+            start = max(0., c["t"] - span/2)
+            end = start + span
+            return (not an.get("broll") and end <= min(an["dur"], an.get("dead_from", an["dur"])) - .05
+                    and shot_is_them(an, start, end)[0] and shot_is_clean(an, start, end)
+                    and window_penalty(an, start, end, False) < 1.5)
+        for phase in director.STORY_PHASES:
+            candidates = sorted(frame_by_col, key=lambda j: cost[slots[phase], j] -
+                                .5 * pool[j]["aff"][role_for[phase] + "_n"])
+            count = 0
+            for j in candidates:
+                if not fits(j, phase):
+                    continue
+                if j not in chosen_cols:
+                    chosen_cols.append(j)
+                count += 1
+                if count >= 4:
+                    break
+        for num, j in enumerate(chosen_cols, 1):
+            c = pool[j]
+            eligible = [phase for phase in director.STORY_PHASES if fits(j, phase)]
+            cards.append(dict(n=num, source=int(c["si"]), at=round(float(c["t"]), 4),
+                              fits=eligible, motion=round(float(c["feat"]["mot"]), 3),
+                              face=round(float(c["feat"]["face"]), 3), observed=c.get("vlabel", "unknown")))
+            images.append(frame_by_col[j])
+        slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
+                                energy=round(float(energy[i]),3)) for phase,i in slots.items()}
+        reply = director.story_treatment(cards, slot_data, story_context or {}, ask_story,
+                                         grid_jpeg(images) if images else None)
+        if reply:
+            for phase, anchor in reply["anchors"].items():
+                forced[slots[phase]] = chosen_cols[anchor["n"]-1]
+            story.update(status="directed", intent=reply["intent"], anchors=reply["anchors"], slots=slots)
+            # Anchor choices are feasible, distinct source moments. Keep the
+            # constraints during capacity and duplicate reassignment too.
+            for row, col in forced.items():
+                cost[row, :] += 10000.
+                cost[:, col] += 10000.
+                cost[row, col] -= 20000.
+        else:
+            story.update(status="fallback: no valid grounded model treatment")
     ri, ci = linear_sum_assignment(cost)
     pick = {i: pool[j] for i, j in zip(ri, ci)}
     # capacity: a source used more often than it has distinct moments costs more, solved again
@@ -4185,7 +4240,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
     # run-ups: the build shot right before a payoff = the seconds before the payoff in the same clip
     runup = 0
     for i in range(1, n):
-        if roles[i] != "payoff" or roles[i - 1] != "build":
+        if i-1 in forced or roles[i] != "payoff" or roles[i - 1] != "build":
             continue
         pc = pick[i]
         an = ans[pc["si"]]
@@ -4202,9 +4257,9 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
     def same(i):
         return i > 0 and pick[i]["si"] == pick[i - 1]["si"] and not pick[i - 1].get("runup")
     for i in range(1, n):
-        if same(i):
+        if same(i) and i not in forced:
             for k in sorted(range(n), key=lambda k_: abs(k_ - i)):
-                if k in (i, i - 1) or roles[k] != roles[i]:
+                if k in forced or k in (i, i - 1) or roles[k] != roles[i]:
                     continue
                 pick[i], pick[k] = pick[k], pick[i]
                 if not same(i) and not same(k) and not (k + 1 < n and same(k + 1)) and not (i + 1 < n and same(i + 1)):
@@ -4602,13 +4657,27 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             assign[i] = rng.choice(chosen)
     order = [(assign[i]["v"], assign[i]["si"], assign[i]["t"]) for i in range(n)]
     world_ = planning_world(st)
-    if not tmpl and (st.get("intent") or world_ in ("football", "basketball", "rap", "car", "gym")) and n >= 3:
+    if not tmpl and (st.get("intent") or world_ in ("football", "basketball", "rap", "car", "gym")
+                     or st.get("_story_context")) and n >= 3:
         try:
+            story = {"status": "fallback: model unavailable or insufficient candidates"}
+            st["_story"] = story
             order = plan_by_roles(ans, cands, cuts, durs, music, L, world_, drop_t, typical, blocked, rng,
-                                  st.get("_srcs") or [], st.get("intent")) or order
+                                  st.get("_srcs") or [], st.get("intent"), story,
+                                  st.get("_story_context"), ai_json if AI.get("ok") else None) or order
+        except Cancelled:
+            raise
         except Exception as e_:
+            st["_story"] = {"status": "fallback: role planning failed"}
             log("role planning failed, using the energy plan:", e_)
     used_win = []
+    narrative = st.get("_story") or {}
+    reserved = {}
+    if narrative.get("status") == "directed":
+        for phase, slot in narrative["slots"].items():
+            anchor = narrative["anchors"][phase]
+            width = durs[slot]
+            reserved[slot] = (anchor["source"], max(0., anchor["at"]-width/2), anchor["at"]+width/2)
     if tmpl:
         # the footage follows the reference's action: its busiest shots get the most intense moments, its calm
         # shots the calm ones (rank against rank), and its flicker shots flick back to the shot before
@@ -4929,6 +4998,11 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             s0 = tp - bts[0] * speed
         else:
             s0 = tp - 0.3 * need
+        if i in reserved:
+            # Keep the actual model-selected moment inside the shot; alignment
+            # may refine it, but should not jump to a different source event.
+            anchor = reserved[i]
+            s0 = t - need / 2
         if abs(s0 + need / 2 - t) > need:                # don't drift away from the chosen moment
             s0 = t - need / 2
         s = clamp(s0, 0, max(0.0, usable - need - 0.05))
@@ -4959,20 +5033,22 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                 s2 = ti - tgt_out * speed
                 s2c = clamp(s2, 0, max(0.0, usable - need - 0.05))
                 if abs(s2c - s2) < 0.02 and abs(s2c - s) <= 0.6 and \
+                        (i not in reserved or s2c <= t <= s2c + need) and \
                         window_penalty(an, s2c, s2c + need, False) <= window_penalty(an, s, s + need, False) + 0.2:
                     s = s2c
                     imp_off = tgt_out
         # never the same footage twice: the beat / impact alignment above may pull two nearby moments onto the
         # same peak -> move this shot to the nearest stretch of its clip that is not in the edit yet
+        occupancy = used_win + [win for slot,win in reserved.items() if slot != i]
         def _ov(a_, b_):
             return max([max(0.0, min(b_, w_[2]) - max(a_, w_[1])) / max(1e-3, b_ - a_)
-                        for w_ in used_win if w_[0] == si] or [0.0])
+                        for w_ in occupancy if w_[0] == si] or [0.0])
         if _ov(s, s + need) > 0.3:
             best_s, best_c = s, _ov(s, s + need) * 5
             hi_s = max(0.0, usable - need - 0.05)
             for d_ in np.arange(0.1, 4.01, 0.1):
                 for s_try in (s + d_, s - d_):
-                    if 0 <= s_try <= hi_s:
+                    if 0 <= s_try <= hi_s and (i not in reserved or s_try <= t <= s_try+need):
                         c_ = _ov(s_try, s_try + need) * 5 + window_penalty(an, s_try, s_try + need, False) + 0.15 * d_
                         if c_ < best_c:
                             best_s, best_c = float(s_try), c_
@@ -4981,7 +5057,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if best_s != s:
                 s = best_s
                 imp_off = None
-            if _ov(s, s + need) > 0.3 and not tmpl:
+            if _ov(s, s + need) > 0.3 and not tmpl and i not in reserved:
                 # this clip has no unused stretch long enough: take the moment from another source rather than
                 # showing the same footage twice
                 alt_b = None
@@ -4992,7 +5068,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     hi2 = min(an2["dur"], an2.get("dead_from", an2["dur"])) - need - 0.05
                     for s2 in np.arange(0.0, max(0.0, hi2) + 0.01, 0.5):
                         ov2 = max([max(0.0, min(s2 + need, w_[2]) - max(s2, w_[1])) / need
-                                   for w_ in used_win if w_[0] == si2] or [0.0])
+                                   for w_ in occupancy if w_[0] == si2] or [0.0])
                         if ov2 > 0.1:
                             continue
                         c2 = window_penalty(an2, s2, s2 + need, False)
@@ -5117,6 +5193,12 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if plan:
                 plan[-1]["tout"] = None
             apply_template_shot(p, tsh[i], plan[-1] if plan else None, pal, rng)
+        story = st.get("_story") or {}
+        if story.get("status") == "directed":
+            phase = next((name for name, row in story["slots"].items() if row == i), None)
+            if phase:
+                p["story_phase"] = phase
+                p["story_target"] = story["anchors"][phase]
         plan.append(p)
         tt += d
     if tmpl:                                     # nothing the reference doesn't do: no extra passes
@@ -9231,7 +9313,11 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
         return (attacks and plan[-1]["dur"] >= music["period"] - 1/FPS and
                 any(abs(t-plan[-1]["t0"])<=1/FPS for t,_ in attacks))
 
-    while len(plan) > 5 and not keep_final_cut() and plan[-1]["dur"] < 1.8 and not plan[-1].get("card") and not plan[-2].get("card") and \
+    def anchor_retained(p):
+        a = p.get("story_target")
+        return bool(a and p.get("src") == a["source"] and p["s"] <= a["at"] <= p["s"]+p["span"])
+
+    while len(plan) > 5 and not anchor_retained(plan[-1]) and not anchor_retained(plan[-2]) and not keep_final_cut() and plan[-1]["dur"] < 1.8 and not plan[-1].get("card") and not plan[-2].get("card") and \
             not plan[-2].get("dialogue") and not plan[-2].get("is_drop") and plan[-1]["dur"] + plan[-2]["dur"] <= 3.5:
         last, prev = plan[-1], plan[-2]
         expanded = (prev["dur"] + last["dur"]) * last.get("speed", 1.0)
@@ -9285,10 +9371,16 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
             sim = float(ta @ tb) if ta is not None and tb is not None else 0.0
             adjacent = b == idx[a_pos + 1] if a_pos + 1 < len(idx) else False
             if same_src or sim > 0.93 or (adjacent and sim > 0.85):
-                if replace_moment(plan[b], ans, plan):
-                    plan[b]["span"] = plan[b]["dur"] * plan[b].get("speed", 1.0)
-                    th[b] = thumb(plan[b])
-                    q[b] = shot_quality(ans[plan[b]["src"]], plan[b])
+                target = b
+                if anchor_retained(plan[b]):
+                    if not anchor_retained(plan[a]):
+                        target = a
+                    elif not same_src:
+                        continue  # visual similarity is not proof of duplicate action
+                if replace_moment(plan[target], ans, plan):
+                    plan[target]["span"] = plan[target]["dur"] * plan[target].get("speed", 1.0)
+                    th[target] = thumb(plan[target])
+                    q[target] = shot_quality(ans[plan[target]["src"]], plan[target])
                     if adjacent and not same_src and sim <= 0.93:
                         fixed_nb += 1
                     else:
@@ -9300,7 +9392,7 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     def break_runs():
         n_ = 0
         for a, b, c in zip(idx, idx[1:], idx[2:]):
-            if plan[a]["src"] == plan[b]["src"] == plan[c]["src"] and len(ans) > 2:
+            if plan[a]["src"] == plan[b]["src"] == plan[c]["src"] and len(ans) > 2 and not anchor_retained(plan[b]):
                 if replace_moment(plan[b], ans, plan, avoid_src=(plan[a]["src"],)):
                     plan[b]["span"] = plan[b]["dur"] * plan[b].get("speed", 1.0)
                     q[b] = shot_quality(ans[plan[b]["src"]], plan[b])
@@ -9333,7 +9425,7 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
         v -= sum(0.15 for a, b, c in zip(idx, idx[1:], idx[2:]) if feats[a]["size"] == feats[b]["size"] == feats[c]["size"])
         return v
     j0 = J()
-    inner = idx[1:-1]
+    inner = [i for i in idx[1:-1] if not anchor_retained(plan[i])]
     moved = 0
     for _ in range(3):
         improved = False
@@ -9386,7 +9478,7 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
             lim = min(an["dur"], an.get("dead_from", an["dur"])) - sp - 0.05
             for s0 in np.arange(0.1, max(0.1, lim), 0.25):
                 ow = owner(si, s0, sp, slot)
-                if len(ow) > 1 or not valid(si, float(s0), sp):
+                if len(ow) > 1 or any(anchor_retained(plan[k]) for k in ow) or not valid(si, float(s0), sp):
                     continue
                 # a moment another shot already uses: the two shots swap (that shot gets the old opening)
                 if ow and not 0.6 <= plan[ow[0]]["dur"] / max(0.01, p_["dur"]) <= 1.6:
@@ -9409,6 +9501,9 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
             ("ending", idx[-1], lambda f_, imp, pen, an, s0, sp: ending_score(
                 f_, imp, pen, shot_quality(an, {"s": s0, "span": sp, "face": f_["subj"] > 0.5})))):
         p_ = plan[slot]
+        if anchor_retained(p_):
+            rep.append(f"{name_}: grounded story anchor preserved")
+            continue
         f0 = win_feats(ans[p_["src"]], p_["s"], p_["s"] + p_["span"])
         imp0 = frame_impact(_shot_thumb(srcs[p_["src"]], p_["s"] + 0.15 * p_["span"], raw=True))
         pen0 = window_penalty(ans[p_["src"]], p_["s"], p_["s"] + p_["span"], False)
@@ -12798,6 +12893,12 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log(f"learned style '{sp['name']}' ({sp['n_refs']} refs): {len(gt['shots'])} shots planned from "
                     f"the music's accents, energy and vocals")
         style["intent"] = o.get("intent", "")
+        # Reference statistics guide taste; never reuse their shots as a story.
+        style["_story_context"] = dict(subject=topic[:60], intent=style["intent"],
+            brief=str(o.get("_music_brief") or "")[:300], category=category,
+            treatment="anticipation" if o.get("_anticipate") else "immediate",
+            reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
+                       if isinstance((insp or {}).get(k), (str, int, float))})
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside
@@ -13182,7 +13283,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]
@@ -13201,7 +13302,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
-            "source_review": source_review,
+            "source_review": source_review, "story": style.get("_story"),
+            "story_alignment": director.story_alignment(plan, style.get("_story")),
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),
             "creative_direction": direction, "_direction_attempted": direction_attempted,

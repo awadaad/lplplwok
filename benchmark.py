@@ -82,7 +82,46 @@ def run(root):
         name, options=editor.person_from_text("Test subject 6s from 0:03.129")
         opts.update(editor.parse_opts(options))
         assert name=='Test subject' and opts['song_at']==3.129
-    result = editor.make_edit([src],opts,None,editor.WORK/'test',music_path=None if automatic else track)
+    story_fixture='--story-fixture' in sys.argv
+    sources=[src]
+    directed=[]
+    if story_fixture:
+        for i, hue in enumerate((90, 180)):
+            extra=str(root/f'view-{i}.mp4')
+            subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=s=480x270:r=30:d=18',
+                            '-vf',f'hue=h={hue}','-c:v','libx264','-preset','ultrafast',extra],check=True)
+            sources.append(extra)
+        # Controlled local-model answer. No model download, speech, network or
+        # creative-quality claim. Exercise actual candidate selection/render.
+        def fixture_ai(prompt, **kwargs):
+            if prompt.startswith('You are the creative director'):
+                data=json.loads(prompt.split('Data: ',1)[1])
+                used=set()
+                reply={}
+                for phase in editor.director.STORY_PHASES:
+                    c=next((x for x in data['cards'] if phase in x['fits'] and x['source'] not in used),None)
+                    if c is None:
+                        return None
+                    used.add(c['source'])
+                    reply[phase]=c['n']
+                directed.append(reply)
+                return dict(reply,intent='Controlled diverse visual sequence')
+            return None
+        editor.AI_MODE='auto'
+        editor.AI.update(ok=True, model='fixture:local', pause_until=0)
+        editor.ai_ready=lambda *_: True
+        editor.ai_json=fixture_ai
+        editor.ai_label_footage=lambda *a,**k: False
+        editor.ai_texts=lambda *a,**k: {}
+        os.environ['EDITOR_AI']='auto'
+        opts.update(ai=True,topic='Synthetic source-window story')
+    result = editor.make_edit(sources,opts,None,editor.WORK/'test',music_path=None if automatic else track)
+    if story_fixture:
+        assert len(directed)==2, directed
+        assert result['story']['status']=='directed'
+        checks=result['story_alignment']
+        assert len(checks)==3 and all(c['retained'] for c in checks), checks
+        print('Story anchors retained in selected render:', checks, flush=True)
     if automatic:
         assert result['sound']['source']=='original synthesis' and not result['degraded']
         assert len(result['sound']['auditions'])>=2

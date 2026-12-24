@@ -324,3 +324,16 @@ missing/out-of-bounds observations and unsafe neighbor extensions. The final
 planned source windows are checked again before rendering and after repairs.
 An optional failed shot repair restores the completed candidate. This is
 conservative eligibility, not proof of actual identity or artistic merit.
+
+## Grounded narrative direction (development checkpoint)
+
+For suitable original montages, the local director sees up to twelve numbered
+candidate source frames with measured motion and shot eligibility. It selects a
+hook, payoff (at a measured musical drop or strong interior slot), and resolution.
+Selections must use distinct eligible IDs and chronological order within a clip.
+The assignment reserves those source moments, avoids accidental displacement,
+and tracks which anchors actually survive review and rendering. Defect repair
+remains higher priority than preserving a weak anchor. Invalid or unavailable
+model output uses the existing role planner. The judge receives actual anchor
+retention as context, not a quality score. No live local-model or human preference
+validation has been done.

@@ -271,3 +271,73 @@ class SourceEvidenceTests(unittest.TestCase):
                  mock.patch.dict(e.AI, dict(ok=True)), mock.patch.object(e, "AI_MODE", "auto"):
                 with self.assertRaises(Checkpoint):
                     e.render_candidate(paths, dict(name="Test", ai=True), None, Path(td)/"out")
+
+
+class StoryDirectionTests(unittest.TestCase):
+    def setUp(self):
+        self.cards = [dict(n=i+1, source=i, at=1., fits=list(director.STORY_PHASES)) for i in range(3)]
+        self.reply = dict(hook=1, payoff=2, resolution=3, intent="Reveal, build anticipation, resolve.")
+
+    def test_require_grounded_distinct_moments_and_chronology(self):
+        self.assertIsNotNone(director.story_cards_reply(self.reply, self.cards))
+        for bad in (dict(self.reply, hook=True), dict(self.reply, payoff=9),
+                    dict(self.reply, resolution=2), dict(self.reply, command="delete")):
+            self.assertIsNone(director.story_cards_reply(bad, self.cards))
+        wrong = [dict(c) for c in self.cards]
+        wrong[1]["fits"] = ["hook"]
+        self.assertIsNone(director.story_cards_reply(self.reply, wrong))
+        reverse = [dict(c, source=1, at=float(3-i)) for i,c in enumerate(self.cards)]
+        self.assertIsNone(director.story_cards_reply(self.reply, reverse))
+
+    def test_model_uses_numbered_visual_evidence_and_cancel_propagates(self):
+        ask = mock.Mock(return_value=self.reply)
+        result = director.story_treatment(self.cards, {}, {"brief":"emotional"}, ask, "sheet")
+        self.assertEqual(result["anchors"]["payoff"]["n"], 2)
+        self.assertEqual(ask.call_args.kwargs["images"], ["sheet"])
+        self.assertIn("emotional", ask.call_args.args[0])
+        with self.assertRaises(Cancelled):
+            director.story_treatment(self.cards, {}, {}, mock.Mock(side_effect=Cancelled), "sheet")
+
+    def test_story_anchor_alignment_measures_actual_window_not_intention(self):
+        story = dict(status="directed", anchors=director.story_cards_reply(self.reply, self.cards)["anchors"])
+        plan = [dict(src=0, s=.5, span=1., story_phase="hook"),
+                dict(src=1, s=1.5, span=.5, story_phase="payoff"),
+                dict(src=2, s=0., span=2., story_phase="resolution", card=True)]
+        self.assertEqual(director.story_alignment(plan, story),
+                         [dict(phase="hook", retained=True), dict(phase="payoff", retained=False),
+                          dict(phase="resolution", retained=False)])
+
+    def test_actual_assignment_respects_model_anchors_through_capacity_and_swaps(self):
+        import json
+        import random
+        import editor_ai as e
+        ans = [dict(dur=6., motion=np.linspace(.2+i*.2, 1+i*.2, 24),
+                    facesize=np.full(24,.1+i*.04), scene=np.zeros(24), score=np.ones(24))
+               for i in range(5)]
+        candidates = [dict(si=i,t=t,v=float(10-i),inten=.5,face=.2)
+                      for i in range(5) for t in (1.5,3.5)]
+        def direct(prompt, images):
+            data=json.loads(prompt.split("Data: ",1)[1])
+            self.assertEqual(len(images),1)
+            cards=data["cards"]
+            selected={}
+            used=set()
+            for phase in director.STORY_PHASES:
+                c = next(c for c in cards if phase in c["fits"] and c["source"] not in used)
+                selected[phase] = c["n"]
+                used.add(c["source"])
+            return dict(selected,intent="A grounded visual arc")
+        story={}
+        with mock.patch.object(e,"grab_frame",return_value=np.zeros((20,20,3),np.uint8)), \
+             mock.patch.object(e,"shot_desc",return_value=None), \
+             mock.patch.object(e,"vision_describe",return_value=None), \
+             mock.patch.object(e,"aesthetic_scores",return_value=None), \
+             mock.patch.object(e,"window_penalty",return_value=0.), \
+             mock.patch.object(e,"grid_jpeg",return_value="sheet"):
+            order=e.plan_by_roles(ans,candidates,[0.,1.,2.,3.,4.],[1.]*4,None,4.,
+                                  "hype",None,1.,[],random.Random(1),["x"]*5,
+                                  story=story,story_context={"brief":"test"},ask_story=direct)
+        self.assertEqual(story["status"],"directed")
+        for phase,slot in story["slots"].items():
+            _,si,t=order[slot]
+            self.assertEqual((si,t),(story["anchors"][phase]["source"],story["anchors"][phase]["at"]))

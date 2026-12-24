@@ -1,4 +1,5 @@
 """Candidate failure and optional-repair recovery using disposable files."""
+from contextlib import closing
 import os
 import sqlite3
 import tempfile
@@ -40,7 +41,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result['competition']['winner'],2)
         self.assertEqual(result['competition']['failed_trials'],[
             dict(trial=1,error_type='OSError'),dict(trial=2,error_type='OSError')])
-        with sqlite3.connect(root/'trials.sqlite3') as db:
+        with closing(sqlite3.connect(root/'trials.sqlite3')) as db, db:
             self.assertEqual(db.execute('select trial,chosen from trials').fetchall(),[(2,1)])
             self.assertEqual(db.execute('select trial from trial_failures order by trial').fetchall(),[(0,),(1,)])
 
@@ -60,7 +61,7 @@ class RecoveryTests(unittest.TestCase):
         root, render = self.run_competition(failures=(0,1,2))
         with self.assertRaisesRegex(OSError,'fixture failure'):
             competition.compete(render,None,root,root,[],dict(ai=False,pace='auto',preview=False),None,root)
-        with sqlite3.connect(root/'trials.sqlite3') as db:
+        with closing(sqlite3.connect(root/'trials.sqlite3')) as db, db:
             self.assertEqual(db.execute('select count(*) from trial_failures').fetchone()[0],3)
 
     def test_failed_optional_repair_keeps_original(self):
@@ -71,7 +72,7 @@ class RecoveryTests(unittest.TestCase):
         result = competition.compete(render,None,root,root,[],dict(ai=False,pace='fast',preview=False),None,root)
         self.assertEqual(Path(result['path']).read_bytes(),b'candidate 0')
         self.assertFalse(result['competition']['revision']['accepted'])
-        with sqlite3.connect(root/'trials.sqlite3') as db:
+        with closing(sqlite3.connect(root/'trials.sqlite3')) as db, db:
             self.assertIn('OSError',db.execute('select report from trials').fetchone()[0])
 
     def test_cancellation_during_repair_propagates(self):

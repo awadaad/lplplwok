@@ -1,4 +1,5 @@
 """Simulate Telegram transport and optionally preserve each rendered alternative."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -162,12 +163,12 @@ with tempfile.TemporaryDirectory() as root:
         assert sent==['sendVideo']
         assert bot.outbox.count() == 0
     shutil.copyfile(next(editor.OUT_DIR.glob('*.mp4')),dest/'edit.mp4')
-    with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
+    with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db, db:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(
             'select report,chosen from trials order by trial')]
     if os.getenv('EDITOR_REPLAY_FIRST_FAILURE') == '1':
         assert len(attempts) == 2 and len(records) == 1 and records[0]['selected']
-        with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
+        with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db, db:
             assert db.execute('select trial,error_type from trial_failures').fetchall() == [(0,'OSError')]
     else:
         assert len(records)==2

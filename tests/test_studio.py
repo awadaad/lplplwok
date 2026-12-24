@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import subprocess
 import tempfile
@@ -369,7 +370,7 @@ class CandidateFailureTests(unittest.TestCase):
                 self.assertEqual(Path(result['path']).read_bytes(),b'first candidate')
                 self.assertEqual(result['competition']['failed_trial'],dict(trial=2,error_type='OSError'))
                 import sqlite3
-                with sqlite3.connect(root/'trials.sqlite3') as db:
+                with closing(sqlite3.connect(root/'trials.sqlite3')) as db, db:
                     self.assertEqual(db.execute('select trial,error_type from trial_failures').fetchall(),[(1,'OSError')])
         exercise(OSError('source unavailable'))
         exercise(Cancelled())

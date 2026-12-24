@@ -1,4 +1,5 @@
 """Offline checks for persistence and retries after a failed Telegram upload."""
+from contextlib import closing
 import tempfile
 import sqlite3
 import unittest
@@ -82,7 +83,7 @@ class BotOutboxTests(unittest.TestCase):
             bot.call = mock.Mock(return_value=None)
             bot.send = mock.Mock()
             bot.send_preview(1, source, "caption", 540, 960, 8, {}, "master.mp4")
-            with sqlite3.connect(bot.outbox.db) as db:
+            with closing(sqlite3.connect(bot.outbox.db)) as db, db:
                 db.execute("INSERT INTO previews VALUES (?,?,?,?)", ("a"*32, "{", 0, 0))
             bot.call = mock.Mock(return_value={"message_id": 1})
             bot.retry_deliveries(now=10**12)

@@ -1,4 +1,5 @@
 """Crash and restart coverage for queued jobs."""
+from contextlib import closing
 import json
 import os
 import queue
@@ -69,11 +70,11 @@ time.sleep(30)
     def test_update_and_job_are_committed_together(self):
         with tempfile.TemporaryDirectory() as folder:
             journal = JobJournal(Path(folder) / "jobs.sqlite3")
-            with sqlite3.connect(journal.path) as db:
+            with closing(sqlite3.connect(journal.path)) as db, db:
                 db.execute("CREATE TRIGGER reject_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(FAIL,'blocked'); END")
             with self.assertRaises(sqlite3.IntegrityError):
                 journal.add(dict(chat=1, text="edit"), event=("123", 44))
-            with sqlite3.connect(journal.path) as db:
+            with closing(sqlite3.connect(journal.path)) as db, db:
                 db.execute("DROP TRIGGER reject_job")
             self.assertIsNotNone(journal.add(dict(chat=1, text="edit"), event=("123", 44)))
 
@@ -84,7 +85,7 @@ time.sleep(30)
             with self.assertRaises(TypeError):
                 journal.add(dict(chat=1, text=object()))
             self.assertEqual(journal.pending(), [])
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.execute("INSERT INTO jobs(id,payload,state) VALUES ('x','{}','queued')")
             with self.assertRaises(ValueError):
                 journal.pending()

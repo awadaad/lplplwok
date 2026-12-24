@@ -1,3 +1,4 @@
+from contextlib import closing
 import copy
 import unittest
 import numpy as np
@@ -148,6 +149,6 @@ class TemporalEvidenceTests(unittest.TestCase):
             self.assertEqual(calls,[(1,()),(2,(1,)),(3,(1,))])
             self.assertEqual(Path(result["path"]).read_bytes(),b"repair 3")
             self.assertEqual(result["competition"]["revision"]["accepted_indices"],[1,3])
-            with sqlite3.connect(root/"trials.sqlite3") as db:
+            with closing(sqlite3.connect(root/"trials.sqlite3")) as db, db:
                 report=json.loads(db.execute("SELECT report FROM trials").fetchone()[0])
             self.assertEqual([x["accepted"] for x in report["repairs"]],[True,False,True])

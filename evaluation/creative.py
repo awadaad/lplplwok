@@ -1,4 +1,5 @@
 """Replay a private Telegram message against a specified editor checkout. Only transport is intercepted."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -60,7 +61,7 @@ with tempfile.TemporaryDirectory() as root:
     bot.run_job(job)
     assert sent==['sendVideo']
     shutil.copyfile(next(editor.OUT_DIR.glob('*.mp4')),dest/'edit.mp4')
-    with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
+    with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db, db:
         records=[dict(json.loads(row),selected=bool(selected)) for row,selected in db.execute(
             'select report,chosen from trials order by trial')]
     assert len(records)==int(os.environ["EDITOR_CANDIDATES"])

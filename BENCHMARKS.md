@@ -578,3 +578,10 @@ local residual motion is preserved, missing/cut regions and artificial read
 boundaries do not invent impacts, and a known source cut cannot serve as a
 ramp anchor. The encoded marker audio/video timing control still passes.
 These are controlled physical proxies, not semantic action recognition.
+
+## Windows cleanup regression
+Both native temporal/action runs passed normal installation and rendering, but
+the new multi-round test held its SQLite inspection connection open until
+temporary-directory cleanup (Windows WinError 32). Use explicit closing plus
+transaction contexts in the affected tests/replay utilities. No media or
+quality gate was weakened; the actual competition closes its journal.

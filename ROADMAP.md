@@ -236,3 +236,8 @@ Work log: cloud-real-pilot from f42e639. User requested testing without their
 PC. Run reproducible genuine local-model and real silent footage tests on a
 durable hosted runner, then inspect concrete failures and improve the engine;
 keep target GPU/live Telegram and matched human preference gates distinct.
+
+Work log: story-safe-repair from b2116e7. Actual cloud Qwen pass with 17
+valid decisions and two full renders exposed static opener, narrative
+repair regression, and false caption attribution. Fix those directly and
+rerun real cloud test; no user-PC prerequisite.

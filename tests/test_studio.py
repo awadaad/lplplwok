@@ -58,6 +58,9 @@ class Tests(unittest.TestCase):
         m = dict(silent=False,av_length_gap_s=.01,video_error_s=0,over_full_scale=0,
                  faults_s=dict(black=[],frozen=[],flashcut=[],repeat=[],soft=[]),near_static_s=[])
         self.assertLess(rank(m),rank(dict(m,silent=True)))
+        self.assertEqual(rank(m),rank(dict(m,silent=True,intentional_silence=True)))
+        self.assertGreater(rank(dict(m,intentional_silence=True)),rank(m))
+        self.assertGreater(rank(dict(m,story_lost=1)),rank(m))
 
     def test_blob_tamper(self):
         with tempfile.TemporaryDirectory() as folder:

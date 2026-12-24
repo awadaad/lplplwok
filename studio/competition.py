@@ -79,14 +79,18 @@ def inspect_render(result):
                 frames=len(frames), av_length_gap_s=round(delta,5),
                 video_error_s=round(abs(duration-result['duration']),5),
                 near_static_s=holds, faults_s=faults, over_full_scale=int((abs(samples)>1).sum()),
-                silent=bool(abs(samples).max()<1e-5), lufs=qc.get('lufs'), true_peak=qc.get('tp'))
+                silent=bool(abs(samples).max()<1e-5), intentional_silence=bool(result.get("intentional_silence")),
+                story_lost=sum(not r.get("retained") or r.get("measured_impulse_retained") is False
+                               for r in (result.get("story_alignment") or [])),
+                lufs=qc.get('lufs'), true_peak=qc.get('tp'))
 
 
 def rank(m):
     f = m['faults_s']
-    return (int(m['silent']) + int(m['av_length_gap_s']>.08) + int(m['video_error_s']>.08),
+    audio_fault=int(bool(m['silent']) != bool(m.get('intentional_silence')))
+    return (audio_fault + int(m['av_length_gap_s']>.08) + int(m['video_error_s']>.08),
             len(f['black']) + len(f['frozen']), int(m['over_full_scale']>0),
-            len(f['flashcut']) + len(f['repeat']), len(f['soft']),
+            int(m.get("story_lost",0)), len(f['flashcut']) + len(f['repeat']), len(f['soft']),
             round(sum(b-a for a,b in m['near_static_s']),2))
 
 
@@ -252,7 +256,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
                           story=result.get('story'), story_alignment=result.get('story_alignment'),
-                          story_before_repair=result.get('story_before_repair'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
+                          story_before_repair=result.get('story_before_repair'), shot_repairs=result.get('shot_repairs'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
             critique = None
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),
@@ -274,7 +278,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         info = report[winner]
         old = info['metrics']
         weak = old['watch']['weak']
-        if best.get('_revise') and old['soundtrack']['verified'] and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai"):
+        if best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai"):
             suggested=propose_repair(best,old,brief,ask)
             if suggested:
                 weak=suggested
@@ -285,7 +289,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         rounds=int(os.getenv("EDITOR_REPAIR_ROUNDS","3"))
         if not 1<=rounds<=5:
             raise ValueError("EDITOR_REPAIR_ROUNDS must be 1 through 5")
-        while weak and best.get('_revise') and old['soundtrack']['verified'] and os.getenv('EDITOR_REPAIR','1')=='1' and len(repairs)<rounds:
+        while weak and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and len(repairs)<rounds:
             index=weak['index']
             if index in attempted:
                 break

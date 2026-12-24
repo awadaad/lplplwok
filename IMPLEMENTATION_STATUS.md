@@ -507,3 +507,11 @@ uses genuine model replies with four independently selected source windows.
 Sound effects disabled means they remain disabled even without music.
 A no-audio engineering gate does not validate audio aesthetics, live Telegram,
 GPU performance or human preference.
+
+## Real cloud model milestone and story-safe repair
+Verified genuine Qwen3-VL:4b-instruct responses and two independently decoded
+real silent footage candidates on hosted CPU. The initial result had an
+unresolved static opening and one alternate lost an intended story anchor
+during repair. Story-safe bounded repair and reference-image labeling fixes
+are now in development; independent viewer comparison, target GPU and
+musical/Telegram validation remain separate.

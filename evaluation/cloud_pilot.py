@@ -101,15 +101,20 @@ def run(root, model):
           gap=m["av_length_gap_s"],faults=m["faults_s"],near_static=m["near_static_s"],
           mean_join_cost=m["watch"]["mean_cost"],proposal=data["proposal"],
           timeline=data["timeline"],story=data.get("story"),story_alignment=data.get("story_alignment"),
+          story_before_repair=data.get("story_before_repair"),shot_repairs=data.get("shot_repairs"),
           effect_plan=data.get("effect_plan"),review_status=data.get("review_status"),
           visual_votes=data.get("visual_votes")))
     fields=("duration","fps","ai","music","degraded","style_name","palette","pace","shots","source_review",
-            "story","story_alignment","story_before_repair","effect_plan","rhythm_contrast","timeline","research","qc")
+            "story","story_alignment","story_before_repair","shot_repairs","effect_plan","rhythm_contrast","timeline","research","qc")
     report=dict(result={k:result.get(k) for k in fields},trials=trials,model_calls=calls)
     write("render-result.json",report)
     log("REAL RENDER RESULT "+json.dumps(report,default=str))
     if len(trials)!=2 or sum(t["chosen"] for t in trials)!=1:
         failures.append("Expected two completed candidates and one winner")
+    if any(not editor.director.preserves_story(t.get("story_before_repair"),t.get("story_alignment")) for t in trials):
+        failures.append("A rendered repair discarded retained narrative evidence")
+    if any(t["chosen"] and t["faults"]["frozen"] for t in trials):
+        log("QUALITY WARNING: selected candidate still has independently flagged static/frozen footage")
     if metrics["frames"]!=360 or not metrics["silent"] or result["degraded"]:
         failures.append("Incorrect frames, unintended sound or degraded output")
     if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:

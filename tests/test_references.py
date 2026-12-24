@@ -157,6 +157,22 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertEqual(a["watched"],1)
         self.assertEqual(b["watched"],1)
 
+    def test_reference_sheet_has_no_inserted_labels_or_caption_inference(self):
+        import cv2, base64, numpy as np
+        import editor_ai as e
+        original=np.full((64,64,3),170,np.uint8)
+        encoded=e.grid_jpeg([original],cols=1,tw=64,annotate=False)
+        image=cv2.imdecode(np.frombuffer(base64.b64decode(encoded),np.uint8),cv2.IMREAD_COLOR)
+        self.assertEqual(image.shape,original.shape)
+        self.assertLessEqual(int(np.max(abs(image.astype(int)-original.astype(int)))),2)
+        st=dict(_thumbs=[original]*12, _cuts=[.5,1.], shot=.8,bw=0.)
+        with mock.patch.object(e,"ai_json",return_value={"content":"equipment"}) as ask, \
+             mock.patch.object(e,"grid_jpeg",wraps=e.grid_jpeg) as grid:
+            e.ai_look_at_edit(st,dict(title="opaque filename"))
+        self.assertFalse(grid.call_args.kwargs["annotate"])
+        self.assertIn("not visible video captions",ask.call_args.args[0])
+        self.assertIn("Ignore empty trailing tiles",ask.call_args.args[0])
+
     def test_unlicensed_reference_not_streamed_and_metadata_learns(self):
         import editor_ai as e
         rows=[row(1,"boxing champion","A",license="standard",duration=12)]

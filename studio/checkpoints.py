@@ -130,7 +130,7 @@ def preserve_sources(paths,job_source_root,destination):
 
 CANDIDATE_FIELDS=RESULT_FIELDS | frozenset(("fps","timeline","subject_context","creative_direction",
     "_direction_attempted","_text_attempted","_text_suggestion","_music_path","rhythm_contrast",
-    "story_before_repair","hook"))
+    "story_before_repair","shot_repairs","intentional_silence","hook"))
 
 
 class CandidateStore:

@@ -351,6 +351,37 @@ class StoryDirectionTests(unittest.TestCase):
         plan[0]["story_target"]=dict(source=0,at=.5)
         self.assertEqual(director.repair_targets(qc,plan),[2])
 
+    def test_story_repair_guard_rejects_lost_hook_and_impulse(self):
+        before=[dict(phase="hook",retained=True,measured_impulse_retained=True),
+                dict(phase="payoff",retained=True),dict(phase="resolution",retained=False)]
+        self.assertTrue(director.preserves_story(before,before))
+        self.assertFalse(director.preserves_story(before,[dict(before[0],retained=False),*before[1:]]))
+        self.assertFalse(director.preserves_story(before,[dict(before[0],measured_impulse_retained=False),*before[1:]]))
+        self.assertFalse(director.preserves_story(before,None))
+
+    def test_replacement_retains_anchor_and_prefers_sustained_movement(self):
+        import editor_ai as e
+        a=dict(dur=12.,motion=np.r_[np.ones(25)*2.,np.zeros(23)],score=np.ones(48))
+        b=dict(dur=12.,motion=np.ones(48)*99.,score=np.ones(48)*99.)
+        target=dict(source=0,at=6.125,temporal=dict(source=0,measured_impulse=5.8))
+        shot=dict(src=0,s=4.48,span=3.28,dur=3.28,story_target=target)
+        plan=[shot]
+        with mock.patch.object(e,"shot_is_them",return_value=(True,1.)), \
+             mock.patch.object(e,"shot_is_clean",return_value=True), \
+             mock.patch.object(e,"window_penalty",return_value=0.), \
+             mock.patch.object(e,"crop_center",return_value=(.5,.5,False)):
+            self.assertTrue(e.replace_moment(shot,[a,b],plan,prefer_motion=True))
+        self.assertEqual(shot["src"],0)
+        self.assertLess(shot["s"],4.48)
+        self.assertTrue(shot["s"]<=5.8<shot["s"]+shot["span"])
+        self.assertTrue(shot["s"]<=6.125<shot["s"]+shot["span"])
+        original=dict(shot)
+        with mock.patch.object(e,"shot_is_them",return_value=(True,1.)), \
+             mock.patch.object(e,"shot_is_clean",side_effect=lambda an,*_:an is b):
+            self.assertFalse(e.replace_moment(shot,[a,b],plan,prefer_motion=True))
+        self.assertEqual(shot,original)
+
+
 
 class MotivatedEffectTests(unittest.TestCase):
     def test_only_eligible_actions_and_explicit_exclusions(self):

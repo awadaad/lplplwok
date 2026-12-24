@@ -282,3 +282,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
 
 - Skip redundant reference redecodes while the local vision circuit is paused.
 - Record failed reference gates without aborting independent render evidence.
+
+## v10 development checkpoint — story-safe decoded repair
+- Remove diagnostic labels from reference images and distinguish tile timing
+  metadata from video captions.
+- Prefer anchor-preserving sustained-motion windows and try repairs separately.
+- Reject any repair that loses a retained story event or measured impulse.
+- Preserve intended silence during visual comparison and repair; prioritize
+  retained story evidence when technical integrity is equal.

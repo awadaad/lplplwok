@@ -33,6 +33,17 @@ class CriticTests(unittest.TestCase):
                        dict(faults_s={'soft':[1]}),dict(soundtrack=dict(verified=False))):
             self.assertFalse(critic.accept(old,dict(new,**change),1))
 
+    def test_intentional_silence_can_accept_only_audio_identical_visual_repair(self):
+        old=dict(frames=120,av_length_gap_s=0,video_error_s=0,over_full_scale=0,
+                 faults_s={'soft':[]},near_static_s=[],silent=True,intentional_silence=True,
+                 audio_hash='a',soundtrack=dict(verified=False),
+                 watch=dict(joins=[dict(index=1,cost=.7)],mean_cost=.7))
+        new=dict(old,watch=dict(joins=[dict(index=1,cost=.4)],mean_cost=.4))
+        self.assertTrue(critic.accept(old,new,1))
+        self.assertFalse(critic.accept(old,dict(new,audio_hash='b'),1))
+        self.assertFalse(critic.accept(old,dict(new,silent=False),1))
+        self.assertFalse(critic.accept(old,dict(new,intentional_silence=False),1))
+
     def test_visible_washout(self):
         frames=np.tile(np.array([40,200],dtype='uint8'),(90,20,16))
         frames[30]=255

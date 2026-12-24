@@ -71,6 +71,7 @@ DEV_RANGES = {
     'eaa06a18845e657fb00c18b41a021e32c84362a6': 'df5bbaa9f8f36208238562affcb48dda3b602388',  # pragma: allowlist secret
     'df5bbaa9f8f36208238562affcb48dda3b602388': '00582078b9c9a9ec4337ec32723813e03b678b9d',  # pragma: allowlist secret
     '00582078b9c9a9ec4337ec32723813e03b678b9d': 'f42e63915c4cfb871ca0f2c3554bf3e1c2a93497',  # pragma: allowlist secret
+    'f42e63915c4cfb871ca0f2c3554bf3e1c2a93497': 'b2116e706c17742073f38df1ba8f938aa5656c2f',  # pragma: allowlist secret
 }
 BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
 BASE_BUILDS = {

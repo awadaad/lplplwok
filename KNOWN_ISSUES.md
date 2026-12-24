@@ -248,3 +248,11 @@ The first CPU pilot's thinking model hit the 240-second visual request timeout
 and returned no usable descriptions. Its real numeric reference profile test
 passed; no render completed. CPU instruct-model testing is separate from target
 GPU quality and does not change the default production model.
+
+### Actual CPU vision and story defects
+The 4B instruct pilot succeeded where the thinking tag timed out, but one
+static opening remained and the alternate lost its hook when repaired.
+Do not infer human preference from this engineering outcome. New repairs
+must retain established story anchors or explicitly leave the fault unresolved.
+Reference labels can mislead models, so diagnostic times are now passed
+outside the pixels; model observations still need independent validation.

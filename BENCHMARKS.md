@@ -710,3 +710,24 @@ timed out/returned empty; no genuine content descriptions or renders were
 completed. The Windows engineering smoke run passed. Retry with the explicitly
 tagged 4B instruct model on CPU, not a reduction in production GPU settings.
 Record every failed gate while allowing the subsequent independent render test.
+
+### Genuine cloud model and render, then story-safe repair
+Run 51616460823 succeeded with verified Qwen3-VL:4b-instruct on hosted CPU:
+all 17 actual model requests returned JSON, two genuine local reference
+profiles matched the engineering brief (zero matched football), and two
+12-second, 360-frame silent portrait candidates decoded with a 10.67 ms
+audio/video gap. The selected candidate used six shots across four source
+windows, retained all three narrative anchors, and had no black frames,
+unplanned cuts, blur or repeated pictures flagged. A static opening shot
+remained; the alternate's QC repair improved frozen-shot count but lost its
+hook. The model also confused analysis labels with reference captions.
+Both are real defects, not evidence of human-superior taste. Windows exact
+source run 51616479292 and all 303 unit tests passed.
+
+This checkpoint removes diagnostic text from reference frames, passes time
+metadata separately, tests independent bounded repairs, prefers sustained
+source motion while preserving retained source-time anchors and impulses,
+and distinguishes explicitly intended silence from missing audio. The cloud
+pilot now checks for narrative anchor regression after rendered repairs and
+reports any remaining static/frozen shot. Repeat the exact real pilot to
+measure actual improvement, not just passing unit tests.

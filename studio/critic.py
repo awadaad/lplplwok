@@ -34,12 +34,21 @@ def watch(frames, samples, fps, timeline):
                 shot_evidence=motion_evidence(change,detail,attack,scale,fps,timeline))
 
 
+def audio_preserved(metrics):
+    """Silence is valid only when explicitly intended and actually decoded."""
+    if metrics.get("intentional_silence"):
+        return bool(metrics.get("silent"))
+    return bool(metrics.get("soundtrack",{}).get("verified") and not metrics.get("silent"))
+
+
 def accept(old,new,index):
     before={j['index']:j for j in old['watch']['joins']}
     after={j['index']:j for j in new['watch']['joins']}
     if set(before)!=set(after) or index not in before:
         return False
-    if not new['soundtrack']['verified'] or new['silent'] or new['frames']!=old['frames']:
+    if (not audio_preserved(old) or not audio_preserved(new)
+            or bool(new.get("intentional_silence"))!=bool(old.get("intentional_silence"))
+            or new['frames']!=old['frames']):
         return False
     if any(new[k]>old[k] for k in ('av_length_gap_s','over_full_scale','video_error_s')):
         return False

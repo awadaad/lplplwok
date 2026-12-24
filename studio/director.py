@@ -197,6 +197,36 @@ def story_alignment(plan, story):
     return checks
 
 
+
+def preserves_story(before, after):
+    """A technical repair cannot silently discard a retained narrative moment."""
+    prior={r["phase"]:r for r in (before or [])}
+    now={r["phase"]:r for r in (after or [])}
+    for phase,row in prior.items():
+        new=now.get(phase,{})
+        if row.get("retained") and not new.get("retained"):
+            return False
+        if row.get("measured_impulse_retained") and not new.get("measured_impulse_retained"):
+            return False
+    return True
+
+
+def retained_story_points(shot):
+    """Source-time anchors that a replacement must continue to contain."""
+    target=shot.get("story_target") or {}
+    if target.get("source")!=shot.get("src") or "at" not in target:
+        return ()
+    start,end=shot["s"],shot["s"]+shot["span"]
+    if not start<=target["at"]<=end:
+        return ()
+    points=[target["at"]]
+    obs=target.get("temporal") or {}
+    t=obs.get("measured_impulse")
+    if t is not None and obs.get("source")==shot["src"] and start<=t<=end:
+        points.append(t)
+    return tuple(points)
+
+
 def repair_targets(qc, plan):
     """For repeat pairs preserve an eligible narrative moment when possible.
     A hard defect or two anchored repeats may still require changing an anchor.

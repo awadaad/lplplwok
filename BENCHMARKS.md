@@ -781,3 +781,11 @@ The bundled JSON preserves the measured records and attribution, without
 raw images, video, audio or model weights. Bootstrap validates its hash
 and scope, inserts missing records once without overriding any existing
 user profile, and omits diagnostic-grid descriptions from creative advice.
+
+A follow-up addresses two mistaken descriptions from the four-work pilot:
+Qwen described the diagnostic grid as if the original reference used it.
+The new curated path sends up to nine individual unlabelled images with
+actual chronological timestamps. A regression checks separate image
+dimensions and the sampling-gap warning. Real model comparison on the
+affected sources and new edited visual references is required before
+claiming the issue improved.

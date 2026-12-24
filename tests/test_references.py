@@ -327,6 +327,14 @@ class CuratedReferencesTests(unittest.TestCase):
         self.assertIn("1.0s, 51.2s, 99.5s",prompt)
         self.assertIn("not its complete duration",prompt)
         self.assertIn("audio timing not analyzed",prompt)
+        self.assertEqual(len(ask.call_args.args[1]),3)
+        self.assertIn("one frame per image",prompt)
+        self.assertIn("do not infer cuts",prompt)
+        self.assertNotIn("diagnostic contact sheet",prompt)
+        import base64, cv2
+        for image in ask.call_args.args[1]:
+            decoded=cv2.imdecode(np.frombuffer(base64.b64decode(image),dtype=np.uint8),cv2.IMREAD_COLOR)
+            self.assertEqual(decoded.shape,(320,320,3))
 
     def test_curated_cli_accepts_editor_progress_keywords(self):
         from evaluation.curated_corpus import progress

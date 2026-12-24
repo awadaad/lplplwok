@@ -636,3 +636,15 @@ The real alternative story render records a controlled same-source temporal
 observation, retains all three story anchors and its directed effects.
 These establish evidence routing and guardrails, not real Qwen semantic
 accuracy or human preference.
+
+## Subject-preserving layered treatment
+A real local 30-fps, silent moving-background control renders three variants
+through the ordinary FFmpeg editor path: clean, guarded depth focus with a
+controlled foreground alpha, and a matte deliberately interrupted midshot.
+All decode to 30 frames. The guarded version retains the subject interior
+within a 3-level mean pixel difference after encoding and changes background
+by more than 5 levels. The interrupted variant is rerendered clean and its
+decoded frames equal the clean control exactly. Pixel-level controls cover
+background tone too, no foreground-color bleed, and reject nonfinite, full,
+multiple or jumping mattes. This tests compositing, not a real segmentation
+model's accuracy or aesthetic preference.

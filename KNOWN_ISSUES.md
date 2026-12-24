@@ -208,3 +208,10 @@ Three sampled frames and residual motion are not a full video-understanding
 model or evidence of real-world facts. Advice may still misclassify events;
 it cannot eliminate clips or override identity or source-window constraints.
 Real Qwen temporal labeling and independent viewer preference are unverified.
+
+## Foreground-preserving layer limitations
+A valid matte shape and temporal overlap do not prove subject identity or
+complete hair/clothing coverage. The conservative gate can omit the effect
+entirely on fast or crowded shots. Model-driven actual footage and preference
+tests are still needed; the fixture provides a controlled alpha, not real
+model output.

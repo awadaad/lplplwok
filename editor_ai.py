@@ -8117,7 +8117,7 @@ class PersonFX:
         self.eye_state = {}
         self.aura_state = {}
 
-    def mask(self, img, key):
+    def mask(self, img, key, *, isolate=True):
         if self.rvm is not None:
             if self.last and self.last[0] == key:
                 return self.last[1]
@@ -8127,7 +8127,7 @@ class PersonFX:
                 # the confirmed person, so that is the person nearest the centre of the picture
                 bw_ = (a > 0.5).astype(np.uint8)
                 n_, lab_, st_, cen_ = cv2.connectedComponentsWithStats(bw_, 8)
-                if n_ > 2:
+                if isolate and n_ > 2:
                     hh_, ww_ = a.shape
                     best_, bs_ = None, -1e9
                     for k_ in range(1, n_):
@@ -8523,6 +8523,17 @@ def loud_chain(path):
 
 def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout, progress, fontsdir, breaks=(),
            titles=None):
+    """Never deliver a partially failed foreground treatment."""
+    args=(plan,srcs,infos,wd,audio_name,ass_name,out_path,style,layout,progress,fontsdir,breaks)
+    _render_once(*args,titles=titles)
+    if composition.rejected_foregrounds(plan):
+        if progress:
+            progress("Re-rendering clean: unstable foreground matte…",stage=True)
+        _render_once(*args,titles=titles)
+
+
+def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout, progress, fontsdir, breaks=(),
+                 titles=None):
     momentum.constrain_effects(plan, style)
     counts = timing.frame_counts([p["dur"] for p in plan], FPS)
     enc = pick_encoder()
@@ -8553,7 +8564,7 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
     glow_base = style.get("glow", 0.2)
     tfx = titles if isinstance(titles, TitleFX) else None
     color_luts = shot_color_luts(plan, srcs)
-    pfx = PersonFX() if any(p.get("aura") or p.get("pop") or p.get("eyes") or p.get("doodle") or p.get("fx3d") == "wire"
+    pfx = PersonFX() if any(p.get("aura") or p.get("pop") or p.get("eyes") or p.get("doodle") or p.get("fx3d") == "wire" or p.get("layered_treatment")
                             for p in plan) else None
     acol = AURA_COLORS.get(style.get("palette"), (255, 255, 255))
     ecol = tuple(style["eye_color"]) if style.get("eye_color") else \
@@ -8577,6 +8588,13 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
         for pi, p in enumerate(plan):
             info = infos[p["src"]]
             n = counts[pi]
+            if p.get("layered_treatment") and (not p.get("face") or any(p.get(k) for k in (
+                    "card","dialogue","ramp","aura","pop","eyes","doodle","flash","rgb","tin","tout",
+                    "flicker","dutch","hits","censor","fx3d","echo"))):
+                p.pop("layered_treatment",None)
+                p["layer_review"]=dict(decision="clean fallback",reason="shot no longer eligible")
+            foreground=(composition.ForegroundTreatment(p["layered_treatment"])
+                        if p.get("layered_treatment") else None)
             # A transition-only repair must keep the original camera decision.
             # Source replacements go through direct() and clear the review.
             if "reveal_review" not in p:
@@ -8822,6 +8840,11 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                     out = cv2.cvtColor(np.clip(lab_, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
                 if p.get("dutch"):
                     out = fx_dutch(out, t, T, 7.0, pi)
+                if foreground is not None:
+                    # Use this exact rendered frame, never the existing
+                    # two-frame cached aura mask or an earlier shot's alpha.
+                    matte=(pfx.mask(out,(pi,i),isolate=False) if pfx is not None else None)
+                    out=foreground.apply(out,matte,t,T)
                 g = glow_base
                 for h in active:
                     if h[1] == "exposure":
@@ -8946,6 +8969,8 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))
             reader.close()
+            if foreground is not None:
+                p["layer_review"]=foreground.report()
         proc.stdin.close()
         proc.wait()
         style["_render_qc"] = {"log": qc_log, "held": held}
@@ -9593,6 +9618,8 @@ def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=()):
     _, si, t = best
     cx, cy, face = crop_center(ans[si], t, t + need)
     p.update(src=si, s=t, cx=cx, cy=cy, face=face)
+    if p.pop("layered_treatment",None):
+        p["layer_review"]=dict(decision="clean fallback",reason="source window replaced")
     return True
 
 
@@ -13370,7 +13397,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]

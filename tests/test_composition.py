@@ -218,3 +218,117 @@ class NominatedRevealTests(unittest.TestCase):
         direct(plan,info,events,30,"aura",True,preferred=0)
         self.assertNotIn("reveal_s",plan[0])
         self.assertIn("reveal_s",plan[1])
+
+
+class ForegroundLayerTests(unittest.TestCase):
+    def setUp(self):
+        y,x=np.mgrid[:128,:128]
+        self.image=np.stack([((x+y)%8)*25+15,((x-y)%8)*25+15,np.full_like(x,45)],axis=-1).astype(np.uint8)
+        self.image[36:92,43:85]=[20,40,230]
+        self.mask=np.zeros((128,128),np.float32)
+        self.mask[36:92,43:85]=1
+
+    def test_both_treatments_preserve_foreground_and_avoid_edge_spill(self):
+        from studio.composition import ForegroundTreatment
+        for op in ("depth_focus","background_tone"):
+            treatment=ForegroundTreatment(op)
+            for i in range(30):
+                frame=treatment.apply(self.image,self.mask,i/30,1.)
+                np.testing.assert_array_equal(frame[self.mask>0],self.image[self.mask>0])
+                if i==15:
+                    self.assertGreater(float(np.abs(frame[:24].astype(float)-self.image[:24]).mean()),5)
+                    # Defocus may not introduce the foreground's red outside
+                    # the mask. Tone legitimately changes channels, but the
+                    # background result must be independent of subject color.
+                    if op=="depth_focus":
+                        self.assertLessEqual(int(frame[50,32,2]),45)
+                    changed=self.image.copy()
+                    changed[self.mask>0]=[230,15,20]
+                    control=ForegroundTreatment(op)
+                    for k in range(i+1):
+                        other=control.apply(changed,self.mask,k/30,1.)
+                    np.testing.assert_array_equal(frame[self.mask==0],other[self.mask==0])
+            self.assertEqual(treatment.report()["decision"],"applied")
+
+    def test_missing_multiple_unstable_and_nonfinite_alpha(self):
+        from studio.composition import ForegroundTreatment,rejected_foregrounds
+        for bad in (None,np.full((128,128),np.nan,np.float32),np.ones((128,128),np.float32),
+                    np.roll(self.mask,44,axis=1), self.mask+np.roll(self.mask,52,axis=1)):
+            treatment=ForegroundTreatment("depth_focus")
+            for i in range(9):
+                treatment.apply(self.image,self.mask,i/30,1.)
+            np.testing.assert_array_equal(treatment.apply(self.image,bad,.3,1.),self.image)
+            report=treatment.report()
+            self.assertEqual(report["decision"],"clean fallback")
+            plan=[dict(layered_treatment="depth_focus",layer_review=report)]
+            self.assertTrue(rejected_foregrounds(plan))
+            self.assertNotIn("layered_treatment",plan[0])
+
+    def test_only_one_motivated_foreground_and_no_stacked_reveal(self):
+        from studio import director,composition
+        plan=[dict(src=0,dur=1.2,zoom="push",face=True),dict(src=0,dur=1.2,zoom="push",face=True)]
+        choices=director.effect_options(plan,[],"aura",{})
+        self.assertIn("depth_focus",choices[0])
+        cards=[dict(index=i,options=ops) for i,ops in choices.items()]
+        reply=dict(adjustments=[dict(index=i,operation="depth_focus",reason="Reduce distraction") for i in range(2)])
+        self.assertIsNone(director.validate_effects(reply,cards))
+        director.apply_effects(plan,[reply["adjustments"][0]])
+        composition.direct(plan,[dict(w=640,h=360)],[(.5,1.)],30,"aura",True)
+        self.assertNotIn("reveal_s",plan[0])
+        plan[1]["flash"]=True
+        self.assertNotIn("depth_focus",director.effect_options(plan,[],"aura",{}).get(1,[]))
+
+    def test_real_render_and_interrupted_matte_fallback(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        import editor_ai as editor
+        from studio import director
+
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            src=root/"source.mp4"
+            # Silent synthetic picture fixture, with moving background and a
+            # fixed known foreground. The matte is controlled, not real AI.
+            frames=[]
+            for i in range(45):
+                im=np.roll(self.image,i,axis=1)
+                im[36:92,43:85]=self.image[36:92,43:85]
+                # Remove the shifted copy of the colored shape.
+                away=(im[:,:,2]>180)&(self.mask==0)
+                im[away]=[100,70,45]
+                frames.append(im)
+            subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24","-s","128x128","-r","30",
+                            "-i","-","-c:v","libx264","-pix_fmt","yuv420p",str(src)],
+                           input=np.array(frames).tobytes(),check=True)
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t","1",
+                            "-c:a","aac",str(root/"audio_master.m4a")],check=True)
+            info=editor.media_info(str(src))
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,vignette=False,sharpen=0.)
+            results={}
+            reports={}
+            def decode(path):
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","bgr24","-"])
+                return np.frombuffer(raw,np.uint8).reshape(-1,128,128,3)
+            for mode in ("clean","depth_focus","unstable"):
+                plan=[editor.shot(0,0.,1.,t0=0.,face=True,zoom="static",no_track=True)]
+                if mode!="clean":
+                    director.apply_effects(plan,[dict(index=0,operation="depth_focus",reason="Controlled test")])
+                matte=mock.Mock()
+                matte.mask.side_effect=lambda img,key,**kw: (None if mode=="unstable" and key[1]==15 else self.mask)
+                with mock.patch.multiple(editor,W=128,H=128,FPS=30,_ENC="libx264"), \
+                     mock.patch.object(editor,"PersonFX",return_value=matte), \
+                     mock.patch.object(editor,"master_audio",return_value="audio_master.m4a"):
+                    out=root/(mode+".mp4")
+                    editor.render(plan,[str(src)],[info],root,"silent.wav",None,out,dict(style),"crop",None,None)
+                results[mode]=decode(out)
+                reports[mode]=plan[0].get("layer_review")
+            self.assertEqual(reports["depth_focus"]["decision"],"applied")
+            self.assertEqual(reports["unstable"]["decision"],"clean fallback")
+            self.assertTrue(reports["unstable"]["rerendered"])
+            for pair in results.values():
+                self.assertEqual(len(pair),30)
+            np.testing.assert_array_equal(results["clean"],results["unstable"])
+            diff=np.abs(results["clean"][15].astype(float)-results["depth_focus"][15])
+            self.assertLess(float(diff[45:80,50:78].mean()),3.)
+            self.assertGreater(float(diff[:24].mean()),5.)

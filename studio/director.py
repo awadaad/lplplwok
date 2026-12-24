@@ -239,6 +239,10 @@ def effect_options(plan,reveals,intent,opts):
             choices.append("restrain_flash")
         if i in reveal_slots:
             choices.append("layer_reveal")
+        if (p.get("face") and p.get("dur",0)>=.85 and p.get("zoom") in ("static","push","pull")
+                and not opts.get("flicker") and not any(p.get(k) for k in (
+                    "ramp","aura","pop","eyes","doodle","flash","rgb","tin","tout","flicker","dutch","hits"))):
+            choices.extend(("depth_focus","background_tone"))
         if choices:
             result[i]=choices
     return result
@@ -249,7 +253,7 @@ def validate_effects(reply,cards):
         return None
     if len(reply["adjustments"])>3:return None
     allowed={c["index"]:set(c["options"]) for c in cards}
-    used=set();reveal=False;result=[]
+    used=set();reveal=False;foreground=False;result=[]
     for row in reply["adjustments"]:
         if not isinstance(row,dict) or set(row)!={"index","operation","reason"}: return None
         i=row["index"]; op=row["operation"]; why=row["reason"]
@@ -258,6 +262,9 @@ def validate_effects(reply,cards):
         if op=="layer_reveal":
             if reveal: return None
             reveal=True
+        if op in ("depth_focus","background_tone"):
+            if foreground: return None
+            foreground=True
         used.add(i);result.append(dict(index=i,operation=op,reason=why.strip()))
     return result
 
@@ -267,6 +274,8 @@ def choose_effects(cards,context,ask,image):
     prompt=("Direct the visual effects of this original edit using the numbered source frames and actual shot plan. "
             "Choose up to three meaningful adjustments, only from the allowed operations at those exact indices. "
             "A layer reveal uses a verified eligible musical event; a punch is only offered on an observed action accent. "
+            "Depth focus isolates a subject from distracting surroundings; background tone lowers background chroma "
+            "without recoloring the subject. Both require a stable independently checked matte during rendering. "
             "Respect the subject, story arc, cut order and user exclusions. Prefer intentional contrast and subject clarity, "
             "not effects simply because they exist. The supplied reference profiles are inspiration only; do not copy "
             "another edit's exact sequence. Images only show sampled frames, not audio or full motion. "
@@ -299,6 +308,9 @@ def apply_effects(plan,adjustments):
             p["hits"]=[h for h in p.get("hits",()) if h[1] not in ("strobe","exposure","glitch")]
         elif op=="layer_reveal":
             reveal=i
+        elif op in ("depth_focus","background_tone"):
+            p["layered_treatment"]=op
+            p.pop("layer_review",None)
         p["directed_effect"]=op
     return reveal
 

@@ -248,3 +248,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Require measured local events for claimed action payoffs; reject camera-only
   and ambiguous payoff observations.
 - Use advisory role choices in shot planning and retain the evidence ledger.
+
+## v10 development checkpoint — foreground-preserving layered effects
+- Ground depth focus and background tone in eligible shot-specific direction.
+- Restrict effects to background with conservative soft subject protection;
+  exclude foreground colors from blur and avoid incompatible effect stacking.
+- Rerender clean if the frame-local matte becomes missing, unstable or useless.

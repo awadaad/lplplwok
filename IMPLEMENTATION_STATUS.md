@@ -458,3 +458,14 @@ Validated roles are advisory boosts, not source exclusions; shot-level
 identity and QC still apply. The selected payoff prefers corroborated
 action timing when independently reproduced, and retention is separately
 measured through revisions. Baseline direction remains available.
+
+## Foreground-preserving layers
+A nominated depth-focus or background-tone treatment is limited to one
+eligible, otherwise clean person shot in the alternative. The renderer
+checks the raw matte each frame, protects plausible foreground and feathered
+edges, and uses background-only normalized convolution or subtle tone
+separation. No stale alpha is reused. Insufficient, jumping, multi-subject
+or interrupted mattes invalidate the entire treatment; any painted frames
+are rerendered clean before candidate QC. A source change drops the
+nomination. Rendered comparison controls passed; real matte quality and
+viewer taste remain unverified.

@@ -207,3 +207,8 @@ confuse synthetic test ballots with viewer judgments.
 Work log: action-grounding from ab93173. Bounded actual temporal rows plus
 independent local action corroboration and anchor retention; next validate
 real Qwen event recognition and expand motivated compositing and stage reuse.
+
+Work log: layered-treatment from 2015d94. Foreground-preserving background
+defocus and tone layers with whole-shot clean fallback. Next improve
+intermediate work reuse without re-analyzing or rerendering successful
+candidate stages, and actual local model integration/profile.

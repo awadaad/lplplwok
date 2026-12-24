@@ -200,7 +200,7 @@ def reveal_options(plan, infos, events, fps, intent, portrait):
         start = first
         first += count
         if count < .78*fps or any(shot.get(k) for k in (
-                'dialogue','card','censor','tmpl','fx3d','loop_tail','echo','flicker','dutch')):
+                'dialogue','card','censor','tmpl','fx3d','loop_tail','echo','flicker','dutch','layered_treatment')):
             continue
         if shot.get('zc') is not None or shot.get('zoom') == 'rate':
             continue
@@ -231,3 +231,112 @@ def direct(plan, infos, events, fps, intent, portrait, preferred=None):
         eligible=[c for c in choices if c[2]==preferred]
         _,_,index,offset=max(eligible or choices)
         plan[index]['reveal_s']=offset
+
+
+LAYER_OPERATIONS = ("depth_focus", "background_tone")
+
+
+class ForegroundTreatment:
+    """Bounded background-only treatment with frame-local matte guards.
+
+    Never reuse a previous alpha on a different frame. A failed/intermittent
+    matte invalidates the effect for the entire shot (renderer rerenders clean).
+    """
+    def __init__(self, operation):
+        if operation not in LAYER_OPERATIONS:
+            raise ValueError("Unknown layered treatment")
+        self.operation = operation
+        self.previous = None
+        self.samples = self.valid = self.applied = self.bad = self.run = 0
+
+    def protected(self, alpha, shape):
+        if alpha is None or not isinstance(alpha, np.ndarray) or alpha.shape != shape:
+            return None
+        if not np.isfinite(alpha).all() or alpha.min() < 0 or alpha.max() > 1:
+            return None
+        h,w=shape
+        small=cv2.resize(alpha.astype(np.float32),(max(32,w//4),max(32,h//4)),interpolation=cv2.INTER_AREA)
+        hard=(small>=.62).astype(np.uint8)
+        cover=float(hard.mean())
+        if not .045<=cover<=.72 or float((small>.15).mean())>.86:
+            return None
+        n,labels,stats,centers=cv2.connectedComponentsWithStats(hard,8)
+        if n<2:
+            return None
+        best=1+int(np.argmax(stats[1:,cv2.CC_STAT_AREA]))
+        # Multiple strong silhouettes or offscreen subjects are unsafe.
+        if stats[best,cv2.CC_STAT_AREA]<.90*hard.sum():
+            return None
+        x,y=centers[best]
+        if not .18<=x/small.shape[1]<=.82 or not .1<=y/small.shape[0]<=.88:
+            return None
+        if self.previous is not None:
+            a,b=hard>0,self.previous>0
+            overlap=float((a&b).sum()/max(1,(a|b).sum()))
+            if overlap<.76:
+                return None
+        self.previous=hard
+        # Preserve *all* plausible foreground and a conservative band outside
+        # it, rather than sharpening the matte into a visible cutout.
+        uncertain=(alpha>.10).astype(np.uint8)
+        radius=max(2,round(min(h,w)*.012))
+        pad=cv2.dilate(uncertain,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*radius+1,2*radius+1)))
+        feather=cv2.GaussianBlur(pad.astype(np.float32),(0,0),max(1.,radius*.75))
+        return np.maximum(pad,feather).astype(np.float32)
+
+    def apply(self, frame, alpha, t, duration):
+        self.samples+=1
+        mask=self.protected(alpha,frame.shape[:2])
+        if mask is None:
+            self.bad+=1;self.run=0;self.previous=None
+            return frame
+        self.valid+=1;self.run+=1
+        # Enter and leave with a smooth, shot-relative envelope. No stale
+        # foreground is ever composited if the next matte fails.
+        q=min(1.,max(0.,t/.16),max(0.,(duration-t)/.16),self.run/4)
+        weight=q*q*(3-2*q)
+        if weight<.02 or self.run<3:
+            return frame
+        h,w=frame.shape[:2]
+        color=frame.astype(np.float32)
+        bg=1-mask
+        if self.operation=="depth_focus":
+            # Blur only background samples; normalized convolution excludes
+            # foreground colors so light subject edges cannot bleed outward.
+            size=(max(16,w//4),max(16,h//4))
+            support=cv2.resize(bg,size,interpolation=cv2.INTER_AREA)
+            rgb=cv2.resize(color*bg[...,None],size,interpolation=cv2.INTER_AREA)
+            sigma=max(1.,min(size)*.025)
+            support=cv2.GaussianBlur(support,(0,0),sigma)
+            rgb=cv2.GaussianBlur(rgb,(0,0),sigma)
+            blur=rgb/np.maximum(support[...,None],.04)
+            target=cv2.resize(blur,(w,h),interpolation=cv2.INTER_LINEAR)
+            reliable=cv2.resize(support,(w,h),interpolation=cv2.INTER_LINEAR)
+            bg=bg*np.clip((reliable-.08)/.25,0,1)
+            blend=.72*weight*bg
+        else:
+            gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY).astype(np.float32)
+            target=.84*(.54*color+.46*gray[...,None])
+            blend=.85*weight*bg
+        amt=blend[...,None]
+        output=np.clip(np.rint(color*(1-amt)+target*amt),0,255).astype(np.uint8)
+        self.applied+=int(np.any(output!=frame))
+        return output
+
+    def report(self):
+        accepted=self.samples>=6 and self.bad==0 and self.applied>=max(3,self.samples//3)
+        return dict(operation=self.operation,samples=self.samples,valid=self.valid,bad=self.bad,
+                    applied=self.applied,decision="applied" if accepted else "clean fallback",
+                    reason="stable foreground evidence" if accepted else "missing or unstable matte / no useful treatment")
+
+
+def rejected_foregrounds(plan):
+    """Clear rejected nominations, return whether painted frames need rerender."""
+    rerender=False
+    for p in plan:
+        if p.get("layered_treatment") and (p.get("layer_review") or {}).get("decision")!="applied":
+            review=p.get("layer_review") or {}
+            rerender |= bool(review.get("applied"))
+            p.pop("layered_treatment",None)
+            p["layer_review"]=dict(review,decision="clean fallback",rerendered=bool(review.get("applied")))
+    return rerender

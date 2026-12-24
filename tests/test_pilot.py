@@ -112,3 +112,14 @@ class OfflineBenchmarkTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             benchmark.offline('socket.connect', (None, None))
         benchmark.offline('subprocess.Popen', ('ffmpeg.exe', [], None, None))
+
+    def test_synthetic_fixture_transcript_is_explicitly_empty(self):
+        self.assertEqual(benchmark.synthetic_no_speech('fixture.mp4', 18, None), ([], [], None))
+
+    def test_dashboard_closes_database_before_render_cleanup(self):
+        from studio import dashboard
+        connection = Mock()
+        connection.execute.return_value.fetchall.return_value = []
+        with tempfile.TemporaryDirectory() as folder, patch.object(dashboard.sqlite3, 'connect', return_value=connection):
+            dashboard.refresh(Path(folder))
+            connection.close.assert_called_once()

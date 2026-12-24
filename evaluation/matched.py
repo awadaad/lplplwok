@@ -1,0 +1,367 @@
+"""Private, preregistered AI-versus-independent-human playback study.
+
+All media must be supplied locally and authorized. No acquisition, generation,
+upload, recruitment or fabricated ratings. Hashes detect exact-byte changes;
+the organizer must verify rights, expertise, independence and source compliance.
+"""
+import argparse
+from fractions import Fraction
+import hashlib
+import html
+import json
+import math
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+
+LABELS = ("ai", "human")
+FIELDS = {
+    "overall": "Which edit would you choose to replay or share?",
+    "hook": "Which opening captured your attention?",
+    "story": "Which communicated the clearer, more compelling story?",
+    "clips": "Which chose and ordered shots better?",
+    "flow": "Which felt smoother and more intentional?",
+    "sync": "Which used the supplied audio better?",
+    "effects": "Which effects served the footage better?",
+    "impact": "Which was more emotionally or visually striking?",
+}
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def filehash(path):
+    require(path.is_file() and not path.is_symlink(), f"Not a regular local file: {path.name}")
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def read(path):
+    require(path.is_file() and not path.is_symlink(), f"Missing or invalid file: {path.name}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_new(path, value):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(value, f, sort_keys=True, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def valid_id(value):
+    return isinstance(value, str) and ID.fullmatch(value) is not None
+
+
+def validate(plan):
+    require(isinstance(plan, dict) and set(plan) == {"build", "cases"}, "Invalid protocol fields")
+    require(isinstance(plan["build"], str) and COMMIT.fullmatch(plan["build"]),
+            "Freeze an exact AI build commit")
+    require(isinstance(plan["cases"], list) and plan["cases"], "At least one case required")
+    seen, groups, reviewers, editors = set(), set(), set(), set()
+    for c in plan["cases"]:
+        require(isinstance(c, dict) and set(c) == {"id", "genre", "source_group", "width", "height",
+                "fps", "frames", "human_editor", "reviewers", "audio"}, "Invalid case fields")
+        for field in ("id", "genre", "source_group", "human_editor"):
+            require(valid_id(c[field]), f"Invalid case {field}")
+        require(c["id"] not in seen and c["source_group"] not in groups,
+                "Cases and source groups must be distinct")
+        require(all(type(c[k]) is int for k in ("width", "height", "fps", "frames")),
+                "Use integer format/length values")
+        require(64 <= c["width"] <= 4096 and 64 <= c["height"] <= 4096 and
+                c["width"] % 2 == c["height"] % 2 == 0 and c["fps"] in (24, 25, 30, 50, 60)
+                and c["fps"] <= c["frames"] <= 180 * c["fps"], "Unsupported playback format")
+        require(c["audio"] in ("sound", "silent"), "Specify sound or silent playback")
+        r = c["reviewers"]
+        require(isinstance(r, list) and len(r) >= 2 and len(r) % 2 == 0 and
+                all(valid_id(x) for x in r) and len(set(r)) == len(r),
+                "Each case needs an even number of distinct reviewer IDs")
+        require(not reviewers.intersection(r), "Use fresh independent reviewers for each case")
+        reviewers.update(r)
+        seen.add(c["id"])
+        groups.add(c["source_group"])
+        editors.add(c["human_editor"])
+    require(not editors.intersection(reviewers), "Editors cannot be reviewers")
+    return plan
+
+
+def local_dir(path):
+    require(path.is_dir() and not path.is_symlink(), f"Missing or symlinked directory: {path.name}")
+    return path
+
+
+def inputs(root, case):
+    folder = local_dir(local_dir(root / "cases") / case["id"])
+    brief = folder / "brief.txt"
+    require(brief.is_file() and not brief.is_symlink() and brief.read_text(encoding="utf-8").strip(),
+            "Provide a nonempty brief")
+    media = local_dir(folder / "assets")
+    files = sorted(media.iterdir())
+    require(files, "Supply authorized source media")
+    hashes = {p.name: filehash(p) for p in files}
+    require(len(set(hashes.values())) == len(hashes), "Duplicate source bytes in case")
+    return {"brief": filehash(brief), "assets": hashes}
+
+
+def freeze(root, tuning):
+    plan = validate(read(root / "protocol.json"))
+    used = {filehash(p) for p in local_dir(tuning).rglob("*") if p.is_file()}
+    require(used, "Supply the actual tuning corpus for exact duplicate checks")
+    manifests = {}
+    for case in plan["cases"]:
+        folder = root / "cases" / case["id"]
+        require(not any((folder / f"{label}{suffix}").exists()
+                        for label in LABELS for suffix in (".mp4", ".json")),
+                "Freeze before submitting edits")
+        manifest = inputs(root, case)
+        hashes = set(manifest["assets"].values())
+        require(not hashes.intersection(used), "Source overlaps tuning or another held-out case")
+        used.update(hashes)
+        manifests[case["id"]] = manifest
+    frozen = {"protocol": plan, "inputs": manifests}
+    write_new(root / "frozen-study.json", frozen)
+    return digest(frozen)
+
+
+def case_token(frozen, case):
+    return digest({"protocol": digest(frozen), "case": case,
+                   "inputs": frozen["inputs"][case["id"]]})
+
+
+def media_check(path, case):
+    from subprocess import check_output
+    streams = json.loads(check_output(["ffprobe", "-v", "error", "-count_frames",
+                    "-show_streams", "-of", "json", str(path)]))["streams"]
+    video = [s for s in streams if s["codec_type"] == "video"]
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    require(len(video) == 1 and len(audio) == 1, "Use exactly one video and one audio stream")
+    v, a = video[0], audio[0]
+    duration = case["frames"] / case["fps"]
+    require((v["width"], v["height"]) == (case["width"], case["height"]) and
+            Fraction(v["avg_frame_rate"]) == case["fps"] and
+            Fraction(v["r_frame_rate"]) == case["fps"] and
+            int(v.get("nb_read_frames", 0)) == case["frames"], "Incorrect dimensions, cadence or frame count")
+    require(abs(float(v["duration"]) - duration) <= 1 / case["fps"] and
+            abs(float(a["duration"]) - duration) <= 1 / case["fps"], "Incorrect stream duration")
+    require(abs(float(v.get("start_time", 0))) <= 1 / case["fps"] and
+            abs(float(a.get("start_time", 0))) <= 1 / case["fps"], "Unexpected stream offset")
+    # Aggregate frame-rate fields alone cannot detect variable-rate gaps.
+    frames = json.loads(check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                       "-show_frames", "-show_entries", "frame=best_effort_timestamp_time",
+                       "-of", "json", str(path)]))["frames"]
+    timestamps = [float(f["best_effort_timestamp_time"]) for f in frames]
+    require(len(timestamps) == case["frames"] and
+            all(abs(t - timestamps[0] - i / case["fps"]) <= .001
+                for i, t in enumerate(timestamps)), "Nonuniform decoded frame cadence")
+    # Silent briefs retain silence; never add a soundtrack.
+    if case["audio"] == "silent":
+        raw = check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
+                            "-f", "s16le", "-acodec", "pcm_s16le", "-"])
+        require(not any(raw), "Silent protocol requires silent audio")
+
+
+def attestations(folder, frozen, case):
+    token = case_token(frozen, case)
+    hashes = {}
+    for label in LABELS:
+        path = folder / (label + ".mp4")
+        expected = {"input_digest": token, "media_sha256": filehash(path),
+                    "author": frozen["protocol"]["build"] if label == "ai" else case["human_editor"],
+                    "same_inputs": True, "authorized": True}
+        attestation = read(folder / (label + ".json"))
+        require(attestation == expected, f"{label} attestation does not match frozen inputs or master")
+        hashes[label] = expected["media_sha256"]
+        media_check(path, case)
+    require(hashes["ai"] != hashes["human"], "Duplicate masters")
+    return hashes
+
+
+def packet_page(brief, code, audio):
+    body = ('<!doctype html><meta charset="utf-8"><title>Playback study</title>'
+            '<style>body{background:#121822;color:white;font:18px system-ui;max-width:760px;'
+            'margin:2rem auto}video{width:100%;max-height:70vh}select,button{padding:.5rem}</style>'
+            '<h1>Playback study</h1><p>' + html.escape(brief) + '</p>'
+            '<p>Watch both in order on the same display and volume. Choose A, B or tie. '
+            'Do not consult others or view labelled versions.</p>')
+    for letter in "AB":
+        body += f'<h2>{letter}</h2><video controls preload="metadata" src="{letter}.mp4"></video>'
+    body += '<form>'
+    for field, question in FIELDS.items():
+        if field == "sync" and audio == "silent":
+            continue
+        body += (f'<p>{question} <select required name="{field}"><option value="">Choose</option>'
+                 '<option>A</option><option>B</option><option>tie</option></select></p>')
+    body += ('<p><label><input type="checkbox" required name="independent" value="yes">'
+             'I am the assigned independent reviewer and have not seen labelled versions or made either edit.'
+             '</label></p><button>Save ballot</button></form><script>'
+             'document.querySelector("form").onsubmit=e=>{e.preventDefault();'
+             'const data=Object.fromEntries(new FormData(e.target));const a=document.createElement("a");'
+             'a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));'
+             f'a.download="{code}.json";a.click();}};</script>')
+    return body
+
+
+def neutralize(path, dest, case):
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0",
+                    "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libx264",
+                    "-crf", "15", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k",
+                    str(dest)], check=True)
+    media_check(dest, case)
+
+
+def pack(root, output, preregistered):
+    frozen = read(root / "frozen-study.json")
+    require(digest(frozen) == preregistered, "Frozen protocol differs from externally recorded digest")
+    plan = validate(frozen["protocol"])
+    require(not output.exists(), "Use a fresh output directory")
+    # Validate all inputs and submissions before any viewer files are created.
+    masters = {}
+    for c in plan["cases"]:
+        require(inputs(root, c) == frozen["inputs"][c["id"]], "Held-out inputs changed")
+        masters[c["id"]] = attestations(root / "cases" / c["id"], frozen, c)
+    all_hashes = [h for pair in masters.values() for h in pair.values()]
+    require(len(set(all_hashes)) == len(all_hashes), "Repeated masters across cases")
+    rng = secrets.SystemRandom()
+    assignments, playback = {}, {}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Stage entire packet atomically; failures leave no half-built study.
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "packets"
+        stage.mkdir()
+        for c in plan["cases"]:
+            folder = root / "cases" / c["id"]
+            renders = {}
+            for label in LABELS:
+                dst = Path(tmp) / (c["id"] + "-" + label + ".mp4")
+                neutralize(folder / (label + ".mp4"), dst, c)
+                renders[label] = dst
+            # Recheck source master hashes after transcoding.
+            require(all(filehash(folder / (l + ".mp4")) == masters[c["id"]][l]
+                        for l in LABELS), "Masters changed while packaging")
+            playback[c["id"]] = {l: filehash(p) for l, p in renders.items()}
+            orders = [LABELS, tuple(reversed(LABELS))] * (len(c["reviewers"]) // 2)
+            rng.shuffle(orders)
+            for reviewer, order in zip(c["reviewers"], orders):
+                code = secrets.token_hex(16)
+                require(code not in assignments, "Duplicate packet code")
+                public = stage / code
+                public.mkdir()
+                mapping = dict(zip("AB", order))
+                assignments[code] = {"case": c["id"], "reviewer": reviewer, "order": mapping}
+                for letter, label in mapping.items():
+                    shutil.copyfile(renders[label], public / (letter + ".mp4"))
+                (public / "index.html").write_text(
+                    packet_page((folder / "brief.txt").read_text(encoding="utf-8"), code, c["audio"]),
+                    encoding="utf-8")
+            require(inputs(root, c) == frozen["inputs"][c["id"]], "Inputs changed while packaging")
+        key = {"frozen": frozen, "preregistered": preregistered, "masters": masters,
+               "playback": playback, "assignments": assignments}
+        write_new(stage / "private.json", key)
+        stage.rename(output)
+    return digest(key)
+
+
+def binomial_tail(wins, count):
+    return sum(math.comb(count, k) for k in range(wins, count + 1)) / (2 ** count)
+
+
+def tally(keypath, ballots, recorded_key):
+    key = read(keypath)
+    require(digest(key) == recorded_key, "Private assignment key differs from recorded digest")
+    frozen = key["frozen"]
+    require(digest(frozen) == key["preregistered"], "Frozen protocol digest mismatch")
+    plan = validate(frozen["protocol"])
+    cases = {c["id"]: c for c in plan["cases"]}
+    assignments = key["assignments"]
+    require(all(re.fullmatch(r"[a-f0-9]{32}", code) for code in assignments),
+            "Invalid packet code")
+    supplied = {p.stem: p for p in local_dir(ballots).glob("*.json")}
+    require(set(supplied) <= set(assignments), "Unassigned ballot")
+    per_case = {}
+    for c in cases.values():
+        roster = [a for a in assignments.values() if a["case"] == c["id"]]
+        orders = [a["order"] for a in roster]
+        require(sorted(a["reviewer"] for a in roster) == sorted(c["reviewers"]) and
+                orders.count(dict(zip("AB", LABELS))) == len(roster) // 2 and
+                orders.count(dict(zip("BA", LABELS))) == len(roster) // 2,
+                "Roster or counterbalancing changed")
+        counts = {f: {"ai": 0, "human": 0, "tie": 0}
+                  for f in FIELDS if f != "sync" or c["audio"] == "sound"}
+        per_case[c["id"]] = {"genre": c["genre"], "assigned": len(roster),
+                             "received": 0, "preferences": counts}
+    for code, a in assignments.items():
+        require(a["case"] in cases, "Unknown case assignment")
+        if code not in supplied:
+            continue
+        row = per_case[a["case"]]
+        vote = read(supplied[code])
+        require(isinstance(vote, dict) and set(vote) == set(row["preferences"]) | {"independent"} and
+                vote["independent"] == "yes", "Incomplete ballot or missing independence declaration")
+        for f, counts in row["preferences"].items():
+            require(vote[f] in ("A", "B", "tie"), "Invalid ballot choice")
+            counts["tie" if vote[f] == "tie" else a["order"][vote[f]]] += 1
+        row["received"] += 1
+    wins = 0
+    genre_wins = {}
+    complete = True
+    for row in per_case.values():
+        votes = row["preferences"]["overall"]
+        closed = row["received"] == row["assigned"]
+        complete &= closed
+        # Treat tied or abstaining preference conservatively: strict AI majority of all.
+        won = closed and votes["ai"] > row["assigned"] / 2
+        row["ai_strict_majority"] = won
+        wins += int(won)
+        genre_wins.setdefault(row["genre"], [0, 0])
+        genre_wins[row["genre"]][0] += int(won)
+        genre_wins[row["genre"]][1] += 1
+    n = len(cases)
+    p = binomial_tail(wins, n)
+    sufficient = (n >= 12 and len(genre_wins) >= 3 and
+                  all(count >= 3 for _, count in genre_wins.values()) and
+                  len({c["human_editor"] for c in cases.values()}) >= 3 and
+                  all(len(c["reviewers"]) >= 6 for c in cases.values()))
+    gate = (complete and sufficient and p <= .05 and
+            all(w > total / 2 for w, total in genre_wins.values()))
+    return {"build": plan["build"], "cases": per_case, "case_wins": wins,
+            "case_count": n, "genre_wins": genre_wins, "complete": complete,
+            "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
+            "preference_threshold_passed": bool(gate),
+            "limitation": "Conditional on organizer-verified independence, expertise, authorization, "
+                          "representativeness and matched source use. Not universal human superiority."}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest="mode", required=True)
+    for mode, fields in (("freeze", ("root", "tuning")), ("token", ("root", "case")),
+                         ("pack", ("root", "output", "digest")),
+                         ("tally", ("key", "ballots", "digest"))):
+        sub = subs.add_parser(mode)
+        for f in fields:
+            sub.add_argument(f, type=Path if f in ("root", "tuning", "output", "key", "ballots") else str)
+    a = parser.parse_args()
+    if a.mode == "freeze":
+        print(freeze(a.root, a.tuning))
+    elif a.mode == "token":
+        frozen = read(a.root / "frozen-study.json")
+        case = next(c for c in frozen["protocol"]["cases"] if c["id"] == a.case)
+        print(case_token(frozen, case))
+    elif a.mode == "pack":
+        print(pack(a.root, a.output, a.digest))
+    else:
+        print(json.dumps(tally(a.key, a.ballots, a.digest), indent=2))
+
+
+if __name__ == "__main__":
+    main()

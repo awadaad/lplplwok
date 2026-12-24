@@ -440,3 +440,10 @@ through weaker accents, preserving actual cut times, phrase/section/drop
 boundaries, build acceleration and deliberate even/flicker treatments.
 The original candidate still competes; the critic receives the measured
 duration distribution and the trial records each removed boundary.
+
+## Matched preference protocol
+The new offline evaluation module compares AI and independently authored human
+edits using locked same-input briefs, paired playback, unique reviewer rosters,
+and independent case-level preferences. This is separate from automated QC.
+It changes no editor score and creates no votes; real study recruitment,
+qualified human submissions and actual blinded ratings are still required.

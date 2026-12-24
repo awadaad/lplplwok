@@ -198,3 +198,8 @@ target GPU profiling and matched quality tests.
 Work log: rhythm-contrast from 321602e. Measured duration diversity and
 bounded candidate-only holds; next validate across different real genres and
 test preference with independent reviewers against matched human edits.
+
+Work log: matched-evaluation from 009fde5. Direct blinded AI-versus-human
+comparisons with preregistered formats, source hashes, roster and conservative
+case-level gate. Next execute real independent matched comparisons; don't
+confuse synthetic test ballots with viewer judgments.

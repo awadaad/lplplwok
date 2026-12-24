@@ -196,3 +196,9 @@ external transport or actual GPU/power-loss testing is made.
 Duration diversity and beat alignment cannot establish musical taste. Holds
 are bounded heuristics rather than semantically verified anticipation/payoff;
 the baseline remains available and human preference is still unmeasured.
+
+## Matched study limitations
+Exact hashes cannot prove semantic corpus separation, real human authorship,
+source rights or honest reviewers. The organizer must verify these independently.
+The statistical gate measures the preregistered case distribution, not all
+editing genres; no genuine independent ballots have been collected.

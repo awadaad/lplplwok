@@ -618,3 +618,11 @@ with two deliberate one-second holds. The shaped alternative won this fixture
 with no flagged QC defects. The story fixture also retained all three
 grounded anchors before and after repair. This measures timing variety, not
 audience preference or artistic merit on real music.
+
+## Matched preference protocol
+A real local portrait 360x640 60-fps two-second silent playback test checks the
+frozen protocol, format, anonymous packet encoding and matching playback
+hashes. Simulated ballot tests cover counterbalanced orders, insufficient
+sample size, missing votes, conservative ties, tampering and the exact
+case-level decision rule. Synthetic ballot fixtures test the arithmetic only;
+they are not viewer feedback or evidence that AI beats humans.

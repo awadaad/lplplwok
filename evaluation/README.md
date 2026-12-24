@@ -180,3 +180,82 @@ second. They cover the entire device, including other programs. A missing
 reading is unknown. Short spikes can escape sampling. The selected encoder
 and any probe fallback are reported separately. This test cannot predict
 model memory or full-resolution performance.
+
+## Preregistered matched AI vs human study (v10)
+
+This is the actual preference protocol, separate from the synthetic engineering
+fixtures and old three-way pilot. It uses only explicitly supplied authorized
+local media. It never acquires songs or footage, uploads packets, recruits
+reviewers, or invents votes.
+
+1. Recruit independent, skilled short-form editors, record qualifications and
+   source compliance privately, and choose unseen, representative briefs
+   across several genres and source sessions. Randomly allocate independent
+   reviewers who have not seen labelled edits; each reviews only one case.
+   Agree budget/turnaround, duration, display format, and allowed source
+   materials in the brief, including whether sound is permitted. Give both
+   editors the same brief and media, not one another's work.
+2. Create a private directory outside the repository. Add protocol.json with
+   an exact 40-character AI commit and one case object per brief. Example
+   shape (two reviewers is **pilot only**, not a superiority study):
+
+       {"build":"<exact AI commit>","cases":[
+         {"id":"case01","genre":"sport","source_group":"session01",
+          "width":1080,"height":1920,"fps":60,"frames":1800,
+          "human_editor":"editor01","reviewers":["r01","r02"],"audio":"sound"}
+       ]}
+
+   Under cases/case01/ place brief.txt and assets/ containing the authorized
+   original footage and, for musical briefs, the supplied permitted recordings.
+   For a silent brief use audio:"silent"; any audio stream must be silent.
+   Formats can be portrait or landscape, 24/25/30/50/60 fps, one to 180 seconds.
+   Use actual held-out source sessions and subjects, not merely different file
+   hashes. Distinct reviewer and editor pseudonyms are required.
+3. Before editing, freeze against the actual tuning corpus:
+
+       python -m evaluation.matched freeze PRIVATE_STUDY TUNING_CORPUS
+       python -m evaluation.matched token PRIVATE_STUDY case01
+
+   Record the freeze digest outside the editable study folder, before either
+   editor renders. For each case, collect ai.mp4 and human.mp4 plus ai.json
+   and human.json. Each attestation specifies the case token and master hash:
+
+       {"input_digest":"<case token>","media_sha256":"<master SHA-256>",
+        "author":"<AI commit or human_editor ID>","same_inputs":true,"authorized":true}
+
+   Attestations are declarations, not proof of actual author identity, source
+   compliance or skill. The organizer independently verifies them and checks
+   that no visual watermarks or attribution spoil blinding. Do not tune on
+   these held-out cases or substitute a new reviewer after looking at results.
+4. Build packets after all masters arrive. Use the externally recorded digest:
+
+       python -m evaluation.matched pack PRIVATE_STUDY PRIVATE_PACKETS FROZEN_DIGEST
+
+   Every master must have the exact registered dimensions, decoded frame count
+   and cadence, duration and matched audio format presence. Do not repair
+   masters for evaluation. The tool strips metadata and creates identically
+   encoded playback copies, with hashes preserved in the private assignment
+   key. Record the printed key digest before sending packets. Give each
+   reviewer only their assigned random-code folder (not private.json);
+   privately track delivery by reviewer pseudonym. The viewer opens index.html
+   locally, watches A then B with the same display and volume, and saves the
+   named ballot. Verify the actual reviewer identity separately.
+5. Collect unchanged ballot filenames into a fresh private directory:
+
+       python -m evaluation.matched tally PRIVATE_PACKETS/private.json BALLOTS KEY_DIGEST
+
+   The primary outcome is strict AI replay/share majority across all assigned
+   viewers of a case. Ties count against the AI threshold; missing ballots
+   block the gate. The one-sided exact binomial case sign test requires p<=.05.
+   The predeclared gate also requires at least 12 distinct cases, >=3 genres
+   with >=3 cases per genre, >=3 independent human editors, >=6 unique reviewers
+   per case, and strict majority of cases won in every genre. These are minimum
+   safeguards, not a power calculation for every possible effect size.
+   Secondary dimensions report hook, story, clip selection, flow, audio fit
+   (sound cases only), effects and impact, without multiple significance claims.
+   Report every enrolled case and all ties/missing votes. The key digest seals
+   data mapping, not voter honesty; confidence is conditional on independently
+   verified expertise, genuine blindness, source use, and representative
+   independent cases. Even a passing result is evidence for this tested
+   population, not proof of universal superiority. No real ballots have yet
+   been collected by this implementation.

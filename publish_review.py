@@ -22,7 +22,7 @@ studio/__init__.py studio/composition.py tests/test_composition.py studio/compet
 studio/momentum.py studio/director.py studio/references.py tests/test_references.py studio/jobs.py studio/checkpoints.py tests/test_checkpoints.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
 tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
-evaluation/blind.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
+evaluation/blind.py evaluation/matched.py tests/test_matched.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
 
@@ -63,6 +63,8 @@ DEV_RANGES = {
     'e16d7f92b8caf330ab42f3820ee196944dd96ed4': '175c0bdf6af7d04d733d6a35f81aca1ad6d6e968',  # pragma: allowlist secret
     '175c0bdf6af7d04d733d6a35f81aca1ad6d6e968': 'a3993fb5e7c40e2cd320b0aaaba6941f45c68475',  # pragma: allowlist secret
     'a3993fb5e7c40e2cd320b0aaaba6941f45c68475': '4b3471375a02678ef485f2c87e13fe857d7638d5',  # pragma: allowlist secret
+    '4b3471375a02678ef485f2c87e13fe857d7638d5': '321602ef1a98a2e2f05d0019599e8e14b8c0f755',  # pragma: allowlist secret
+    '321602ef1a98a2e2f05d0019599e8e14b8c0f755': '009fde551332598b1d503470544823067cc9f058',  # pragma: allowlist secret
 }
 BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
 BASE_BUILDS = {

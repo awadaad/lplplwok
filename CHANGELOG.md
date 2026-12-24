@@ -236,3 +236,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Offer bounded, measured holds instead of mechanically uniform beat cuts.
 - Protect structural accents and retain the unmodified comparison candidate.
 - Record duration diversity and deliberate holds in the candidate ledger.
+
+## v10 development checkpoint — matched human preference validation
+- Preregister exact build, independent briefs, source hashes and reviewer roster.
+- Validate portrait/landscape masters and decoded cadence; blind two-way playback.
+- Seal mappings, reject mismatched inputs and incomplete preference conclusions,
+  and calculate a conservative case-level statistical gate across genres.

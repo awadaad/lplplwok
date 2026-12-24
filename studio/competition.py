@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 from .dashboard import refresh
+from .momentum import rhythm_report
 
 
 def direction(result, request, ask):
@@ -134,6 +135,8 @@ def evidence(result, metrics):
                 strong_audio_joins=sum(j["accent"] >= .75 for j in joins),
                 worst_detail_loss=max((j["detail_loss"] for j in joins), default=None),
                 intended_anchor_retention=result.get("story_alignment"),
+                pacing=rhythm_report([0.,*np.cumsum([p.get("dur",0.) for p in result["timeline"]])],
+                                     result.get("fps",30)),
                 reference_techniques=((result.get("insp") or {}).get("reference_profiles") or [])[:3],
                 decoded_motion_windows=samples, observed_motion_audio_pairs=len(offsets),
                 median_nearby_onset_offset_ms=round(float(np.median(offsets)),2) if offsets else None)
@@ -216,7 +219,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
                           story=result.get('story'), story_alignment=result.get('story_alignment'),
-                          story_before_repair=result.get('story_before_repair'), effect_plan=result.get('effect_plan'))
+                          story_before_repair=result.get('story_before_repair'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
             critique = None
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),

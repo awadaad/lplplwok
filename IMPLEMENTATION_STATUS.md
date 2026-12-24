@@ -433,3 +433,10 @@ authorization is checked again. Uncertain Telegram acknowledgement remains
 at-least-once, not guaranteed exactly-once. A source from the user's local
 input or verified library is never moved; only our temporary acquired clips
 are copied for /again. Pending-job work is protected from age-based pruning.
+
+## Deliberate rhythm contrast
+Candidate-only rhythm shaping identifies uniform cut runs and selectively holds
+through weaker accents, preserving actual cut times, phrase/section/drop
+boundaries, build acceleration and deliberate even/flicker treatments.
+The original candidate still competes; the critic receives the measured
+duration distribution and the trial records each removed boundary.

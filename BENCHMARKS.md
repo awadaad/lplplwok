@@ -608,3 +608,13 @@ edit from silent test-pattern footage and a supplied nonmusical pulse WAV,
 decoded both candidates, tested a targeted repair, produced one preview and
 drained its journal. This does not exercise live Telegram or a real song.
 It also identified a monotone-pacing warning, a useful next creative target.
+
+## Deliberate rhythm contrast
+The same synthetic eight-second worker replay with a supplied nonmusical pulse
+now keeps the unmodified baseline (16 half-second shots) and tries a shaped
+alternative. Its 15-shot pre-shaping dominant duration fraction was 0.867
+(longest uniform run 12); the 13-shot shaped version measured 0.692 (run 4),
+with two deliberate one-second holds. The shaped alternative won this fixture
+with no flagged QC defects. The story fixture also retained all three
+grounded anchors before and after repair. This measures timing variety, not
+audience preference or artistic merit on real music.

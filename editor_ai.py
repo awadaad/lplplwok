@@ -4526,6 +4526,12 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             payoff = max(options,key=lambda i: strengths[i]-.2*strengths[i-1])
             cuts.pop(payoff-1)
             strengths.pop(payoff-1)
+    # The alternative can deliberately breathe through one or two regular
+    # beats; the original cut treatment remains available for comparison.
+    if not tmpl and not dialogue and music and st.get("anticipate") and not st.get("flicker") and st.get("rhythm")!="even":
+        cuts,strengths,st["_rhythm_contrast"]=momentum.shape_rhythm(
+            cuts,strengths,music["period"],music.get("sections"),music.get("phrases") if music.get("phrases") is not None else (),
+            drop_t or None,slow_until,FPS)
     durs = [b - a for a, b in zip(cuts[:-1], cuts[1:])]
     n = len(durs)
     total_src = sum(a["dur"] for a in ans)
@@ -13317,6 +13323,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
+            "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story")),
             "story_before_repair": story_before_repair,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),

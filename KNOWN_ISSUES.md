@@ -191,3 +191,8 @@ Native crash during an intermediate stage can still require repeating it.
 A lost Telegram delivery acknowledgement can cause duplicate delivery.
 Metadata and artifacts remain private local files; no claim of exactly-once
 external transport or actual GPU/power-loss testing is made.
+
+## Rhythm contrast
+Duration diversity and beat alignment cannot establish musical taste. Holds
+are bounded heuristics rather than semantically verified anticipation/payoff;
+the baseline remains available and human preference is still unmeasured.

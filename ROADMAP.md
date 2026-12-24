@@ -194,3 +194,7 @@ Work log: durable-checkpoints from 4b34713. Atomic verified source-acquisition
 and completed-render checkpoints plus delivery receipt. Next: per-candidate
 and analysis-stage resume, fault injection at intermediate render boundaries,
 target GPU profiling and matched quality tests.
+
+Work log: rhythm-contrast from 321602e. Measured duration diversity and
+bounded candidate-only holds; next validate across different real genres and
+test preference with independent reviewers against matched human edits.

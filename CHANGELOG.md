@@ -231,3 +231,8 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Recheck recipient permission and avoid duplicating a queued preview.
 - Preserve original local/verified library footage; safely retain temporary
   sources for /again. Fix metadata-only reference caption and missing audio.
+
+## v10 development checkpoint — rhythmic contrast
+- Offer bounded, measured holds instead of mechanically uniform beat cuts.
+- Protect structural accents and retain the unmodified comparison candidate.
+- Record duration diversity and deliberate holds in the candidate ledger.

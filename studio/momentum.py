@@ -209,3 +209,83 @@ def moment_bias(features, intent, role):
     if intent == "smooth":
         return .45 * detail / (1 + abs(features["rise"]) + abs(features["fall"]))
     return 0.
+
+
+def rhythm_report(cuts,fps=30):
+    durations=np.diff(np.asarray(cuts,float))
+    if not len(durations):return dict(shots=0,dominant_ratio=0.,max_uniform_run=0)
+    # Group near-identical frame lengths rather than gaming hundredth-seconds.
+    step=max(1.,round(.07*fps))
+    groups=np.rint(durations*fps/step).astype(int)
+    _,counts=np.unique(groups,return_counts=True)
+    longest=run=1
+    for a,b in zip(durations[:-1],durations[1:]):
+        run=run+1 if abs(a-b)<=max(2/fps,.12*min(a,b)) else 1
+        longest=max(run,longest)
+    return dict(shots=len(durations),dominant_ratio=round(float(counts.max()/len(durations)),3),
+                max_uniform_run=longest)
+
+
+def shape_rhythm(cuts,strengths,period,sections=(),phrases=(),drop=None,protected=0.,fps=30):
+    """Create contrast in mechanically uniform runs without inventing cuts.
+
+    Retain the real accent timings and all protected section/phrase boundaries.
+    Do not slow a musical build or erase an especially strong individual accent.
+    """
+    cuts=list(cuts);strengths=list(strengths)
+    before=rhythm_report(cuts,fps)
+    audit=dict(before=before,after=before,holds=[])
+    if len(cuts)<7 or before["dominant_ratio"]<.65 or before["max_uniform_run"]<4 or not period:
+        return cuts,strengths,audit
+    d=np.diff(cuts)
+    sec=list(sections or ())
+    def at(t):
+        return next((label for a,b,label in sec if a<=t<b),"mid")
+    edges=[float(t) for a,b,_ in sec for t in (a,b)]
+    protected_times=edges+[float(x) for x in phrases if x is not None]
+    if drop is not None:protected_times.append(float(drop))
+    tol=max(1/fps,.10*period)
+    choices=[]
+    def strength(i):
+        return float(strengths[i]) if i<len(strengths) else 0.
+    for i in range(2,len(cuts)-2):
+        a,b,c=cuts[i-1:i+2]
+        if a<protected+tol or any(abs(b-t)<=tol for t in protected_times):
+            continue
+        if at(a+tol)!=at(c-tol) or at(b)=="build":
+            continue
+        if any(a+tol<t<c-tol for t in protected_times):
+            continue
+        if abs(d[i-1]-d[i])>max(2/fps,.13*period) or min(d[i-1],d[i])>.95:
+            continue
+        limit=1.3 if at(b) in ("high","drop") else 1.9
+        if c-a>limit+.02:
+            continue
+        if strength(i)>max(strength(i-1),strength(i+1))+.18:
+            continue
+        run=2
+        for direction in (-1,1):
+            k=i-2 if direction<0 else i+1
+            while 0<=k<len(d) and abs(d[k]-d[i])<=max(2/fps,.13*period):
+                run+=1;k+=direction
+        if run<4:
+            continue
+        pos=(b-cuts[0])/max(.01,cuts[-1]-cuts[0])
+        score=(strength(i+1)-strength(i))+.15*(1-abs(pos-.55))+.05*(at(b)=="breakdown")
+        choices.append((score,i))
+    removed=[]
+    budget=min(4,max(1,int(len(d)*.18)))
+    for _,i in sorted(choices,reverse=True):
+        if any(abs(i-k)<3 for k in removed):continue
+        removed.append(i)
+        audit["holds"].append(dict(removed_cut_s=round(cuts[i],4),start_s=round(cuts[i-1],4),
+                                   end_s=round(cuts[i+1],4),reason="contrast in uniform beat-cut run"))
+        if len(removed)>=budget:break
+    if not removed:return cuts,strengths,audit
+    new=[t for i,t in enumerate(cuts) if i not in removed]
+    weights=[g for i,g in enumerate(strengths) if i not in removed]
+    after=rhythm_report(new,fps)
+    if after["dominant_ratio"]>=before["dominant_ratio"]:
+        return cuts,strengths,dict(before=before,after=before,holds=[])
+    audit["after"]=after
+    return new,weights,audit

@@ -170,3 +170,36 @@ class AccentTests(unittest.TestCase):
                     x[q:q+len(t)] += y*np.exp(-rng.uniform(8,21)*t)
                 found = attacks(dict(start=0, audio=np.column_stack([x,x])), 3, fs)
                 np.testing.assert_allclose([i for i,_ in found], hits, atol=.035)
+
+
+class RhythmContrastTests(unittest.TestCase):
+    def test_uniform_beats_gain_holds_without_moving_protected_accents(self):
+        from studio.momentum import shape_rhythm
+        cuts=[i*.5 for i in range(17)]
+        strengths=[.6]*16;strengths[8]=1.
+        new,weights,audit=shape_rhythm(cuts,strengths,.5,[(0,8,"mid")],
+                                       phrases=[2.,4.,6.],drop=2.,protected=.5,fps=30)
+        self.assertTrue(audit["holds"])
+        self.assertLess(audit["after"]["dominant_ratio"],audit["before"]["dominant_ratio"])
+        self.assertTrue(set(new)<=set(cuts))
+        for t in (0.,.5,2.,4.,6.,8.):
+            self.assertIn(t,new)
+        self.assertEqual(len(weights),len(new)-1)
+        self.assertLessEqual(max(np.diff(new)),1.9)
+
+    def test_build_and_already_varied_pacing_are_not_arbitrarily_changed(self):
+        from studio.momentum import shape_rhythm
+        cuts=[i*.5 for i in range(17)]
+        new,_,audit=shape_rhythm(cuts,[.5]*16,.5,[(0,8,"build")],drop=8)
+        self.assertEqual(new,cuts)
+        self.assertFalse(audit["holds"])
+        varied=[0.,.3,1.,1.4,2.4,2.8,3.8,4.2,5.3]
+        new,_,_=shape_rhythm(varied,[.5]*(len(varied)-1),.5,[(0,5.3,"mid")])
+        self.assertEqual(new,varied)
+
+    def test_unusually_strong_individual_hit_remains(self):
+        from studio.momentum import shape_rhythm
+        cuts=[i*.5 for i in range(17)]
+        strength=[.5]*16;strength[7]=1.
+        new,_,_=shape_rhythm(cuts,strength,.5,[(0,8,"high")])
+        self.assertIn(3.5,new)

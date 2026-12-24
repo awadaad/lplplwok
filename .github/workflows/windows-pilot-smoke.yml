@@ -113,15 +113,7 @@ jobs:
           if ($markers.Count -ne 1) { Write-Host 'Pilot runtime did not reach activation'; exit 1 }
           $record = Get-Content -LiteralPath $markers[0].FullName -Raw | ConvertFrom-Json
           $key = $record[1]
-          if ($key -notmatch '^[a-f0-9]{40}
-        if: always()
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'pilot-home\EditorAI-versions'
-          foreach ($n in 'telegram.json','selection.json') {
-            if (Test-Path -LiteralPath (Join-Path $root $n)) { throw "Unexpected managed state: $n" }
-          }
-          Write-Host 'No Telegram binding or managed selection created in the disposable profile.'
-) { throw 'Unexpected snapshot key' }
+          if ($key -notmatch '^[a-f0-9]{40}$') { throw 'Unexpected snapshot key' }
           $slot = Join-Path $root $key
           $python = Join-Path $slot 'runtime\Scripts\python.exe'
           Set-Location -LiteralPath (Join-Path $slot 'app')

@@ -47,15 +47,43 @@ jobs:
           mkdir -p "$PILOT_ROOT/curated"
           cd "$PILOT_ROOT/curated"
           # The exact NASA links are labelled silent concert copies. The Wikimedia original lists VP9 only.
-          # Fail closed if there is an unexpected audio stream. Raw files stay in disposable runner storage.
+          # NASA explicitly labels these copies no-audio. Some containers encode empty audio tracks.
+          # Verify every sample is effectively digital silence (peak <= -90 dBFS), then discard the
+          # verified empty tracks without writing or playing audio. Any non-silence rejects the source.
+          # Wikimedia must have no audio stream. No soundtrack variants are downloaded.
           curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://upload.wikimedia.org/wikipedia/commons/6/69/Le_Fort_Delgr%C3%A8s.webm' -o 'fort.webm'
           curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014318/CosmicCycles_Earth_No_Music_1080.webm' -o 'earth.webm'
           curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014321/planets_nomusic.webm' -o 'planets.webm'
           curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014323/Cosmic_Cycles-Echoes_of_the_Big_Bang_Concert_1080.webm' -o 'echoes.webm'
-          for p in *.webm; do
-            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")" || { echo "Unexpected audio stream: $p"; exit 1; }
-            ffprobe -v error -show_entries format=duration,size -of csv=p=0 "$p"
-          done
+          python - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          import numpy as np
+          for p in sorted(pathlib.Path.cwd().glob("*.webm")):
+              streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","json",str(p)]))["streams"]
+              if streams:
+                  assert p.name in {"earth.webm","planets.webm","echoes.webm"}, f"Unexpected audio stream: {p.name}"
+                  rawhash=hashlib.file_digest(p.open("rb"),"sha256").hexdigest()
+                  for stream in streams:
+                      # Only verify silence on the publisher's explicitly no-audio edition.
+                      peak=0.
+                      count=0
+                      with subprocess.Popen(["ffmpeg","-v","error","-i",str(p),"-map",f'0:{stream["index"]}',"-f","f32le","-c:a","pcm_f32le","pipe:1"],stdout=subprocess.PIPE) as proc:
+                          while chunk:=proc.stdout.read(65536):
+                              values=np.frombuffer(chunk,dtype="<f4")
+                              assert np.isfinite(values).all(), "Invalid silent samples"
+                              count+=values.size
+                              peak=max(peak,float(np.abs(values).max()))
+                              if peak>10**(-90/20):
+                                  proc.kill()
+                                  raise RuntimeError(f"Non-silent stream: {p.name}; rejected")
+                          assert proc.wait()==0 and count>0, "Silence verification unavailable"
+                      print(f"VERIFIED SILENT TRACK {p.name}: {count} samples; peak={peak:.9g}; published_sha256={rawhash}",flush=True)
+                  tmp=p.with_name(p.stem+".visual-only.webm")
+                  subprocess.run(["ffmpeg","-v","error","-i",str(p),"-map","0:v:0","-c:v","copy","-an",str(tmp)],check=True)
+                  tmp.replace(p)
+              assert not json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","json",str(p)]))["streams"]
+              subprocess.run(["ffprobe","-v","error","-show_entries","format=duration,size","-of","csv=p=0",str(p)],check=True)
+          PY
           cat > manifest.json <<'MANIFEST'
           [{"file":"fort.webm","title":"Guadeloupe fortress architecture montage","credit":"Filo gèn'","url":"https://commons.wikimedia.org/wiki/File:Le_Fort_Delgr%C3%A8s.webm","rights_url":"https://creativecommons.org/licenses/by-sa/4.0/","license":"CC BY-SA 4.0; original creation by uploader; video-only","approved_visual_only":true,"tags":["fortress","architecture","Guadeloupe","travel","heritage"]},{"file":"earth.webm","title":"Cosmic Cycles 2 Earth Our Home","credit":"Lauren Ward / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-2-earth-our-home/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["Earth","oceans","climate","clouds","planet"]},{"file":"planets.webm","title":"Cosmic Cycles 5 Planetary Fantasia","credit":"James Tralie / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-5-planetary-fantasia/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["planetary","Mars","Jupiter","Saturn","solar system"]},{"file":"echoes.webm","title":"Cosmic Cycles 7 Echoes of the Big Bang","credit":"Scott Wiessinger / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-7-echoes-of-the-big-bang/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["cosmology","galaxies","stars","universe","nebula"]}]
           MANIFEST

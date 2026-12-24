@@ -547,6 +547,430 @@
         "observation_commit": null,
         "observation_commit_note": "public Git commit; pragma: allowlist secret"
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Colin_Wierenga_-_Steun_(2018)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Colin Wierenga - Steun (2018)",
+        "credit": "Colin Wierenga",
+        "license": "CC BY 3.0; Commons review; published audio-removed visual edition",
+        "site": "curated",
+        "source_duration": 197.084,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            92.542,
+            104.542
+          ],
+          [
+            185.084,
+            197.084
+          ]
+        ],
+        "tags": [
+          "Steun",
+          "magicians",
+          "fantasy",
+          "animated short",
+          "narrative"
+        ],
+        "sha256": "2ff80298a0b2cd9f30bbd021dbbf5b020806cd45ecec4639110d300c864984a3",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.75,
+        "lum": 9.69267,
+        "sat": 15.24235,
+        "hue": 41.30312,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.125,
+        "observed_hold_max": 12,
+        "cut_density": 0.19444,
+        "palette": "mono",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Crunnchy_-_Lovey_Dovey_Witches_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Crunnchy - Lovey Dovey Witches (2020)",
+        "credit": "Crunnchy",
+        "license": "CC BY 3.0; Commons review 7 March 2024; audio removed visual edition",
+        "site": "curated",
+        "source_duration": 44.173,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            16.087,
+            28.087
+          ],
+          [
+            32.173,
+            44.173
+          ]
+        ],
+        "tags": [
+          "witches",
+          "animation",
+          "music-video visual styling",
+          "2D",
+          "romance"
+        ],
+        "sha256": "31e204bf3e7efe4570b402f6f8de6bfa902a4b4cd91e3e4fbd9553624ac6b60f",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0,
+        "lum": 170.37772,
+        "sat": 63.15449,
+        "hue": 132.37309,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.41944,
+        "observed_hold_max": 8.3,
+        "cut_density": 0.19444,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Millie_Alexandra_-_Sign_Me_Up!.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Millie Alexandra - Sign Me Up!",
+        "credit": "Millie Alexandra; silent version edited by Jayvee Enaguas",
+        "license": "CC BY 3.0; Commons review 22 January 2019; silent edition",
+        "site": "curated",
+        "source_duration": 123.959,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            55.98,
+            67.98
+          ],
+          [
+            111.959,
+            123.959
+          ]
+        ],
+        "tags": [
+          "sign language",
+          "friendship",
+          "2D animation",
+          "visual story"
+        ],
+        "sha256": "82f832a0411896e8bce53183fb5a0e0f0d24cd3c664304a9d378feaa9bf69031",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.175,
+        "lum": 55.65244,
+        "sat": 91.9608,
+        "hue": 95.67238,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.31111,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Oksval_Nesodden_(2018-05-26)_(no_audio).webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "title": "Oksval Nesodden (2018-05-26)",
+        "credit": "Hogne / Wikimedia Norway drone project",
+        "license": "CC BY-SA 4.0; audio-removed published edition",
+        "site": "curated",
+        "source_duration": 64.097,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            26.048,
+            38.048
+          ],
+          [
+            52.097,
+            64.097
+          ]
+        ],
+        "tags": [
+          "Oksval",
+          "Nesodden",
+          "Norway",
+          "coastal drone montage",
+          "travel"
+        ],
+        "sha256": "98bf5515190b66d4a439dca821818b2cf05964d3bbfb7c4d207867866a34697d",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.10833,
+        "lum": 120.00127,
+        "sat": 37.92624,
+        "hue": 37.77391,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Koral_Valladolid_-_Flying_the_Coop_(2021)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Koral Valladolid - Flying the Coop (2021)",
+        "credit": "Koral Valladolid; silent version edited by Jayvee Enaguas",
+        "license": "CC BY 3.0; Commons review 29 July 2022; silent visual edition",
+        "site": "curated",
+        "source_duration": 90,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            39,
+            51
+          ],
+          [
+            78,
+            90
+          ]
+        ],
+        "tags": [
+          "Flying the Coop",
+          "animation",
+          "2D",
+          "narrative short"
+        ],
+        "sha256": "b7e8a402d1b86fffcfc903149455ff16ce424d090678d9978533c5e483ac10db",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.15,
+        "lum": 101.86803,
+        "sat": 113.6933,
+        "hue": 88.65134,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.075,
+        "observed_hold_max": 12,
+        "cut_density": 0.25,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Kenta_Hiraku_-_Elegy_(2012)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Kenta Hiraku - Elegy (2012)",
+        "credit": "Kenta Hiraku",
+        "license": "CC BY 3.0; Commons review 13 June 2022; audio removed visual edition",
+        "site": "curated",
+        "source_duration": 313.012,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            150.506,
+            162.506
+          ],
+          [
+            301.012,
+            313.012
+          ]
+        ],
+        "tags": [
+          "Elegy",
+          "stop motion",
+          "Japan",
+          "animated short",
+          "cinematic storytelling"
+        ],
+        "sha256": "ce4044498f9504cbf24b81d6d1aa3b43c0cd7fab46277ea1ebde6b0fc2ac1941",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.425,
+        "lum": 14.77503,
+        "sat": 46.76529,
+        "hue": 35.08395,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Mirra_Tubiolo_-_Your_Precious_Moon_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Mirra Tubiolo - Your Precious Moon (2020)",
+        "credit": "Mirra Tubiolo (MF99K)",
+        "license": "CC BY 3.0; Commons review 21 August 2023; copyrighted audio removed in published visual-only edition",
+        "site": "curated",
+        "source_duration": 38.007,
+        "sample_windows": [
+          [
+            0,
+            38
+          ]
+        ],
+        "tags": [
+          "Your Precious Moon",
+          "animation meme",
+          "flashback",
+          "emotional portrait",
+          "visual storyline"
+        ],
+        "sha256": "d0f5ca5f90706460e0f51035f53f727fe2b7d1b147581232042ca98c4fc6a607",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 38,
+        "shot": 2.35,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.02895,
+        "lum": 93.128,
+        "sat": 106.96266,
+        "hue": 144.48424,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.53684,
+        "observed_hold_max": 10.9,
+        "cut_density": 0.18421,
+        "motion_arc": [
+          6.031,
+          10.549,
+          9.854,
+          2.404
+        ],
+        "cut_arc": [
+          2,
+          2,
+          3,
+          0
+        ],
+        "palette": "violet",
+        "format": "landscape",
+        "fade_out": true
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
     }
   ]
 }

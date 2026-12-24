@@ -185,8 +185,8 @@ the command does not copy or delete them. The index retains compact
 measurements, source hash, URLs, creator and sampled time ranges. Longer
 works are sampled, not watched in full; no claim about music or taste.
 
-The development snapshot includes a small bundled seed of eight measured
-silent visual references (six have visual-model observations; two are numeric-only) (`studio/reference_seed.json`). When running
+The development snapshot includes a small bundled seed of fifteen measured
+silent visual references (six have visual-model observations; nine are numeric-only) (`studio/reference_seed.json`). When running
 the real CLI or Telegram engine, it adds missing profiles to the selected
 data directory automatically; it does not download the source videos.
 Per-record provenance identifies the actual measurement and model-observation

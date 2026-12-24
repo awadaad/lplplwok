@@ -1,5 +1,10 @@
 # Changelog
 
+## v10 development checkpoint — seven additional creator-authored visual references
+
+- Add seven measured silent short films, animation and travel works, bringing the seed to fifteen distinct works.
+- Preserve all existing profiles and omit unverified descriptions or pacing.
+
 ## v10 development checkpoint — diversified compact visual reference seed
 
 - Bundle eight distinct measured works, including four new travel, nature, transformation and visual-storytelling references.

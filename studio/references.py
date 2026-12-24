@@ -240,7 +240,7 @@ class Index:
         seed=Path(__file__).with_name("reference_seed.json")
         raw=seed.read_bytes()
         digest=hashlib.sha256(raw).hexdigest()
-        if digest!="1c2dac6bb0d017c46f1097b4d056b43f2b1cc81c6a5d952554ec1e09f63c1b83":  # pragma: allowlist secret
+        if digest!="118d6c41a46709d55ca4792016174d697d7838cfe7ea7b19302fbdb603fd4048":  # pragma: allowlist secret
             raise ValueError("Bundled reference evidence checksum mismatch")
         manifest=json.loads(raw)
         if manifest.get("schema")!=2 or not 1<=len(manifest.get("records",[]))<=10000:

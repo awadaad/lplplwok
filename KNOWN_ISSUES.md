@@ -274,3 +274,12 @@ rhythm analyses. Neither curator selection nor visual model descriptions
 prove popularity or creative quality. The real pacing test's unresolved
 static opener remains flagged; the next reference expansion does not
 claim to fix it or validate soundtrack creativity.
+
+### Narrative calibration remains unresolved
+
+Real order-swapped tests with three authored silent works failed 4B visual
+comparison, 8B endpoint recognition (one of three), and a separate 4B
+text-only reasoning pass over the 8B observations (zero of three matched
+pairs). Do not deploy these as a creative preference judge. The genuine
+silent full-render gate also retained static opening footage despite a
+successful controlled retime replay. Both experimental changes were withheld.

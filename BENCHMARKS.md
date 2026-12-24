@@ -789,3 +789,16 @@ A silent 72-second controlled master has uninterrupted start/end sampling window
 ## Expanded bundled visual evidence (eight works)
 
 Hosted run 51653499841 measured six silent works using bounded-shot evidence, without model inference. Five abstained on pace; the 35.9-second Aberfeldy montage had five bounded shots, 66.295% coverage and a 4-second median. The prior scoped visual-model experiment 51651038301 produced usable descriptions for Aberfeldy and the pregnancy timelapse; four other descriptions were unknown, so that experiment was not promoted. The two valid observations match the exact measured SHA-256 and actual sampling windows. Amsterdam and makeup examples retain measured pixels only, explicitly without model descriptions. The original four seed records retain their original provenance and are not re-counted. This expands source diversity, not evidence of elite human preference.
+
+## Expanded visual reference breadth (fifteen works)
+
+Hosted run 51669582166 measured seven distinct rights-reviewed silent
+creator-authored works: Steun, Lovey Dovey Witches, Elegy, Flying the Coop,
+Sign Me Up!, Your Precious Moon and Oksval Nesodden. No model observations
+were generated. Six abstained on pacing; Your Precious Moon had six bounded
+shots, 53.684% coverage and a 2.35-second median. All seven matched their
+briefs after removal of source media; an unrelated football prior was
+unchanged. This is measured visual variety, not popularity, music analysis
+or human editing superiority. Separate narrative calibration using real
+8B frame observations and 4B text reasoning (51669372731) failed all three
+order-swapped pairs; no critic change was deployed.

@@ -533,8 +533,8 @@ masters, records source URL, attribution, rights, hash and sample windows,
 and retains no media copies. Related curated visual summaries participate
 in real reference retrieval, including model-observed content and measured
 pacing. Larger works are sampled in three bounded sections, not purported
-to have been watched in full. An actual cloud corpus test remains pending.
+to have been watched in full. Actual hosted corpus measurements have been completed.
 
-The reviewed seed currently contains four actual sampled visual works,
+The reviewed seed currently contains fifteen actual sampled visual works,
 not thousands of measured edits. Import is local and idempotent.
 A larger, diverse corpus and held-out comparisons remain outstanding.

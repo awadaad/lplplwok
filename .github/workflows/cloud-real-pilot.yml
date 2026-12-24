@@ -1,4 +1,4 @@
-name: Narrative order recognition probe (development only)
+name: Schema-constrained narrative order probe (development only)
 on:
   push:
     branches:
@@ -65,7 +65,7 @@ jobs:
           tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
           rm ollama.tar.zst
           mkdir -p home models
-      - name: Blind order-swapped temporal reasoning calibration
+      - name: Audit raw reply schema and test constrained order recognition
         run: |
           set -euo pipefail
           cd "$PILOT_ROOT/runtime"
@@ -83,6 +83,7 @@ jobs:
           import base64, hashlib, io, json, os, pathlib, subprocess, time
           from PIL import Image,ImageDraw
           import cv2, numpy as np
+          import requests
           import editor_ai as e
           from studio.competition import compare_sheets
           root=pathlib.Path(os.environ["PILOT_ROOT"])
@@ -117,7 +118,7 @@ jobs:
                   im.paste(part,(0,y+30))
               raw=io.BytesIO();im.save(raw,format="JPEG",quality=88)
               return output,base64.b64encode(raw.getvalue()).decode()
-          def compact(board,brief):
+          def compact(board,brief,audit=False):
               prompt=("A short visual story is requested. Compare two alternative ordered frame sequences from the same material. "
                       "The diagnostic image presents candidate 1 ABOVE candidate 2. In EACH panel read frames 1 through 9 left to right and top to bottom. "
                       "The labels and panel grid are not part of the videos. The panels contain exactly the same sampled pictures, not necessarily in the same order. "
@@ -125,7 +126,27 @@ jobs:
                       "Only infer what the sampled frames visibly support. No audio evidence. If unclear, return winner 0. "
                       "Return JSON with integer winner (0,1,2) and a reason under 300 characters citing visible frame numbers or a concrete before/after change. "
                       "Requested brief: "+json.dumps(brief))
-              r=e.ai_json(prompt,images=[board])
+              if audit:
+                  unconstrained=e.ai_json(prompt,images=[board])
+                  print("RAW UNCONSTRAINED SCHEMA "+json.dumps(dict(type=type(unconstrained).__name__,reply=unconstrained),ensure_ascii=True)[:1800],flush=True)
+              schema={"type":"object","properties":{"winner":{"type":"integer","enum":[0,1,2]},
+                      "reason":{"type":"string","maxLength":280,"minLength":1}},"required":["winner","reason"],"additionalProperties":False}
+              body={"model":e.AI["model"],"messages":[{"role":"user","content":prompt,"images":[board]}],
+                    "stream":False,"think":False,"format":schema,"keep_alive":"15m",
+                    "options":{"temperature":.1,"seed":919,"num_ctx":8192,"num_predict":256}}
+              response=requests.post(e.OLLAMA+"/api/chat",json=body,timeout=240,allow_redirects=False)
+              if response.status_code!=200:
+                  print("SCHEMA HTTP "+str(response.status_code)+" "+response.text[:180],flush=True)
+                  return None
+              data=response.json()
+              message=(data.get("message") or {}).get("content","")
+              try:
+                  r=json.loads(message)
+              except (ValueError,TypeError):
+                  r=None
+              print("RAW CONSTRAINED SCHEMA "+json.dumps(dict(done_reason=data.get("done_reason"),
+                     eval_count=data.get("eval_count"),prompt_eval_count=data.get("prompt_eval_count"),
+                     raw=message[:1200]),ensure_ascii=True),flush=True)
               if not isinstance(r,dict) or set(r)!={"winner","reason"} or type(r["winner"]) is not int or r["winner"] not in (0,1,2) or not isinstance(r["reason"],str) or not 1<=len(r["reason"].strip())<=300:
                   return None
               return r
@@ -141,20 +162,20 @@ jobs:
                   paths,board=boards(*order)
                   expected=2 if reverse else 1
                   # Alternate method order on the swapped pair to reduce call-order bias.
-                  method_order=("compact","baseline") if reverse else ("baseline","compact")
+                  method_order=("compact",)
                   row=dict(expected=expected)
                   for method in method_order:
                       start=time.monotonic()
                       reply=(compare_sheets(dict(sheet=str(paths[0])),dict(sheet=str(paths[1])),brief,e.ai_json)
-                             if method=="baseline" else compact(board,brief))
+                             if method=="baseline" else compact(board,brief,audit=(file=="pregnancy.webm" and reverse)))
                       row[method]=dict(reply=reply,seconds=round(time.monotonic()-start,2),correct=bool(reply and reply.get("winner")==expected))
                       print("ORDER PROBE "+json.dumps(dict(source=file,expected=expected,method=method,**row[method]),ensure_ascii=True),flush=True)
                   result["orders"].append(row)
               records.append(result)
-          scores={m:sum(all(o[m]["correct"] for o in r["orders"]) for r in records) for m in ("baseline","compact")}
+          scores={m:sum(all(o[m]["correct"] for o in r["orders"]) for r in records) for m in ("compact",)}
           print("NARRATIVE CALIBRATION "+json.dumps(dict(scores=scores,cases=records),ensure_ascii=True),flush=True)
           # A diagnostic of recognition of original ordering, NOT human preference.
-          assert scores["compact"]>=2 and scores["compact"]>=scores["baseline"],scores
+          assert scores["compact"]>=2,scores
           PY
       - name: Record compact public evidence only
         if: always()

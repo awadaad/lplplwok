@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — evidence-aware reference pacing
+
+- Distinguish inter-cut shot durations from window-edge holds and count actual detected cuts.
+- Require at least three bounded intervals spanning half the inspected footage before adapting shot pace.
+- Keep legacy curated visual descriptions and palettes while abstaining on their unverified pace, without changing user databases.
+
 ## v10 development checkpoint — subject names and generated titles
 
 - Stop interpreting a person's name as a preset command and remove automatic person-name category shortcuts.

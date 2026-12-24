@@ -316,6 +316,84 @@ class CuratedReferencesTests(unittest.TestCase):
             self.assertEqual(scope,[[0.,6.]])
             self.assertEqual(profile["dur"],6.)
 
+    def test_real_censored_windows_abstain_without_losing_visual_evidence(self):
+        import subprocess
+        import numpy as np
+        import editor_ai as editor
+        from studio import curated_references
+        palette=[(255,0,0),(0,255,0),(0,0,255),(255,255,0)]
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            def make(name,seconds,fast):
+                path=root/name
+                frames=np.empty((seconds*10,90,160,3),dtype=np.uint8)
+                for second in range(seconds):
+                    frames[second*10:(second+1)*10]=palette[second%4 if fast(second) else 0]
+                subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24",
+                                "-s","160x90","-r","10","-i","-","-an","-c:v","libx264",
+                                "-pix_fmt","yuv420p",str(path)],input=frames.tobytes(),check=True)
+                return path
+            for name,duration,fast,expected in (
+                ("sparse.mp4",72,lambda second:30<=second<42,False),
+                ("hold.mp4",12,lambda second:False,False),
+                ("fast.mp4",12,lambda second:True,True)):
+                path=make(name,duration,fast)
+                profile,scope=curated_references.measure(str(path),float(duration),editor.measure_clip)
+                self.assertEqual("shot" in profile,expected,name)
+                if expected:
+                    self.assertAlmostEqual(profile["shot"],1.,places=1)
+                    self.assertGreater(profile["pace_coverage"],.5)
+                else:
+                    self.assertEqual(profile["observed_hold_max"],12.)
+                    self.assertLess(profile["pace_coverage"],.5)
+                source=dict(approved_visual_only=True,url="https://example.org/"+name,
+                            rights_url="https://example.org/license",credit=name,title=name+" landscape",
+                            license="CC0",source_duration=duration,sample_windows=scope)
+                with references.Index(root/"reference_index.sqlite3") as index:
+                    self.assertTrue(index.register_curated_visual(path,source,profile))
+            original=dict(shot=2.,palette="mono",hits=.4)
+            with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
+                 mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}):
+                for topic in ("sparse","hold","fast","football"):
+                    inspiration=editor.find_inspiration(topic,root,None,topic=topic,deep=0)
+                    updated=editor.reference_style(original,inspiration)
+                    if topic=="fast":
+                        self.assertAlmostEqual(updated["shot"],1.35,places=1)
+                    else:
+                        self.assertEqual(updated["shot"],original["shot"])
+                    if topic!="football":
+                        self.assertEqual(inspiration["watched"],1)
+                        self.assertNotEqual(updated["palette"],"mono")
+                    else:
+                        self.assertEqual(updated,original)
+
+    def test_existing_seed_rows_abstain_without_rewriting(self):
+        import json
+        import editor_ai as editor
+        from studio import references
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            with references.Index(root/"reference_index.sqlite3") as index:
+                self.assertEqual(index.bootstrap_seed(),4)
+                old_rows=[tuple(row) for row in index.db.execute("SELECT * FROM refs ORDER BY key")]
+            for _ in range(2):
+                with references.Index(root/"reference_index.sqlite3") as index:
+                    self.assertEqual(index.bootstrap_seed(),0)
+                    matched=index.retrieve("planetary Mars Jupiter",measured=True)
+                    self.assertEqual(len(matched),1)
+                    self.assertNotIn("shot",matched[0]["profile"])
+                    self.assertNotIn("cuts",matched[0]["profile"])
+                    self.assertIn("palette",matched[0]["profile"])
+                    self.assertTrue(all("shot" not in p["profile"] for p in index.general_profiles()))
+                    self.assertEqual([tuple(row) for row in index.db.execute("SELECT * FROM refs ORDER BY key")],old_rows)
+            with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
+                 mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}):
+                p=editor.find_inspiration("planetary Mars Jupiter",root,None,topic="planetary Mars Jupiter",deep=0)
+                prior=dict(shot=2.,palette="mono",hits=.4)
+                learned=editor.reference_style(prior,p)
+                self.assertEqual(learned["shot"],2.)
+                self.assertNotEqual(learned["palette"],"mono")
+
     def test_sparse_model_samples_use_source_times(self):
         import numpy as np
         import editor_ai as editor

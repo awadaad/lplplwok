@@ -57,13 +57,15 @@ def run(manifest, data, model=None):
             start=time.monotonic()
             style,scope=curated_references.measure(str(path),duration,editor.measure_clip,
                     ask=editor.ai_look_at_edit if model else None,metadata=row)
-            if model and not (style.get("ai") or {}).get("content"):
+            if model and (not (style.get("ai") or {}).get("content") or style["ai"]["content"].strip().casefold()=="unknown"):
                 raise ValueError("Missing real visual-model description")
             source=dict(row,source_duration=duration,sample_windows=scope)
             if not index.register_curated_visual(path,source,style):
                 raise ValueError("Provenance or sample validation failed")
             processed.append(dict(title=row["title"],scope=scope,duration=duration,
-                                  shot=style["shot"],cuts=style["cuts"],
+                                  shot=style.get("shot"),cuts=style["cuts"],
+                                  pace_shots=style["pace_shots"],pace_coverage=style["pace_coverage"],
+                                  observed_hold_max=style["observed_hold_max"],cut_density=style["cut_density"],
                                   description=(style.get("ai") or {}).get("content"),
                                   seconds=round(time.monotonic()-start,2)))
             print("CURATED PROFILE "+json.dumps(processed[-1]),flush=True)

@@ -781,3 +781,7 @@ The bundled JSON preserves the measured records and attribution, without
 raw images, video, audio or model weights. Bootstrap validates its hash
 and scope, inserts missing records once without overriding any existing
 user profile, and omits diagnostic-grid descriptions from creative advice.
+
+## Curated pacing scope regression
+
+A silent 72-second controlled master has uninterrupted start/end sampling windows and one middle window with one-second cuts. The old median of window durations was 12 seconds; the new profile retains observed edge holds, cut density and bounded interval coverage, but abstains from adapting pace. A no-cut 12-second master also abstains; a 12-second master with genuine one-second cuts contributes a one-second prior. Tests exercise actual FFmpeg-decoded frames, editor retrieval, unchanged unrelated briefs and both fresh and persisted seed rows. This validates measurement and planning inputs, not final edit preference.

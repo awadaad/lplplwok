@@ -16,7 +16,7 @@ GENRES = ("cinematic storytelling", "sports action", "artist performance", "auto
 VISUAL_LICENSES = frozenset(("creative commons attribution license (reuse allowed)", "cc0",
                              "public domain", "https://creativecommons.org/publicdomain/zero/1.0/"))
 PROFILE_NUMBERS = ("dur","shot","shot_main","shot_intro","hits","cuts","bw","lum","sat","hue","aspect",
-                   "bpm","drop","loud","on_beat")
+                   "bpm","drop","loud","on_beat","pace_shots","pace_coverage","observed_hold_max","cut_density")
 TECHNIQUE_TEXT = ("structure","why_good","text","text_style","color","content")
 TECHNIQUE_NUMBERS = ("zoom","flash","shake","rgb","transitions_amount","speedramps","glow")
 
@@ -65,7 +65,34 @@ def compact_profile(style, audio_allowed=False):
         for k in ("effects","transitions"):
             if isinstance(ai.get(k),list):
                 result["ai"][k]=[v[:60] for v in ai[k][:12] if isinstance(v,str)]
+    if "pace_shots" in result:
+        if not (result.get("dur",0)>0 and result["pace_shots"]>=0 and
+                0<=result.get("pace_coverage",-1)<=1 and
+                0<=result.get("observed_hold_max",-1)<=result["dur"] and
+                result.get("cut_density",-1)>=0):
+            return {}
+        if result["pace_shots"]<3 or result["pace_coverage"]<.5:
+            result.pop("shot",None)
+        return result
     return result if result.get("shot",0)>0 else {}
+
+
+def exposed_profile(profile, mode):
+    """Project legacy curated rows safely without rewriting user records.
+
+    Both freshly imported and already-installed seed rows lack the new
+    interval evidence. Keep their genuine palette/subject observations,
+    but neither their edge-censored pace nor obsolete segment count.
+    """
+    if not profile or mode!="curated-visual-only":
+        return profile
+    profile=dict(profile)
+    if "pace_shots" not in profile:
+        for key in ("shot","shot_quantiles","cuts"):
+            profile.pop(key,None)
+    elif profile["pace_shots"]<3 or profile.get("pace_coverage",0)<.5:
+        profile.pop("shot",None)
+    return profile
 
 class Index:
     def __init__(self,path):
@@ -356,7 +383,7 @@ class Index:
             if r["mode"]=="local-authorized": merit+=.2
             if data.get("preferred"): merit+=.35
             scored.append((merit,r["creator"],dict(data,key=r["key"],mode=r["mode"],
-                profile=json.loads(r["profile"]) if r["profile"] else None,relevance=matches)))
+                profile=exposed_profile(json.loads(r["profile"]),r["mode"]) if r["profile"] else None,relevance=matches)))
         result=[]; creators={}
         for _,creator,data in sorted(scored,key=lambda x:(-x[0],x[2]["key"])):
             if creators.get(creator,0)>=2: continue
@@ -378,7 +405,7 @@ class Index:
         for r in rows:
             if r["key"] in exclude or r["creator"] in creators: continue
             data=json.loads(r["payload"])
-            result.append(dict(data,key=r["key"],mode=r["mode"],profile=json.loads(r["profile"]),relevance=0))
+            result.append(dict(data,key=r["key"],mode=r["mode"],profile=exposed_profile(json.loads(r["profile"]),r["mode"]),relevance=0))
             creators.add(r["creator"])
             if len(result)>=limit: break
         return result

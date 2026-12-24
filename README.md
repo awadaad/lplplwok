@@ -169,3 +169,18 @@ required.
 Online footage and references are sampled as video-only; if original dialogue
 or audio is important, provide the authorized local or uploaded clip. The
 software never substitutes an unavailable named song with a different one.
+
+### Import reviewed visual references without retaining videos
+
+The offline CLI accepts a reviewed JSON manifest of relative video-only
+files, e.g. one entry with `file`, `title`, `credit`, `url`, `rights_url`,
+`license`, `tags` and `approved_visual_only: true`. Review usage rights and
+confirm the exact file contains no soundtrack before acquiring it. Run:
+
+    python evaluation/curated_corpus.py manifest.json --data /path/to/EditorAI-data --model qwen3-vl:8b
+
+Use the same data directory as the editor. Omit the model for numeric-only
+analysis. Place the reviewed files in a disposable directory if desired;
+the command does not copy or delete them. The index retains compact
+measurements, source hash, URLs, creator and sampled time ranges. Longer
+works are sampled, not watched in full; no claim about music or taste.

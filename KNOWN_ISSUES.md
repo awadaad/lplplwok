@@ -265,3 +265,12 @@ windows; source availability, a narrative anchor within the bad interval,
 timed effects, and audio or text can make trim impossible. No speed or
 music changes are made merely to reduce a technical stillness score.
 Actual model and independent preference checks remain necessary.
+
+### Curated reference limits
+
+Reviewed silent masters still need rights validation per source. Sparse
+windows may miss turning points between samples; they are not whole-video
+rhythm analyses. Neither curator selection nor visual model descriptions
+prove popularity or creative quality. The real pacing test's unresolved
+static opener remains flagged; the next reference expansion does not
+claim to fix it or validate soundtrack creativity.

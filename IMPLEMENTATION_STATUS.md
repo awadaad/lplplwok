@@ -313,3 +313,14 @@ establish that the retained candidate meets the user's creative goal.
 ## Local v10 pilot
 
 The foreground start_v10.bat uses a verified local source copy, the same launcher and worker locks, existing pairing and data, and its own runtime record. It leaves published version pins alone and disables version switching during pilot operation. Run pilot.py --check for a synthetic render before pairing.
+
+## Core source evidence (development checkpoint)
+
+Source-level AI and aggregate quality judgments no longer eliminate potentially
+usable windows. Distinct sources remain eligible; only byte-identical copies
+are consolidated. A trial records numeric input IDs, quality and group advice,
+selection status and selected shot counts. Identity-verified treatments reject
+missing/out-of-bounds observations and unsafe neighbor extensions. The final
+planned source windows are checked again before rendering and after repairs.
+An optional failed shot repair restores the completed candidate. This is
+conservative eligibility, not proof of actual identity or artistic merit.

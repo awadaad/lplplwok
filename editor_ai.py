@@ -3421,7 +3421,7 @@ Return JSON: {{"keep": ["ids that appear to show the subject"], "reason": "max 2
         keep = [i for i in range(len(srcs)) if (meta.get(srcs[i]) or {}).get("official")] or list(range(len(srcs)))
     dropped = len(srcs) - len(keep)
     if dropped and progress:
-        progress(f"🧹 Removed {dropped} clip(s) that were not about {name}")
+        progress(f"AI marked {dropped} clip(s) as uncertain for {name}; checking individual moments.")
     return keep
 
 
@@ -3434,10 +3434,13 @@ def shot_is_them(an, s, e):
         # a person edit with a reference, but this clip was never checked (no faces analysed): NOT them.
         # (Fail closed: before 9.14 an unchecked clip passed every shot - landscapes, other rappers.)
         return (False, 0.0) if an.get("needs_id") else (True, 1.0)
+    if not (math.isfinite(s) and math.isfinite(e) and 0 <= s < e <= an["dur"] + 1e-6):
+        return False, 0.0
     i0 = max(0, int(s / STEP))
     i1 = max(i0 + 1, int(math.ceil(e / STEP)))
     seg_ = an["main"][i0:i1]
-    share = float((seg_ > 0).mean()) if len(seg_) else 0.0
+    # Missing observations are unknown, not positive identity evidence.
+    share = float((seg_ > 0).sum()) / (i1 - i0)
     if share < 0.6:
         return False, share
     mp_ = an.get("main_pos")
@@ -3447,6 +3450,16 @@ def shot_is_them(an, s, e):
         if (mh_ > 0).any() and float(np.median(rv_)) > 1.25 * float(np.median(mh_[mh_ > 0])):
             return False, share
     return True, share
+
+
+def validate_confirmed_plan(plan, ans):
+    """Check all verified-identity shots after planning and subsequent revisions."""
+    for p in plan:
+        if p.get("card") or not 0 <= p["src"] < len(ans):
+            continue
+        an = ans[p["src"]]
+        if an.get("needs_id") and not an.get("broll") and not shot_is_them(an, p["s"], p["s"] + p["span"])[0]:
+            raise UserError("Final shot did not pass the subject identity check; trying another treatment.")
 
 
 def shot_is_clean(an, s, e):
@@ -3519,27 +3532,46 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
             fixed += 1
             i += 1
             continue
-        # nothing confirmed left: the neighbour holds over this slot (cut count drops, the person stays on screen)
-        if not allow_merge or shot_is_them(ans[p["src"]], p["s"], p["s"] + p["span"])[0]:
-            i += 1                                     # (only a source cut inside: better kept than a long hold)
+        # Never stretch a confirmed neighbour into unverified or off-source
+        # material simply to fill a gap. Test its complete enlarged window.
+        if shot_is_them(ans[p["src"]], p["s"], p["s"] + p["span"])[0]:
+            i += 1  # source-cut-only fault: keep for output review
             continue
-        nb = i - 1 if i > 0 and not plan[i - 1].get("card") else (i + 1 if i + 1 < len(plan) else None)
-        if nb is None:
-            i += 1
-            continue
-        q = plan[nb]
-        need = (q["dur"] + p["dur"]) * q["speed"]
-        an_q = ans[q["src"]]
-        s_q = q["s"] if nb < i else max(0.0, q["s"] - p["dur"] * q["speed"])
-        if s_q + need > min(an_q["dur"], an_q.get("dead_from", an_q["dur"])) - 0.05:
-            s_q = max(0.0, min(an_q["dur"], an_q.get("dead_from", an_q["dur"])) - 0.05 - need)
-        q["s"], q["dur"], q["span"] = s_q, q["dur"] + p["dur"], need
-        if nb > i:
-            q["t0"] = p["t0"]
-        q["hits"] = [h for h in q.get("hits", ())]
-        plan.pop(i)
-        used.pop(i)
-        merged += 1
+        merged_here = False
+        if allow_merge:
+            for nb in (i - 1, i + 1):
+                if not 0 <= nb < len(plan):
+                    continue
+                q = plan[nb]
+                if q.get("card") or q.get("dialogue") or not 0 <= q["src"] < len(ans):
+                    continue
+                an_q = ans[q["src"]]
+                duration = q["dur"] + p["dur"]
+                need = duration * q["speed"]
+                limit = min(an_q["dur"], an_q.get("dead_from", an_q["dur"])) - 0.05
+                start = q["s"] if nb < i else q["s"] - p["dur"] * q["speed"]
+                for s_q in (max(0., start), max(0., limit - need)):
+                    if s_q + need > limit or not shot_is_them(an_q, s_q, s_q + need)[0] or \
+                            not shot_is_clean(an_q, s_q, s_q + need):
+                        continue
+                    if any(j not in (i, nb) and si == q["src"] and s_q < e0 and s_q + need > s0
+                           for j, (si, s0, e0) in enumerate(used)):
+                        continue
+                    cx, cy, face = crop_center(an_q, s_q, s_q + need)
+                    q.update(s=s_q, dur=duration, span=need, cx=cx, cy=cy, face=face,
+                             hit_sync=None, hits=[])
+                    if nb > i:
+                        q["t0"] = p["t0"]
+                    used[nb] = (q["src"], s_q, s_q + need)
+                    plan.pop(i)
+                    used.pop(i)
+                    merged += 1
+                    merged_here = True
+                    break
+                if merged_here:
+                    break
+        if not merged_here:
+            raise UserError("Insufficient confirmed footage for this treatment; cannot safely fill a shot.")
     if (fixed or merged) and progress:
         progress(f"🪪 Identity check per shot: {fixed} shot(s) moved to confirmed footage"
                  + (f", {merged} merged into a neighbour (no confirmed footage left)" if merged else "") + ".")
@@ -9202,8 +9234,14 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     while len(plan) > 5 and not keep_final_cut() and plan[-1]["dur"] < 1.8 and not plan[-1].get("card") and not plan[-2].get("card") and \
             not plan[-2].get("dialogue") and not plan[-2].get("is_drop") and plan[-1]["dur"] + plan[-2]["dur"] <= 3.5:
         last, prev = plan[-1], plan[-2]
+        expanded = (prev["dur"] + last["dur"]) * last.get("speed", 1.0)
+        source = ans[last["src"]]
+        end = last["s"] + expanded
+        if end > min(source["dur"], source.get("dead_from", source["dur"])) - .05 or \
+                not shot_is_them(source, last["s"], end)[0] or not shot_is_clean(source, last["s"], end):
+            break
         last["t0"], last["dur"] = prev["t0"], prev["dur"] + last["dur"]
-        last["span"] = last["dur"] * last.get("speed", 1.0)
+        last["span"] = expanded
         last["hits"], last["tin"] = [], prev.get("tin")
         last.pop("beats", None)
         plan.pop(-2)
@@ -12269,13 +12307,23 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
 
     progress("Checking source video metadata…",stage=True)
     pairs = []
-    for p in srcs:
-        inf = media_info(p)
+    source_review = []
+    source_indices = []
+    for input_index, p in enumerate(srcs):
+        record = {"input": input_index, "status": "unusable media"}
+        source_review.append(record)
+        try:
+            inf = media_info(p)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            record["status"] = "metadata probe failed"
+            continue
         if inf["has_video"] and inf["duration"] > 0.4:
             if inf["duration"] > MAX_SOURCE_MIN * 60:
                 raise UserError(f"That video is {inf['duration'] / 60:.0f} minutes long. "
                                 f"The limit is {MAX_SOURCE_MIN:.0f} minutes (EDITOR_MAX_MINUTES).")
             pairs.append((str(p), inf))
+            source_indices.append(input_index)
+            record.update(status="candidate", duration_s=round(inf["duration"], 3))
     if not pairs:
         raise UserError("I couldn't find a usable video in that. Send an mp4/mov video or a link.")
     srcs = [p for p, _ in pairs]
@@ -12291,6 +12339,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     for k, (p, inf) in enumerate(pairs):
         progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
         ans.append(analyze(p, inf, progress))
+        ans[-1]["source_index"] = source_indices[k]
+        source_review[source_indices[k]].update(quality=round(float(ans[-1].get("qclip", 1)), 4),
+            quality_reasons=list(ans[-1].get("qreasons") or []))
         inf["cut_times"] = ans[-1].get("cut_times", [])
         inf["box"] = ans[-1].get("box", (0.0, 0.0, 1.0, 1.0))
 
@@ -12329,10 +12380,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         keep = list(range(len(srcs)))
         if not own_footage and AI.get("ok"):
             keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress)
+        # A sparse group-level model response is not proof that every moment is
+        # irrelevant. Keep sources for independent identity and shot-level review.
+        for i, an in enumerate(ans):
+            source_review[an["source_index"]]["group_model_advisory"] = (
+                "not selected" if i not in keep else "not excluded")
         if len(keep) < len(srcs):
-            srcs = [srcs[i] for i in keep]
-            infos = [infos[i] for i in keep]
-            ans = [ans[i] for i in keep]
+            progress(f"Reviewing {len(srcs) - len(keep)} uncertain source(s) at shot level.")
         if ident is not None or own_footage:
             find_main_person(ans, ident)
         for an in ans:
@@ -12371,6 +12425,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             o["_identity_report"] = {"confirmed": cls_.count("confirmed"), "probable_or_unverified":
                                      cls_.count("probable/unverified") + cls_.count("unverified"),
                                      "rejected": cls_.count("rejected"), "confirmed_seconds": round(secs_, 1)}
+            for an, label in zip(ans, cls_):
+                source_review[an["source_index"]]["identity_evidence"] = label
             log("identity per clip:", ", ".join(f"{Path(sp).name[:30]}={c}" for sp, c in zip(srcs, cls_)))
             progress(f"🪪 {o['name']}: {cls_.count('confirmed')} clip(s) CONFIRMED ({secs_:.0f}s of footage where it is "
                      f"really them), {cls_.count('rejected')} rejected (someone else), "
@@ -12389,13 +12445,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                                      "rejected": 0, "confirmed_seconds": 0, "verified": False}
             progress(f"⚠️ I could not verify the identity of {o['name']} in these sources. "
                      "I will use the best available footage and mark the result as unverified.", stage=True)
-        if ident is not None:                  # drop whole clips that only ever show somebody else
-            drop = [i for i, an in enumerate(ans) if an.get("id_ref") and an["other"].sum() > 0
-                    and an["main"].sum() == 0 and len(an.get("embs", [])) >= 3]
-            if drop and len(drop) < len(ans) and not o.get("own_footage"):
-                progress(f"🪪 Removed {len(drop)} clip(s) that show someone else, not {o['name']}.")
-                keep2 = [i for i in range(len(ans)) if i not in drop]
-                srcs, infos, ans = [srcs[i] for i in keep2], [infos[i] for i in keep2], [ans[i] for i in keep2]
+        # Keep uncertain and mixed footage in the pool. The verified identity
+        # gate is applied to source windows, not a few sampled frames per clip.
         if not o.get("own_footage"):
             # learn which channels really show the person (next searches trust / distrust them)
             meta_ = o.get("src_meta") or {}
@@ -12419,55 +12470,31 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             # strict footage quality: online footage must pass the bar, whoever is in it
             for an in ans:
                 an["strict_q"] = True
-            bad = [i for i, an in enumerate(ans) if an.get("qclip", 1.0) < MIN_QUALITY]
-            if bad:
-                good_n = len(ans) - len(bad)
-                why_ = {}
-                for i in bad:
-                    for r_ in ans[i].get("qreasons") or ["low quality"]:
-                        why_[r_] = why_.get(r_, 0) + 1
-                txt_ = ", ".join(f"{k} ×{v}" for k, v in sorted(why_.items(), key=lambda kv: -kv[1]))
-                if good_n >= 3:
-                    keep3 = [i for i in range(len(ans)) if i not in bad]
-                    progress(f"🧹 Dropped {len(bad)} clip(s) below the quality bar ({txt_}).")
-                else:
-                    keep3 = sorted(range(len(ans)), key=lambda i: -ans[i].get("qclip", 1.0))[:max(3, good_n)]
-                    progress(f"⚠️ Most footage found is low quality ({txt_}): using the best {len(keep3)} clip(s). "
-                             f"Send better videos/links for a cleaner edit.")
-                srcs, infos, ans = [srcs[i] for i in keep3], [infos[i] for i in keep3], [ans[i] for i in keep3]
-            # the same footage twice (re-uploads, the same moment in two videos): keep the better copy.
-            # 3 frames per clip (25/50/75 %), 2 of 3 must match; only clips from DIFFERENT videos are compared
-            hs = []
-            for p_ in srcs:
-                hh_ = []
+            for an in ans:
+                if an.get("qclip", 1.0) < MIN_QUALITY:
+                    source_review[an["source_index"]]["quality_advisory"] = "inspect individual windows"
+            # Two similar thumbnails do not prove that the clips contain the
+            # same action. Suppress only byte-identical copies; all other
+            # footage remains available to window-level selection.
+            seen = {}
+            keep4 = []
+            for i, p_ in enumerate(srcs):
                 try:
-                    cap_ = cv2.VideoCapture(str(p_))
-                    nf_ = int(cap_.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-                    for fq_ in (0.25, 0.5, 0.75):
-                        cap_.set(cv2.CAP_PROP_POS_FRAMES, max(0, int(nf_ * fq_)))
-                        ok_, fr_ = cap_.read()
-                        hh_.append(_dhash(fr_) if ok_ and fr_ is not None else None)
-                    cap_.release()
-                except Exception:
-                    pass
-                hs.append(hh_)
-            vids_ = [((o.get("src_meta") or {}).get(p_) or {}).get("vid", p_) for p_ in srcs]
-            dup = set()
-            for a_ in range(len(srcs)):
-                for b_ in range(a_ + 1, len(srcs)):
-                    if a_ in dup or b_ in dup or vids_[a_] == vids_[b_]:
-                        continue
-                    same_ = sum(1 for x_, y_ in zip(hs[a_], hs[b_]) if x_ is not None and y_ is not None
-                                and bin(x_ ^ y_).count("1") <= 5)
-                    if same_ >= 2:
-                        dup.add(b_ if ans[a_].get("qclip", 1) >= ans[b_].get("qclip", 1) else a_)
-            if dup and len(srcs) - len(dup) >= 1:
-                log(f"duplicate footage: dropped {len(dup)} clip(s) that repeat another video's footage")
-                progress(f"♻️ Skipped {len(dup)} clip(s) that repeat footage I already have.")
-                keep4 = [i for i in range(len(srcs)) if i not in dup]
-                srcs, infos, ans = [srcs[i] for i in keep4], [infos[i] for i in keep4], [ans[i] for i in keep4]
-            bq = [i for i, an in enumerate(b_ans) if an.get("qclip", 1.0) >= MIN_QUALITY]
-            b_srcs, b_infos, b_ans = [b_srcs[i] for i in bq], [b_infos[i] for i in bq], [b_ans[i] for i in bq]
+                    with open(p_, "rb") as f_:
+                        digest = hashlib.file_digest(f_, "sha256").hexdigest()
+                except OSError:
+                    digest = None
+                if digest is not None and digest in seen:
+                    source_review[ans[i]["source_index"]].update(
+                        status="exact duplicate", duplicate_of=seen[digest])
+                else:
+                    keep4.append(i)
+                    if digest is not None:
+                        seen[digest] = ans[i]["source_index"]
+            srcs, infos, ans = [srcs[i] for i in keep4], [infos[i] for i in keep4], [ans[i] for i in keep4]
+        for an in b_ans:
+            if not o.get("broll_on"):
+                source_review[an["source_index"]]["status"] = "b-roll disabled by request"
         if o.get("broll_on"):                   # symbolic inserts (cars, watches...) only when asked for: in an
             srcs, infos, ans = srcs + b_srcs, infos + b_infos, ans + b_ans    # artist edit they read as random cuts
         pairs = list(zip(srcs, infos))
@@ -12482,6 +12509,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             raise
         except Exception as e:
             log("AI footage check failed:", e)
+    if not ans:
+        raise UserError("No usable subject footage remains.")
     total_src = sum(a["dur"] for a in ans)
     speech = sum(w["e"] - w["s"] for a in ans for w in a["words"])
     speech_ratio = speech / max(1e-6, total_src)
@@ -12995,6 +13024,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         timing.align(plan, srcs, infos, music, FPS, visual_impulses)
         composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
                            H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
+    validate_confirmed_plan(plan, ans)
     render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
            o["layout"], progress, fonts, breaks, titles=tfx)
     # quality control on the rendered file: frozen pictures / unplanned black -> those shots get a new moment and
@@ -13031,23 +13061,31 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         shutil.copyfile(tmp_out, original_render)
         progress(f"🔁 Quality check found {len(fix)} bad moment(s) (frozen / black / repeated / blurry / a cut of the "
                  "source inside a shot): replacing them and rendering again…", stage=True)
-        for k in fix:
-            an_ = ans[plan[k]["src"]]
-            an_.setdefault("bad_windows", []).append((plan[k]["s"], plan[k]["s"] + plan[k]["span"]))
-            replace_moment(plan[k], ans, plan)
-        if mode == "montage" and not tm_:
-            timing.align(plan, srcs, infos, music, FPS, visual_impulses)
-            composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
-                               H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
-        render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
-               o["layout"], progress, fonts, breaks, titles=tfx)
-        qc2 = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
-                        (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
-        log(f"QC after the fix: {len(qc2['frozen'])} frozen, {len(qc2['black'])} black, "
-            f"{len(qc2.get('flashcut', []))} unplanned cuts, {len(qc2.get('repeat', []))} repeats, "
-            f"{len(qc2.get('soft', []))} blurry"
-            + (" — " + "; ".join(qc2["notes"]) if qc2["notes"] else ""))
-        if competition.critic.accept_shot_repair(qc, qc2):
+        repair_error = None
+        try:
+            for k in fix:
+                an_ = ans[plan[k]["src"]]
+                an_.setdefault("bad_windows", []).append((plan[k]["s"], plan[k]["s"] + plan[k]["span"]))
+                replace_moment(plan[k], ans, plan)
+            if mode == "montage" and not tm_:
+                timing.align(plan, srcs, infos, music, FPS, visual_impulses)
+                composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
+                                   H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
+            validate_confirmed_plan(plan, ans)
+            render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
+                   o["layout"], progress, fonts, breaks, titles=tfx)
+            qc2 = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
+                            (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
+            log(f"QC after the fix: {len(qc2['frozen'])} frozen, {len(qc2['black'])} black, "
+                f"{len(qc2.get('flashcut', []))} unplanned cuts, {len(qc2.get('repeat', []))} repeats, "
+                f"{len(qc2.get('soft', []))} blurry"
+                + (" — " + "; ".join(qc2["notes"]) if qc2["notes"] else ""))
+        except Cancelled:
+            raise
+        except Exception as error:
+            repair_error = type(error).__name__
+            log("Optional shot repair failed:", repair_error)
+        if repair_error is None and competition.critic.accept_shot_repair(qc, qc2):
             qc = qc2
             log("QC repair accepted: measured defects improved")
         else:
@@ -13145,14 +13183,25 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception as e_s:
         log("contact sheet:", e_s)
     timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in")} for p in plan]
+    for entry, shot in zip(timeline, plan):
+        if not shot.get("card") and 0 <= shot["src"] < len(ans):
+            source_index = ans[shot["src"]]["source_index"]
+            entry["input"] = source_index
+            record = source_review[source_index]
+            record["status"] = "selected"
+            record["selected_shots"] = record.get("selected_shots", 0) + 1
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
+    for record in source_review:
+        if record["status"] == "candidate":
+            record["status"] = "evaluated, not selected"
     reference, provenance = soundtrack.excerpt(music,total,sound)
     return {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
+            "source_review": source_review,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),
             "creative_direction": direction, "_direction_attempted": direction_attempted,

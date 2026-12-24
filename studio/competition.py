@@ -198,7 +198,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             result['degraded'] = required and not metrics['soundtrack']['verified']
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
-                          timeline=result['timeline'])
+                          timeline=result['timeline'], source_review=result.get('source_review', []))
             critique = None
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),

@@ -127,3 +127,13 @@ change the launcher's builds-only selection.
 ## Local v10 pilot
 
 The pilot shares chat settings, queued work and outputs with the managed editor. Keep the console open and stop via /stopbot before changing launchers. Each changed manifest uses another runtime directory and consumes disk space. Local checksums detect damage but do not establish provenance. Windows installation, driver behavior, model inference, live messaging and real footage remain unverified.
+
+## Core source evidence limits
+
+Group-level visual model decisions and aggregate quality are advisory, not
+identity proof. Byte equality is intentionally conservative: near-duplicate
+re-encodes may remain and still need reliable shot-level duplicate detection.
+The final gate checks existing identity observations, not the actual rendered
+face, and does not establish that an unverified subject is correctly depicted.
+Real-world identity/recall, semantic ordering, aesthetic choices and preference
+remain release blockers.

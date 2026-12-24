@@ -503,3 +503,13 @@ This does not validate real Windows, GPU failures or human artistic preference.
 Linux, Python 3.12. Run `python -m unittest discover -s tests` and `python reference_benchmark.py`. Five pilot tests exercise initial pairing, existing binding and pin preservation, tampering, installation failure, lock exclusion and check-only operation with simulated dependencies and Telegram.
 
 A disposable Linux harness substituted a virtual environment using existing packages for network installation. The first attempt lacked system dependencies for requests. Including the installed system packages fixed the fixture. The real pilot check then passed pip check, doctor, self-test and benchmark.py (two synthetic renders, 180 frames each). The actual engine bridge started, acknowledged an empty poll and drained cleanly. The harness used no Telegram credentials and was not retained. On Windows run `py -3.12 -I -B pilot.py --check` to exercise native provisioning. This test does not measure creative quality.
+
+## Core source evidence checkpoint (Linux, Python 3.12)
+- The focused director tests assert that a mixed-quality clip and model-excluded
+  group remain available, distinct clips survive, and byte-identical copies are
+  consolidated. Missing identity samples, out-of-bounds windows and unsafe
+  neighbor extensions are rejected. These are logic tests, not human ratings.
+- The offline synthetic two-candidate run rendered 180 frames per candidate,
+  verified the pulse track and selected a cut with no flagged black, frozen,
+  flashcut, soft or repeated shots. A synthetic reference classifier smoke
+  test exercised 240 cuts; no inference on real reference edits is claimed.

@@ -168,3 +168,9 @@ The window opened by start_editor_bot.bat stays visible as a read-only status wi
 ## Local v10 pilot
 
 Added start_v10.bat for running the extracted development source without GitHub release lookup. Existing managed startup remains available.
+
+### v10 core source evidence checkpoint
+- Preserve uncertain and mixed-quality sources for shot-level evaluation.
+- Audit original input IDs, byte-identical duplicates and final shot usage.
+- Prevent unchecked neighbor extensions and validate verified identity after
+  planning and repair. Keep a completed render if optional repair fails.

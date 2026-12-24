@@ -135,3 +135,24 @@ media and investigate durable stage resume and preview-generation failure.
 ## Local v10 pilot
 
 Codex, v10/local-pilot from 459aaa8. Validate start_v10.bat on clean and previously paired Windows profiles, profile a real portrait edit and compare blind ratings across unfamiliar subjects.
+
+## Core completion gates (owner's December 24 objective)
+
+Success means a one-message edit repeatedly preferred to expert human editing,
+not a passing installer or a heuristic score. Track these separate gates:
+
+| Gate | Required evidence |
+|---|---|
+| Brief and research | Authorized reference corpus plus unseen subjects; factual context, intent and style validated without copying |
+| Source eligibility | All inputs accounted for; uncertain clips revisited; annotated identity and usable-window recall; no loss from failed optional work |
+| Story and treatment | Competing coherent narrative or emotional arcs with grounded shot roles, logical ordering and distinct pacing |
+| Sound | Authorized recordings only; several suitable song/section auditions, exact source and sample provenance, measured beats and phrase/action alignment; missing recording reported, not fabricated |
+| Visual direction | Subject readability, smooth speed curves, motivated effects and transitions, shot continuity and image quality on held-out footage |
+| Critic and revision | Watch decoded motion, listen to existing audio, identify exact faults, compare revised outputs with no new defects; retain every candidate and rationale |
+| Reliability | Fault injection and durable resume for each stage; real Windows GPU, safe updates and private Telegram delivery |
+| Creative acceptance | Blind preference against independent skilled human edits on matched authorized media across diverse styles; no synthetic proxy substitutes |
+
+Work log: core-source-evidence, based on e80a4d56. Scope: source-level
+eligibility, stable trial evidence, final verified-identity windows and
+optional shot repair preservation. Further work: annotated sources, richer
+narrative treatments and audio-aware independent critique. Development only.

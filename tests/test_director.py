@@ -207,3 +207,67 @@ class SubjectScreeningTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourceEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        import editor_ai
+        self.editor = editor_ai
+
+    def track(self, main, **kw):
+        n = len(main)
+        return dict(dict(dur=n*.25, n=n, main=np.array(main), id_ref=True,
+                         person_mode=True, needs_id=True, scene=np.zeros(n),
+                         score=np.ones(n), facesize=np.ones(n), motion=np.ones(n)), **kw)
+
+    def test_confirmed_identity_missing_and_out_of_bounds(self):
+        e = self.editor
+        an = self.track([1, 1, 1, 1], dur=2)
+        self.assertTrue(e.shot_is_them(an, 0, 1)[0])
+        self.assertFalse(e.shot_is_them(an, 0, 2)[0])
+        self.assertFalse(e.shot_is_them(an, 0, 2.5)[0])
+        self.assertFalse(e.shot_is_them(an, float("nan"), 1)[0])
+        with self.assertRaises(e.UserError):
+            e.validate_confirmed_plan([dict(src=0, s=1, span=1)], [an])
+
+    def test_unsafe_neighbor_extension_cannot_bypass_identity(self):
+        e = self.editor
+        ans = [self.track([1]*4+[0]*8), self.track([0]*12)]
+        plan = [dict(src=0, s=0., span=.75, dur=.75, speed=1., t0=0.),
+                dict(src=1, s=0., span=1.5, dur=1.5, speed=1., t0=.75)]
+        with self.assertRaises(e.UserError):
+            e.enforce_identity(plan, ans)
+        self.assertEqual(len(plan), 2)
+        self.assertEqual(plan[0]["span"], .75)
+
+    def test_group_advice_and_low_clip_quality_do_not_remove_good_windows(self):
+        from pathlib import Path
+        import tempfile
+        e = self.editor
+        class Checkpoint(Exception):
+            pass
+        def analyze(p, *_):
+            quality = .2 if Path(p).name == "mixed.mp4" else .9
+            return dict(dur=4., n=16, qclip=quality, qbin=np.r_[np.zeros(8), np.ones(8)],
+                        words=[], sents=[], lang=None, embs=[], motion=np.ones(16))
+        def brief(_title, ans, _topic):
+            self.assertEqual(len(ans), 3)  # mixed + two distinct good clips, not exact copy
+            self.assertEqual([a["source_index"] for a in ans], [0, 1, 2])
+            self.assertEqual(ans[0]["qclip"], .2)
+            self.assertTrue(all(a["strict_q"] for a in ans))
+            raise Checkpoint
+        with tempfile.TemporaryDirectory() as td:
+            paths = [Path(td)/p for p in ("mixed.mp4", "good.mp4", "other.mp4", "dup.mp4")]
+            for p, payload in zip(paths, (b"mixed", b"good", b"other", b"good")):
+                p.write_bytes(payload)
+            with mock.patch.object(e, "media_info", return_value=dict(has_video=True, duration=4, has_audio=False)), \
+                 mock.patch.object(e, "analyze", side_effect=analyze), \
+                 mock.patch.object(e, "ai_ready", return_value=True), \
+                 mock.patch.object(e, "release_whisper"), \
+                 mock.patch.object(e, "wikidata_is_human", return_value=False), \
+                 mock.patch.object(e, "check_same_subject", return_value=[1, 2, 3]), \
+                 mock.patch.object(e, "ai_label_footage"), \
+                 mock.patch.object(e, "local_brief", side_effect=brief), \
+                 mock.patch.dict(e.AI, dict(ok=True)), mock.patch.object(e, "AI_MODE", "auto"):
+                with self.assertRaises(Checkpoint):
+                    e.render_candidate(paths, dict(name="Test", ai=True), None, Path(td)/"out")

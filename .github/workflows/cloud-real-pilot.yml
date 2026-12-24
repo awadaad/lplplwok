@@ -1,0 +1,99 @@
+name: Real cloud visual pilot (development only)
+on:
+  push:
+    branches:
+      - v10/cloud-pilot-validation
+    paths:
+      - .github/workflows/cloud-real-pilot.yml
+permissions:
+  contents: read
+jobs:
+  visual-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: 'a1b29c246319cdcb1f3842f36d29f198f737c0cf516ba1bcba34b1b974e87980'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/84b9e0b6ba1f05eaf05f3cda856a79c3683845e0.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-84b9e0b6ba1f05eaf05f3cda856a79c3683845e0" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Dependencies and Linux regression suite
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/test-data"
+          export EDITOR_AI=off
+          python -m unittest discover -s tests -q
+      - name: Prepare explicitly silent NASA visual test footage
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Official original source pages identify these files as silent:
+          # https://science.nasa.gov/svs/nccs-video-files/
+          # https://science.nasa.gov/svs/integrating-the-nancy-grace-roman-space-telescopes-two-halves/
+          # No copyrighted music, private files, public media artifacts or live Telegram.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v' -o nasa-supercomputer.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v' -o nasa-hyperwall.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 100000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Footage_-_Roman_Integration_Mezzinine_View_-_no_audio.webm' -o nasa-roman.webm
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 360000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Timelapse_-_Roman_Integration_-_Upper_Balcony_8k.webm' -o nasa-timelapse-upper.webm
+          # Original NCCS encodes include a near-silent track; discard it.
+          ffmpeg -y -v error -i nasa-supercomputer.m4v -ss 2 -t 25 -an -c:v libx264 -preset fast 'references/technology supercomputer montage.mp4'
+          ffmpeg -y -v error -i nasa-hyperwall.m4v -ss 2 -t 30 -an -c:v libx264 -preset fast 'references/technology visualization lab montage.mp4'
+          ffmpeg -y -v error -threads 3 -ss 5 -i nasa-roman.webm -t 12 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/01-wide-setup.mp4
+          ffmpeg -y -v error -threads 3 -ss 113 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/02-telescope-lift.mp4
+          ffmpeg -y -v error -threads 3 -ss 175 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/03-alignment.mp4
+          ffmpeg -y -v error -threads 3 -ss 140 -i nasa-timelapse-upper.webm -t 12 -an -vf 'scale=854:570,fps=30' -c:v libx264 -preset ultrafast sources/04-alternative-angle.mp4
+          for p in references/*.mp4 sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          rm nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Run genuine Qwen model and independently decoded candidate renders
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b
+      - name: Record reference and render gate status, not media
+        if: always()
+        run: |
+          set -eu
+          for f in reference-result.json model-calls.json render-result.json; do
+            if test -f "$PILOT_ROOT/$f"; then echo "$f recorded"; else echo "$f unavailable"; fi
+          done
+          echo 'No private source content, model blobs, audio, video or images uploaded.'

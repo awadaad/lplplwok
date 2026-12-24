@@ -305,6 +305,27 @@ class StoryDirectionTests(unittest.TestCase):
                          [dict(phase="hook", retained=True), dict(phase="payoff", retained=False),
                           dict(phase="resolution", retained=False)])
 
+    def test_rendered_anchor_requires_sample_and_order(self):
+        story=dict(status="directed",anchors=director.story_cards_reply(self.reply,self.cards)["anchors"])
+        plan=[dict(src=i,s=.5,span=1.,story_phase=phase,story_target=story["anchors"][phase])
+              for i,phase in enumerate(director.STORY_PHASES)]
+        for i,p in enumerate(plan):
+            director.observe_rendered_anchor(p,.99,30*i+15,30,30)
+        true=director.story_alignment(plan,story,rendered=True)
+        self.assertTrue(all(x["retained"] and x["rendered_evidence"]=="source-time" for x in true))
+        self.assertEqual([x["output_frame"] for x in true],[15,45,75])
+        stale=[dict(x) for x in plan]
+        stale[0].pop("_story_sample")
+        self.assertFalse(director.story_alignment(stale,story,rendered=True)[0]["retained"])
+        self.assertTrue(director.story_alignment(stale,story)[0]["retained"])
+        # Correct sources and contained points do not excuse reversed output.
+        swapped=[plan[2],plan[1],plan[0]]
+        self.assertTrue(all(not r["retained"] for r in director.story_alignment(swapped,story)))
+        for i,p in enumerate(swapped):
+            p.pop("_story_sample")
+            director.observe_rendered_anchor(p,.99,30*i+15,30,30)
+        self.assertFalse(director.preserves_story(true,director.story_alignment(swapped,story,rendered=True)))
+
     def test_actual_assignment_respects_model_anchors_through_capacity_and_swaps(self):
         import json
         import random

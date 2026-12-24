@@ -179,23 +179,88 @@ def story_treatment(cards, slots, context, ask, image):
         return None
 
 
-def story_alignment(plan, story):
-    """Measure which intended anchors survived actual source-window revisions."""
+def observe_rendered_anchor(shot, source_time, frame, fps, source_fps):
+    """Record the nearest actually retrieved source-time sample, not the plan.
+
+    The reader reports logical native/interpolated frame time and accounts
+    for end-of-source repeats and buffer fallback. This is time-map evidence,
+    not proof that the subject is still visible through graphics or grading.
+    Retain only compact nearest-sample evidence, no pixels or per-frame log.
+    """
+    target=shot.get("story_target") or {}
+    if target.get("source")!=shot.get("src") or "at" not in target or shot.get("card"):
+        return
+    record=shot.setdefault("_story_sample",dict(source=shot["src"],points={}))
+    temporal=target.get("temporal") or {}
+    points={"anchor":target["at"]}
+    if temporal.get("source")==target["source"] and temporal.get("measured_impulse") is not None:
+        points["impulse"]=temporal["measured_impulse"]
+    for name,expected in points.items():
+        error=abs(source_time-expected)
+        prior=record["points"].get(name)
+        if prior is None or error<prior["source_error_s"]:
+            record["points"][name]=dict(expected=expected,source_sample_s=source_time,source_error_s=error,
+                output_frame=frame,output_time_s=frame/fps,tolerance_s=1./source_fps+.001)
+
+
+def story_alignment(plan, story, rendered=False):
+    """Check anchor presence and edit order; require reader evidence after rendering.
+
+    Plan-only checks remain useful before a tentative revision. A rendered
+    check fails closed if a nominal window contains an event that never
+    reached the actual source frame reader.
+    """
     if not story or story.get("status") != "directed":
         return None
     checks = []
-    for phase, expected in story["anchors"].items():
-        matches = [p for p in plan if (p.get("story_phase") == phase and not p.get("card")
+    order=[]
+    for phase in STORY_PHASES:
+        if phase not in story["anchors"]:
+            continue
+        expected=story["anchors"][phase]
+        matches = [(j,p) for j,p in enumerate(plan) if (p.get("story_phase") == phase and not p.get("card")
                    and p.get("src") == expected["source"]
                    and p["s"] <= expected["at"] <= p["s"] + p["span"])]
         check=dict(phase=phase, retained=bool(matches))
         observed=expected.get("temporal") or {}
         impulse=observed.get("measured_impulse")
-        if impulse is not None and observed.get("source")==expected["source"]:
-            check["measured_impulse_retained"]=any(p["s"]<=impulse<=p["s"]+p["span"] for p in matches)
+        has_impulse=impulse is not None and observed.get("source")==expected["source"]
+        if has_impulse:
+            check["measured_impulse_retained"]=any(p["s"]<=impulse<=p["s"]+p["span"] for _,p in matches)
+        if rendered:
+            def sample(p,name,time):
+                report=p.get("_story_sample") or {}
+                r=report.get("points",{}).get(name)
+                if report.get("source")==expected["source"] and r and r.get("expected")==time:
+                    return r
+                return None
+            found=[(j,p,r) for j,p in matches if (r:=sample(p,"anchor",expected["at"])) is not None]
+            check.update(retained=False,rendered_evidence="missing")
+            if found:
+                j,p,r=min(found,key=lambda item:item[2]["source_error_s"])
+                check.update({k:round(r[k],6) if k!="output_frame" else r[k]
+                              for k in ("source_sample_s","source_error_s","output_frame","output_time_s")})
+                retained=r["source_error_s"]<=r["tolerance_s"]
+                check.update(retained=retained,rendered_evidence="source-time" if retained else "outside tolerance")
+                if retained:
+                    order.append((len(checks),r["output_frame"]))
+                if has_impulse:
+                    m=sample(p,"impulse",impulse)
+                    check["measured_impulse_retained"]=bool(retained and m and m["source_error_s"]<=m["tolerance_s"])
+            elif has_impulse:
+                check["measured_impulse_retained"]=False
+        elif matches:
+            order.append((len(checks),matches[0][0]))
         checks.append(check)
+    # A revision must not silently reverse the directed arc. This checks
+    # the output sequence of chosen phases, not chronological facts
+    # across unrelated source clips or the quality of a nonlinear brief.
+    for i,(a,ta) in enumerate(order):
+        for b,tb in order[i+1:]:
+            if ta>=tb:
+                checks[a].update(retained=False,ordered=False)
+                checks[b].update(retained=False,ordered=False)
     return checks
-
 
 
 def preserves_story(before, after):

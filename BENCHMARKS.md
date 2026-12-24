@@ -821,3 +821,34 @@ story anchors and no flagged faults after repair. Other cases abstain
 on timed effects, identity-sensitive sources, protected anchors, source
 bounds or scene changes. This is a controlled three-shot replay, not an
 elite creativity result or a successful full model run.
+
+## Actual sampled source-time story retention
+
+The verified full Qwen pilot (51679996441) accepted the wide-fit repair
+in both candidates. The selected complete 360-frame edit had no flagged
+frozen, black, flash-cut, repeated or soft shots, 10.67 ms audio/video
+length gap, and three planned anchors retained. The alternate still had
+a 0.53-second static shot and was not selected. Seventeen real model
+requests parsed. This does not certify narrative meaning or taste.
+
+The earlier anchor audit used nominal source intervals, so it could
+credit a point never actually retrieved after source-end time stretching
+or a reversed output order. The new reader reports logical native or
+interpolated source sample times, including actual repeated-frame and
+buffer fallback indices; the renderer records only nearest source-time
+evidence for the directed points. A planned interval is not enough.
+A real decoded synthetic test detects a lost source-end event and an
+actual one-frame shift from time stretching, with unchanged frame count
+and silent audio for reversed vs ordered edits.
+
+Three distinct rights-reviewed video-only authored works (Daniel Murillo,
+Ksenia Pechinina, Millie Alexandra) were rendered as ordered and reversed
+three-moment selections. The actual independent decoded image match
+identified all 18 expected frames as closest to their predetermined
+source moments (minimum normalized luminance similarity 0.9931).
+All three ordered arcs retained their sampled anchors; all reversed
+arcs failed the directed phase-order guard. Each render had 90 frames
+and identical silent audio in its pair. The source hashes and times
+are pinned. This tests deterministic retention of a specified arc, not
+recognition of narrative meaning, visual quality, or creator preference.
+No model was used for this test.

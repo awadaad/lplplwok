@@ -119,8 +119,9 @@ def run(root, model, require_clean_opener=False):
         if require_clean_opener:
             failures.append("Selected candidate still has independently flagged static/frozen footage")
     if require_clean_opener and not any(t["chosen"] and len(t.get("story_alignment") or ())==3
-            and all(a.get("retained") for a in t["story_alignment"]) for t in trials):
-        failures.append("Selected candidate lacks all three directed narrative anchors")
+            and all(a.get("retained") and a.get("rendered_evidence")=="source-time"
+                    for a in t["story_alignment"]) for t in trials):
+        failures.append("Selected candidate lacks all three sampled source-time narrative anchors")
     if metrics["frames"]!=360 or not metrics["silent"] or result["degraded"]:
         failures.append("Incorrect frames, unintended sound or degraded output")
     if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:

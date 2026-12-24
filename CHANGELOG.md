@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — verify actual sampled narrative anchors
+
+- Record nearest logical source samples during rendering rather than crediting nominal source ranges alone.
+- Reject missing or reversed directed story phases and protect sampled anchors through shot and transition revisions.
+- Verify original and reversed source-time order against independently decoded frames of reviewed silent visual works.
+
 ## v10 development checkpoint — preserve wide composition during motion repair
 
 - Try a bounded fit-layout retime for an independently flagged, silent establishing hook with a retained anchor.

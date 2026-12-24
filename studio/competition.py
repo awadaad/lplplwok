@@ -1,7 +1,7 @@
 """Bounded full-render trials with a separate decoder and an append-only local journal."""
 import hashlib
 import json
-from . import score as soundtrack, critic
+from . import score as soundtrack, critic, director
 from .speech import Cancelled
 from .analysis_memo import AnalysisMemo
 import os
@@ -303,9 +303,11 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                               else best["_revise"](index))
                 revised=[dict(p) for p in best["timeline"]]
                 revised[index].update(tin=None,tr_in=None)
-                revised_result=dict(best,path=path,qc=checked,timeline=revised,sheet=None,_motion_sheet=None)
+                revised_result=dict(best,path=path,qc=checked,timeline=revised,sheet=None,_motion_sheet=None,
+                    story_alignment=checked.get("story_alignment",best.get("story_alignment")))
                 new=inspect_render(revised_result)
-                accepted=critic.accept(old,new,index)
+                accepted=critic.accept(old,new,index) and director.preserves_story(
+                    best.get("story_alignment"),revised_result.get("story_alignment"))
                 record.update(accepted=accepted,before=old,after=new)
             except Cancelled:
                 raise
@@ -315,12 +317,14 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                     progress(f"Optional repair failed ({type(error).__name__}). Keeping the best completed candidate.")
             if record["accepted"]:
                 accepted_indices.append(index)
-                best.update(path=str(path),qc=checked,timeline=revised,sheet=None,_motion_sheet=revised_result.get('_motion_sheet'))
+                best.update(path=str(path),qc=checked,timeline=revised,sheet=None,_motion_sheet=revised_result.get('_motion_sheet'),
+                            story_alignment=revised_result.get("story_alignment"))
                 if weak['kind'] in best['transitions']:
                     best['transitions'][weak['kind']]-=1
                 info.setdefault("original_timeline",info["timeline"])
                 info.setdefault("original_rank",info["rank"])
-                info.update(metrics=new,timeline=revised,rank=(0,)+rank(new)+(new["watch"]["mean_cost"],))
+                info.update(metrics=new,timeline=revised,rank=(0,)+rank(new)+(new["watch"]["mean_cost"],),
+                            story_alignment=revised_result.get("story_alignment"))
                 old=new
             repairs.append(record)
             info["repairs"]=repairs

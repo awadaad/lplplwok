@@ -7121,6 +7121,8 @@ class ShotReader:
         self.ended = False
         self.hq = False
         self.dense = None
+        self.last_frame_index = None
+        self.sample_time = None  # logical source time of retrieved/blended frame
 
     def _adv(self):
         f = next(self.gen, None)
@@ -7138,22 +7140,29 @@ class ShotReader:
         while self.idx < k and not self.ended:
             self._adv()
         if not self.buf:
+            self.last_frame_index = None
             return None
         if k in self.buf:
+            self.last_frame_index = k
             return self.buf[k]
         keys = list(self.buf.keys())
-        return self.buf[keys[-1]] if k > keys[-1] else self.buf[keys[0]]
+        self.last_frame_index = keys[-1] if k > keys[-1] else keys[0]
+        return self.buf[self.last_frame_index]
 
     def get(self, tau, smooth, blur=0.0):
+        self.sample_time = None
         if self.dense is not None:                      # RIFE frames for this shot
             fr_, dfps = self.dense
             x = max(0.0, tau * dfps)
             k0 = min(len(fr_) - 1, int(x))
             a = x - k0
             if a < 0.1 or k0 + 1 >= len(fr_):
+                self.sample_time = k0 / dfps
                 return fr_[k0]
             if a > 0.9:
+                self.sample_time = (k0 + 1) / dfps
                 return fr_[k0 + 1]
+            self.sample_time = (k0 + a) / dfps
             return cv2.addWeighted(fr_[k0], 1 - a, fr_[k0 + 1], a, 0)
         target = max(0.0, tau * self.fps)
         k0 = int(math.floor(target))
@@ -7161,6 +7170,8 @@ class ShotReader:
         f0 = self.frame(k0)
         if f0 is None:
             return self.blank
+        k_actual = self.last_frame_index
+        self.sample_time = k_actual / self.fps
         if blur >= 1.5:                                  # fast playback: blend the frames passed (motion blur)
             n = int(min(4, blur))
             fs = [self.frame(k0 - j) for j in range(n)]
@@ -7172,7 +7183,11 @@ class ShotReader:
             return f0
         f1 = self.frame(k0 + 1)
         if f1 is None or f1 is f0 or a > 0.94:
-            return f1 if (f1 is not None and a > 0.5) else f0
+            if f1 is not None and a > 0.5:
+                self.sample_time = self.last_frame_index / self.fps
+                return f1
+            return f0
+        self.sample_time = (k_actual * (1-a) + self.last_frame_index * a) / self.fps
         if self.flow_key != k0:
             self.hold = {}
             self.flow_key = k0
@@ -8650,6 +8665,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 k = min(1.0, 1.4 * H / crop_native)
                 dw, dh = even(sw * k), even(shh * k)
             p["anchor_applied"] = False
+            p.pop("_story_sample",None)
             tau, vel = time_map(p, n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -8718,6 +8734,8 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             for i in range(n):
                 step_src = vel[i] * sfps / FPS                 # source frames per output frame
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
+                if p.get("story_target") and reader.sample_time is not None:
+                    director.observe_rendered_anchor(p, float(p["s"])+reader.sample_time, done, FPS, sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
@@ -13478,7 +13496,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                    (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
     for n_ in qc["notes"]:
         log("QC:", n_)
-    story_before_repair=director.story_alignment(plan,style.get("_story"))
+    story_before_repair=director.story_alignment(plan,style.get("_story"),rendered=True)
     repair_history=[]
     if mode=="montage" and director.repair_targets(qc,plan):
         import copy
@@ -13494,7 +13512,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             original_plan=copy.deepcopy(plan)
             original_render_qc=copy.deepcopy(style.get("_render_qc"))
             original_render=wd/"before_shot_repair.mp4"
-            prior_story=director.story_alignment(plan,style.get("_story"))
+            prior_story=director.story_alignment(plan,style.get("_story"),rendered=True)
             freeze=k in qc.get("frozen",[])
             fit_retime=None
             if (freeze and k not in fit_retimed and music is None and not tm_ and not breaks
@@ -13589,7 +13607,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log("Optional shot repair failed:",repair_error)
             accepted=(repair_error is None and competition.critic.accept_shot_repair(qc,qc2)
                       and (fit_retime is None or k not in qc2.get("frozen",()))
-                      and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))))
+                      and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"),rendered=True)))
             repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
                  **({"fit_retime":fit_retime[1]} if fit_retime is not None else {})))
@@ -13622,6 +13640,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                local_style, o["layout"], progress, fonts, breaks, titles=tfx)
         checked = qc_render(candidate,edited,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
                             (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+        current=director.story_alignment(plan,style.get("_story"),rendered=True)
+        measured=director.story_alignment(edited,style.get("_story"),rendered=True)
+        if not director.preserves_story(current,measured):
+            raise ValueError("Transition repair lost a sampled narrative anchor")
+        checked["story_alignment"]=measured
         return candidate,checked
 
     o["_qc"] = qc
@@ -13716,7 +13739,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
             "rhythm_contrast":style.get("_rhythm_contrast"),
-            "story_alignment": director.story_alignment(plan, style.get("_story")),
+            "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
             "story_before_repair": story_before_repair, "shot_repairs":repair_history,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),

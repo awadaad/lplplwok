@@ -289,3 +289,9 @@ silent establishing hook with a single retained source anchor and a
 clean eligible source. It may abstain if a later collision cannot safely
 move. Do not equate the controlled three-shot replay with a clean full
 editor result or human creative preference.
+
+Actual sampled anchor evidence measures logical source time at the reader,
+with native-frame tolerance, rather than a visual identity or semantic
+verification. The independently decoded story-order test uses known
+source times, not an AI-derived judge. Arbitrary inter-source chronology,
+visual occlusion by effects and creative preference remain unverified.

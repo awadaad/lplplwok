@@ -547,3 +547,11 @@ source reader. A controlled real source replay validates anchor-preserving
 linear retime with non-overlapping windows while retaining wide framing.
 Full genuine model validation remains necessary; no change to music,
 explicitly timed source material or narrative critic capability.
+
+## Actual source-time story evidence
+
+The full silent visual pilot passed the fit-motion repair. Story audit now
+distinguishes planned window membership from retrieved native/interpolated
+source-time samples and validates output phase order, including under
+source-end time stretching. This validates execution of a chosen arc,
+not semantic understanding, cropped-subject visibility or human preference.

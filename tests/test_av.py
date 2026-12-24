@@ -332,3 +332,71 @@ class FitMotionRepairTests(unittest.TestCase):
             self.assertIsNone(e.propose_fit_motion_repair(q,0,qc,ans,infos))
             q=copy.deepcopy(plan);q[0]["ramp"]=True
             self.assertIsNone(e.propose_fit_motion_repair(q,0,qc,ans,infos))
+
+
+class RenderedStoryEvidenceTests(unittest.TestCase):
+    def test_actual_reader_fallback_is_not_the_requested_time(self):
+        from unittest import mock
+        import editor_ai as e
+        frames=[np.zeros((16,16,3),np.uint8),np.full((16,16,3),80,np.uint8)]
+        with mock.patch.object(e,"ffmpeg_frames",side_effect=lambda *a,**k:iter(frames)):
+            reader=e.ShotReader("fixture",16,16,0,3,30)
+            self.assertEqual(reader.get(2.,False)[0,0,0],80)
+            self.assertTrue(reader.ended)
+            self.assertAlmostEqual(reader.sample_time,1/30)
+
+    def test_decoded_render_checks_order_and_truncated_anchor(self):
+        from unittest import mock
+        import copy
+        import editor_ai as e
+        from studio import director,competition
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            src=root/"source.mp4"
+            subprocess.run([e.FFMPEG,"-v","error","-f","lavfi","-i",
+                            "testsrc2=s=128x128:r=30:d=3","-an","-c:v","libx264",
+                            str(src)],check=True)
+            subprocess.run([e.FFMPEG,"-v","error","-f","lavfi","-i",
+                            "anullsrc=r=48000:cl=stereo","-t","3","-c:a","aac",
+                            str(root/"audio_master.m4a")],check=True)
+            info=e.media_info(src)
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            story=dict(status="directed",anchors={name:dict(source=0,at=i+.4)
+                      for i,name in enumerate(director.STORY_PHASES)})
+            plan=[e.shot(0,float(i),1.,t0=float(i),no_track=True,zi=0.,
+                         story_phase=name,story_target=story["anchors"][name])
+                  for i,name in enumerate(director.STORY_PHASES)]
+            def render_check(plan,name):
+                out=root/name
+                e.render(plan,[str(src)],[info],root,"silent.wav",None,out,
+                         dict(style),"crop",None,None)
+                qc=e.qc_render(out,plan,[],3.)
+                evidence=director.story_alignment(plan,story,rendered=True)
+                m=competition.inspect_render(dict(path=str(out),fps=30,duration=3.,
+                     timeline=plan,qc=qc,intentional_silence=True,story_alignment=evidence))
+                return evidence,m
+            with mock.patch.multiple(e,W=128,H=128,FPS=30,_ENC="libx264"), \
+                 mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+                good,m=render_check(copy.deepcopy(plan),"ordered.mp4")
+                self.assertTrue(all(x["retained"] for x in good),good)
+                self.assertEqual([x["output_frame"] for x in good],[12,42,73])
+                swapped=copy.deepcopy(list(reversed(plan)))
+                for i,p in enumerate(swapped): p["t0"]=float(i)
+                reverse,n=render_check(swapped,"reversed.mp4")
+                self.assertTrue(all(not x["retained"] for x in reverse),reverse)
+                self.assertEqual(m["audio_hash"],n["audio_hash"])
+                self.assertEqual(m["frames"],n["frames"])
+                self.assertFalse(director.preserves_story(good,reverse))
+                # Planned window includes an anchor whose source is actually
+                # exhausted; the renderer compresses its map to the real end.
+                missing_story=dict(status="directed",anchors=dict(hook=dict(source=0,at=3.5)))
+                missing=[e.shot(0,2.5,2.,t0=0.,no_track=True,zi=0.,story_phase="hook",
+                                story_target=missing_story["anchors"]["hook"])]
+                self.assertTrue(director.story_alignment(missing,missing_story)[0]["retained"])
+                e.render(missing,[str(src)],[info],root,"silent.wav",None,root/"truncated.mp4",
+                         dict(style),"crop",None,None)
+                evidence=director.story_alignment(missing,missing_story,rendered=True)
+                self.assertFalse(evidence[0]["retained"],evidence)
+                self.assertEqual(evidence[0]["rendered_evidence"],"outside tolerance")
+                self.assertGreater(evidence[0]["source_error_s"],.5)

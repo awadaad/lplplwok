@@ -1,4 +1,4 @@
-name: Eight-work reference seed validation (development only)
+name: Narrative order recognition probe (development only)
 on:
   push:
     branches:
@@ -41,45 +41,122 @@ jobs:
           export EDITOR_DATA="$RUNNER_TEMP/test-data"
           export EDITOR_AI=off
           python -m unittest discover -s tests -q
-      - name: Bootstrap actual editor data without source media or model
+      - name: Prepare three reviewed video-only visual sequences
         run: |
           set -euo pipefail
-          cd "$PILOT_REPO"
-          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
-          python -u - <<'PY'
-          import json, sqlite3, editor_ai as e
-          from studio import references
-          e._search=lambda *args,**kwargs: []
-          def reject(*args,**kwargs):
-              raise AssertionError("Raw media or model access is unnecessary")
-          e.measure_clip=reject
-          e.ai_json=reject
-          assert e.bootstrap_reference_knowledge()==8
-          assert e.bootstrap_reference_knowledge()==0
-          with references.Index(e.CACHE/"reference_index.sqlite3") as index:
-              assert index.stats()==dict(indexed=8,measured=8)
-              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
-          prior=dict(shot=2.,palette="mono",hits=.4)
-          results={}
-          for query in ("planetary Mars Jupiter","Guadeloupe fortress architecture","Aberfeldy sheep","pregnancy stop motion","makeup cosmetics","Amsterdam sail port","football penalty"):
-              found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
-              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
-          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
-          assert results["planetary Mars Jupiter"]["watched"]==1
-          assert results["Guadeloupe fortress architecture"]["watched"]==1
-          for query,model,pace in (("Aberfeldy sheep",True,True),("pregnancy stop motion",True,False),("makeup cosmetics",False,False),("Amsterdam sail port",False,False)):
-              found=results[query]
-              assert found["watched"]==1,found
-              profile=found["profiles"][0]["techniques"]
-              origin=found["profiles"][0]["provenance"]["seed_provenance"]
-              assert bool(origin["model"])==model
-              assert ("ai" in profile)==model
-              assert ("shot" in profile)==pace
-              assert origin["validation_run"]==51653499841
-              assert origin["observation_run"]==(51651038301 if model else None)
-              assert abs(found["prior"]["shot"]-(2.325 if pace else 2.))<1e-6
-          assert results["planetary Mars Jupiter"]["prior"]["shot"]==prior["shot"]
-          assert results["Guadeloupe fortress architecture"]["prior"]["shot"]==prior["shot"]
-          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
-          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
+          mkdir -p "$PILOT_ROOT/curated"
+          cd "$PILOT_ROOT/curated"
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Millie_Alexandra_-_Sign_Me_Up%21.webm' -o sign.webm
+          python - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          for p in pathlib.Path.cwd().glob("*.webm"):
+              assert not json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","json",str(p)]))["streams"], p
+              print("SILENT "+p.name+" "+hashlib.file_digest(p.open("rb"),"sha256").hexdigest())
           PY
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Blind order-swapped temporal reasoning calibration
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          export EDITOR_DATA="$PILOT_ROOT/probe-data" EDITOR_AI=auto EDITOR_AI_MODEL=qwen3-vl:4b-instruct
+          python -u - <<'PY'
+          import base64, hashlib, io, json, os, pathlib, subprocess, time
+          from PIL import Image,ImageDraw
+          import cv2, numpy as np
+          import editor_ai as e
+          from studio.competition import compare_sheets
+          root=pathlib.Path(os.environ["PILOT_ROOT"])
+          cases=[
+           ("pregnancy.webm","A visual story of expecting a baby, the changing pregnancy, then the family outcome.","Daniel Murillo; CC BY 3.0","https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm"),
+           ("makeup.webm","Show the makeup transformation progressing from preparation toward its finished appearance.","Ksenia Pechinina; CC BY 3.0","https://commons.wikimedia.org/wiki/File:Makeup_demonstration_-_Time_Lapse.webm"),
+           ("sign.webm","Tell the visual story of a boy arriving in a new place, encountering another person and developing a friendship through signing.","Millie Alexandra; CC BY 3.0; Commons human review 22 Jan 2019; silent edition","https://commons.wikimedia.org/wiki/File:Millie_Alexandra_-_Sign_Me_Up!.webm")]
+          assert e.ai_ready(lambda x=None,**kw: print(x,flush=True) if x else None),e.AI.get("issue")
+          assert e.AI["model"]=="qwen3-vl:4b-instruct"
+          def frames(path):
+              dur=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",str(path)]))
+              ts=[round(dur*f,3) for f in (.06,.15,.25,.36,.48,.60,.71,.82,.91)]
+              out=[]
+              for t in ts:
+                  raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(t),"-i",str(path),"-an","-frames:v","1","-vf","scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2","-pix_fmt","bgr24","-f","rawvideo","-"],timeout=60)
+                  assert len(raw)==320*180*3,(path,t)
+                  out.append(np.frombuffer(raw,np.uint8).reshape((180,320,3)).copy())
+              return out,ts
+          def boards(first,second):
+              output=[]
+              for n,fr in enumerate((first,second),1):
+                  # Exact same image bytes in the baseline and composite.
+                  p=root/f"display-{n}.jpg"
+                  p.write_bytes(base64.b64decode(e.grid_jpeg(fr,cols=3,tw=220)))
+                  output.append(p)
+              parts=[Image.open(p).convert("RGB") for p in output]
+              w,h=parts[0].size
+              im=Image.new("RGB",(w,2*h+76),(20,20,20));d=ImageDraw.Draw(im)
+              for i,part in enumerate(parts):
+                  y=i*(h+38)
+                  d.text((10,y+8),"CANDIDATE "+str(i+1)+" | sampled frames 1-9, read left to right then down",fill="white")
+                  im.paste(part,(0,y+30))
+              raw=io.BytesIO();im.save(raw,format="JPEG",quality=88)
+              return output,base64.b64encode(raw.getvalue()).decode()
+          def compact(board,brief):
+              prompt=("A short visual story is requested. Compare two alternative ordered frame sequences from the same material. "
+                      "The diagnostic image presents candidate 1 ABOVE candidate 2. In EACH panel read frames 1 through 9 left to right and top to bottom. "
+                      "The labels and panel grid are not part of the videos. The panels contain exactly the same sampled pictures, not necessarily in the same order. "
+                      "Which order communicates the requested progression more clearly? Check what changes, whether necessary context precedes outcome, and whether the ending pays off the setup. "
+                      "Only infer what the sampled frames visibly support. No audio evidence. If unclear, return winner 0. "
+                      "Return JSON with integer winner (0,1,2) and a reason under 300 characters citing visible frame numbers or a concrete before/after change. "
+                      "Requested brief: "+json.dumps(brief))
+              r=e.ai_json(prompt,images=[board])
+              if not isinstance(r,dict) or set(r)!={"winner","reason"} or type(r["winner"]) is not int or r["winner"] not in (0,1,2) or not isinstance(r["reason"],str) or not 1<=len(r["reason"].strip())<=300:
+                  return None
+              return r
+          records=[]
+          for file,brief,credit,url in cases:
+              f,ts=frames(root/"curated"/file)
+              wrong=f[6:]+f[3:6]+f[:3]
+              assert sorted(hashlib.sha256(a.tobytes()).hexdigest() for a in f)==sorted(hashlib.sha256(a.tobytes()).hexdigest() for a in wrong)
+              assert not all(np.array_equal(a,b) for a,b in zip(f,wrong))
+              result=dict(source=file,credit=credit,url=url,sample_times=ts,orders=[])
+              for reverse in (False,True):
+                  order=(wrong,f) if reverse else (f,wrong)
+                  paths,board=boards(*order)
+                  expected=2 if reverse else 1
+                  # Alternate method order on the swapped pair to reduce call-order bias.
+                  method_order=("compact","baseline") if reverse else ("baseline","compact")
+                  row=dict(expected=expected)
+                  for method in method_order:
+                      start=time.monotonic()
+                      reply=(compare_sheets(dict(sheet=str(paths[0])),dict(sheet=str(paths[1])),brief,e.ai_json)
+                             if method=="baseline" else compact(board,brief))
+                      row[method]=dict(reply=reply,seconds=round(time.monotonic()-start,2),correct=bool(reply and reply.get("winner")==expected))
+                      print("ORDER PROBE "+json.dumps(dict(source=file,expected=expected,method=method,**row[method]),ensure_ascii=True),flush=True)
+                  result["orders"].append(row)
+              records.append(result)
+          scores={m:sum(all(o[m]["correct"] for o in r["orders"]) for r in records) for m in ("baseline","compact")}
+          print("NARRATIVE CALIBRATION "+json.dumps(dict(scores=scores,cases=records),ensure_ascii=True),flush=True)
+          # A diagnostic of recognition of original ordering, NOT human preference.
+          assert scores["compact"]>=2 and scores["compact"]>=scores["baseline"],scores
+          PY
+      - name: Record compact public evidence only
+        if: always()
+        run: |
+          echo 'Only text metrics and public provenance are retained; no private files, models, audio, video, or diagnostic sheets uploaded.'

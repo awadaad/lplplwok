@@ -46,7 +46,7 @@ class CheckpointTests(unittest.TestCase):
         work=self.home/"work";work.mkdir()
         clip=work/"original.mp4";clip.write_bytes(b"temporary")
         kept=checkpoints.preserve_sources([source,clip],work,self.home/"last")
-        self.assertEqual(Path(kept[0]),source)
+        self.assertEqual(Path(kept[0]),source.resolve())
         self.assertEqual(source.read_bytes(),b"original")
         self.assertEqual(Path(kept[1]).read_bytes(),b"temporary")
         self.assertTrue(clip.exists())

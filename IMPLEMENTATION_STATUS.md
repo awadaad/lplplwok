@@ -500,3 +500,10 @@ progress beyond failed files, and a formerly unlabelled profile can be enriched
 when the local model becomes available. The model descriptions are advisory, not
 verified identity labels. Actual supplied references and local model behavior
 remain a target-PC pilot acceptance gate.
+
+## Cloud-first real visual pilot
+An isolated reproducible pilot measures actual silent local references and
+uses genuine model replies with four independently selected source windows.
+Sound effects disabled means they remain disabled even without music.
+A no-audio engineering gate does not validate audio aesthetics, live Telegram,
+GPU performance or human preference.

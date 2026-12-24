@@ -21,7 +21,7 @@ reference_benchmark.py publish_review.py pilot.py start_v10.bat tests/test_pilot
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
 studio/momentum.py studio/analysis_memo.py tests/test_analysis_memo.py studio/director.py studio/references.py tests/test_references.py studio/jobs.py studio/checkpoints.py tests/test_checkpoints.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
-tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py
+tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py evaluation/cloud_pilot.py
 evaluation/blind.py evaluation/matched.py tests/test_matched.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
@@ -70,6 +70,7 @@ DEV_RANGES = {
     '2015d948e4dfa5086e236f9d9e610dad5b01e692': 'eaa06a18845e657fb00c18b41a021e32c84362a6',  # pragma: allowlist secret
     'eaa06a18845e657fb00c18b41a021e32c84362a6': 'df5bbaa9f8f36208238562affcb48dda3b602388',  # pragma: allowlist secret
     'df5bbaa9f8f36208238562affcb48dda3b602388': '00582078b9c9a9ec4337ec32723813e03b678b9d',  # pragma: allowlist secret
+    '00582078b9c9a9ec4337ec32723813e03b678b9d': 'f42e63915c4cfb871ca0f2c3554bf3e1c2a93497',  # pragma: allowlist secret
 }
 BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
 BASE_BUILDS = {

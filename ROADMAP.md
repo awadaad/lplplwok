@@ -231,3 +231,8 @@ prior influence and unrelated-brief control. Next gate is the existing
 target-PC pilot with two contrasting authorized references and matched
 independent footage. Keep metadata counts distinct from measured examples and
 actual reference use; hold out real preference cases.
+
+Work log: cloud-real-pilot from f42e639. User requested testing without their
+PC. Run reproducible genuine local-model and real silent footage tests on a
+durable hosted runner, then inspect concrete failures and improve the engine;
+keep target GPU/live Telegram and matched human preference gates distinct.

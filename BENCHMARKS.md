@@ -690,3 +690,13 @@ and timecoded plan delta. Report deduplicated indexed, measured, matched and
 actually used counts separately. Keep real reference files, descriptions and
 private test outputs out of the public repository. Reserve other material for
 held-out viewer preference evaluation.
+
+## Real local-model pilot (reproducible protocol)
+Use evaluation/cloud_pilot.py with two separately sourced silent reference
+files and four authorized source windows; start local Ollama with a verified
+model. The pilot measures reference matches and an unrelated control, records
+actual model-response counts, renders two alternatives, decodes the final audio
+and video, and exposes story/effect decisions and faults. The CPU configuration
+and short-form silent NASA footage are a constrained engineering test, not
+proof of taste, target-GPU performance, or superiority to human editors.
+No generated soundtrack, external protected music, or private source uploads.

@@ -274,3 +274,8 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Revisit previously unlabelled profiles when the vision model is available;
   retain good numeric evidence if that enrichment fails.
 - Rotate bounded ingestion attempts to avoid starvation by unreadable files.
+
+## v10 development checkpoint — real-model visual pilot
+- Respect the sound-effect switch when no music is present.
+- Make reference criticism evidence-based rather than assume popularity or quality.
+- Add an isolated, genuine local-model pilot for explicitly authorized silent real footage.

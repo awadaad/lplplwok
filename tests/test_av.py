@@ -38,6 +38,20 @@ class TimingProbe(unittest.TestCase):
             self.assertLessEqual(abs(sample-24000),1)
 
 
+class SilenceTests(unittest.TestCase):
+    def test_sfx_disabled_preserves_silent_source_without_music(self):
+        from unittest.mock import patch
+        import editor_ai as editor
+        plan=[dict(src=0,t0=0.,s=0.,dur=1.,span=1.,sfx="hit")]
+        with patch.dict(editor.AUDIO_EXTRAS,{"sfx":False,"bed":False}), \
+             patch.object(editor,"synth_hit",side_effect=AssertionError("unrequested sound effect")):
+            for mode in ("montage","talk"):
+                mix=editor.build_audio(plan,["silent.mp4"],[dict(has_audio=False)],None,mode,1.,
+                                       np.random.default_rng(7))
+                self.assertEqual(mix.shape,(editor.SR,2))
+                self.assertFalse(np.any(mix))
+
+
 class SourceClockTests(unittest.TestCase):
     def test_round_absolute_beat_once(self):
         from studio.timing import align

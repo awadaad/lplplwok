@@ -127,6 +127,19 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertEqual(e.reference_style(user,b)["shot"],2.)
         self.assertEqual(e.reference_style(user,a)["palette"],"film")
 
+    def test_reference_prompt_does_not_invent_popularity_or_audio(self):
+        import numpy as np
+        import editor_ai as e
+        st=dict(_thumbs=[np.zeros((16,16,3),np.uint8)]*12, _cuts=[.5,1.], shot=.8,bw=0.)
+        with mock.patch.object(e,"ai_json",return_value={"content":"equipment"}) as ask:
+            e.ai_look_at_edit(st,dict(title="opaque filename",views=0))
+        prompt=ask.call_args.args[0]
+        self.assertIn("may be raw footage or a finished edit",prompt)
+        self.assertIn("audio timing not analyzed",prompt)
+        self.assertNotIn("reported_views",prompt)
+        self.assertNotIn("popular short-form edit",prompt)
+        self.assertIn("visible strengths or weaknesses",prompt)
+
     def test_unlicensed_reference_not_streamed_and_metadata_learns(self):
         import editor_ai as e
         rows=[row(1,"boxing champion","A",license="standard",duration=12)]

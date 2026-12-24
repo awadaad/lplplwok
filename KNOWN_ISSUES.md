@@ -238,3 +238,8 @@ Private videos must be locally authorized, and external analysis must avoid
 unapproved audio. The live pilot must inspect actual matched examples and
 demonstrate a grounded planning change, then use held-out blind comparisons to
 measure preference; a controlled style-prior change is not a quality win.
+
+## Cloud real-model constraints
+Cloud CPU visual inference is not representative of the user's GPU. Silent
+reference and rendered-video checks do not establish musical synchronization
+or elite social-edit preference. Distinguish model decisions from fallbacks.

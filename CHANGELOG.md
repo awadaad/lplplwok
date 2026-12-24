@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — anchor-preserving crop-motion retiming
+
+- Forecast bounded linear source retimes using decoded output-aspect crop motion when a silent shot contains an unintended hold.
+- Preserve the exact output time of the retained source anchor, duration, crop, other shots and visual cue times. Refuse overlapping windows, source cuts, failed identity, timed effects or active audio.
+- Independently verify decoded frames and audio hash, rendered hold reduction and retained narrative before accepting a repair.
+
 ## v10 development checkpoint — diversified compact visual reference seed
 
 - Bundle eight distinct measured works, including four new travel, nature, transformation and visual-storytelling references.

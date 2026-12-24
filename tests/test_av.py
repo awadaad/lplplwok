@@ -240,6 +240,29 @@ class ActionClockTests(unittest.TestCase):
 
 
 class StaticTailRenderTests(unittest.TestCase):
+    def test_source_crop_retime_uses_real_decoded_frames_and_keeps_anchor(self):
+        from unittest import mock
+        import editor_ai as editor
+        from studio import director
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);source=root/"retime.mp4"
+            rng=np.random.default_rng(99)
+            texture=rng.integers(10,245,(16,16,3),dtype=np.uint8).repeat(8,0).repeat(8,1)
+            frames=np.array([np.roll(texture,3*(min(j,78) if j<96 else j-18),axis=1) for j in range(240)])
+            subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24","-s","128x128",
+                 "-r","30","-i","-","-an","-c:v","libx264","-pix_fmt","yuv420p",str(source)],input=frames.tobytes(),check=True)
+            info=editor.media_info(str(source))
+            shot=editor.shot(0,1.3,3.,t0=0.,cx=.5,cy=.5,story_target=dict(source=0,at=2.4))
+            with mock.patch.object(editor,"FPS",30):
+                trial=editor.propose_static_retime(shot,[shot],dict(dur=info["duration"]),
+                          str(source),info,1.)
+            self.assertIsNotNone(trial)
+            new,evidence=trial
+            self.assertLess(evidence["after"]["hold"],evidence["before"]["hold"])
+            self.assertEqual(new["dur"],shot["dur"])
+            self.assertAlmostEqual((2.4-new["s"])/new["speed"],2.4-shot["s"])
+            self.assertEqual(director.retained_story_points(new),(2.4,))
+
     def test_decoded_render_removes_static_tail_without_timing_or_anchor_loss(self):
         from unittest import mock
         import editor_ai as editor

@@ -463,6 +463,23 @@ class TemporalEvidenceTests(unittest.TestCase):
 
 
 class StaticTailRepairTests(unittest.TestCase):
+    def test_anchor_retime_keeps_exact_output_anchor_and_fixed_bounds(self):
+        from studio.director import anchor_preserving_retimes, retained_story_points
+        a=dict(src=0,s=4.3275,span=4.095,dur=4.095,t0=0.,speed=1.,cx=.55,cy=.5,
+               hits=[(.1,"look",3,"gold")],story_target=dict(source=0,at=6.375))
+        b=dict(src=1,s=0.,span=1.86,dur=1.86,t0=4.095,speed=1.)
+        candidates=anchor_preserving_retimes(a,[a,b],12.)
+        self.assertEqual(len(candidates),5)
+        for q in candidates:
+            self.assertEqual((q["t0"],q["dur"],q["cx"],q["hits"]),(a["t0"],a["dur"],a["cx"],a["hits"]))
+            self.assertAlmostEqual((6.375-q["s"])/q["speed"],(6.375-a["s"])/a["speed"])
+            self.assertEqual(retained_story_points(q),(6.375,))
+        for key in ("ramp","pulse","freeze","directed_effect"):
+            self.assertEqual(anchor_preserving_retimes(dict(a,**{key:True}),[],12.),[])
+        self.assertEqual(anchor_preserving_retimes(a,[a,dict(b,src=0,s=8.5)],12.),[])
+        self.assertEqual(anchor_preserving_retimes(a,[a],8.3),[])
+        self.assertEqual(anchor_preserving_retimes(dict(a,hits=[(1.,"stutter",3,"gold")]),[],12.),[])
+
     def test_tail_trim_keeps_anchor_and_next_source_mapping(self):
         from studio.director import trim_static_tail, retained_story_points
         a=dict(src=0,s=4.48,span=3.28,dur=3.28,t0=0.,speed=1.,

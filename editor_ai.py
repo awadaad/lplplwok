@@ -9631,6 +9631,57 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     return rep
 
 
+def propose_static_retime(p, plan, an, source, info, out_ar, rejected=()):
+    """Rank anchor-safe speed changes by actual decoded crop-motion evidence."""
+    end=min(an["dur"],an.get("dead_from",an["dur"]),info["duration"])
+    proposals=director.anchor_preserving_retimes(p,plan,end)
+    proposals=[q for q in proposals if not any(abs(q["speed"]-v)<.001 for v in rejected)
+               and shot_is_them(an,q["s"],q["s"]+q["span"])[0]
+               and shot_is_clean(an,q["s"],q["s"]+q["span"])]
+    if "scene" in an and "motion" in an:
+        # A flagged hold inside the old window may be compressed, but
+        # never extend into a known bad adjacent source region.
+        proposals=[q for q in proposals if
+                   window_penalty(an,q["s"],p["s"],False)<3. and
+                   window_penalty(an,p["s"]+p["span"],q["s"]+q["span"],False)<3.]
+    if not proposals: return None
+    start=math.floor(min(q["s"] for q in [p,*proposals])*1000)/1000
+    finish=min(end,max(q["s"]+q["span"] for q in [p,*proposals])+.1)
+    if finish-start>14 or not info.get("w") or not info.get("h"):
+        return None
+    try:
+        # Keep the actual source-window coordinates and the existing center;
+        # use the same low-resolution change measure as the output QC.
+        w=320; h=even(w*info["h"]/info["w"])
+        cw=max(2,round(min(w,h*out_ar)/max(1.,p.get("base",1.))))
+        ch=max(2,round(cw/out_ar))
+        cw=min(cw,w);ch=min(ch,h)
+        x=int(clamp(p.get("cx",.5)*w-cw/2,0,w-cw))
+        y=int(clamp(p.get("cy",.5)*h-ch/2,0,h-ch))
+        fps=min(30.,float(FPS))
+        frames=np.asarray([cv2.resize(cv2.cvtColor(f[y:y+ch,x:x+cw],cv2.COLOR_BGR2GRAY),
+                                (24,42),interpolation=cv2.INTER_AREA)
+                           for f in ffmpeg_frames(source,w,h,start=start,dur=finish-start,fps=fps)])
+        before=director.projected_hold_score(frames,start,fps,p,fps)
+        if before is None: return None
+        candidates=[]
+        for q in proposals:
+            after=director.projected_hold_score(frames,start,fps,q,fps)
+            if after is not None and (after["hold"]+.15<=before["hold"] or
+                    (after["hold"]<=before["hold"] and after["weak"]+.15<=before["weak"])):
+                # Prefer eliminating long holds; only use extra speed when the
+                # predicted benefit materially outweighs a modest change.
+                merit=(after["hold"],round(after["weak"]+.12*(q["speed"]/p.get("speed",1.)-1),3),q["speed"])
+                candidates.append((merit,q,after))
+        if candidates:
+            _,q,after=min(candidates,key=lambda row:row[0])
+            return q,dict(before=before,after=after,speed=round(q["speed"],3))
+    except Cancelled: raise
+    except (OSError,ValueError,TypeError,cv2.error):
+        return None
+    return None
+
+
 def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=(), prefer_motion=False, avoid_starts=()):
     """Choose a clean unused window. Preserve a retained story anchor and impulse."""
     need = p["span"]
@@ -13403,6 +13454,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if mode=="montage" and director.repair_targets(qc,plan):
         import copy
         rejected={}
+        rejected_speeds={}
         trimmed=set()
         # Bounded independent repairs: a bad replacement for one shot must
         # not cancel a good replacement for another, nor erase the story.
@@ -13432,7 +13484,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             # For an explicitly silent, untimed edit, try ending a static
             # tail earlier. Leave musical cuts, dialogue and sound cues fixed.
             trim=None
-            if (freeze and k not in trimmed and music is None and not tm_ and not breaks
+            retime=None
+            # A same-duration retime can preserve absolute title/cue times
+            # even if a following source starts at zero or the hold is internal.
+            if (freeze and bad and len(rejected_speeds.get(k,()))<2 and music is None and not tm_ and not breaks
+                    and (o.get("original") or not o.get("automusic",True))
+                    and not o.get("sfx") and not caps_on and not lyric_words and not card_words
+                    and not style.get("_typo") and o["layout"]=="crop"
+                    and not any(i.get("has_audio") for i in infos)):
+                retime=propose_static_retime(old,plan,an_,srcs[old["src"]],infos[old["src"]],out_ar_,
+                                             rejected_speeds.get(k,()))
+                if retime is not None:
+                    log("QC anchor-preserving retime forecast:",retime[1])
+            if (retime is None and freeze and k not in trimmed and music is None and not tm_ and not breaks
                     and not has_ass and not tfx and not o.get("sfx")
                     and not any(i.get("has_audio") for i in infos)):
                 trimmed.add(k)
@@ -13458,7 +13522,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                             eligible=False
                     if not eligible:
                         trim=None
-            if trim is not None:
+            if retime is not None:
+                plan[k]=retime[0]
+                kind="crop-evidence anchor retime"
+            elif trim is not None:
                 plan=trim
                 for p in plan[k:k+2]:
                     p["cx"],p["cy"],p["face"]=crop_center(ans[p["src"]],p["s"],p["s"]+p["span"])
@@ -13486,6 +13553,18 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
                               (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                if retime is not None:
+                    def measured(path,p,q):
+                        return competition.inspect_render(dict(path=str(path),fps=FPS,duration=total,
+                            timeline=p,qc=q,intentional_silence=True))
+                    prev_metrics=measured(original_render,original_plan,qc)
+                    next_metrics=measured(tmp_out,plan,qc2)
+                    if (not prev_metrics["silent"] or not next_metrics["silent"] or
+                            prev_metrics["audio_hash"]!=next_metrics["audio_hash"] or
+                            prev_metrics["frames"]!=next_metrics["frames"] or
+                            any(next_metrics[key]>prev_metrics[key] for key in
+                                ("av_length_gap_s","video_error_s","over_full_scale"))):
+                        raise ValueError("Anchor retime altered master timing or audio")
                 log("QC after the fix:",qc2["notes"])
             except Cancelled:
                 raise
@@ -13495,7 +13574,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             accepted=(repair_error is None and competition.critic.accept_shot_repair(qc,qc2)
                       and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))))
             repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
-                 reason="measured defects improved" if accepted else repair_error or "measured defects not improved"))
+                 reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
+                 **({"forecast":retime[1]} if retime is not None else {})))
             if accepted:
                 qc=qc2
                 rejected.pop(k,None)
@@ -13507,7 +13587,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     style.pop("_render_qc",None)
                 else:
                     style["_render_qc"]=original_render_qc
-                if trim is None:
+                if retime is not None:
+                    rejected_speeds.setdefault(k,[]).append(retime[0]["speed"])
+                    if len(rejected_speeds[k])>=2:
+                        rejected.setdefault(k,[]).append(worked)
+                elif trim is None:
                     rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
@@ -13598,7 +13682,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]

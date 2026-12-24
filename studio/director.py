@@ -227,6 +227,65 @@ def retained_story_points(shot):
     return tuple(points)
 
 
+def anchor_preserving_retimes(shot, plan, source_end):
+    """Offer moderate linear speeds without moving the retained source anchor.
+
+    Keep shot duration, output start, framing and local cue times identical.
+    The caller must enforce source identity/clean windows and independent
+    decoded render QC. Only explicit silent visual repairs may use these.
+    """
+    import copy
+    points=retained_story_points(shot)
+    speed=float(shot.get("speed",1.))
+    duration=float(shot["dur"])
+    blocked=("card","dialogue","ramp","pulse","freeze","ref_still","ref_dark",
+             "layered_treatment","_reveal","reveal_s","hit_sync","directed_effect",
+             "_anchor","_pairs")
+    if (len(points)!=1 or not .8<=speed<=1.2 or not .6<=duration<=6. or
+            abs(shot["span"]-duration*speed)>.04 or any(shot.get(k) for k in blocked)
+            or any(len(h)>1 and h[1] in ("freeze","hold","rewind","stutter") for h in shot.get("hits",()))):
+        return []
+    anchor=points[0]
+    offset=(anchor-shot["s"])/speed
+    result=[]
+    for factor in (1.15,1.25,1.4,1.55,1.7):
+        rate=speed*factor
+        if rate>1.8: continue
+        start=anchor-offset*rate
+        span=duration*rate
+        end=start+span
+        if start<0 or end>source_end-.05: continue
+        if any(other is not shot and other["src"]==shot["src"] and
+                start<other["s"]+other["span"] and other["s"]<end for other in plan):
+            continue
+        new=copy.deepcopy(shot)
+        new.update(s=start,span=span,speed=rate)
+        result.append(new)
+    return result
+
+
+def projected_hold_score(gray_frames, start, sample_fps, shot, output_fps=30.):
+    """Estimate visible motion in a fixed output crop under a linear mapping.
+
+    This is only a bounded preflight estimate; the actual edited output
+    (tracking, zoom, effects and compression) is the independent gate.
+    """
+    import numpy as np
+    n=round(shot["dur"]*output_fps)
+    lag=max(1,round(.25*output_fps))
+    indices=np.rint((shot["s"]-start+np.arange(n)/output_fps*shot.get("speed",1.))*sample_fps).astype(int)
+    if n<=lag or indices.min()<0 or indices.max()>=len(gray_frames):
+        return None
+    frames=np.asarray(gray_frames)[indices].astype(np.float32)
+    dw=np.abs(frames[lag:]-frames[:-lag]).mean((1,2))
+    changes=np.r_[dw,np.full(lag-1,dw[-1])]
+    changes=np.minimum(changes,np.r_[np.full(lag-1,changes[0]),changes][:len(changes)])
+    edges=np.flatnonzero(np.diff(np.r_[False,changes<.5,False]))
+    hold=sum((b-a)/output_fps for a,b in edges.reshape(-1,2) if b-a>=.3*output_fps)
+    return dict(hold=round(float(hold),4),weak=round(float(np.mean(changes<.65)),4),
+                median=round(float(np.median(changes)),4))
+
+
 def trim_static_tail(plan, index, qc, fps):
     """Propose an earlier clean cut, borrowing time from a following shot.
 

@@ -145,3 +145,65 @@ class ReframeTests(unittest.TestCase):
         self.assertIsNone(probes[15])
         self.assertEqual(len(path),15)
         self.assertLess(abs(path[-1][1]*192-112),2)
+
+
+class ActionClockTests(unittest.TestCase):
+    def test_global_zoom_rotation_translation_removed_but_local_action_retained(self):
+        from studio.timing import camera_residual,action_energy
+        yy,xx=np.mgrid[0:90,0:160]
+        flow=np.stack([2+.04*xx-.03*yy, -1+.02*xx+.03*yy],axis=-1).astype(np.float32)
+        self.assertLess(float(np.max(abs(camera_residual(flow)))),1e-4)
+        self.assertEqual(action_energy(flow),0.)
+        local=flow.copy()
+        local[28:55,70:102,0]+=4.
+        residual=camera_residual(local)
+        self.assertGreater(float(residual[40,80,0]),3.)
+        self.assertLess(float(abs(residual[5,5,0])),.2)
+        self.assertGreater(action_energy(local),2.)
+
+    def test_static_read_edges_and_missing_cut_evidence_do_not_invent_events(self):
+        from studio.timing import motion_impulses
+        self.assertEqual(motion_impulses(np.ones(20),30),[])
+        v=np.zeros(25);v[10]=np.nan
+        self.assertEqual(motion_impulses(v,30),[])
+        self.assertEqual(motion_impulses(np.full(20,.04),30),[])
+        v=np.zeros(30); v[12:16]=2.
+        events=motion_impulses(v,30)
+        self.assertTrue(events)
+        self.assertTrue(all(.25<t<.7 for t,_ in events))
+        v[11:17]=np.nan
+        self.assertEqual(motion_impulses(v,30),[])
+
+    def test_measured_source_cut_cannot_be_used_as_ramp_anchor(self):
+        from studio.timing import align
+        p=dict(s=3.,src=0,span=1.,dur=1.,t0=0.,ramp=True)
+        align([p],["clip"],[dict(duration=5.,cut_times=[3.5])],dict(beats=[.5]),30,
+              lambda *a,**k:[(3.5,1.),(3.8,.7)])
+        self.assertAlmostEqual(p["_anchor"][0],.8)
+        self.assertAlmostEqual(p["_anchor"][1],.5)
+
+    def test_decoded_camera_stop_vs_local_motion_stop(self):
+        import cv2
+        import editor_ai as e
+        rng=np.random.default_rng(42)
+        tex=cv2.GaussianBlur(rng.integers(10,245,(150,240),dtype=np.uint8),(3,3),0)
+        stamp=cv2.GaussianBlur(rng.integers(0,255,(25,25),dtype=np.uint8),(3,3),0)
+        results={}
+        with tempfile.TemporaryDirectory() as td:
+            for mode in ("camera","action"):
+                frames=[]
+                for k in range(60):
+                    x=20+min(k,30)//2
+                    g=tex[30:120,x:x+160].copy()
+                    if mode=="action":
+                        pos=40+min(k,30)
+                        g[32:57,pos:pos+25]=stamp
+                    frames.append(g)
+                p=Path(td)/(mode+".mp4")
+                subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","gray","-s","160x90",
+                                "-r","30","-i","-","-c:v","libx264","-preset","ultrafast","-crf","12",
+                                "-pix_fmt","yuv420p",str(p)],input=np.array(frames).tobytes(),check=True)
+                results[mode]=e.visual_impulses(str(p),0,2,30)
+        self.assertEqual(results["camera"],[])
+        self.assertTrue(results["action"])
+        self.assertLessEqual(abs(results["action"][0][0]-1.),.14)

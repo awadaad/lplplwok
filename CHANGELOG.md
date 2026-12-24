@@ -211,3 +211,8 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Validate a model's targeted transition repair recommendation. Compare and
   retain up to three cumulative improvements without replacing earlier good
   renders on rejection.
+
+### v10 source-action timing checkpoint
+- Robust distributed affine camera compensation and residual motion support.
+- Reject cut-adjacent, boundary and isolated weak flow artifacts before sync.
+- Require identity and source-window cleanliness after non-ramp alignment.

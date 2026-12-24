@@ -396,3 +396,13 @@ is claimed. It may propose a clean cut only at a measured decorated join.
 The editor tests up to three repairs by default, accumulates only accepted
 changes, retains earlier renders on rejection and verifies unchanged audio,
 duration and no new defects. All attempted revisions and reasons are journaled.
+
+## Source action timing checkpoint
+Visual impulse detection removes widespread affine camera motion, rather than
+only median translation. It discounts frame-border and isolated weak residuals,
+does not invent acceleration through scene cuts or padded read boundaries,
+and rejects measured cut-adjacent events. Non-ramp realignment must retain
+verified identity and a clean source window. A decoded synthetic camera-only
+control has no selected impulse, while a moving object retains an event near
+its annotated stop. Real semantic action, small/occluded targets and varied
+camera motion remain evaluation tasks.

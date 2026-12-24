@@ -178,3 +178,8 @@ reversed comparison, bounded grounded repair proposals and cumulative
 quality-preserving repairs. Next: semantic action and trajectory alignment,
 stronger compositing and subject tracking, durable stage checkpoints,
 independent real edit preference evaluation.
+
+Work log: action-timing from 5cb24dc. More conservative source motion evidence
+and decoded camera-only/local-action controls. Next ground exact action types
+and payoffs with validated temporal model observations; don't confuse changes
+in camera or light with subject events.

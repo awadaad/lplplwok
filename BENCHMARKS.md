@@ -567,3 +567,14 @@ comparison, invalid model proposals, and a three-round repair that accepts
 rounds one and three while rejecting round two's changed audio. Controlled
 tests prove wiring and preservation, not recognition of human-level action or
 aesthetic superiority. Offline renders now assert actual decoded shot evidence.
+
+## Source-action timing
+A decoded synthetic pure camera pan/stop initially produced a false impulse.
+After distributed affine camera compensation, edge-artifact rejection and
+temporal support gating, it produces none on Linux. A separate local moving
+object under the same camera motion retains a strongest event within 0.14 s of
+its known stop. Pure affine translation/zoom/rotation is removed in tests,
+local residual motion is preserved, missing/cut regions and artificial read
+boundaries do not invent impacts, and a known source cut cannot serve as a
+ramp anchor. The encoded marker audio/video timing control still passes.
+These are controlled physical proxies, not semantic action recognition.

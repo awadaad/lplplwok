@@ -4986,7 +4986,8 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         srcs_ = st.get("_srcs") or []
         if music is not None and not ramp and not tmpl and d >= 0.2 and si < len(srcs_) and st.get("impact_sync", True):
             try:
-                imps = visual_impulses(srcs_[si], s - 0.4, s + need + 0.4)
+                imps = timing.away_from_cuts(visual_impulses(srcs_[si], s - 0.4, s + need + 0.4),
+                                             an.get("cut_times"), 30.)
             except Exception:
                 imps = []
             if imps:
@@ -4996,6 +4997,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                 s2c = clamp(s2, 0, max(0.0, usable - need - 0.05))
                 if abs(s2c - s2) < 0.02 and abs(s2c - s) <= 0.6 and \
                         (i not in reserved or s2c <= t <= s2c + need) and \
+                        shot_is_them(an,s2c,s2c+need)[0] and shot_is_clean(an,s2c,s2c+need) and \
                         window_penalty(an, s2c, s2c + need, False) <= window_penalty(an, s, s + need, False) + 0.2:
                     s = s2c
                     imp_off = tgt_out
@@ -6632,32 +6634,16 @@ def visual_impulses(path, a, b, fps_=30.0):
     for f in ffmpeg_frames(path, 160, 90, start=max(0.0, a), dur=max(0.2, b - a), fps=fps_):
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
         if prev is not None:
-            if np.abs(g.astype(np.int16) - prev).mean() > 40:          # a cut in the source: no motion signal
-                m.append(np.nan)
+            if np.abs(g.astype(np.int16) - prev).mean() > 40:
+                m.append(np.nan)  # hard visual discontinuity, not an action
             else:
                 fl = _DIS_TRK.calc(prev, g, None)
-                fl -= np.median(fl.reshape(-1, 2), axis=0)
-                mag = np.linalg.norm(fl, axis=2)
-                m.append(float(np.percentile(mag, 95)))
+                try:
+                    m.append(timing.action_energy(fl))
+                except ValueError:
+                    m.append(np.nan)
         prev = g
-    if len(m) < 5:
-        return []
-    m = np.array(m)
-    m = np.where(np.isnan(m), np.nanmedian(m) if np.any(~np.isnan(m)) else 0.0, m)
-    sm = np.convolve(m, [0.25, 0.5, 0.25], "same")
-    acc = np.r_[0, np.diff(sm)]
-    # an impact: fast motion that suddenly stops (or starts): big |change| right after a high-motion frame
-    score = np.maximum(0, -acc) * 1.0 + np.maximum(0, acc) * 0.6
-    score = score * (sm > np.percentile(sm, 40))
-    out = []
-    for k in np.argsort(-score)[:6]:
-        if score[k] <= 0:
-            break
-        if all(abs(k - j) >= 4 for j, _ in out):
-            out.append((k, float(score[k])))
-    mx = max([v for _, v in out] or [1.0])
-    base = max(0.0, a)
-    return [(base + (k + 0.5) / fps_, v / mx) for k, v in out if v / mx >= 0.35]
+    return timing.motion_impulses(m,fps_,base=max(0.,a))
 
 
 def _motion_blobs(fl, w, h, sharp=None):

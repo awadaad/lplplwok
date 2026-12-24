@@ -170,3 +170,9 @@ Model-directed repairs currently simplify eligible decorated transitions;
 retiming, semantic shot replacement and mix redesign require separate
 validated repair actions. Real local multimodal inference and blinded human
 preference remain unverified.
+
+## Source action evidence
+Affine background compensation can overestimate a complex camera transform
+or fail under parallax and crowded foreground motion. Low-confidence residuals
+are intentionally not used for anchoring. Detected times describe a measured
+motion change rather than necessarily the semantically intended action.

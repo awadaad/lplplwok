@@ -1,4 +1,4 @@
-name: Strict fit-motion repair pilot (development only)
+name: Sampled story-order and full render pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/0444cc50a086df05c008c605a9881012937fc3ed.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/db7d062673a49f2490bf58fb08f1d4e296b785ff.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-0444cc50a086df05c008c605a9881012937fc3ed" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-db7d062673a49f2490bf58fb08f1d4e296b785ff" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -70,6 +70,21 @@ jobs:
           set -euo pipefail
           cd "$PILOT_REPO"
           python -u evaluation/fit_motion_probe.py "$PILOT_ROOT"
+      - name: Verify actual rendered source-time order on three silent works
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/sources"
+          # Exact rights-reviewed video-only editions, no soundtrack variants.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Millie_Alexandra_-_Sign_Me_Up%21.webm' -o sign.webm
+          for p in pregnancy.webm makeup.webm sign.webm; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          cd "$PILOT_REPO"
+          python -u evaluation/story_order_probe.py "$PILOT_ROOT"
+          rm "$PILOT_ROOT/sources/pregnancy.webm" "$PILOT_ROOT/sources/makeup.webm" "$PILOT_ROOT/sources/sign.webm"
+          rm -rf "$PILOT_ROOT/story-order-replay" "$PILOT_ROOT/story-order-data"
       - name: Install checksum-verified CPU Ollama release
         run: |
           set -euo pipefail

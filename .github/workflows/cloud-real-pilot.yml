@@ -1,4 +1,4 @@
-name: Individual-frame reference pilot (development only)
+name: Scoped-subject reference pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/f0ffae288f451bf1fba13ad32e7a73f57accf70c.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/91bcad493e49b96656268078cc458382bc9ce73a.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-f0ffae288f451bf1fba13ad32e7a73f57accf70c" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-91bcad493e49b96656268078cc458382bc9ce73a" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -99,7 +99,7 @@ jobs:
           tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
           rm ollama.tar.zst
           mkdir -p home models
-      - name: Measure six genuine edited silent references with individual images
+      - name: Measure six genuine edited silent references with scoped observations
         run: |
           set -euo pipefail
           cd "$PILOT_ROOT/runtime"
@@ -125,11 +125,13 @@ jobs:
           with references.Index(e.CACHE/"reference_index.sqlite3") as index:
               assert index.stats()==dict(indexed=6,measured=6),index.stats()
               observations=[(json.loads(r["payload"])["title"],json.loads(r["profile"])["ai"]) for r in index.db.execute("SELECT payload,profile FROM refs WHERE mode='curated-visual-only'")]
-          print("INDIVIDUAL OBSERVATIONS "+json.dumps(observations,ensure_ascii=True),flush=True)
-          affected=[(title,obs) for title,obs in observations if "fortress" in title or "Planetary" in title]
-          assert len(affected)==2
-          for title,obs in affected:
-              assert obs.get("structure") and not re.search(r"\b(grid|contact sheet|tiles?)\b",obs["structure"],re.I), (title,obs)
+          print("SCOPED OBSERVATIONS "+json.dumps(observations,ensure_ascii=True),flush=True)
+          assert len(observations)==6
+          for title,obs in observations:
+              assert len(obs.get("sample_progression",[]))==3 and all(isinstance(s,str) and s.strip() and s.casefold()!="unknown" for s in obs["sample_progression"]), (title,obs)
+              assert not any(k in obs for k in ("structure","speedramps","transitions","transitions_amount")), (title,obs)
+              fields=[obs.get("content",""),obs.get("why_good",""),*obs["sample_progression"]]
+              assert not re.search(r"\b(grid|contact sheet|tiles?)\b"," ".join(fields),re.I), (title,obs)
           for query in ("planetary Mars Jupiter", "Guadeloupe fortress architecture", "Amsterdam sail port", "pregnancy stop motion", "makeup cosmetics", "Aberfeldy sheep", "football penalty"):
               found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
               changed=e.reference_style(prior,found)

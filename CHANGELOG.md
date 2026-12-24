@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — preserve titles while repairing silent visual holds
+
+- Permit an earlier clean cut with fixed absolute global titles in explicitly silent, untimed edits; protect mapped speech, lyrics, cards, templates and active sound.
+- Preserve existing absolute visual cues and outer joins, refuse cuts through cues, re-evaluate title placement, and require identical decoded master audio and frame count.
+- Add an optional strict real-pilot gate against frozen footage and missing story anchors.
+
 ## v10 development checkpoint — diversified compact visual reference seed
 
 - Bundle eight distinct measured works, including four new travel, nature, transformation and visual-storytelling references.

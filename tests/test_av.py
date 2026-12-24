@@ -269,7 +269,16 @@ class StaticTailRenderTests(unittest.TestCase):
                        vignette=False,sharpen=0.)
             def render_check(plan,name):
                 out=root/name
-                editor.render(plan,sources,infos,root,"silent.wav",None,out,dict(style),"crop",None,None)
+                # Fixed absolute text must remain identical through the visual repair.
+                ass=root/"global.ass"
+                self.assertTrue(editor.build_ass(ass,plan,[],None,False,4.,
+                     title_words=[(.05,.55,"REVEAL")]))
+                original_ass=ass.read_bytes()
+                if not hasattr(render_check,"text"):
+                    render_check.text=original_ass
+                self.assertEqual(original_ass,render_check.text)
+                editor.render(plan,sources,infos,root,"silent.wav","global.ass",out,dict(style),"crop",None,None)
+                self.assertEqual(ass.read_bytes(),original_ass)
                 qc=editor.qc_render(out,plan,[],4.,srcs=sources,out_ar=1.)
                 m=competition.inspect_render(dict(path=str(out),fps=30,duration=4.,
                   timeline=plan,qc=qc,intentional_silence=True,story_alignment=director.story_alignment(plan,story)))
@@ -278,7 +287,7 @@ class StaticTailRenderTests(unittest.TestCase):
                  mock.patch.object(editor,"master_audio",return_value="audio_master.m4a"):
                 old,m=render_check(copy.deepcopy(base),"before.mp4")
                 self.assertIn(0,old["frozen"],old)
-                new_plan=director.trim_static_tail(base,0,old,30)
+                new_plan=director.trim_static_tail(base,0,old,30,visual_only=True)
                 self.assertIsNotNone(new_plan,old)
                 new,n=render_check(new_plan,"after.mp4")
             self.assertTrue(critic.accept_shot_repair(old,new),(old,new))

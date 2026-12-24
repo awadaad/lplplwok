@@ -13432,11 +13432,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             # For an explicitly silent, untimed edit, try ending a static
             # tail earlier. Leave musical cuts, dialogue and sound cues fixed.
             trim=None
+            # Global titles/watermarks are at absolute output times and can
+            # survive an earlier visual cut. Shot-mapped captions, cards,
+            # lyrics, layered typography or segmentation remain protected.
+            global_text_only=(not caps_on and not lyric_words and not card_words
+                              and not style.get("_typo") and (tfx is None or tfx.seg is None))
             if (freeze and k not in trimmed and music is None and not tm_ and not breaks
-                    and not has_ass and not tfx and not o.get("sfx")
+                    and global_text_only and not o.get("sfx")
+                    and (o.get("original") or not o.get("automusic",True))
                     and not any(i.get("has_audio") for i in infos)):
                 trimmed.add(k)
-                trim=director.trim_static_tail(plan,k,qc,FPS)
+                trim=director.trim_static_tail(plan,k,qc,FPS,visual_only=True)
+                if trim is None:
+                    log("QC static-tail boundary proposal: ineligible shot or timed visual cue")
                 if trim is not None:
                     a,b=trim[k:k+2]
                     eligible=True
@@ -13457,7 +13465,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         if window_penalty(ans[b["src"]],start,end,False)>=3.:
                             eligible=False
                     if not eligible:
+                        log("QC static-tail boundary proposal: ineligible source extension")
                         trim=None
+            elif freeze and k not in trimmed:
+                log("QC static-tail boundary proposal: protected timing or non-silent input")
             if trim is not None:
                 plan=trim
                 for p in plan[k:k+2]:
@@ -13473,7 +13484,16 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
+            trial_titles=tfx
             try:
+                if trim is not None and tfx is not None:
+                    # Re-evaluate text placement on the changed picture
+                    # without moving the requested title's absolute times.
+                    trial_titles=TitleFX(title_words,style.get("palette"))
+                    if not trial_titles.ok or trial_titles.seg is not None:
+                        raise ValueError("Could not preserve global title treatment")
+                    trial_titles.beats=list(tfx.beats)
+                    trial_titles.strobe=tfx.strobe
                 if not tm_:
                     timing.align(plan,srcs,infos,music,FPS,visual_impulses)
                     composition.direct(plan,infos,style.get("_reveal_events"),FPS,style.get("intent"),
@@ -13483,9 +13503,23 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if not director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))):
                     raise ValueError("Narrative anchor would be lost")
                 render(plan,srcs,infos,wd,"audio.wav","captions.ass" if has_ass else None,tmp_out,
-                       style,o["layout"],progress,fonts,breaks,titles=tfx)
+                       style,o["layout"],progress,fonts,breaks,titles=trial_titles)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
                               (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                if trim is not None:
+                    # An earlier cut cannot alter the decoded master audio,
+                    # frame count or A/V integrity. Independent of engine QC.
+                    def checked(path,p,q):
+                        return competition.inspect_render(dict(path=str(path),fps=FPS,duration=total,
+                            timeline=p,qc=q,intentional_silence=True))
+                    prev_metrics=checked(original_render,original_plan,qc)
+                    next_metrics=checked(tmp_out,plan,qc2)
+                    if (not prev_metrics["silent"] or not next_metrics["silent"] or
+                            prev_metrics["audio_hash"]!=next_metrics["audio_hash"] or
+                            prev_metrics["frames"]!=next_metrics["frames"] or
+                            any(next_metrics[key]>prev_metrics[key] for key in
+                                ("av_length_gap_s","video_error_s","over_full_scale"))):
+                        raise ValueError("Static-tail repair altered master timing or audio")
                 log("QC after the fix:",qc2["notes"])
             except Cancelled:
                 raise
@@ -13498,6 +13532,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved"))
             if accepted:
                 qc=qc2
+                if trim is not None:
+                    tfx=trial_titles
                 rejected.pop(k,None)
                 log("QC repair accepted: measured defects improved and story retained")
             else:

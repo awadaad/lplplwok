@@ -481,6 +481,28 @@ class StaticTailRepairTests(unittest.TestCase):
         self.assertAlmostEqual(r[1]["s"]+(b["t0"]-r[1]["t0"])*b["speed"],b["s"])
         self.assertEqual(a["dur"],3.28)
 
+    def test_silent_earlier_cut_preserves_absolute_cues_and_outside_joins(self):
+        from studio.director import trim_static_tail
+        a=dict(src=0,s=4.48,span=3.28,dur=3.28,t0=0.,speed=1.,tin="dip",
+               tout="whip",beats=[.4],hits=[(.3,"look",3,"gold")],
+               story_target=dict(source=0,at=6.125))
+        b=dict(src=1,s=8.14,span=.8,dur=1.6,t0=3.28,speed=.5,tin="whip",
+               tout="blur",flash=True,rgb=True,sfx="whoosh",beats=[.2],hits=[(.4,"look",3,"gold")])
+        qc=dict(freeze_causes=[(2.,1.3,0,"static")])
+        self.assertIsNone(trim_static_tail([a,b],0,qc,30))
+        repaired=trim_static_tail([a,b],0,qc,30,visual_only=True)
+        self.assertIsNotNone(repaired)
+        left,right=repaired
+        self.assertIsNone(left["tout"]); self.assertIsNone(right["tin"])
+        self.assertEqual(left["tin"],"dip"); self.assertEqual(right["tout"],"blur")
+        self.assertEqual(left["hits"],a["hits"]); self.assertEqual(left["beats"],a["beats"])
+        self.assertAlmostEqual(right["t0"]+right["hits"][0][0],b["t0"]+b["hits"][0][0])
+        self.assertAlmostEqual(right["t0"]+right["beats"][0],b["t0"]+b["beats"][0])
+        self.assertFalse(right["flash"]); self.assertFalse(right["rgb"])
+        self.assertIsNone(right["sfx"])
+        self.assertIsNone(trim_static_tail([dict(a,hits=[(2.4,"look",3,"gold")]),b],0,qc,30,visual_only=True))
+        self.assertIsNone(trim_static_tail([dict(a,beats=[2.5]),b],0,qc,30,visual_only=True))
+
     def test_refuse_timed_effect_internal_hold_and_impossible_anchor(self):
         from studio.director import trim_static_tail
         a=dict(src=0,s=4.48,span=3.28,dur=3.28,t0=0.,speed=1.)

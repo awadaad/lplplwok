@@ -227,7 +227,7 @@ def retained_story_points(shot):
     return tuple(points)
 
 
-def trim_static_tail(plan, index, qc, fps):
+def trim_static_tail(plan, index, qc, fps, *, visual_only=False):
     """Propose an earlier clean cut, borrowing time from a following shot.
 
     Only linear, untimed two-shot windows are eligible. The extended source
@@ -238,9 +238,10 @@ def trim_static_tail(plan, index, qc, fps):
     if not 0 <= index < len(plan)-1 or fps <= 0:
         return None
     left,right=plan[index:index+2]
-    special=("card","dialogue","ramp","hits","beats","tin","tout","flash","rgb",
-             "sfx","layered_treatment","_reveal","reveal_s","hit_sync","pulse",
-             "impact","ref_still","ref_dark","directed_effect")
+    special=("card","dialogue","ramp","layered_treatment","_reveal","reveal_s",
+             "hit_sync","pulse","impact","ref_still","ref_dark","directed_effect","freeze")
+    if not visual_only:
+        special+=("hits","beats","tin","tout","flash","rgb","sfx")
     if any(p.get(key) for p in (left,right) for key in special):
         return None
     if any(abs(p["span"]-p["dur"]*p.get("speed",1.))>.04
@@ -266,6 +267,19 @@ def trim_static_tail(plan, index, qc, fps):
         return None
     revised=copy.deepcopy(plan)
     a,b=revised[index:index+2]
+    if visual_only:
+        # In a genuinely silent edit, retain existing *absolute* visual cue
+        # times. Refuse to cut through a timed effect, even without music.
+        if any(float(t)>=a["dur"]-delta for t in a.get("beats",())):
+            return None
+        if any(float(h[0])+max(1,int(h[2]))/fps>a["dur"]-delta for h in a.get("hits",())):
+            return None
+        b["beats"]=[float(t)+delta for t in b.get("beats",())]
+        b["hits"]=[(float(h[0])+delta,*h[1:]) for h in b.get("hits",())]
+        # Replace only the moved join with a clean cut. Keep the two outside
+        # joins and any surviving cues; the caller checks the decoded output.
+        a["tout"]=None
+        b.update(tin=None,flash=False,rgb=False,sfx=None)
     a["dur"]-=delta
     a["span"]=a["dur"]*a.get("speed",1.)
     b["t0"]=cut

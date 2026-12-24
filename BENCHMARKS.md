@@ -789,3 +789,7 @@ A silent 72-second controlled master has uninterrupted start/end sampling window
 ## Expanded bundled visual evidence (eight works)
 
 Hosted run 51653499841 measured six silent works using bounded-shot evidence, without model inference. Five abstained on pace; the 35.9-second Aberfeldy montage had five bounded shots, 66.295% coverage and a 4-second median. The prior scoped visual-model experiment 51651038301 produced usable descriptions for Aberfeldy and the pregnancy timelapse; four other descriptions were unknown, so that experiment was not promoted. The two valid observations match the exact measured SHA-256 and actual sampling windows. Amsterdam and makeup examples retain measured pixels only, explicitly without model descriptions. The original four seed records retain their original provenance and are not re-counted. This expands source diversity, not evidence of elite human preference.
+
+## Global-title static-tail regression
+
+The controlled 4-second silent render regression now includes an absolute title. The accepted earlier cut removes a 1.47–2.80 second frozen segment with identical absolute subtitle file, 120 decoded frames, decoded audio hash and retained anchor evidence. The visual-only boundary proposal preserves absolute cue times and unchanged outer joins, and refuses edits crossing a timed cue. The Roman telescope real pilot has a separate strict selected-render gate; this controlled fixture is not proof of improvement on that unseen footage or human preference.

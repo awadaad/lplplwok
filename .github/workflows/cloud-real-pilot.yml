@@ -1,4 +1,4 @@
-name: Strict actual visual repair pilot (development only)
+name: Strict crop-motion retime pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/a13b7687268041377f45550ec825d9ebf62f4fc3.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/7a5ac1ae8221cc122d12a2aac0ff5b13cd6cae11.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-a13b7687268041377f45550ec825d9ebf62f4fc3" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-7a5ac1ae8221cc122d12a2aac0ff5b13cd6cae11" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -65,6 +65,11 @@ jobs:
             test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
           done
           rm nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
+      - name: Controlled same-source retime replay
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          python -u evaluation/static_retime_probe.py "$PILOT_ROOT"
       - name: Install checksum-verified CPU Ollama release
         run: |
           set -euo pipefail

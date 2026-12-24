@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — diversified compact visual reference seed
+
+- Bundle eight distinct measured works, including four new travel, nature, transformation and visual-storytelling references.
+- Retain valid model observations for two new works and explicitly mark the other two as numeric-only, with separate source-matched provenance.
+- Preserve existing records during seed upgrades and distinguish observed holds from validated pacing.
+
 ## v10 development checkpoint — evidence-aware reference pacing
 
 - Distinguish inter-cut shot durations from window-edge holds and count actual detected cuts.

@@ -785,3 +785,7 @@ user profile, and omits diagnostic-grid descriptions from creative advice.
 ## Curated pacing scope regression
 
 A silent 72-second controlled master has uninterrupted start/end sampling windows and one middle window with one-second cuts. The old median of window durations was 12 seconds; the new profile retains observed edge holds, cut density and bounded interval coverage, but abstains from adapting pace. A no-cut 12-second master also abstains; a 12-second master with genuine one-second cuts contributes a one-second prior. Tests exercise actual FFmpeg-decoded frames, editor retrieval, unchanged unrelated briefs and both fresh and persisted seed rows. This validates measurement and planning inputs, not final edit preference.
+
+## Expanded bundled visual evidence (eight works)
+
+Hosted run 51653499841 measured six silent works using bounded-shot evidence, without model inference. Five abstained on pace; the 35.9-second Aberfeldy montage had five bounded shots, 66.295% coverage and a 4-second median. The prior scoped visual-model experiment 51651038301 produced usable descriptions for Aberfeldy and the pregnancy timelapse; four other descriptions were unknown, so that experiment was not promoted. The two valid observations match the exact measured SHA-256 and actual sampling windows. Amsterdam and makeup examples retain measured pixels only, explicitly without model descriptions. The original four seed records retain their original provenance and are not re-counted. This expands source diversity, not evidence of elite human preference.

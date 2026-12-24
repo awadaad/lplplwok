@@ -62,6 +62,9 @@ def compact_profile(style, audio_allowed=False):
         result["ai"]={k:ai[k][:160] for k in TECHNIQUE_TEXT if isinstance(ai.get(k),str)}
         result["ai"].update({k:round(float(ai[k]),3) for k in TECHNIQUE_NUMBERS if
                              type(ai.get(k)) in (int,float) and 0<=ai[k]<=1})
+        seq=ai.get("sample_progression")
+        if isinstance(seq,list) and len(seq)==3 and all(isinstance(x,str) and x.strip() for x in seq):
+            result["ai"]["sample_progression"]=[x[:120] for x in seq]
         for k in ("effects","transitions"):
             if isinstance(ai.get(k),list):
                 result["ai"][k]=[v[:60] for v in ai[k][:12] if isinstance(v,str)]
@@ -237,21 +240,28 @@ class Index:
         seed=Path(__file__).with_name("reference_seed.json")
         raw=seed.read_bytes()
         digest=hashlib.sha256(raw).hexdigest()
-        if digest!="117f02b301e6e90e6a07dc1785f0a737e8d118062ade8a6f1393ca1cb4510c71":  # pragma: allowlist secret
+        if digest!="1c2dac6bb0d017c46f1097b4d056b43f2b1cc81c6a5d952554ec1e09f63c1b83":  # pragma: allowlist secret
             raise ValueError("Bundled reference evidence checksum mismatch")
         manifest=json.loads(raw)
-        if manifest.get("schema")!=1 or not 1<=len(manifest.get("records",[]))<=10000:
+        if manifest.get("schema")!=2 or not 1<=len(manifest.get("records",[]))<=10000:
             raise ValueError("Invalid bundled reference evidence schema")
-        origin={k:manifest[k] for k in ("measured_on","model","validation_run","source_commit","scope")}
         validated=[]
-        seen=set()
+        seen=set(); sources=set()
         from studio.curated_references import windows
         for record in manifest["records"]:
             data,style=record["payload"],record["profile"]
+            declared=record["origin"]
+            origin={k:declared[k] for k in ("measured_on","model","validation_run","source_commit","scope")}
+            if any(k in declared for k in ("observation_run","observation_commit")):
+                origin.update(observation_run=declared["observation_run"],observation_commit=declared["observation_commit"])
+            if not (type(origin["validation_run"]) is int and origin["validation_run"]>0
+                    and re.fullmatch(r"[a-f0-9]{40}",origin["source_commit"])
+                    and isinstance(origin["scope"],str) and origin["scope"]):
+                raise ValueError("Invalid bundled measurement provenance")
             key=data.get("sha256","")
-            if not re.fullmatch(r"[a-f0-9]{64}",key) or key in seen or data.get("site")!="curated":
+            if not re.fullmatch(r"[a-f0-9]{64}",key) or key in seen or data.get("site")!="curated" or data.get("url") in sources:
                 raise ValueError("Invalid bundled source identity")
-            seen.add(key)
+            seen.add(key); sources.add(data.get("url"))
             for field in ("url","rights_url","title","credit","license"):
                 if not isinstance(data.get(field),str) or not data[field].strip() or len(data[field])>512:
                     raise ValueError("Invalid bundled source attribution")
@@ -260,15 +270,29 @@ class Index:
                 if url.scheme!="https" or not url.hostname or url.username or url.password or url.query or url.fragment:
                     raise ValueError("Invalid bundled source URL")
             expected=[[round(a,3),round(b,3)] for a,b in windows(data["source_duration"])]
+            measured=data["sample_windows"]
+            # The decoder can end a few frames before the nominal container
+            # duration. Keep the actual measured scope, never extend it.
+            valid_scope=(isinstance(measured,list) and len(measured)==len(expected) and
+                all(isinstance(w,list) and len(w)==2 and all(type(x) in (float,int) and math.isfinite(x) for x in w)
+                    and abs(w[0]-a)<=.001 and a<w[1]<=b+.001 and b-w[1]<=.1
+                    for w,(a,b) in zip(measured,expected)))
             compact=compact_profile(style,False)
-            if (data["sample_windows"]!=expected or not compact or compact!=style or
-                    abs(compact["dur"]-sum(b-a for a,b in expected))>.25 or
-                    not compact.get("ai",{}).get("content")):
+            ai=compact.get("ai",{})
+            has_model=bool(origin["model"])
+            valid_observation=(not has_model and not ai and origin.get("observation_run") is None
+                               and origin.get("observation_commit") is None) or (
+                has_model and isinstance(ai.get("content"),str) and ai["content"].strip().casefold() not in ("","unknown")
+                and ("observation_run" not in origin or
+                     (type(origin["observation_run"]) is int and origin["observation_run"]>0 and
+                      re.fullmatch(r"[a-f0-9]{40}",origin.get("observation_commit") or ""))))
+            if (not valid_scope or not compact or compact!=style or
+                    abs(compact["dur"]-sum(b-a for a,b in measured))>.25 or not valid_observation):
                 raise ValueError("Invalid bundled source measurement")
             # A contact sheet is diagnostic, not layout in the reference video.
             # Keep the raw model evidence in the bundle, but omit any purported
             # grid structure from the advice sent to the creative director.
-            if re.search(r"\b(grid|contact sheet|tiles?)\b",compact["ai"].get("structure",""),re.I):
+            if re.search(r"\b(grid|contact sheet|tiles?)\b",ai.get("structure",""),re.I):
                 compact["ai"].pop("structure",None)
             data={k:v for k,v in data.items() if k != '_hash_note'}
             data=dict(data,seed_provenance=origin)

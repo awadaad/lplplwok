@@ -86,26 +86,33 @@ def run(root):
     sources=[src]
     directed=[]
     if story_fixture:
-        for i, hue in enumerate((90, 180)):
+        # Independent moving patterns, not color variants of one texture:
+        # luma-only repeat detection should not confuse this positive control
+        # with three copies of the same shot.
+        for i, pattern in enumerate(('testsrc=s=480x270:r=30:d=18',
+                                     'mandelbrot=s=480x270:r=30')):
             extra=str(root/f'view-{i}.mp4')
-            subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=s=480x270:r=30:d=18',
-                            '-vf',f'hue=h={hue}','-c:v','libx264','-preset','ultrafast',extra],check=True)
+            subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',pattern,
+                            '-t','18','-pix_fmt','yuv420p','-c:v','libx264','-preset','ultrafast',extra],check=True)
             sources.append(extra)
         # Controlled local-model answer. No model download, speech, network or
         # creative-quality claim. Exercise actual candidate selection/render.
         def fixture_ai(prompt, **kwargs):
             if prompt.startswith('You are the creative director'):
                 data=json.loads(prompt.split('Data: ',1)[1])
-                used=set()
-                reply={}
-                for phase in editor.director.STORY_PHASES:
-                    c=next((x for x in data['cards'] if phase in x['fits'] and x['source'] not in used),None)
-                    if c is None:
-                        return None
-                    used.add(c['source'])
-                    reply[phase]=c['n']
+                from itertools import product
+                groups=[[x for x in data['cards'] if phase in x['fits']] for phase in editor.director.STORY_PHASES]
+                candidates=[]
+                for chosen in product(*groups):
+                    reply=dict(zip(editor.director.STORY_PHASES,[c['n'] for c in chosen]),
+                               intent='Controlled diverse visual sequence')
+                    if editor.director.story_cards_reply(reply,data['cards']):
+                        candidates.append((len({c['source'] for c in chosen}),reply))
+                if not candidates:
+                    return None
+                reply=max(candidates,key=lambda x:x[0])[1]
                 directed.append(reply)
-                return dict(reply,intent='Controlled diverse visual sequence')
+                return reply
             return None
         editor.AI_MODE='auto'
         editor.AI.update(ok=True, model='fixture:local', pause_until=0)
@@ -121,7 +128,7 @@ def run(root):
         assert result['story']['status']=='directed'
         checks=result['story_alignment']
         assert len(checks)==3 and all(c['retained'] for c in checks), checks
-        print('Story anchors retained in selected render:', checks, flush=True)
+        print('Story anchor retention before and after repair:', result.get('story_before_repair'),checks,flush=True)
     if automatic:
         assert result['sound']['source']=='original synthesis' and not result['degraded']
         assert len(result['sound']['auditions'])>=2

@@ -4056,7 +4056,17 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
     if srcs:
         pool.sort(key=lambda c_: -c_["v"])
         frames_, idx_ = [], []
-        for j, c in enumerate(pool[:max(3 * n, 60)]):
+        # A high-motion source must not crowd every other source out of the
+        # director's visual evidence. Give distinct sources a first look.
+        quota=max(3*n,60)
+        first={}
+        for j,c in enumerate(pool):
+            first.setdefault(c["si"],j)
+        order_=list(first.values())[:quota]
+        seen_=set(order_)
+        order_.extend(j for j in range(len(pool)) if j not in seen_)
+        for j in order_[:quota]:
+            c=pool[j]
             if c["si"] >= len(srcs):
                 continue
             im_ = grab_frame(srcs[c["si"]], c["t"])
@@ -4121,15 +4131,15 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
         for phase in director.STORY_PHASES:
             candidates = sorted(frame_by_col, key=lambda j: cost[slots[phase], j] -
                                 .5 * pool[j]["aff"][role_for[phase] + "_n"])
-            count = 0
-            for j in candidates:
-                if not fits(j, phase):
-                    continue
+            eligible=[j for j in candidates if fits(j, phase)]
+            best_by_source={}
+            for j in eligible:
+                best_by_source.setdefault(pool[j]["si"],j)
+            shortlist=list(best_by_source.values())[:4]
+            shortlist.extend(j for j in eligible if j not in shortlist)
+            for j in shortlist[:4]:
                 if j not in chosen_cols:
                     chosen_cols.append(j)
-                count += 1
-                if count >= 4:
-                    break
         for num, j in enumerate(chosen_cols, 1):
             c = pool[j]
             eligible = [phase for phase in director.STORY_PHASES if fits(j, phase)]
@@ -9057,6 +9067,7 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
     # its neighbour - the same picture twice (another upload of the same video, a mirrored clip) is found here even
     # when the plan could not see it
     res["repeat"] = []
+    res["repeat_pairs"] = []
     mids = []
     for k, p in enumerate(plan):
         fi = int((p["t0"] + 0.5 * p["dur"]) * fps)
@@ -9069,9 +9080,11 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         for y in range(x + 1, len(mids)):
             ka, va = mids[x]
             kb, vb = mids[y]
-            if kb - ka >= 2 and float(va @ vb) > 0.96 and kb not in res["repeat"]:
-                res["repeat"].append(kb)
-                res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
+            if kb - ka >= 2 and float(va @ vb) > 0.96:
+                res["repeat_pairs"].append((ka,kb))
+                if kb not in res["repeat"]:
+                    res["repeat"].append(kb)
+                    res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
     # sharpness per shot (Laplacian on a 160x90 frame): a soft / blurry shot well below the rest of the edit
     res["soft"] = []
     try:
@@ -13107,9 +13120,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                    (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
     for n_ in qc["notes"]:
         log("QC:", n_)
-    fix = sorted(set(k for k in qc["frozen"] + qc["black"] + qc.get("flashcut", [])[:max(2, len(plan) // 6)]
-                     + qc.get("repeat", []) + qc.get("soft", [])[:2]
-                     if not plan[k].get("dialogue") and not plan[k].get("card")))
+    story_before_repair=director.story_alignment(plan,style.get("_story"))
+    fix = director.repair_targets(qc,plan)
     if fix and mode == "montage":
         import copy
         original_plan = copy.deepcopy(plan)
@@ -13260,6 +13272,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
             "source_review": source_review, "story": style.get("_story"),
             "story_alignment": director.story_alignment(plan, style.get("_story")),
+            "story_before_repair": story_before_repair,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),
             "creative_direction": direction, "_direction_attempted": direction_attempted,

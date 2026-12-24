@@ -166,3 +166,22 @@ class Publish(unittest.TestCase):
         saved=self.refs()
         self.cli()
         self.assertEqual(self.refs(),saved)
+
+    def test_exact_verified_development_range_allows_new_release(self):
+        first=self.git('commit-tree','main^{tree}','-p','main','-m','verified stage one')
+        second=self.git('commit-tree','main^{tree}','-p',first,'-m','verified stage two')
+        self.git('update-ref','refs/heads/main',second)
+        with patch.object(pub,'DEV_RANGES',{self.base:second}):
+            self.cli()
+            self.assertEqual(self.git('rev-parse','main^1'),second)
+            self.cli('9.29')
+            self.assertEqual(self.git('diff','main','builds/9.29-dev'),'')
+
+    def test_unknown_development_tail_after_approved_range_rejected(self):
+        first=self.git('commit-tree','main^{tree}','-p','main','-m','verified')
+        second=self.git('commit-tree','main^{tree}','-p',first,'-m','unverified')
+        self.git('update-ref','refs/heads/main',second)
+        with patch.object(pub,'DEV_RANGES',{self.base:first}):
+            with self.assertRaisesRegex(SystemExit,'Unexpected main development'):
+                self.cli()
+            self.assertEqual(self.git('rev-parse','main'),second)

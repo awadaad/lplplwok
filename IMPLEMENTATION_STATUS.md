@@ -356,3 +356,12 @@ at most four permitted silent samples per run rather than downloading a large
 audiovisual batch. Explicit teaching is a preference signal, not fabricated
 popularity. Relevant measured style contributes to the owner's learned taste
 instead of permanently locking the editor to the first examples.
+
+The Windows narrative test exposed a repeat repair losing a resolution
+anchor on hue-only variations of one synthetic texture. The repeat-pair
+repair now prefers an unanchored counterpart where feasible, and the
+director's visual shortlist includes distinct sources. Independent moving
+patterns validate anchor retention. Windows retest is required. The owner's
+December 24 publication instruction makes main a verified development mirror;
+published builds remain immutable. Exact known development ranges preserve
+the release publisher's fail-closed history checks.

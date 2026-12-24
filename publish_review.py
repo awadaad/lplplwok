@@ -54,7 +54,13 @@ def scan(folder):
         require('\0' not in data and not any(re.search(p,data) for p in patterns), 'Blocked file '+name)
 
 
-# Reviewed history boundary. Every subsequent main commit must be a promotion.
+# Reviewed history boundary. Ordinary release promotions remain exact.
+# The owner also authorizes verified development checkpoints on main.
+# Exact range endpoints bind every intervening first-parent commit. Before a
+# release, the integrator records the actual verified main checkpoint here.
+DEV_RANGES = {
+    'e59aca517ebd9bacce5e40c642b715bedbf63da0': 'e16d7f92b8caf330ab42f3820ee196944dd96ed4',  # pragma: allowlist secret
+}
 BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
 BASE_BUILDS = {
     'builds/9.26-dev': '635399a81c5308bae1246bd36b3bf496c4dcbff1',  # pragma: allowlist secret -- Git snapshot
@@ -99,8 +105,21 @@ def history(git, refs, target):
     tip=refs['main']
     known=dict(BASE_BUILDS)
     latest=max(known,key=order)
-    for oid in git('rev-list','--first-parent','--reverse',BASE+'..'+tip).splitlines():
+    chain=git('rev-list','--first-parent','--reverse',BASE+'..'+tip).splitlines()
+    i=0
+    while i<len(chain):
+        oid=chain[i]
         row=git('show','-s','--format=%P',oid).split()
+        if len(row)==1:
+            approved=DEV_RANGES.get(parent)
+            require(approved in chain[i:],'Unexpected main development history')
+            end=chain.index(approved,i)
+            for commit in chain[i:end+1]:
+                require(git('show','-s','--format=%P',commit).split()==[parent],
+                        'Unexpected ancestry in development checkpoint range')
+                parent=commit
+            i=end+1
+            continue
         require(len(row)==2,'Unexpected main history')
         branch=git('show','-s','--format=%B',oid).removeprefix('Promote ')
         require(git('show','-s','--format=%B',oid)=='Promote '+branch and
@@ -111,6 +130,7 @@ def history(git, refs, target):
                 'Unexpected promotion tree or snapshot history')
         known[branch]=row[1]
         latest,parent=branch,oid
+        i+=1
     require(parent==tip and set(refs)-set(known)<={'main',target},'Unrecognized main or unpromoted builds')
     require(order(target)>=order(latest),'Refusing older version')
     return latest

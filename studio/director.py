@@ -189,3 +189,25 @@ def story_alignment(plan, story):
                    and p["s"] <= expected["at"] <= p["s"] + p["span"])]
         checks.append(dict(phase=phase, retained=bool(matches)))
     return checks
+
+
+def repair_targets(qc, plan):
+    """For repeat pairs preserve an eligible narrative moment when possible.
+    A hard defect or two anchored repeats may still require changing an anchor.
+    """
+    def editable(k):
+        return type(k) is int and 0 <= k < len(plan) and not plan[k].get("card") and not plan[k].get("dialogue")
+    def retained(k):
+        p=plan[k]; a=p.get("story_target")
+        return bool(a and p.get("src")==a["source"] and p["s"]<=a["at"]<=p["s"]+p["span"])
+    hard=set(qc.get("frozen",[])+qc.get("black",[])+qc.get("flashcut",[])[:max(2,len(plan)//6)]+qc.get("soft",[])[:2])
+    chosen={k for k in hard if editable(k)}
+    pairs=qc.get("repeat_pairs",[])
+    mapped=set()
+    for a,b in pairs:
+        if not (editable(a) and editable(b)): continue
+        mapped.add(b)
+        if a in chosen or b in chosen: continue
+        chosen.add(a if retained(b) and not retained(a) else b)
+    chosen.update(k for k in qc.get("repeat",[]) if editable(k) and k not in mapped)
+    return sorted(chosen)

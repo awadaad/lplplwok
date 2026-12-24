@@ -188,3 +188,10 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Bound visual-only permitted reference sampling and store only compact metrics.
 - Give the director measured technique profiles and distinguish cross-style
   examples from brief matches.
+
+### v10 narrative repair and main checkpoint policy
+- Preserve narrative anchors during repeat repair when an unanchored counterpart
+  can resolve the defect. Keep hard QC and audit pre/post repair retention.
+- Give diverse sources a fair first look and test independent moving patterns.
+- Mirror tested development checkpoints onto main. Release publisher accepts
+  only explicitly recorded, exact verified first-parent development ranges.

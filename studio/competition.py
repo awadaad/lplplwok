@@ -200,7 +200,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
-                          story=result.get('story'), story_alignment=result.get('story_alignment'))
+                          story=result.get('story'), story_alignment=result.get('story_alignment'),
+                          story_before_repair=result.get('story_before_repair'))
             critique = None
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),

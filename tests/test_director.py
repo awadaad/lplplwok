@@ -341,3 +341,12 @@ class StoryDirectionTests(unittest.TestCase):
         for phase,slot in story["slots"].items():
             _,si,t=order[slot]
             self.assertEqual((si,t),(story["anchors"][phase]["source"],story["anchors"][phase]["at"]))
+
+    def test_repeat_repair_prefers_nonanchor_but_hard_fault_still_repaired(self):
+        plan=[dict(src=0,s=0.,span=1.),dict(src=1,s=0.,span=1.),
+              dict(src=2,s=0.,span=1.,story_target=dict(source=2,at=.5))]
+        qc=dict(repeat=[2],repeat_pairs=[(0,2)])
+        self.assertEqual(director.repair_targets(qc,plan),[0])
+        self.assertEqual(director.repair_targets(dict(qc,frozen=[2]),plan),[2])
+        plan[0]["story_target"]=dict(source=0,at=.5)
+        self.assertEqual(director.repair_targets(qc,plan),[2])

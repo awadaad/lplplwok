@@ -9,8 +9,10 @@ Run the unittest suite, reference benchmark and offline render from README.md af
 Start from the latest verified `v10-creative-engine` commit. The goal is one
 Telegram request producing an original, coherent edit on a 3080 Ti with 16 GB
 host memory and local inference. Evaluate the finished video. Keep the 9.40
-installation usable. Development checkpoints are not complete builds. Do not
-publish them to main or builds/*.
+installation usable. Development checkpoints are not complete builds. The owner requests every verified
+checkpoint on main as well as its topic and shared development branches. Fast-forward
+main and v10-creative-engine only after the exact checkpoint passes the required gates;
+never publish development checkpoints under builds/*.
 
 1. Read PROJECT_SPEC.md, ROADMAP.md, IMPLEMENTATION_STATUS.md, KNOWN_ISSUES.md
    and BENCHMARKS.md. Check recent commits and active work before choosing a task.
@@ -39,7 +41,7 @@ shared v10-creative-engine branch and record test outcomes and limitations.
 
 ## Dual publication
 
-For each complete new EditorAI build run `python publish_review.py --publish` automatically. The owner authorizes awadaad/lplplwok (ID 1500521373), including its public visibility. Publish the tested source snapshot to a new builds/<version> and promote that identical tree onto main with its history intact. Do not ask for routine approval within this scope. Follow RELEASE.md. Never force, delete, rewrite an existing build, disable protections or send to any other destination. Stop and report unexpected refs, failed gates, scanner findings, permission problems or incomplete verification. Check both GitHub commits, their parents, shared tree and blobs before reporting success.
+For each complete new EditorAI build run `python publish_review.py --publish` automatically. The owner authorizes awadaad/lplplwok (ID 1500521373), including its public visibility. Publish the tested source snapshot to a new builds/<version> and promote that identical tree onto main with its history intact. Do not ask for routine approval within this scope. Follow RELEASE.md. Before release, record exact verified development ranges in the release publisher so unreviewed main history still fails closed. Never force, delete, rewrite an existing build, disable protections or send to any other destination. Stop and report unexpected refs, failed gates, scanner findings, permission problems or incomplete verification. Check both GitHub commits, their parents, shared tree and blobs before reporting success.
 
 Review the explicit source allowlist, dependency definitions, generators, local imports and release notes. Exclude credentials, historical project copies, the original launcher, third-party reference data, weights, user content and archives. Keep updater discovery and rollback on builds/* only. The 9.27 snapshot and its exact main promotion predate this policy. Use the dual publisher in this workspace or the latest verified release from 9.28 onward.
 

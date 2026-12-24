@@ -533,3 +533,16 @@ no external music or third-party media retrieved. No creative-quality claim.
 A real silent synthetic video also exercises decoded motion/cut measurements
 and compact storage without raw frames. The owner-taste blend test ensures
 the original examples do not override relevant measured evidence indefinitely.
+
+## Windows narrative regression follow-up
+The initial native Windows runs passed installation, ordinary synthetic render,
+17 director tests and 8 reference tests, then failed the stricter narrative
+fixture: selected hook/payoff survived but resolution was replaced. The control
+used hue variants of identical source patterns; luma duplicate detection
+correctly reported repeated pictures. Repeat QC now records both endpoints
+and prefers replacing an unanchored counterpart; hard defects and genuinely
+conflicting anchors can still require replacement. Candidate frame sampling
+and per-phase cards are source-diverse. The positive control now uses three
+independently moving patterns, and the Linux selected render retains all three
+anchors before and after repair with no flagged QC defects. This does not
+assert that anchors must survive genuine defects on arbitrary footage.

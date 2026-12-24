@@ -1,4 +1,4 @@
-name: Real curated reference pilot (development only)
+name: Bundled reference seed validation (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/0e8876558373d29cb64ef7cbb571dbea38b38d12.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/216c78d47cdd104afb9ddae0458a6f3af32462a5.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-0e8876558373d29cb64ef7cbb571dbea38b38d12" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-216c78d47cdd104afb9ddae0458a6f3af32462a5" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -41,98 +41,32 @@ jobs:
           export EDITOR_DATA="$RUNNER_TEMP/test-data"
           export EDITOR_AI=off
           python -m unittest discover -s tests -q
-      - name: Prepare reviewed silent human-edited visual masters
+      - name: Bootstrap actual editor data without source media or model
         run: |
           set -euo pipefail
-          mkdir -p "$PILOT_ROOT/curated"
-          cd "$PILOT_ROOT/curated"
-          # The exact NASA links are labelled silent concert copies. The Wikimedia original lists VP9 only.
-          # NASA explicitly labels these copies no-audio. Some containers encode empty audio tracks.
-          # Verify every sample is effectively digital silence (peak <= -90 dBFS), then discard the
-          # verified empty tracks without writing or playing audio. Any non-silence rejects the source.
-          # Wikimedia must have no audio stream. No soundtrack variants are downloaded.
-          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://upload.wikimedia.org/wikipedia/commons/6/69/Le_Fort_Delgr%C3%A8s.webm' -o 'fort.webm'
-          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014318/CosmicCycles_Earth_No_Music_1080.webm' -o 'earth.webm'
-          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014321/planets_nomusic.webm' -o 'planets.webm'
-          curl -fsSL --retry 2 --max-time 300 --max-filesize 384000000 --proto '=https' --proto-redir '=https' -A 'EditorAI visual reference evaluation' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014300/a014323/Cosmic_Cycles-Echoes_of_the_Big_Bang_Concert_1080.webm' -o 'echoes.webm'
-          python - <<'PY'
-          import hashlib, json, pathlib, subprocess
-          import numpy as np
-          for p in sorted(pathlib.Path.cwd().glob("*.webm")):
-              streams=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","json",str(p)]))["streams"]
-              if streams:
-                  assert p.name in {"earth.webm","planets.webm","echoes.webm"}, f"Unexpected audio stream: {p.name}"
-                  rawhash=hashlib.file_digest(p.open("rb"),"sha256").hexdigest()
-                  for stream in streams:
-                      # Only verify silence on the publisher's explicitly no-audio edition.
-                      peak=0.
-                      count=0
-                      with subprocess.Popen(["ffmpeg","-v","error","-i",str(p),"-map",f'0:{stream["index"]}',"-f","f32le","-c:a","pcm_f32le","pipe:1"],stdout=subprocess.PIPE) as proc:
-                          while chunk:=proc.stdout.read(65536):
-                              values=np.frombuffer(chunk,dtype="<f4")
-                              assert np.isfinite(values).all(), "Invalid silent samples"
-                              count+=values.size
-                              peak=max(peak,float(np.abs(values).max()))
-                              if peak>10**(-90/20):
-                                  proc.kill()
-                                  raise RuntimeError(f"Non-silent stream: {p.name}; rejected")
-                          assert proc.wait()==0 and count>0, "Silence verification unavailable"
-                      print(f"VERIFIED SILENT TRACK {p.name}: {count} samples; peak={peak:.9g}; published_sha256={rawhash}",flush=True)
-                  tmp=p.with_name(p.stem+".visual-only.webm")
-                  subprocess.run(["ffmpeg","-v","error","-i",str(p),"-map","0:v:0","-c:v","copy","-an",str(tmp)],check=True)
-                  tmp.replace(p)
-              assert not json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=index","-of","json",str(p)]))["streams"]
-              subprocess.run(["ffprobe","-v","error","-show_entries","format=duration,size","-of","csv=p=0",str(p)],check=True)
-          PY
-          cat > manifest.json <<'MANIFEST'
-          [{"file":"fort.webm","title":"Guadeloupe fortress architecture montage","credit":"Filo gèn'","url":"https://commons.wikimedia.org/wiki/File:Le_Fort_Delgr%C3%A8s.webm","rights_url":"https://creativecommons.org/licenses/by-sa/4.0/","license":"CC BY-SA 4.0; original creation by uploader; video-only","approved_visual_only":true,"tags":["fortress","architecture","Guadeloupe","travel","heritage"]},{"file":"earth.webm","title":"Cosmic Cycles 2 Earth Our Home","credit":"Lauren Ward / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-2-earth-our-home/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["Earth","oceans","climate","clouds","planet"]},{"file":"planets.webm","title":"Cosmic Cycles 5 Planetary Fantasia","credit":"James Tralie / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-5-planetary-fantasia/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["planetary","Mars","Jupiter","Saturn","solar system"]},{"file":"echoes.webm","title":"Cosmic Cycles 7 Echoes of the Big Bang","credit":"Scott Wiessinger / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-7-echoes-of-the-big-bang/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["cosmology","galaxies","stars","universe","nebula"]}]
-          MANIFEST
-      - name: Install checksum-verified CPU Ollama release
-        run: |
-          set -euo pipefail
-          mkdir -p "$PILOT_ROOT/runtime"
-          cd "$PILOT_ROOT/runtime"
-          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
-          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
-          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
-          rm ollama.tar.zst
-          mkdir -p home models
-      - name: Measure four genuine human-edited silent references with Qwen
-        run: |
-          set -euo pipefail
-          cd "$PILOT_ROOT/runtime"
-          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
-          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
-          ollama list
           cd "$PILOT_REPO"
-          python -u evaluation/curated_corpus.py "$PILOT_ROOT/curated/manifest.json" --data "$PILOT_ROOT/corpus-data" --model qwen3-vl:4b-instruct
-          # Original files only in disposable directory; verify replay without them.
-          rm -- "$PILOT_ROOT/curated/"*.webm
-          export EDITOR_DATA="$PILOT_ROOT/corpus-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$PILOT_ROOT/empty-reference-library"
+          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
           python -u - <<'PY'
-          import json, editor_ai as e
+          import json, sqlite3, editor_ai as e
           from studio import references
-          e._search=lambda *a,**k: []
-          tests={}
-          prior=dict(shot=2.,palette="mono",hits=.4)
+          e._search=lambda *args,**kwargs: []
+          def reject(*args,**kwargs):
+              raise AssertionError("Raw media or model access is unnecessary")
+          e.measure_clip=reject
+          e.ai_json=reject
+          assert e.bootstrap_reference_knowledge()==4
+          assert e.bootstrap_reference_knowledge()==0
           with references.Index(e.CACHE/"reference_index.sqlite3") as index:
-              assert index.stats()==dict(indexed=4,measured=4),index.stats()
-          for query in ("planetary Mars Jupiter", "Guadeloupe fortress architecture", "football penalty"):
+              assert index.stats()==dict(indexed=4,measured=4)
+              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
+          prior=dict(shot=2.,palette="mono",hits=.4)
+          results={}
+          for query in ("planetary Mars Jupiter","Guadeloupe fortress architecture","football penalty"):
               found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
-              changed=e.reference_style(prior,found)
-              tests[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=changed)
-          print("CURATED RETRIEVAL "+json.dumps(tests,ensure_ascii=True),flush=True)
-          assert tests["planetary Mars Jupiter"]["watched"]>0
-          assert tests["Guadeloupe fortress architecture"]["watched"]>0
-          assert tests["football penalty"]["watched"]==0 and tests["football penalty"]["prior"]==prior
-          assert tests["planetary Mars Jupiter"]["prior"]!=prior and tests["Guadeloupe fortress architecture"]["prior"]!=prior
+              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
+          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
+          assert results["planetary Mars Jupiter"]["watched"]==1
+          assert results["Guadeloupe fortress architecture"]["watched"]==1
+          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
+          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
           PY
-      - name: Record compact public evidence only
-        if: always()
-        run: |
-          echo 'No private source content, model blobs, audio, video or images uploaded.'

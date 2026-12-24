@@ -89,6 +89,16 @@ class PreviewOutbox:
             db.execute("DELETE FROM previews WHERE id=?", (ident,))
         path.unlink(missing_ok=True)
 
+    def contains_master(self,chat,master):
+        with closing(self.connect()) as db:
+            rows=db.execute("SELECT id,payload FROM previews").fetchall()
+        for ident,raw in rows:
+            try: data=json.loads(raw)
+            except (TypeError,ValueError): continue
+            if valid_payload(data) and data["chat"]==chat and data["master"]==str(master) and self.path(ident).is_file():
+                return True
+        return False
+
     def count(self):
         with closing(self.connect()) as db:
             return db.execute("SELECT count(*) FROM previews").fetchone()[0]

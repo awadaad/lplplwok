@@ -1,0 +1,168 @@
+"""Private stage checkpoint integrity and restart/delivery behavior."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+from studio import checkpoints
+from studio.jobs import JobJournal
+
+
+class CheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.job=dict(_queue_id="a"*32,chat=1,text="edit",items=[],seed=4)
+        self.key=checkpoints.request_key(self.job)
+        self.cp=checkpoints.Checkpoint(self.home/"cp",self.job["_queue_id"],"engine")
+
+    def test_source_stage_binds_request_engine_and_exact_bytes(self):
+        f=self.home/"video.mp4";f.write_bytes(b"input")
+        self.cp.save("sources",self.key,dict(paths=[str(f)],title="ref"),[f],roots=(self.home,))
+        self.assertIsNotNone(self.cp.load("sources",self.key,roots=(self.home,)))
+        self.assertIsNone(self.cp.load("sources",checkpoints.request_key(dict(self.job,text="different")),roots=(self.home,)))
+        other=checkpoints.Checkpoint(self.home/"cp",self.job["_queue_id"],"new-engine")
+        self.assertIsNone(other.load("sources",self.key,roots=(self.home,)))
+        f.write_bytes(b"INPUT")
+        self.assertIsNone(self.cp.load("sources",self.key,roots=(self.home,)))
+
+    def test_render_metadata_cannot_reference_unverified_file(self):
+        master=self.home/"master.mp4";preview=self.home/"preview.mp4"
+        master.write_bytes(b"master");preview.write_bytes(b"preview")
+        self.cp.save("rendered",self.key,dict(result=dict(path=str(master),preview=str(preview))),
+                     [master,preview],roots=(self.home,))
+        self.assertIsNotNone(self.cp.load("rendered",self.key,roots=(self.home,)))
+        record=self.cp.path("rendered")
+        data=json.loads(record.read_text())
+        data["payload"]["result"]["path"]=str(self.home/"unverified.mp4")
+        record.write_text(json.dumps(data))
+        self.assertIsNone(self.cp.load("rendered",self.key,roots=(self.home,)))
+
+    def test_preserve_local_original_and_copy_temp_sources(self):
+        source=self.home/"original.mp4";source.write_bytes(b"original")
+        work=self.home/"work";work.mkdir()
+        clip=work/"original.mp4";clip.write_bytes(b"temporary")
+        kept=checkpoints.preserve_sources([source,clip],work,self.home/"last")
+        self.assertEqual(Path(kept[0]),source)
+        self.assertEqual(source.read_bytes(),b"original")
+        self.assertEqual(Path(kept[1]).read_bytes(),b"temporary")
+        self.assertTrue(clip.exists())
+
+    def test_prune_does_not_remove_pending_job_workspace(self):
+        import editor_ai as e
+        work=self.home/"work";work.mkdir()
+        j=JobJournal(self.home/"jobs.sqlite3")
+        job=j.add(dict(chat=1,text="edit"))
+        pending=work/("job_"+job["_queue_id"]);pending.mkdir()
+        stale=work/("job_"+"b"*32);stale.mkdir()
+        for p in (pending,stale): os.utime(p,(1,1))
+        with mock.patch.object(e,"WORK",work),mock.patch.object(e,"CACHE",self.home):
+            e.prune_work()
+        self.assertTrue(pending.exists())
+        self.assertFalse(stale.exists())
+
+    def test_render_resume_does_not_rerender_or_redownload(self):
+        import editor_ai as e
+        data=self.home/"data"; data.mkdir()
+        work=data/"work";work.mkdir();out=data/"edits";out.mkdir()
+        inbox=data/"input";inbox.mkdir();last=data/"last";last.mkdir()
+        durable=JobJournal(data/"jobs.sqlite3")
+        job=durable.add(dict(chat=1,text="6s",items=[],seed=2))
+        wd=work/("job_"+job["_queue_id"]);wd.mkdir()
+        manifest=e.HERE/"SHA256SUMS"
+        engine=e.VERSION+":"+hashlib.sha256((manifest if manifest.is_file() else Path(e.__file__)).read_bytes()).hexdigest()
+        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
+        master=out/"master.mp4";master.write_bytes(b"master")
+        preview=wd/"preview.mp4";preview.write_bytes(b"preview")
+        result=dict(path=str(master),preview=str(preview),title="Test",hashtags=[],mode="montage",duration=6,shots=3,
+                    music=False,sound=None,research=dict(shot=.6,bpm=None,bw=None,song="metadata only"),
+                    competition=dict(winner=0,trials=2,metrics=dict(silent=True),job="trial"),degraded=True)
+        cp.save("rendered",checkpoints.request_key(job),dict(title="Test",result=result),[master,preview],roots=(out,wd))
+        bot=e.Bot.__new__(e.Bot)
+        bot.cfg={"chats":{}}
+        bot.cancel_flag=threading.Event()
+        bot.send=mock.Mock(return_value=None);bot.call=mock.Mock();bot.mark_running=mock.Mock()
+        bot.hq=None;bot.is_allowed=lambda *a:True;bot.outbox=mock.Mock();bot.outbox.contains_master.return_value=False
+        bot.send_preview=mock.Mock(return_value=True)
+        bot.journal=durable
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=data,LIBRARY_DIR=data/"library"), \
+             mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")), \
+             mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            bot.run_job(job)
+        bot.send_preview.assert_called_once()
+        self.assertEqual(bot.send_preview.call_args.args[1],str(preview))
+        self.assertTrue(master.exists())
+        # Simulated restart after an acknowledged delivery but before the
+        # journal cleanup boundary. Do not send the same preview again.
+        wd.mkdir(exist_ok=True)
+        preview.write_bytes(b"preview")
+        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
+        key=checkpoints.request_key(job)
+        cp.save("rendered",key,dict(title="Test",result=result),[master,preview],roots=(out,wd))
+        cp.save("delivered",key,dict(master=str(master)),[])
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=data,LIBRARY_DIR=data/"library"), \
+             mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")), \
+             mock.patch.object(e,"save_cfg"):
+            bot.run_job(job)
+        bot.send_preview.assert_called_once()
+
+    def test_source_stage_resume_reuses_verified_download_and_preserves_input(self):
+        import editor_ai as e
+        data=self.home/"data"; data.mkdir()
+        work=data/"work";work.mkdir();out=data/"edits";out.mkdir()
+        inbox=data/"input";inbox.mkdir();last=data/"last";last.mkdir()
+        durable=JobJournal(data/"jobs.sqlite3")
+        job=durable.add(dict(chat=1,text="6s",items=[dict(kind="tg",name="source.mp4",file_id="fixture")],seed=2))
+        wd=work/("job_"+job["_queue_id"]); (wd/"src").mkdir(parents=True)
+        source=wd/"src"/"source.mp4";source.write_bytes(b"fixture")
+        manifest=e.HERE/"SHA256SUMS"
+        engine=e.VERSION+":"+hashlib.sha256((manifest if manifest.is_file() else Path(e.__file__)).read_bytes()).hexdigest()
+        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
+        cp.save("sources",checkpoints.request_key(job),dict(paths=[str(source)],title="source",
+                local_subject=False,src_meta={}),[source],roots=(wd/"src",))
+        bot=e.Bot.__new__(e.Bot)
+        bot.cfg={"chats":{}}
+        bot.cancel_flag=threading.Event()
+        bot.send=mock.Mock(return_value=None);bot.call=mock.Mock();bot.mark_running=mock.Mock();bot.download=mock.Mock(side_effect=AssertionError)
+        bot.hq=None;bot.is_allowed=lambda *a:True;bot.outbox=mock.Mock();bot.outbox.contains_master.return_value=False
+        bot.send_preview=mock.Mock(return_value=True)
+        bot.journal=durable
+        def render(paths,*a,**kw):
+            self.assertEqual(paths,[str(source)])
+            master=out/"master.mp4";master.write_bytes(b"master")
+            preview=wd/"preview.mp4";preview.write_bytes(b"preview")
+            return dict(path=str(master),preview=str(preview),title="Test",hashtags=[],mode="montage",
+                        duration=6,shots=3,music=False,sound=None,
+                        competition=dict(winner=0,trials=1,metrics=dict(silent=True),job="trial"),degraded=True)
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=data,LIBRARY_DIR=data/"library",AI_MODE="off"), \
+             mock.patch.object(e,"make_edit",side_effect=render) as make, \
+             mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            bot.run_job(job)
+        make.assert_called_once()
+        bot.download.assert_not_called()
+        bot.send_preview.assert_called_once()
+        self.assertEqual(Path(bot.cfg["last"]["1"]["paths"][0]).read_bytes(),b"fixture")
+
+    def test_delivered_receipt_and_pending_outbox_are_distinct(self):
+        from studio.outbox import PreviewOutbox
+        self.cp.save("delivered",self.key,dict(master="master"),[])
+        self.assertEqual(self.cp.load("delivered",self.key),dict(master="master"))
+        outbox=PreviewOutbox(self.home/"outbox")
+        preview=self.home/"preview.mp4";preview.write_bytes(b"preview")
+        ident=outbox.add(preview,dict(chat=1,caption="",width=360,height=640,duration=6,markup={},master="master"))
+        self.assertTrue(outbox.contains_master(1,"master"))
+        self.assertFalse(outbox.contains_master(2,"master"))
+        outbox.complete(ident)
+        self.assertFalse(outbox.contains_master(1,"master"))
+
+    def test_revoked_recipient_is_not_sent_saved_preview(self):
+        import editor_ai as e
+        bot=e.Bot.__new__(e.Bot)
+        bot.is_allowed=lambda *a:False
+        bot.send=mock.Mock()
+        with mock.patch.object(e,"make_edit",side_effect=AssertionError):
+            bot.run_job(dict(chat=1,text="edit"))
+        bot.send.assert_not_called()

@@ -183,3 +183,11 @@ It does not invent a new compositing effect or establish that a sampled still
 justifies a particular aesthetic decision. A nominated reveal may still be
 rejected by framing coverage. Independent calibrated model and viewer testing
 is necessary to distinguish good taste from a technically clean effect.
+
+## Durable resume limits
+Stage checkpoints cover completed source acquisition and completed
+master/preview, not partially decoded clips or partially rendered candidates.
+Native crash during an intermediate stage can still require repeating it.
+A lost Telegram delivery acknowledgement can cause duplicate delivery.
+Metadata and artifacts remain private local files; no claim of exactly-once
+external transport or actual GPU/power-loss testing is made.

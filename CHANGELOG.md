@@ -223,3 +223,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Validate a maximum of three specific changes and keep the baseline candidate.
 - Allow a nominated existing composition only where the measured event and
   framing safeguards permit it. Do not invent timing or bypass exclusions.
+
+### v10 durable stage recovery
+- Stable per-job work directories and atomic source/render/delivery checkpoints.
+- Verify request fingerprint, engine snapshot and artifact hashes before reuse.
+- Resume completed render or verified acquisition rather than redoing it.
+- Recheck recipient permission and avoid duplicating a queued preview.
+- Preserve original local/verified library footage; safely retain temporary
+  sources for /again. Fix metadata-only reference caption and missing audio.

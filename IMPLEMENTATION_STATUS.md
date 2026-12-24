@@ -420,3 +420,16 @@ nominations still require the existing projection/subject coverage check.
 Changes happen before audio mixing, and baseline/alternative render and
 decoded QC still compete. A controlled model fixture exercised an actual
 directed camera move. Real taste and live Qwen output remain unverified.
+
+## Durable stage checkpoint checkpoint
+Journalled jobs now have a stable private work directory and atomic,
+request/version-bound, hash-verified checkpoints for acquired sources,
+completed master/preview, and delivery receipt. Native restart can skip
+acquisition and/or rendering when exact artifacts still exist. A changed
+request, engine manifest or file invalidates the checkpoint rather than
+reusing stale work. Completed results can be delivered without running the
+model again; already queued preview delivery is not re-enqueued. Recipient
+authorization is checked again. Uncertain Telegram acknowledgement remains
+at-least-once, not guaranteed exactly-once. A source from the user's local
+input or verified library is never moved; only our temporary acquired clips
+are copied for /again. Pending-job work is protected from age-based pruning.

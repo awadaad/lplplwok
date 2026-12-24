@@ -594,3 +594,17 @@ three story anchors remain in the selected render. Unit tests reject invented
 indices/operations and over-budget modifications, preserve user flicker
 choices and actual shot clocks, and verify that a layer reveal nominee must
 remain eligible. No real model aesthetic performance is claimed.
+
+## Durable stages
+Controlled restart tests preserve verified acquired sources and completed
+master/preview without reacquiring or rendering. Modified bytes, different
+request/engine and unverified payload references are rejected. Local originals
+survive source preservation, pending job work survives pruning, and revoked
+recipients do not receive a saved preview. Existing transport simulation and
+Windows cleanup checks still apply; live Telegram acknowledgement and actual
+power-loss recovery are not verified.
+A disposable simulated Telegram worker also completed an eight-second local
+edit from silent test-pattern footage and a supplied nonmusical pulse WAV,
+decoded both candidates, tested a targeted repair, produced one preview and
+drained its journal. This does not exercise live Telegram or a real song.
+It also identified a monotone-pacing warning, a useful next creative target.

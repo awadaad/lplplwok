@@ -33,6 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal
+from studio import checkpoints
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
@@ -14738,6 +14739,8 @@ class Bot:
     def worker(self):
         while True:
             job = self.jobs.get()
+            if job is None:
+                return
             job_id = job.get("_queue_id")
             if job_id and not self.journal.claim(job_id):
                 log("queued job missing from journal; skipped")
@@ -14881,9 +14884,12 @@ class Bot:
         self.send(chat, txt)
 
     def run_job(self, job):
+        chat = job["chat"]
+        if not self.is_allowed(chat,chat,""):
+            log("Queued job skipped: recipient no longer authorized.")
+            return
         if job.get("study"):
             return self.run_study(job)
-        chat = job["chat"]
         c = self.chat_cfg(chat)
         job["stage"] = "Checking input and saved footage"
         st = self.send(chat, "🎬 Checking input and saved footage… /status shows the current step.")
@@ -14930,16 +14936,50 @@ class Bot:
                 state["saved"]=time.monotonic()
                 self.mark_running(job,text)
 
-        wd = WORK / f"job_{time.strftime('%Y%m%d_%H%M%S')}_{random.randint(100, 999)}"
-        (wd / "src").mkdir(parents=True, exist_ok=True)
+        durable_id=job.get("_queue_id")
+        wd=WORK/("job_"+durable_id if checkpoints.valid_id(durable_id) else
+                 f"job_{time.strftime('%Y%m%d_%H%M%S')}_{random.randint(100, 999)}")
+        (wd/"src").mkdir(parents=True,exist_ok=True)
+        cp=None
+        if checkpoints.valid_id(durable_id):
+            try:
+                manifest=HERE/"SHA256SUMS"
+                engine=VERSION+":"+hashlib.sha256((manifest if manifest.is_file() else Path(__file__)).read_bytes()).hexdigest()
+                cp=checkpoints.Checkpoint(wd/"checkpoints",durable_id,engine)
+            except (OSError,ValueError):
+                log("Checkpoint directory unavailable; rendering can continue.")
+        source_roots=(wd/"src",INBOX,LAST,LIBRARY_DIR)
+        exact_sources=[p for p in (job.get("paths") or []) if p]
+        exact_sources += [it["path"] for it in job.get("items",[]) if it.get("kind")=="local" and it.get("path")]
+        request=checkpoints.request_key(job) if cp else None
+        acquired=cp.load("sources",request,roots=source_roots,exact=exact_sources) if cp else None
+        completed=cp.load("rendered",request,roots=(OUT_DIR,wd)) if cp else None
         title = ""
         local_subject = False
         reporter.start()
         try:
-            if job.get("paths"):
+            if completed:
+                paths=acquired["paths"] if acquired else []
+                title=completed.get("title","")
+                local_subject=bool(acquired and acquired.get("local_subject"))
+                receipt=cp.load("delivered",request)
+                if receipt and receipt.get("master")==completed["result"]["path"]:
+                    if mid:self.call("deleteMessage",chat_id=chat,message_id=mid)
+                    return
+                progress("Resuming previously verified render; no new rendering.",stage=True)
+            elif acquired:
+                paths=acquired["paths"]
+                title=acquired["title"]
+                local_subject=acquired["local_subject"]
+                job["src_meta"]=acquired.get("src_meta",{})
+                progress("Reusing verified acquired footage.",stage=True)
+            elif job.get("paths"):
                 paths = job["paths"]
                 title = self.cfg.get("last", {}).get(str(chat), {}).get("title", "")
             else:
+                if cp:
+                    shutil.rmtree(wd/"src",ignore_errors=True)
+                    (wd/"src").mkdir(parents=True,exist_ok=True)
                 paths = []
                 for i, it in enumerate(job["items"]):
                     if it["kind"] == "tg":
@@ -15000,6 +15040,16 @@ class Bot:
                         p, t = download_link(it["url"], wd / "src", i)
                         paths.append(p)
                         title = title or t
+            if cp and not acquired and not completed:
+                try:
+                    request=checkpoints.request_key(job)
+                    normalized_meta={str(Path(k).resolve()):v for k,v in (job.get("src_meta") or {}).items()}
+                    cp.save("sources",request,dict(paths=[str(Path(p).resolve()) for p in paths],title=title,
+                            local_subject=local_subject,src_meta=normalized_meta),
+                            paths,roots=source_roots,exact=exact_sources)
+                    self.journal.update(job)
+                except (OSError,ValueError,TypeError,sqlite3.Error):
+                    log("Source checkpoint unavailable; rendering can continue.")
             opts = {k: c.get(k) for k in DEFAULTS}
             opts.update(parse_opts(job["text"]))
             person = next((it["name"] for it in job["items"] if it["kind"] == "person"), None)
@@ -15042,15 +15092,61 @@ class Bot:
             if not isinstance(c.get("last_style"), str):
                 c.pop("last_style", None)                 # an old version saved the wrong thing here
             opts.setdefault("avoid_style", c.get("last_style"))
-            if opts["ai"] and AI_MODE != "off" and not ai_ready(progress):
+            if not completed and opts["ai"] and AI_MODE != "off" and not ai_ready(progress):
                 opts["ai"] = False
                 reason = AI.get("issue") or "Local reasoning unavailable."
                 c["error_site"] = reason
                 self.send(chat,f"⚠️ {reason} Continuing with local audio and motion analysis without Qwen.")
-            res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music)
+            if completed:
+                res=completed["result"]
+            else:
+                res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music)
+                if cp:
+                    try:
+                        cp.save("rendered",request,dict(title=title,result=checkpoints.result_summary(res)),
+                                [res[k] for k in ("path","preview","sheet") if res.get(k)],roots=(OUT_DIR,wd))
+                    except (OSError,ValueError,TypeError):
+                        log("Render checkpoint unavailable; delivery can continue.")
+            # Keep original user and verified library footage in place. Copy
+            # only our temporary acquisitions before marking delivery.
+            if not job.get("paths") and paths:
+                try:
+                    old_last=self.cfg.setdefault("last",{}).get(str(chat),{})
+                    if not (durable_id and old_last.get("job_id")==durable_id):
+                        keep=LAST/str(chat)/("job_"+(durable_id if checkpoints.valid_id(durable_id) else secrets.token_hex(16)))
+                        kept=checkpoints.preserve_sources(paths,wd/"src",keep)
+                        self.cfg["last"][str(chat)]={"paths":kept,"text":job["text"],"title":title,
+                            "name":next((it["name"] for it in job["items"] if it["kind"]=="person"),None),
+                            "job_id":durable_id,"generated_dir":str(keep)}
+                        try:
+                            save_cfg(self.cfg)
+                        except OSError:
+                            self.cfg["last"][str(chat)]=old_last
+                            raise
+                        # Only prune our own previous generated copy directory,
+                        # and never if any pending job or new last input uses it.
+                        if old_last.get("generated_dir"):
+                            old=Path(old_last["generated_dir"]).resolve()
+                            root=(LAST/str(chat)).resolve()
+                            try:
+                                pending=self.journal.pending()
+                                refs=list(kept)
+                                for queued in pending:
+                                    refs.extend(queued.get("paths") or [])
+                                    refs.extend(x["path"] for x in queued.get("items",[]) if x.get("kind")=="local" and x.get("path"))
+                                if (old.parent==root and old.name.startswith("job_") and old!=keep.resolve()
+                                        and not any(Path(x).resolve().is_relative_to(old) for x in refs)):
+                                    shutil.rmtree(old,ignore_errors=True)
+                            except (OSError,ValueError,TypeError,sqlite3.Error,AttributeError):
+                                pass  # uncertain ownership: retain the old material
+                except (OSError,ValueError,TypeError):
+                    log("Could not save /again inputs; completed master remains available.")
             if isinstance(res.get("style_name"), str):
                 c["last_style"] = res["style_name"]
                 save_cfg(self.cfg)
+            if not self.is_allowed(chat,chat,""):
+                log("Completed render kept locally; recipient no longer authorized.")
+                return
             progress("📤 Sending the preview…")
             took = time.time() - t_start
             lines = []
@@ -15085,8 +15181,10 @@ class Bot:
                 if snd.get("section_reason") and res.get("excerpt"):
                     lines.append(f"From {res['excerpt']['start_sample']/SR:.3f}s · {snd['section_reason']}")
                 if snd.get("auditions"):
-                    source="original instrumental" if snd["source"]=="original synthesis" else "CC0 recording"
+                    source=snd.get("source","authorized recording")
                     lines.append(f"{source} · {snd['bpm']} BPM · from {snd['section']:.1f}s · {len(snd['auditions'])} auditioned")
+                    if snd.get("fit_confidence")=="low":
+                        lines.append("Soundtrack fit is uncertain.")
                     if snd.get("artist"):
                         lines.append(f"{snd['artist']} · {snd['source']}")
                 if snd.get("learned_start") is not None:
@@ -15108,7 +15206,9 @@ class Bot:
             if rs:
                 ln = f"🔎 Researched {rs.get('found') or 0} edits, read {rs.get('read') or 0}, watched {rs.get('watched') or 0}"
                 if rs.get("shot"):
-                    ln += f" → {rs['shot']:.2f}s shots, {rs.get('bw', 0):.0%} B&W, ~{rs.get('bpm', 0):.0f} BPM"
+                    ln += f" → {rs['shot']:.2f}s shots"
+                    if isinstance(rs.get("bw"),(int,float)):ln+=f", {rs['bw']:.0%} B&W"
+                    if isinstance(rs.get("bpm"),(int,float)):ln+=f", ~{rs['bpm']:.0f} BPM"
                 lines.append(ln)
                 if rs.get("song"):
                     lines.append(f"📈 Most used song there: {rs['song'][:60]}")
@@ -15123,7 +15223,7 @@ class Bot:
                          "token": self.hq.add(res["path"]) if getattr(self, "hq", None) else None}
             for k in sorted(outs, key=lambda k: outs[k]["time"])[:-200]:
                 outs.pop(k, None)
-            if (res.get("research") or {}).get("song") and res.get("sound", {}).get("source") == "online":
+            if (res.get("research") or {}).get("song") and (res.get("sound") or {}).get("source") == "online":
                 rs_ = c.setdefault("recent_songs", [])
                 rs_.append(res["research"]["song"])
                 c["recent_songs"] = rs_[-6:]
@@ -15139,8 +15239,13 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            sent_now = self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
+            already_queued=bool(completed and self.outbox.contains_master(chat,res["path"]))
+            sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
                                          res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"])
+            if cp and (sent_now or self.outbox.contains_master(chat,res["path"])):
+                try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
+                except (OSError,ValueError,TypeError):
+                    log("Delivery receipt checkpoint unavailable.")
             # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
                 eid = f"{int(time.time())}_{oid}"
@@ -15172,23 +15277,6 @@ class Bot:
             stop.set()
             if mid:
                 self.call("deleteMessage", chat_id=chat, message_id=mid)
-            # keep sources for /again
-            keep = LAST / str(chat)
-            if not job.get("paths"):
-                shutil.rmtree(keep, ignore_errors=True)
-                keep.mkdir(parents=True, exist_ok=True)
-                kept = []
-                for p in paths:
-                    if str(Path(p).resolve()).startswith(str(INBOX.resolve())):
-                        kept.append(p)
-                    else:
-                        dst = keep / Path(p).name
-                        shutil.move(p, dst)
-                        kept.append(str(dst))
-                self.cfg.setdefault("last", {})[str(chat)] = {"paths": kept, "text": job["text"], "title": title,
-                                                             "name": next((it["name"] for it in job["items"]
-                                                                           if it["kind"] == "person"), None)}
-                save_cfg(self.cfg)
         except Cancelled:
             self.send(chat, "🛑 Edit cancelled.")
         except UserError as e:
@@ -16246,8 +16334,18 @@ def download_link(url, dest_dir, i=0, extra=()):
 
 def prune_work():
     now = time.time()
+    pending=set()
+    try:
+        path=CACHE/"jobs.sqlite3"
+        if path.exists():
+            pending={j["_queue_id"] for j in JobJournal(path).pending()}
+    except (OSError,ValueError,sqlite3.Error):
+        pending=None  # fail closed for stable queued-job directories
     for d in WORK.glob("job_*"):
         try:
+            ident=d.name.removeprefix("job_")
+            if checkpoints.valid_id(ident) and (pending is None or ident in pending):
+                continue
             if now - d.stat().st_mtime > 6 * 3600:
                 shutil.rmtree(d, ignore_errors=True)
         except Exception:

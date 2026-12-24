@@ -189,3 +189,8 @@ existing shot-level techniques, preserving baseline competition and composition
 coverage safeguards. Next: richer layer/matte/text compositing and explicit
 semantic action observations; build durable checkpoint/resume without redoing
 completed work, and independently validate real viewer preferences.
+
+Work log: durable-checkpoints from 4b34713. Atomic verified source-acquisition
+and completed-render checkpoints plus delivery receipt. Next: per-candidate
+and analysis-stage resume, fault injection at intermediate render boundaries,
+target GPU profiling and matched quality tests.

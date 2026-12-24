@@ -1,4 +1,4 @@
-name: Real cloud visual pilot (development only)
+name: Strict actual visual repair pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/8f842702f052ebefd80a95418bc3e8c8b18fb655.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/a13b7687268041377f45550ec825d9ebf62f4fc3.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-8f842702f052ebefd80a95418bc3e8c8b18fb655" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-a13b7687268041377f45550ec825d9ebf62f4fc3" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -88,7 +88,7 @@ jobs:
           ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
           ollama list
           cd "$PILOT_REPO"
-          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct
+          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct --require-clean-opener
       - name: Record reference and render gate status, not media
         if: always()
         run: |

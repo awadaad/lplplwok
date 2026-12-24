@@ -203,3 +203,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Preserve exact source samples; remove external audio downloader and musical
   synthesis fallback. No available recording means an explicit missing-music
   status rather than fabricated replacement.
+
+### v10 temporal critic and cumulative revision
+- Timecoded decoded-output motion and nearby audio-onset evidence, with cut
+  edges excluded and no alignment fabricated for silence.
+- Reuse decoded frames to show temporal samples alongside color contact sheets.
+- Validate a model's targeted transition repair recommendation. Compare and
+  retain up to three cumulative improvements without replacing earlier good
+  renders on rejection.

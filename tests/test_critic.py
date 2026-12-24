@@ -50,3 +50,104 @@ class ShotRepairTests(unittest.TestCase):
         self.assertFalse(accept_shot_repair(before, dict(before)))
         self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], black=[1])))
         self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], flashcut=[3])))
+
+
+class TemporalEvidenceTests(unittest.TestCase):
+    def test_motion_peak_offset_and_cut_not_counted_as_action(self):
+        frames=np.zeros((60,10,12),np.uint8)
+        frames[30:]=100
+        track=np.zeros((96000,2),np.float32)
+        track[46080:46560]=.8
+        timeline=[dict(t0=0.,dur=2.)]
+        evidence=critic.watch(frames,track.ravel(),30,timeline)["shot_evidence"][0]
+        self.assertEqual(evidence["motion_peak_s"],1.)
+        self.assertEqual(evidence["energy_onset_s"],.96)
+        self.assertEqual(evidence["offset_ms"],40.)
+        # Same pixels at a cut indicate neither internal action nor real sync.
+        rows=critic.watch(frames,track.ravel(),30,[dict(t0=0.,dur=1.),dict(t0=1.,dur=1.)])["shot_evidence"]
+        self.assertTrue(all(r["motion_peak_s"] is None for r in rows))
+
+    def test_silence_does_not_invent_alignment(self):
+        frames=np.zeros((60,10,12),np.uint8);frames[30:]=100
+        row=critic.watch(frames,np.zeros(192000),30,[dict(t0=0,dur=2)])["shot_evidence"][0]
+        self.assertIsNone(row["offset_ms"])
+        self.assertEqual(row["motion_peak_s"],1.)
+
+    def test_temporal_sheet_reuses_bounded_number_of_frames(self):
+        from pathlib import Path
+        import tempfile
+        from PIL import Image
+        frames=np.zeros((300,54,96),np.uint8)
+        timeline=[dict(t0=i*.5,dur=.5) for i in range(20)]
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)/"motion.jpg"
+            self.assertEqual(critic.temporal_sheet(frames,30,timeline,out,max_rows=12),str(out))
+            with Image.open(out) as image:
+                self.assertEqual(image.size,(601,1241))
+
+    def test_repair_only_actual_eligible_decorated_join(self):
+        joins=[dict(index=1,kind="zoom",cost=.3,time_s=1.),dict(index=2,kind=None,cost=.9,time_s=2.),
+               dict(index=3,kind="flash",cost=.01,time_s=3.)]
+        valid=dict(index=1,action="clean_transition",reason="loses detail")
+        self.assertEqual(critic.validate_repair(valid,joins)["index"],1)
+        for bad in (dict(valid,index=True),dict(valid,index=2),dict(valid,index=3),
+                    dict(valid,action="delete"),dict(valid,reason="")):
+            self.assertIsNone(critic.validate_repair(bad,joins))
+
+    def test_ordered_temporal_review_and_bounded_model_proposal(self):
+        import base64,tempfile
+        from pathlib import Path
+        from studio import competition
+        seen=[]
+        with tempfile.TemporaryDirectory() as td:
+            paths=[Path(td)/f"{k}.jpg" for k in range(4)]
+            for k,p in enumerate(paths): p.write_bytes(str(k).encode())
+            a=dict(sheet=paths[0],_motion_sheet=paths[1],ai=True,timeline=[{}],pace=.5)
+            b=dict(sheet=paths[2],_motion_sheet=paths[3],ai=True,timeline=[{}],pace=.5)
+            def ask(prompt,images):
+                seen.append([base64.b64decode(x) for x in images])
+                return dict(winner=len(seen),reason="visible progression")
+            decision,status=competition.review_pair(a,b,(0,.1),(0,.14),{},ask,True)
+            self.assertEqual(status,"visual comparison")
+            self.assertEqual(seen,[[b"0",b"1",b"2",b"3"],[b"2",b"3",b"0",b"1"]])
+            joins=[dict(index=1,kind="zoom",cost=.3,time_s=1.,accent=.4,detail_loss=.2)]
+            metrics=dict(watch=dict(joins=joins,shot_evidence=[]))
+            reply=competition.propose_repair(a,metrics,{},lambda *args,**kw:dict(index=1,action="clean_transition",reason="weak join"))
+            self.assertEqual(reply["index"],1)
+            self.assertIsNone(competition.propose_repair(a,metrics,{},lambda *args,**kw:dict(index=99,action="clean_transition",reason="invented")))
+
+    def test_multi_round_repair_preserves_best_and_audits_rejection(self):
+        from pathlib import Path
+        import tempfile,os,sqlite3,json
+        from unittest import mock
+        from studio import competition
+        def metrics(costs,audio="same"):
+            joins=[dict(index=i+1,cost=c,kind="zoom" if c>.22 else None,
+                        time_s=i+1.,accent=.5,detail_loss=.1) for i,c in enumerate(costs)]
+            return dict(soundtrack=dict(verified=True),watch=dict(joins=joins,weak=max(joins,key=lambda j:j["cost"]),
+                mean_cost=sum(costs)/3),faults_s={k:[] for k in ("black","frozen","flashcut","soft","repeat")},
+                frames=120,silent=False,av_length_gap_s=0,video_error_s=0,
+                over_full_scale=0,near_static_s=[],audio_hash=audio)
+        states=[metrics([.8,.7,.6]),metrics([.2,.7,.6]),metrics([.2,.1,.6],"changed"),metrics([.2,.7,.1])]
+        calls=[]
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            def render(srcs,settings,progress,wd,**kw):
+                wd.mkdir()
+                kw["out_path"].write_bytes(b"original")
+                def revise(index,prior=()):
+                    calls.append((index,prior))
+                    p=wd/f"attempt-{index}.mp4"
+                    p.write_bytes(f"repair {index}".encode())
+                    return p,{}
+                return dict(path=kw["out_path"],mode="montage",timeline=[dict(t0=float(i),dur=1.,tin="zoom") for i in range(4)],
+                            excerpt={},music=True,pace=1.,_preview=lambda p:p,_revise=revise,transitions={"zoom":3})
+            with mock.patch.dict(os.environ,EDITOR_CANDIDATES="1",EDITOR_REPAIR="1",EDITOR_REPAIR_ROUNDS="3"), \
+                 mock.patch.object(competition,"inspect_render",side_effect=states),mock.patch.object(competition,"refresh"):
+                result=competition.compete(render,None,root,root,[],dict(ai=False,pace="fast",preview=False),None,root)
+            self.assertEqual(calls,[(1,()),(2,(1,)),(3,(1,))])
+            self.assertEqual(Path(result["path"]).read_bytes(),b"repair 3")
+            self.assertEqual(result["competition"]["revision"]["accepted_indices"],[1,3])
+            with sqlite3.connect(root/"trials.sqlite3") as db:
+                report=json.loads(db.execute("SELECT report FROM trials").fetchone()[0])
+            self.assertEqual([x["accepted"] for x in report["repairs"]],[True,False,True])

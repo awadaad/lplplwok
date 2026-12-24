@@ -59,7 +59,7 @@ From the repository root, with the same environment as the 9.25 pilot, generate 
     python evaluation/audit_mix.py runs orbit
     python evaluation/frame_tail.py
 
-The creative test sends the same fast eight-second local command and supplied Pulse WAV to both candidates. The second treatment attempts to hold through the pickup before an early strong hit. The final master is edit.mp4. The captured trial_0.mp4 and trial_1.mp4 are the original alternatives and revision.mp4 is the single repair attempt when warranted. history.json contains the trial journal. For blind replay use the pilot builder with the two alternatives and avoid showing labels or metrics to viewers.
+The creative test sends the same fast eight-second local command and supplied Pulse WAV to both candidates. The second treatment attempts to hold through the pickup before an early strong hit. The final master is edit.mp4. The captured trial_0.mp4 and trial_1.mp4 are the original alternatives and revision-*.mp4 files are individually captured repair attempts when warranted. history.json contains the trial journal. For blind replay use the pilot builder with the two alternatives and avoid showing labels or metrics to viewers.
 
 The subject run enters the ordinary message handler with “Orbit 8s fast”, an exact local subject match and no song attachment or stored track. A single candidate isolates soundtrack behavior. The negative control disables original synthesis. All runs intercept Telegram transport and block network calls. This tests routing, planning, real mixing, encoding, decoding and the preview handoff. It does not evaluate online search, autonomous research or delivery to a phone.
 

@@ -161,3 +161,12 @@ does not fetch protected songs or fabricate a substitute. Tags and tempo are
 not proof a track is aesthetically ideal, so low heuristic confidence is
 explicit. Automatic auditions inspect a bounded sample of recordings and up to
 four minutes per track, not a guarantee of every possible excerpt.
+
+## Temporal critic limits
+Four observed frames per sampled shot and measured pixel motion/audio energy
+are not equivalent to watching and listening. A visual peak can be camera
+motion or an effect, and an onset can be a sound effect rather than a beat.
+Model-directed repairs currently simplify eligible decorated transitions;
+retiming, semantic shot replacement and mix redesign require separate
+validated repair actions. Real local multimodal inference and blinded human
+preference remain unverified.

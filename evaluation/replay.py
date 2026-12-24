@@ -135,7 +135,7 @@ with tempfile.TemporaryDirectory() as root:
         inspect = comp.inspect_render
         def capture(result):
             path = Path(result['path'])
-            name = 'revision' if path.name == 'revision.mp4' else path.parent.name
+            name = path.stem if path.name.startswith('revision-') else path.parent.name
             shutil.copyfile(path, dest / (name + '.mp4'))
             return inspect(result)
         comp.inspect_render = capture

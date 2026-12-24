@@ -148,6 +148,7 @@ def run(root):
     assert len(records)==2 and sum(r[1] for r in records)==1
     for raw, chosen in records:
         m = json.loads(raw)['metrics']
+        assert m['watch']['shot_evidence'], "No decoded interior shot observations"
         if exact:
             assert json.loads(raw)['excerpt']['start_sample']==150192
             print('Source sample 150192',m['soundtrack'])

@@ -383,3 +383,16 @@ not fall back to muxed online recordings. Original dialogue and music can be
 used from supplied or authorized local recordings. The synthetic timestamp
 test verified source sample 150192 and zero-sample offset in both master and
 preview; actual audio rights and creative song preference remain separate.
+
+## Temporal critic and iterative revision checkpoint
+The independent decoder now supplies each candidate's timecoded intra-shot
+motion, detail, near-still fraction and nearby audio energy-onset offset. Cut
+edges are excluded from internal-event measurement. A grayscale four-sample
+temporal sheet reuses decoded QC frames; the color midpoint sheet remains
+available for framing and grade. The director's second-order critic receives
+both plus actual measured observations. Order-reversed voting and technical
+rank eligibility remain mandatory; no audio hearing or full-motion comprehension
+is claimed. It may propose a clean cut only at a measured decorated join.
+The editor tests up to three repairs by default, accumulates only accepted
+changes, retains earlier renders on rejection and verifies unchanged audio,
+duration and no new defects. All attempted revisions and reasons are journaled.

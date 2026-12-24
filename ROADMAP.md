@@ -172,3 +172,9 @@ Work log: authorized-music-selection from b779ec2. Library selection and
 sample-verified source excerpts, with explicit missing/uncertain fit status.
 Next validate real authorized recordings, sound direction across genres,
 multimodal decoded critique and quality-preserving revision.
+
+Work log: temporal-critic from 175c0bd. Decoded shot temporal evidence,
+reversed comparison, bounded grounded repair proposals and cumulative
+quality-preserving repairs. Next: semantic action and trajectory alignment,
+stronger compositing and subject tracking, durable stage checkpoints,
+independent real edit preference evaluation.

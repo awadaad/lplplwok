@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory() as root:
     import studio.competition as comp
     original=comp.inspect_render
     def capture(result):
-        key=Path(result['path']).parent.name if Path(result['path']).name!='revision.mp4' else 'revision'
+        path=Path(result['path'])
+        key=path.stem if path.name.startswith('revision-') else path.parent.name
         shutil.copyfile(result['path'],dest/(key+'.mp4'))
         return original(result)
     comp.inspect_render=capture

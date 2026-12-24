@@ -13178,13 +13178,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 style["_render_qc"] = original_render_qc
             log("QC repair rejected: keeping the original render")
         original_render.unlink(missing_ok=True)
-    def revise(index):
+    def revise(index, prior=()):
         import copy
         edited = copy.deepcopy(plan)
-        edited[index-1]["tout"] = edited[index]["tin"] = None
-        edited[index]["flash"] = False
-        edited[index]["rgb"] = False
-        candidate = wd/"revision.mp4"
+        for k in (*prior,index):
+            edited[k-1]["tout"] = edited[k]["tin"] = None
+            edited[k]["flash"] = False
+            edited[k]["rgb"] = False
+        # A rejected later repair may never overwrite the best accepted render.
+        candidate = wd/f"revision-{len(prior)}-{index}.mp4"
         local_style = dict(style)
         render(edited, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, candidate,
                local_style, o["layout"], progress, fonts, breaks, titles=tfx)

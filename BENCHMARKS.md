@@ -559,3 +559,11 @@ are historical, not reproducible by reconstruction.
 150,192 samples at 48 kHz, with zero measured delay across seven windows in
 both master and preview. Remote video-only selection is checked with a mocked
 transport; no network audio retrieval was performed.
+
+## Temporal critic and iterative revision
+Focused tests exercise 40 ms known motion-to-onset offset, exclusion of a
+synthetic cut edge, silence, bounded temporal sheet dimensions, order-reversal
+comparison, invalid model proposals, and a three-round repair that accepts
+rounds one and three while rejecting round two's changed audio. Controlled
+tests prove wiring and preservation, not recognition of human-level action or
+aesthetic superiority. Offline renders now assert actual decoded shot evidence.

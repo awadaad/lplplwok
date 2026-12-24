@@ -60,6 +60,7 @@ def scan(folder):
 # release, the integrator records the actual verified main checkpoint here.
 DEV_RANGES = {
     'e59aca517ebd9bacce5e40c642b715bedbf63da0': 'e16d7f92b8caf330ab42f3820ee196944dd96ed4',  # pragma: allowlist secret
+    'e16d7f92b8caf330ab42f3820ee196944dd96ed4': '175c0bdf6af7d04d733d6a35f81aca1ad6d6e968',  # pragma: allowlist secret
 }
 BASE = '801bf23e62a7b57c894e21bc69aba361c4ffb78a'  # pragma: allowlist secret -- Git main promotion
 BASE_BUILDS = {

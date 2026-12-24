@@ -479,3 +479,15 @@ or settings changes require new analysis. Failed/empty ASR is retried.
 The memo is cleared at competition exit; it never creates a persistent copy
 of source data or embeddings. Restart recovery still uses verified stage
 checkpoints and does not yet recover incomplete candidate renders.
+
+## Intermediate candidate recovery
+Durable queued edits can now recover completed candidate masters in addition
+to acquired sources and the selected master/preview. The candidate record
+is atomic, bounded JSON with exact authorized file hashes; no saved Python
+objects, speech embeddings or audio copies. Restore requires the same
+engine/request/options/source bytes and an unchanged currently authorized
+soundtrack. The original source excerpt is re-decoded and must match its
+hash; the independent video/audio critic reruns. Missing candidates render
+normally; if the restored master wins, its unresumable optional repair
+closure is not recreated. Actual controlled restart and rejection tests
+passed; a physical crash and real Telegram/GPU still need validation.

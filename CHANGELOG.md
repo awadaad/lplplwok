@@ -260,3 +260,10 @@ Added start_v10.bat for running the extracted development source without GitHub 
   keep candidate-specific identity, labels and shot scoring independent.
 - Reuse successful speech observations without sharing mutable state.
 - Reject changed source bytes, invalidate settings/asset changes and bound RAM.
+
+## v10 development checkpoint — intermediate candidate restart recovery
+- Save complete candidates bound to exact request, engine, source, settings,
+  and authorized soundtrack bytes before comparing alternatives.
+- Re-decode saved candidates and verify their original soundtrack excerpts.
+- Resume missing alternatives, rebuild preview, and explicitly disclose
+  unavailable optional live repair state rather than executing saved code.

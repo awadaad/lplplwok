@@ -82,7 +82,8 @@ def run(root):
         name, options=editor.person_from_text("Test subject 6s from 0:03.129")
         opts.update(editor.parse_opts(options))
         assert name=='Test subject' and opts['song_at']==3.129
-    story_fixture='--story-fixture' in sys.argv
+    resume_fixture='--resume-fixture' in sys.argv
+    story_fixture='--story-fixture' in sys.argv or resume_fixture
     sources=[src]
     directed=[]
     effect_replies=[]
@@ -147,7 +148,36 @@ def run(root):
         subprocess.run(['ffmpeg','-v','error','-i',str(pulse),'-af','atempo=0.8',
                         str(library/'Ambient diagnostic.wav')],check=True)
         os.environ['EDITOR_MUSIC_LIBRARY']=str(library)
-    result = editor.make_edit(sources,opts,None,editor.WORK/'test',music_path=None if automatic else track)
+    work=editor.WORK/'test'
+    resume=None
+    if resume_fixture:
+        work.mkdir(parents=True,exist_ok=True)
+        cp=editor.checkpoints.Checkpoint(work/'checkpoints','e'*32,'controlled-test-engine')
+        resume=(cp,'fixture-request')
+        original=editor.render_candidate
+        calls=[]
+        def interrupted(*a,**kw):
+            calls.append(kw["seed"])
+            if kw["seed"]==1:raise editor.Cancelled()
+            return original(*a,**kw)
+        editor.render_candidate=interrupted
+        try:
+            editor.make_edit(sources,opts,None,work,music_path=track,resume=resume)
+        except editor.Cancelled:
+            pass
+        else:
+            raise AssertionError("Expected controlled interruption")
+        assert calls==[0,1] and cp.path("candidate_0").is_file(), calls
+        calls.clear()
+        def resumed(*a,**kw):
+            calls.append(kw["seed"])
+            return original(*a,**kw)
+        editor.render_candidate=resumed
+    result = editor.make_edit(sources,opts,None,work,music_path=None if automatic else track,resume=resume)
+    if resume_fixture:
+        assert calls==[1],calls
+        assert result["competition"]["resumed_trials"]==[0],result["competition"]
+        print("Restart decoded saved candidate; only missing candidate rendered:",calls,flush=True)
     if story_fixture:
         assert len(directed)==2, directed
         assert result['story']['status']=='directed'
@@ -160,15 +190,17 @@ def run(root):
         print('Auditioned',result['sound']['auditions'])
     import sqlite3
     with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db:
-        records = db.execute('select report,chosen from trials order by trial').fetchall()
+        records = db.execute('select report,chosen from trials where job=? order by trial',
+                             (result["competition"]["job"],)).fetchall()
     assert len(records)==2 and sum(r[1] for r in records)==1
     if story_fixture:
         assert len(effect_replies)==1, effect_replies
         baseline=json.loads(records[0][0])
         design=json.loads(records[1][0])
         assert not any(x.get("analysis_reused") for x in baseline["source_review"])
-        assert all(x.get("analysis_reused") for x in design["source_review"]), design["source_review"]
-        print("Verified raw source reuse on alternative:",[x["analysis_reused"] for x in design["source_review"]],flush=True)
+        if not resume_fixture:
+            assert all(x.get("analysis_reused") for x in design["source_review"]), design["source_review"]
+            print("Verified raw source reuse on alternative:",[x["analysis_reused"] for x in design["source_review"]],flush=True)
         assert design["story"].get("temporal_observations"), design["story"]
         assert design["story"]["temporal_observations"][0]["role"]=="establish"
         print("Temporal observation retained in alternative trial:",design["story"]["temporal_observations"],flush=True)

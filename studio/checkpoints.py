@@ -7,7 +7,7 @@ import re
 import shutil
 import uuid
 
-STAGES=frozenset(("sources","rendered","delivered"))
+STAGES=frozenset(("sources","rendered","delivered",*(f"candidate_{i}" for i in range(4))))
 RESULT_FIELDS=frozenset(("ai","ai_notes","competition","degraded","duration","effects","excerpt","extra",
     "footage","h","hashtags","identity","language","mode","moments","music","pace","palette","path",
     "preview","qc","research","review","sheet","shots","sound","style_name","title","transitions",
@@ -102,6 +102,10 @@ class Checkpoint:
                 res=payload["result"]
                 expected=[str(Path(res[k]).resolve()) for k in ("path","preview","sheet") if res.get(k)]
                 if expected!=files or not res.get("path") or not res.get("preview"):return None
+            elif stage.startswith("candidate_"):
+                res=payload["result"]
+                expected=[str(Path(res[k]).resolve()) for k in ("path","sheet","_music_path") if res.get(k)]
+                if expected!=files or not res.get("path"):return None
             elif stage=="delivered" and files:return None
             return payload
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
@@ -122,3 +126,102 @@ def preserve_sources(paths,job_source_root,destination):
         else:
             kept.append(str(source))
     return kept
+
+
+CANDIDATE_FIELDS=RESULT_FIELDS | frozenset(("fps","timeline","subject_context","creative_direction",
+    "_direction_attempted","_text_attempted","_text_suggestion","_music_path","rhythm_contrast",
+    "story_before_repair","hook"))
+
+
+class CandidateStore:
+    """Save completed masters, not executable planner closures or model arrays.
+
+    The current authorized input list, engine, request, settings and exact
+    source bytes all bind the record. Original recordings are re-read locally
+    on restore and the precise excerpt must match before decoded QC.
+    """
+    def __init__(self, checkpoint, request, wd, srcs, opts, seed, title, explicit_music,
+                 allowed_music, settings):
+        self.cp=checkpoint
+        self.wd=Path(wd).resolve()
+        self.inputs=[str(Path(p).resolve()) for p in srcs]
+        self.explicit=str(Path(explicit_music).resolve()) if explicit_music else None
+        self.allowed=tuple(dict.fromkeys([*self.inputs,*[str(Path(p).resolve()) for p in allowed_music],
+                             *([self.explicit] if self.explicit else [])]))
+        self.source_records=self.source_hashes()
+        self.key=hashlib.sha256(json.dumps(dict(request=request,sources=self.source_records,
+            opts=opts,seed=seed,title=title,settings=settings),sort_keys=True,allow_nan=False,
+            default=json_value,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+
+    def source_hashes(self):
+        paths=self.inputs+([self.explicit] if self.explicit else [])
+        return [file_record(p,(),exact=paths) for p in paths]
+
+    def work(self,index):
+        work=self.wd/f"trial_{index}"
+        if work.is_symlink() or work.resolve().parent!=self.wd:
+            raise ValueError("Invalid trial workspace")
+        return work
+
+    def snapshot(self,result):
+        data={k:v for k,v in result.items() if k in CANDIDATE_FIELDS}
+        if result.get("insp"):
+            data["insp"]={"reference_profiles":(result["insp"].get("reference_profiles") or [])[:3]}
+        return data
+
+    def save(self,index,result,proposal):
+        work=self.work(index)
+        if self.source_hashes()!=self.source_records:
+            raise ValueError("Sources changed during rendering")
+        summary=self.snapshot(result)
+        if Path(summary["path"]).resolve()!=(work/"candidate.mp4").resolve():
+            raise ValueError("Not the completed candidate master")
+        if summary.get("sheet") and Path(summary["sheet"]).resolve()!=(work/"shots.jpg").resolve():
+            raise ValueError("Unexpected candidate sheet")
+        if bool(summary.get("music"))!=bool(summary.get("_music_path")):
+            raise ValueError("Missing soundtrack provenance")
+        if summary.get("_music_path") and str(Path(summary["_music_path"]).resolve()) not in self.allowed:
+            raise ValueError("Soundtrack not in current authorized input library")
+        if summary.get("music"):
+            reference=result.get("_reference")
+            excerpt=summary.get("excerpt") or {}
+            if reference is None or hashlib.sha256(reference.tobytes()).hexdigest()!=excerpt.get("sha256"):
+                raise ValueError("Soundtrack excerpt not verified")
+        paths=[summary[k] for k in ("path","sheet","_music_path") if summary.get(k)]
+        self.cp.save(f"candidate_{index}",self.key,dict(result=summary,proposal=proposal),
+                     paths,roots=(work,),exact=self.allowed)
+
+    def load(self,index,reference_loader,preview_factory):
+        try:
+            work=self.work(index)
+            if self.source_hashes()!=self.source_records:
+                return None
+            data=self.cp.load(f"candidate_{index}",self.key,roots=(work,),exact=self.allowed)
+            if data is None:return None
+            res=data["result"]
+            if Path(res["path"]).resolve()!=(work/"candidate.mp4").resolve():return None
+            if res.get("sheet") and Path(res["sheet"]).resolve()!=(work/"shots.jpg").resolve():return None
+            if not isinstance(res["timeline"],list) or not isinstance(res["qc"],dict):return None
+            if type(res["fps"]) not in (int,float) or not 1<=res["fps"]<=120:return None
+            if type(res["duration"]) not in (int,float) or not 0<res["duration"]<=180:return None
+            if not isinstance(data["proposal"],dict):return None
+            if bool(res.get("music"))!=bool(res.get("_music_path")):return None
+            reference=None
+            if res.get("music"):
+                path=str(Path(res["_music_path"]).resolve())
+                if path not in self.allowed:return None
+                excerpt=res["excerpt"]
+                a,n=excerpt["start_sample"],excerpt["samples"]
+                if type(a) is not int or type(n) is not int or a<0 or n<=0 or n>180*48000 or a+n>3600*48000:
+                    return None
+                reference=reference_loader(path,a,n)
+                if reference is None or reference.shape!=(n,2) or hashlib.sha256(reference.tobytes()).hexdigest()!=excerpt["sha256"]:
+                    return None
+            # Rebuild only a narrowly scoped preview callback; a fresh decoder
+            # reranks this master and no saved arbitrary callable is executed.
+            res["_reference"]=reference
+            res["_revise"]=None
+            res["_preview"]=lambda path:preview_factory(path,work,res)
+            return res,data["proposal"]
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError):
+            return None

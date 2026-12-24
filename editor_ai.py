@@ -12486,8 +12486,33 @@ def direct_plan_effects(plan, ans, srcs, infos, style, opts, progress):
     return dict(status="directed",adjustments=adjustments,reveal=preferred)
 
 
-def make_edit(*args, **kwargs):
-    return competition.compete(render_candidate, ai_json, CACHE, OUT_DIR, *args, **kwargs)
+def make_edit(srcs,opts,progress,wd,seed=0,meta_title="",music_path=None,out_path=None,resume=None):
+    store=None
+    if resume:
+        cp,request=resume
+        try:
+            allowed=list(music_library())
+            # Uploaded templates live in the authorized local template library.
+            allowed.extend(str(p) for p in TEMPLATES_DIR.glob("*.mp4") if p.is_file())
+            settings={k:v for k,v in os.environ.items() if k.startswith("EDITOR_")}
+            # Only the hash of these settings is retained in the checkpoint.
+            store=checkpoints.CandidateStore(cp,request,wd,srcs,opts,seed,meta_title,music_path,allowed,settings)
+        except (OSError,ValueError,TypeError):
+            log("Candidate checkpoint unavailable; continuing normally.")
+    def reference_loader(path,start,samples):
+        # Re-read the exact authorized recording; never reconstruct missing audio.
+        # Trim in the decoded 48 kHz sample domain so only the short
+        # requested excerpt enters RAM, even for long source recordings.
+        raw=sh([FFMPEG,"-v","error","-nostdin","-t",f"{(start+samples)/48000+.1:.3f}",
+                "-i",str(path),"-vn","-af",
+                f"aformat=sample_rates=48000:channel_layouts=stereo,atrim=start_sample={start}:end_sample={start+samples}",
+                "-ac","2","-ar","48000","-f","f32le","-"]).stdout
+        return np.frombuffer(raw,np.float32).reshape(-1,2).copy()
+    def preview_factory(path,work,result):
+        return make_preview(path,work/"selected-preview.mp4",result["duration"],size=(result["w"],result["h"]))
+    return competition.compete(render_candidate,ai_json,CACHE,OUT_DIR,srcs,opts,progress,wd,seed=seed,
+        meta_title=meta_title,music_path=music_path,out_path=out_path,candidate_store=store,
+        reference_loader=reference_loader,preview_factory=preview_factory)
 
 
 def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path=None, out_path=None):
@@ -15246,7 +15271,8 @@ class Bot:
             if completed:
                 res=completed["result"]
             else:
-                res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music)
+                res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music,
+                                resume=(cp,request) if cp else None)
                 if cp:
                     try:
                         cp.save("rendered",request,dict(title=title,result=checkpoints.result_summary(res)),
@@ -15310,6 +15336,10 @@ class Bot:
             lines.append(f"Candidate {comparison['winner']+1} selected from {comparison['trials']}")
             if res.get("degraded"):
                 lines.insert(0,"⚠️ Degraded: selected soundtrack missing or unverified.")
+            if comparison.get("resumed_trials"):
+                lines.append(f"Recovered {len(comparison['resumed_trials'])} completed candidate(s).")
+            if comparison.get("repair_deferred"):
+                lines.append("Optional transition repair unavailable on the restored master.")
             if comparison.get("revision"):
                 repair = comparison["revision"]
                 outcome = "kept" if repair["accepted"] else "rejected"

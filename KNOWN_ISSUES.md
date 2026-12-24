@@ -222,3 +222,11 @@ incur bounded disk reads. Only unchanged raw observations are reused;
 candidate-specific planning and actual rendering remain independent work.
 The cache does not survive a crash and successful real-world ASR and target
 GPU speed are not benchmarked here.
+
+## Intermediate candidate recovery limitations
+A crash midcandidate still repeats that candidate, and optional postselection
+repair state is not persisted. A restored winner may skip optional repairs;
+its independently decoded QC and soundtrack checks still apply. Changed or
+unavailable source/recording/configuration and unsupported long excerpts
+invalidate reuse. The test simulates interruption between rendered masters,
+not abrupt power loss on the target machine.

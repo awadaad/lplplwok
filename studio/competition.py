@@ -144,7 +144,8 @@ def evidence(result, metrics):
 
 
 def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
-            meta_title='', music_path=None, out_path=None):
+            meta_title='', music_path=None, out_path=None, candidate_store=None,
+            reference_loader=None, preview_factory=None):
     opts = opts or {}
     intent = opts.get("intent", "")
     brief = dict(subject=opts.get("topic") or meta_title, intent=intent,
@@ -157,6 +158,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     memo=AnalysisMemo() if count>1 else None
     report, best, best_rank = {}, None, None
     failed_trials = []
+    resumed_trials=[]
     db = sqlite3.connect(cache/'trials.sqlite3')
     try:
         db.execute('CREATE TABLE IF NOT EXISTS trials(job TEXT, trial INTEGER, report TEXT, '
@@ -173,7 +175,18 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 if pace:
                     proposal.update(pace=pace, source="brief")
                     settings["pace"] = pace
-            if i and best is not None and proposal['pace'] in ('auto',None):
+            try:
+                restored=(candidate_store.load(i,reference_loader,preview_factory)
+                          if candidate_store is not None else None)
+            except Cancelled:
+                raise
+            except Exception:
+                restored=None  # unreadable optional checkpoint cannot prevent rendering
+            if restored and best and best.get("_music_path") and best.get("excerpt"):
+                # Never compare masters using a different recording section.
+                if (restored[0].get("excerpt") or {}).get("sha256")!=best["excerpt"].get("sha256"):
+                    restored=None
+            if not restored and i and best is not None and proposal['pace'] in ('auto',None):
                 proposal = direction(best, brief, ask if enabled and best.get('ai') else lambda _: None)
                 settings['pace'] = proposal['pace']
             proposal['intent_style'] = intent
@@ -191,15 +204,31 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
             try:
-                result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
-                                music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
-                proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
-                                subject_context=result.get("subject_context"),
-                            creative_direction=result.get("creative_direction"),
-                            identity=result.get("identity"))
-                if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
-                    raise ValueError('Candidate soundtrack excerpt changed')
-                metrics = inspect_render(result)
+                if restored:
+                    result,proposal=restored
+                    try:
+                        metrics=inspect_render(result)
+                    except Cancelled:
+                        raise
+                    except Exception:
+                        restored=None  # even a verified file must pass fresh decoding
+                    if restored:
+                        resumed_trials.append(i)
+                        if progress:progress(f"Resuming verified candidate {i+1}; decoded again.",stage=True)
+                if not restored:
+                    result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
+                                    music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
+                    proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
+                                    subject_context=result.get("subject_context"),
+                                creative_direction=result.get("creative_direction"),
+                                identity=result.get("identity"))
+                    if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
+                        raise ValueError('Candidate soundtrack excerpt changed')
+                    metrics = inspect_render(result)
+                    if candidate_store is not None:
+                        try:candidate_store.save(i,result,proposal)
+                        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                            if progress:progress("Candidate checkpoint unavailable; keeping completed render.")
             except Cancelled:
                 raise
             except Exception as error:
@@ -314,7 +343,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             db.execute('UPDATE trials SET chosen=1 WHERE job=? AND trial=?',(job,winner))
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
                     metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,
-                    failed_trials=failed_trials))
+                    failed_trials=failed_trials,resumed_trials=resumed_trials))
+        if winner in resumed_trials and weak:
+            best["competition"]["repair_deferred"]="restored master; live repair plan unavailable"
         if 'repair' in info:
             best['competition']['revision']=dict(time_s=info['repair']['proposal']['time_s'],
                 accepted=bool(accepted_indices),attempts=len(repairs),accepted_indices=accepted_indices)

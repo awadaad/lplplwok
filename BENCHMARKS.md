@@ -657,3 +657,14 @@ and selection/repair still run independently; grounded story anchors remain.
 Tests mutate candidate scores, arrays and word records and confirm reuse
 returns pristine copies, rejects changed source bytes, does not cache failed
 ASR, and bounds memory. No real GPU performance claim is made.
+
+## Intermediate candidate restart
+The controlled actual story render interrupts the competition after the
+first complete, independently decoded master. A fresh competition reads the
+verified candidate, re-decodes its video/audio and checks the exact excerpt
+against its currently authorized recording. Only the missing second
+candidate renders; both are ranked normally, all three story anchors remain,
+and the selected preview exists. Tampered master/source/music bytes, changed
+settings, revoked library access and wrong excerpt bytes fail closed.
+This is a fault-injected restart boundary, not a physical power-loss or live
+Telegram/GPU test.

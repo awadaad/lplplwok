@@ -217,3 +217,10 @@ Work log: analysis-reuse from eaa06a1. Bound private per-job raw observation
 reuse, independent candidate scores and exact source fingerprints. Next
 persist verifiable intermediate candidate masters and safe restart selection;
 real target machine validation remains necessary.
+
+Work log: candidate-resume from df5bbaa. Recover completed, hash-verified
+candidate masters and re-inspect before selection; no saved executable state
+or copied audio. Next run the complete v10 development pilot on the target
+Windows GPU with live local models, authorized real footage/recordings and
+Telegram, followed by matched independent viewer comparison. Do not equate
+synthetic engineering checks with the project's human-superiority goal.

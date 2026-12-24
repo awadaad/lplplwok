@@ -166,3 +166,57 @@ class CheckpointTests(unittest.TestCase):
         with mock.patch.object(e,"make_edit",side_effect=AssertionError):
             bot.run_job(dict(chat=1,text="edit"))
         bot.send.assert_not_called()
+
+
+class CandidateCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.work=self.root/"job";self.work.mkdir()
+        self.src=self.root/"input.mp4";self.src.write_bytes(b"source")
+        self.song=self.root/"recording.wav";self.song.write_bytes(b"authorized recording")
+        self.cp=checkpoints.Checkpoint(self.work/"checkpoints","a"*32,"engine")
+        self.ref=np.zeros((48000,2),np.float32)  # silent test fixture, no synthetic music
+        self.trial=self.work/"trial_0";self.trial.mkdir()
+        self.master=self.trial/"candidate.mp4";self.master.write_bytes(b"decoded-test master")
+        self.result=dict(path=str(self.master),fps=30,duration=1.,mode="montage",music=True,
+            sound={"title":"recording"},pace=.5,timeline=[],qc={"notes":[]},w=360,h=640,
+            _music_path=str(self.song),_reference=self.ref,_revise=lambda _:None,
+            excerpt=dict(start_sample=4,samples=len(self.ref),sha256=hashlib.sha256(self.ref.tobytes()).hexdigest()))
+        self.proposal={"pace":"fast"}
+
+    def store(self,opts=None,allowed=None,explicit=True):
+        return checkpoints.CandidateStore(self.cp,"request",self.work,[self.src],opts or {"length":1},4,
+                "subject",self.song if explicit else None,[self.song] if allowed is None else allowed,{"EDITOR_AI":"off"})
+
+    def test_exact_record_recovery_with_fresh_authorized_reference_and_preview(self):
+        store=self.store()
+        store.save(0,self.result,self.proposal)
+        loader=mock.Mock(return_value=self.ref)
+        preview=mock.Mock(return_value="preview")
+        restored,proposal=self.store().load(0,loader,preview)
+        self.assertEqual(proposal,self.proposal)
+        loader.assert_called_once_with(str(self.song.resolve()),4,48000)
+        self.assertIsNone(restored["_revise"])
+        self.assertEqual(restored["_preview"](restored["path"]),"preview")
+        self.assertEqual(preview.call_args.args[1],self.trial.resolve())
+        data=self.cp.path("candidate_0").read_text()
+        self.assertNotIn("_reference",data)
+        self.assertNotIn("_revise",data)
+        self.assertIsNone(self.store(opts={"length":2}).load(0,loader,preview))
+        wrong=self.ref.copy();wrong[0,0]=1
+        self.assertIsNone(store.load(0,lambda *_:wrong,preview))
+        self.master.write_bytes(b"tamper")
+        self.assertIsNone(store.load(0,loader,preview))
+
+    def test_changed_source_song_or_revoked_local_access_blocks_reuse(self):
+        store=self.store(explicit=False)
+        store.save(0,self.result,self.proposal)
+        loader=mock.Mock(return_value=self.ref)
+        self.assertIsNone(self.store(allowed=[],explicit=False).load(0,loader,lambda *_:None))
+        self.song.write_bytes(b"changed recording")
+        self.assertIsNone(store.load(0,loader,lambda *_:None))
+        self.song.write_bytes(b"authorized recording")
+        self.src.write_bytes(b"changed source")
+        self.assertIsNone(self.store(explicit=False).load(0,loader,lambda *_:None))
+        loader.assert_not_called()

@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/eaa06a18845e657fb00c18b41a021e32c84362a6.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/df5bbaa9f8f36208238562affcb48dda3b602388.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -131,11 +131,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p test_composition.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($suite in 'test_checkpoints.py','test_bot.py','test_momentum.py','test_matched.py') {
+          foreach ($suite in 'test_checkpoints.py','test_bot.py','test_momentum.py','test_matched.py','test_analysis_memo.py') {
             & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p $suite -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          foreach ($suite in 'test_checkpoints.py','test_bot.py','test_momentum.py','test_matched.py') {
+          foreach ($suite in 'test_checkpoints.py','test_bot.py','test_momentum.py','test_matched.py','test_analysis_memo.py') {
             & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p $suite -v
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/4b3471375a02678ef485f2c87e13fe857d7638d5.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/321602ef1a98a2e2f05d0019599e8e14b8c0f755.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -131,6 +131,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p test_composition.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($suite in 'test_checkpoints.py','test_bot.py') {
+            & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p $suite -v
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B benchmark.py --story-fixture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B benchmark.py --automatic

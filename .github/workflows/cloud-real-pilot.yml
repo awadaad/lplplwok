@@ -1,4 +1,4 @@
-name: Schema-constrained narrative order probe (development only)
+name: Independent narrative-stage evidence probe (development only)
 on:
   push:
     branches:
@@ -65,7 +65,7 @@ jobs:
           tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
           rm ollama.tar.zst
           mkdir -p home models
-      - name: Audit raw reply schema and test constrained order recognition
+      - name: Classify unordered three-frame groups independently
         run: |
           set -euo pipefail
           cd "$PILOT_ROOT/runtime"
@@ -102,80 +102,58 @@ jobs:
                   assert len(raw)==320*180*3,(path,t)
                   out.append(np.frombuffer(raw,np.uint8).reshape((180,320,3)).copy())
               return out,ts
-          def boards(first,second):
-              output=[]
-              for n,fr in enumerate((first,second),1):
-                  # Exact same image bytes in the baseline and composite.
-                  p=root/f"display-{n}.jpg"
-                  p.write_bytes(base64.b64decode(e.grid_jpeg(fr,cols=3,tw=220)))
-                  output.append(p)
-              parts=[Image.open(p).convert("RGB") for p in output]
-              w,h=parts[0].size
-              im=Image.new("RGB",(w,2*h+76),(20,20,20));d=ImageDraw.Draw(im)
-              for i,part in enumerate(parts):
-                  y=i*(h+38)
-                  d.text((10,y+8),"CANDIDATE "+str(i+1)+" | sampled frames 1-9, read left to right then down",fill="white")
-                  im.paste(part,(0,y+30))
-              raw=io.BytesIO();im.save(raw,format="JPEG",quality=88)
-              return output,base64.b64encode(raw.getvalue()).decode()
-          def compact(board,brief,audit=False):
-              prompt=("A short visual story is requested. Compare two alternative ordered frame sequences from the same material. "
-                      "The diagnostic image presents candidate 1 ABOVE candidate 2. In EACH panel read frames 1 through 9 left to right and top to bottom. "
-                      "The labels and panel grid are not part of the videos. The panels contain exactly the same sampled pictures, not necessarily in the same order. "
-                      "Which order communicates the requested progression more clearly? Check what changes, whether necessary context precedes outcome, and whether the ending pays off the setup. "
-                      "Only infer what the sampled frames visibly support. No audio evidence. If unclear, return winner 0. "
-                      "Return JSON with integer winner (0,1,2) and a reason under 300 characters citing visible frame numbers or a concrete before/after change. "
-                      "Requested brief: "+json.dumps(brief))
-              if audit:
-                  unconstrained=e.ai_json(prompt,images=[board])
-                  print("RAW UNCONSTRAINED SCHEMA "+json.dumps(dict(type=type(unconstrained).__name__,reply=unconstrained),ensure_ascii=True)[:1800],flush=True)
-              schema={"type":"object","properties":{"winner":{"type":"integer","enum":[0,1,2]},
-                      "reason":{"type":"string","maxLength":280,"minLength":1}},"required":["winner","reason"],"additionalProperties":False}
+          def independent(group,brief):
+              board=e.grid_jpeg(group,cols=3,tw=256,annotate=False)
+              prompt=("Inspect just these three frames from a small excerpt. The frames are a diagnostic strip, not a split screen. "
+                      "The excerpt could come from anywhere in the story; do not assume whether it is first, middle or last. "
+                      "Relative to the requested chronological story, classify the visible state: setup (before the change or encounter), "
+                      "development (change or interaction underway), outcome (finished change or resolved relationship visibly present), "
+                      "unclear (cannot distinguish these states), unrelated (does not support the brief). Do not infer an unshown outcome. "
+                      "Cite a concrete visible distinction in a very short complete sentence. If the evidence is ambiguous, choose unclear. "
+                      "Story brief: "+json.dumps(brief))
+              schema={"type":"object","properties":{"stage":{"type":"string","enum":["setup","development","outcome","unclear","unrelated"]},
+                      "observation":{"type":"string","maxLength":160,"minLength":1}},"required":["stage","observation"],"additionalProperties":False}
               body={"model":e.AI["model"],"messages":[{"role":"user","content":prompt,"images":[board]}],
                     "stream":False,"think":False,"format":schema,"keep_alive":"15m",
-                    "options":{"temperature":.1,"seed":919,"num_ctx":8192,"num_predict":256}}
+                    "options":{"temperature":.1,"seed":919,"num_ctx":8192,"num_predict":160}}
               response=requests.post(e.OLLAMA+"/api/chat",json=body,timeout=240,allow_redirects=False)
               if response.status_code!=200:
-                  print("SCHEMA HTTP "+str(response.status_code)+" "+response.text[:180],flush=True)
-                  return None
+                  print("STAGE HTTP "+str(response.status_code)+" "+response.text[:180],flush=True);return None
               data=response.json()
               message=(data.get("message") or {}).get("content","")
-              try:
-                  r=json.loads(message)
-              except (ValueError,TypeError):
-                  r=None
-              print("RAW CONSTRAINED SCHEMA "+json.dumps(dict(done_reason=data.get("done_reason"),
-                     eval_count=data.get("eval_count"),prompt_eval_count=data.get("prompt_eval_count"),
-                     raw=message[:1200]),ensure_ascii=True),flush=True)
-              if not isinstance(r,dict) or set(r)!={"winner","reason"} or type(r["winner"]) is not int or r["winner"] not in (0,1,2) or not isinstance(r["reason"],str) or not 1<=len(r["reason"].strip())<=300:
+              try:r=json.loads(message)
+              except (ValueError,TypeError):r=None
+              if not isinstance(r,dict) or set(r)!={"stage","observation"} or r["stage"] not in ("setup","development","outcome","unclear","unrelated") or not isinstance(r["observation"],str) or not 1<=len(r["observation"].strip())<=160:
                   return None
               return r
+          def score(sequence):
+              levels={"setup":0,"development":1,"outcome":2}
+              if any(x not in levels for x in sequence):return None
+              a=[levels[x] for x in sequence]
+              if len(set(a))<2:return None
+              return sum(b>a0 for a0,b in zip(a,a[1:]))-sum(b<a0 for a0,b in zip(a,a[1:]))
           records=[]
-          for file,brief,credit,url in cases:
+          for case_no,(file,brief,credit,url) in enumerate(cases):
               f,ts=frames(root/"curated"/file)
-              wrong=f[6:]+f[3:6]+f[:3]
-              assert sorted(hashlib.sha256(a.tobytes()).hexdigest() for a in f)==sorted(hashlib.sha256(a.tobytes()).hexdigest() for a in wrong)
-              assert not all(np.array_equal(a,b) for a,b in zip(f,wrong))
-              result=dict(source=file,credit=credit,url=url,sample_times=ts,orders=[])
-              for reverse in (False,True):
-                  order=(wrong,f) if reverse else (f,wrong)
-                  paths,board=boards(*order)
-                  expected=2 if reverse else 1
-                  # Alternate method order on the swapped pair to reduce call-order bias.
-                  method_order=("compact",)
-                  row=dict(expected=expected)
-                  for method in method_order:
-                      start=time.monotonic()
-                      reply=(compare_sheets(dict(sheet=str(paths[0])),dict(sheet=str(paths[1])),brief,e.ai_json)
-                             if method=="baseline" else compact(board,brief,audit=(file=="pregnancy.webm" and reverse)))
-                      row[method]=dict(reply=reply,seconds=round(time.monotonic()-start,2),correct=bool(reply and reply.get("winner")==expected))
-                      print("ORDER PROBE "+json.dumps(dict(source=file,expected=expected,method=method,**row[method]),ensure_ascii=True),flush=True)
-                  result["orders"].append(row)
-              records.append(result)
-          scores={m:sum(all(o[m]["correct"] for o in r["orders"]) for r in records) for m in ("compact",)}
-          print("NARRATIVE CALIBRATION "+json.dumps(dict(scores=scores,cases=records),ensure_ascii=True),flush=True)
-          # A diagnostic of recognition of original ordering, NOT human preference.
-          assert scores["compact"]>=2,scores
+              groups=[f[:3],f[3:6],f[6:]]
+              # Three separate observations, deliberately presented out of chronological order.
+              presentation=[(case_no+j)%3 for j in (1,2,0)]
+              labels={}
+              for group_id in presentation:
+                  start=time.monotonic()
+                  reply=independent(groups[group_id],brief)
+                  labels[group_id]=reply
+                  print("INDEPENDENT STAGE "+json.dumps(dict(source=file,group=group_id,reply=reply,seconds=round(time.monotonic()-start,2)),ensure_ascii=True),flush=True)
+              correct=[labels[g]["stage"] if labels[g] else "unclear" for g in (0,1,2)]
+              shuffled=[correct[g] for g in (2,1,0)]
+              a,b=score(correct),score(shuffled)
+              # Require evidence of both a setup and an outcome; no default or arbitrary preference.
+              passed=a is not None and b is not None and a>b and correct[0]=="setup" and correct[-1]=="outcome"
+              records.append(dict(source=file,credit=credit,url=url,sample_times=ts,labels=labels,
+                                  original=correct,permuted=shuffled,original_score=a,permuted_score=b,correct=passed))
+          wins=sum(r["correct"] for r in records)
+          print("INDEPENDENT NARRATIVE CALIBRATION "+json.dumps(dict(wins=wins,cases=records),ensure_ascii=True),flush=True)
+          assert wins>=2,wins
           PY
       - name: Record compact public evidence only
         if: always()

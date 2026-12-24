@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/2a9c17021e6b1912148ba7a7b32fe1d84cf6fa98.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/0e9f42e9c1b950a4ca1e84b8ce696763e4ec9869.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -37,6 +37,8 @@ jobs:
           if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version }
           Set-Location -LiteralPath $env:PILOT_DIR
           py -3.12 -B -m unittest discover -s tests -p test_prerequisites.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          py -3.12 -B -m unittest discover -s tests -p test_pilot.py
           exit $LASTEXITCODE
       - name: Actual prerequisite batch
         shell: cmd

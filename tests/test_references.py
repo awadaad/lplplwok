@@ -327,6 +327,14 @@ class CuratedReferencesTests(unittest.TestCase):
         self.assertIn("1.0s, 51.2s, 99.5s",prompt)
         self.assertIn("not its complete duration",prompt)
         self.assertIn("audio timing not analyzed",prompt)
+        self.assertEqual(len(ask.call_args.args[1]),3)
+        self.assertIn("one frame per image",prompt)
+        self.assertIn("do not infer cuts",prompt)
+        self.assertNotIn("diagnostic contact sheet",prompt)
+        import base64, cv2
+        for image in ask.call_args.args[1]:
+            decoded=cv2.imdecode(np.frombuffer(base64.b64decode(image),dtype=np.uint8),cv2.IMREAD_COLOR)
+            self.assertEqual(decoded.shape,(320,320,3))
 
     def test_curated_cli_accepts_editor_progress_keywords(self):
         from evaluation.curated_corpus import progress
@@ -381,3 +389,18 @@ class CuratedReferencesTests(unittest.TestCase):
                 self.assertEqual(json.loads(saved["payload"]),data)
                 self.assertEqual(json.loads(saved["profile"]),style)
                 self.assertEqual(index.stats(),dict(indexed=4,measured=4))
+
+
+    def test_multi_image_model_context_leaves_json_output_budget(self):
+        import editor_ai as editor
+        import requests
+        response=mock.Mock(status_code=200)
+        response.json.return_value={"message":{"content":'{"content":"visual evidence"}'}}
+        with mock.patch.dict(editor.AI,{"ok":True,"way":0,"pause_until":0,"model":"qwen3-vl:4b-instruct"}), \
+             mock.patch.object(requests,"post",return_value=response) as post:
+            self.assertEqual(editor.ai_json("review",["frame"]*9,timeout=600),{"content":"visual evidence"})
+            self.assertEqual(post.call_args.kwargs["json"]["options"]["num_ctx"],16384)
+            self.assertEqual(post.call_args.kwargs["timeout"],600)
+            self.assertEqual(len(post.call_args.kwargs["json"]["messages"][0]["images"]),9)
+            editor.ai_json("review",["frame"])
+            self.assertEqual(post.call_args.kwargs["json"]["options"]["num_ctx"],8192)

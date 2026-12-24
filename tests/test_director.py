@@ -205,8 +205,6 @@ class SubjectScreeningTests(unittest.TestCase):
         self.assertEqual(run(dict(keep="a", reason="invalid")), [0, 1, 2])
         self.assertEqual(run(dict(keep=["unknown"], reason="invalid")), [0, 1, 2])
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SourceEvidenceTests(unittest.TestCase):
@@ -462,3 +460,37 @@ class TemporalEvidenceTests(unittest.TestCase):
                          [dict(phase="payoff",retained=True,measured_impulse_retained=False)])
         shot["span"]=.4
         self.assertTrue(director.story_alignment([shot],story)[0]["measured_impulse_retained"])
+
+
+class StaticTailRepairTests(unittest.TestCase):
+    def test_tail_trim_keeps_anchor_and_next_source_mapping(self):
+        from studio.director import trim_static_tail, retained_story_points
+        a=dict(src=0,s=4.48,span=3.28,dur=3.28,t0=0.,speed=1.,
+               story_target=dict(source=0,at=6.125))
+        b=dict(src=1,s=8.14,span=.8,dur=1.6,t0=3.28,speed=.5,
+               story_target=dict(source=1,at=8.5))
+        plan=[a,b]
+        qc=dict(freeze_causes=[(2.,1.3,0,"static")])
+        r=trim_static_tail(plan,0,qc,30)
+        self.assertIsNotNone(r)
+        self.assertLess(r[0]["dur"],2.05)
+        self.assertEqual(retained_story_points(r[0]),(6.125,))
+        self.assertEqual(retained_story_points(r[1]),(8.5,))
+        self.assertAlmostEqual(r[1]["s"]+r[1]["span"],b["s"]+b["span"])
+        self.assertAlmostEqual(r[0]["dur"]+r[1]["dur"],a["dur"]+b["dur"])
+        self.assertAlmostEqual(r[1]["s"]+(b["t0"]-r[1]["t0"])*b["speed"],b["s"])
+        self.assertEqual(a["dur"],3.28)
+
+    def test_refuse_timed_effect_internal_hold_and_impossible_anchor(self):
+        from studio.director import trim_static_tail
+        a=dict(src=0,s=4.48,span=3.28,dur=3.28,t0=0.,speed=1.)
+        b=dict(src=1,s=8.14,span=.8,dur=1.6,t0=3.28,speed=.5)
+        qc=dict(freeze_causes=[(2.,1.3,0,"static")])
+        for bad in (dict(a,ramp=True),dict(a,hits=[(1.,"look")]),
+                    dict(a,story_target=dict(source=0,at=7.7))):
+            self.assertIsNone(trim_static_tail([bad,b],0,qc,30))
+        self.assertIsNone(trim_static_tail([a,dict(b,s=.1)],0,qc,30))
+        self.assertIsNone(trim_static_tail([a,b],0,dict(freeze_causes=[(1.,.5,0,"static")]),30))
+
+if __name__ == "__main__":
+    unittest.main()

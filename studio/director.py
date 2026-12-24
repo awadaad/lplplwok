@@ -227,6 +227,54 @@ def retained_story_points(shot):
     return tuple(points)
 
 
+def trim_static_tail(plan, index, qc, fps):
+    """Propose an earlier clean cut, borrowing time from a following shot.
+
+    Only linear, untimed two-shot windows are eligible. The extended source
+    window preserves the following shot's existing mapping in absolute time.
+    The caller must validate identity, source bounds and the rendered result.
+    """
+    import copy
+    if not 0 <= index < len(plan)-1 or fps <= 0:
+        return None
+    left,right=plan[index:index+2]
+    special=("card","dialogue","ramp","hits","beats","tin","tout","flash","rgb",
+             "sfx","layered_treatment","_reveal","reveal_s","hit_sync","pulse",
+             "impact","ref_still","ref_dark","directed_effect")
+    if any(p.get(key) for p in (left,right) for key in special):
+        return None
+    if any(abs(p["span"]-p["dur"]*p.get("speed",1.))>.04
+           or p.get("speed",1.)<=0 for p in (left,right)):
+        return None
+    boundary=right["t0"]
+    if abs(left["t0"]+left["dur"]-boundary)>.001:
+        return None
+    tails=[(float(t),float(d)) for t,d,k,cause in qc.get("freeze_causes",())
+           if k==index and cause in ("static","source_dupes")
+           and t+d>=boundary-.15 and t<boundary]
+    if not tails:
+        return None
+    cut=min(t for t,d in tails)-.05
+    # Keep anchor and measured action with a frame of breathing room.
+    points=retained_story_points(left)
+    if points:
+        cut=max(cut,left["t0"]+(max(points)-left["s"])/left.get("speed",1.)+2/fps)
+    cut=max(cut,left["t0"]+.55,boundary-1.6)
+    cut=math.ceil(cut*fps)/fps
+    delta=boundary-cut
+    if delta<.3 or right["s"]-delta*right.get("speed",1.)<0:
+        return None
+    revised=copy.deepcopy(plan)
+    a,b=revised[index:index+2]
+    a["dur"]-=delta
+    a["span"]=a["dur"]*a.get("speed",1.)
+    b["t0"]=cut
+    b["dur"]+=delta
+    b["s"]-=delta*b.get("speed",1.)
+    b["span"]=b["dur"]*b.get("speed",1.)
+    return revised
+
+
 def repair_targets(qc, plan):
     """For repeat pairs preserve an eligible narrative moment when possible.
     A hard defect or two anchored repeats may still require changing an anchor.

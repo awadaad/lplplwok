@@ -80,6 +80,7 @@ def inspect_render(result):
                 video_error_s=round(abs(duration-result['duration']),5),
                 near_static_s=holds, faults_s=faults, over_full_scale=int((abs(samples)>1).sum()),
                 silent=bool(abs(samples).max()<1e-5), intentional_silence=bool(result.get("intentional_silence")),
+                freeze_duration=round(sum(critic.freeze_lengths(qc).values()),2),
                 story_lost=sum(not r.get("retained") or r.get("measured_impulse_retained") is False
                                for r in (result.get("story_alignment") or [])),
                 lufs=qc.get('lufs'), true_peak=qc.get('tp'))
@@ -91,7 +92,7 @@ def rank(m):
     return (audio_fault + int(m['av_length_gap_s']>.08) + int(m['video_error_s']>.08),
             len(f['black']) + len(f['frozen']), int(m['over_full_scale']>0),
             int(m.get("story_lost",0)), len(f['flashcut']) + len(f['repeat']), len(f['soft']),
-            round(sum(b-a for a,b in m['near_static_s']),2))
+            float(m.get("freeze_duration",0.)), round(sum(b-a for a,b in m['near_static_s']),2))
 
 
 def review_pair(first, second, leader_rank, rank_now, brief, ask, enabled, audit=None):

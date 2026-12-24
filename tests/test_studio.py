@@ -61,6 +61,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(rank(m),rank(dict(m,silent=True,intentional_silence=True)))
         self.assertGreater(rank(dict(m,intentional_silence=True)),rank(m))
         self.assertGreater(rank(dict(m,story_lost=1)),rank(m))
+        self.assertGreater(rank(dict(m,freeze_duration=1.3)),rank(dict(m,freeze_duration=.5)))
 
     def test_blob_tamper(self):
         with tempfile.TemporaryDirectory() as folder:

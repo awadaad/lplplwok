@@ -130,7 +130,7 @@ The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path
 
 Send a brief such as “fast football edit” or “slow emotional piano edit”. With automatic music and research enabled, the editor uses relevant edit metadata and footage motion to audition recordings in the expressly authorized library. It scores excerpts for mood, energy, phrase boundaries and timing, reports the winning title, BPM and start time, and verifies the selected recording in the final mix. A trend is evidence of use only; no external audio is fetched. Configure EDITOR_MUSIC_LIBRARY or place authorized recordings in the music-library subfolder of EDITOR_DATA. A named song must match the exact recording or be uploaded. Missing tracks are reported, not reconstructed.
 
-A saved song, upload or explicit music instruction takes precedence. Use /nomusic to clear saved music, /automusic on to enable picking and /research off to skip new catalog and reference searches. Offline selection uses matching cached recordings or compares three newly synthesized alternatives. Use /automusic off to disable automatic picking. A Telegram /musicresearch request reports usage evidence separately.
+A saved song, upload or explicit music instruction takes precedence. Use /nomusic to clear saved music, /automusic on to enable picking and /research off to skip new catalog and reference searches. Offline selection uses matching authorized local recordings; missing music is reported rather than synthesized. Use /automusic off to disable automatic picking. A Telegram /musicresearch request reports usage evidence separately.
 
 ## Windows prerequisite installer (development checkpoint)
 

@@ -241,3 +241,9 @@ Work log: story-safe-repair from b2116e7. Actual cloud Qwen pass with 17
 valid decisions and two full renders exposed static opener, narrative
 repair regression, and false caption attribution. Fix those directly and
 rerun real cloud test; no user-PC prerequisite.
+
+Work log: static-tail pacing from 103c0206. Genuine rerun confirmed story
+anchors and fixed reference labels, yet both openers remained partially
+static. Test safe earlier cuts, severity-aware acceptance and identical
+audio; validate on the same real model fixture, and separately measure
+creative preference and broader reference coverage.

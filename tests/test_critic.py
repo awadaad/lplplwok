@@ -63,6 +63,16 @@ class ShotRepairTests(unittest.TestCase):
         self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], black=[1])))
         self.assertFalse(accept_shot_repair(before, dict(before, frozen=[], flashcut=[3])))
 
+    def test_partial_hold_reduction_never_trades_for_worse_hold(self):
+        from studio.critic import accept_shot_repair, freeze_lengths
+        before=dict(frozen=[0,1],freeze_causes=[(2,1.3,0,"static"),(4,.8,1,"pipeline")])
+        shorter=dict(before,freeze_causes=[(2,.5,0,"static"),(4,.8,1,"pipeline")])
+        self.assertTrue(accept_shot_repair(before,shorter))
+        self.assertAlmostEqual(sum(freeze_lengths(shorter).values()),1.3)
+        self.assertFalse(accept_shot_repair(before,dict(shorter,freeze_causes=[(2,.5,0,"static"),(4,.9,1,"pipeline")])))
+        self.assertFalse(accept_shot_repair(before,dict(before,freeze_causes=[(2,1.25,0,"static"),(4,.8,1,"pipeline")])))
+        self.assertFalse(accept_shot_repair(before,dict(before,frozen=[1],freeze_causes=[(4,1.6,1,"pipeline")])))
+
 
 class TemporalEvidenceTests(unittest.TestCase):
     def test_motion_peak_offset_and_cut_not_counted_as_action(self):

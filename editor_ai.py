@@ -13373,6 +13373,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if mode=="montage" and director.repair_targets(qc,plan):
         import copy
         rejected={}
+        trimmed=set()
         # Bounded independent repairs: a bad replacement for one shot must
         # not cancel a good replacement for another, nor erase the story.
         for attempt in range(4):
@@ -13398,10 +13399,46 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             an_=ans[old["src"]]
             windows=an_.setdefault("bad_windows",[])
             windows.extend(x for x in bad if x not in windows)
-            if not replace_moment(plan[k],ans,plan,prefer_motion=freeze,avoid_starts=rejected.get(k,())):
-                rejected[k]=[(old["src"],old["s"])]*2
-                repair_history.append(dict(shot=k,accepted=False,reason="no different eligible window"))
-                continue
+            # For an explicitly silent, untimed edit, try ending a static
+            # tail earlier. Leave musical cuts, dialogue and sound cues fixed.
+            trim=None
+            if (freeze and k not in trimmed and music is None and not tm_ and not breaks
+                    and not has_ass and not tfx and not o.get("sfx")
+                    and not any(i.get("has_audio") for i in infos)):
+                trimmed.add(k)
+                trim=director.trim_static_tail(plan,k,qc,FPS)
+                if trim is not None:
+                    a,b=trim[k:k+2]
+                    eligible=True
+                    for p in (a,b):
+                        an=ans[p["src"]]; end=p["s"]+p["span"]
+                        if (end>min(an["dur"],an.get("dead_from",an["dur"]))+1e-6
+                                or not shot_is_them(an,p["s"],end)[0]
+                                or not shot_is_clean(an,p["s"],end)):
+                            eligible=False
+                            break
+                    if eligible:
+                        # The extension cannot reuse any other source window.
+                        start,end=b["s"],plan[k+1]["s"]
+                        if any(j not in (k,k+1) and q["src"]==b["src"]
+                               and start<q["s"]+q["span"] and q["s"]<end
+                               for j,q in enumerate(plan)):
+                            eligible=False
+                        if window_penalty(ans[b["src"]],start,end,False)>=3.:
+                            eligible=False
+                    if not eligible:
+                        trim=None
+            if trim is not None:
+                plan=trim
+                for p in plan[k:k+2]:
+                    p["cx"],p["cy"],p["face"]=crop_center(ans[p["src"]],p["s"],p["s"]+p["span"])
+                kind="trim static tail"
+            else:
+                if not replace_moment(plan[k],ans,plan,prefer_motion=freeze,avoid_starts=rejected.get(k,())):
+                    rejected[k]=[(old["src"],old["s"])]*2
+                    repair_history.append(dict(shot=k,accepted=False,reason="no different eligible window"))
+                    continue
+                kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
             progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
@@ -13427,7 +13464,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log("Optional shot repair failed:",repair_error)
             accepted=(repair_error is None and competition.critic.accept_shot_repair(qc,qc2)
                       and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))))
-            repair_history.append(dict(shot=k,accepted=accepted,
+            repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved"))
             if accepted:
                 qc=qc2
@@ -13440,7 +13477,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     style.pop("_render_qc",None)
                 else:
                     style["_render_qc"]=original_render_qc
-                rejected.setdefault(k,[]).append(worked)
+                if trim is None:
+                    rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
     def revise(index, prior=()):

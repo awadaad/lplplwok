@@ -731,3 +731,18 @@ and distinguishes explicitly intended silence from missing audio. The cloud
 pilot now checks for narrative anchor regression after rendered repairs and
 reports any remaining static/frozen shot. Repeat the exact real pilot to
 measure actual improvement, not just passing unit tests.
+
+### Story-safe repair verified on real footage; static-tail pacing experiment
+
+Run 51623035107 on exact checkpoint 103c0206 returned 17 valid genuine
+Qwen replies. Both references were correctly described without falsely
+attributed diagnostic captions; related style prior changed, unrelated did
+not. Both decoded 360-frame candidates retained all three narrative anchors.
+The selected opener still held 2.00–3.30s (1.3 seconds), and the alternative
+held 1.00–1.50s (0.5 seconds). All proposed window swaps were rejected, none
+discarded an anchor. Exact Windows run 51623043080 and 307 tests passed.
+A new controlled silent two-source render verifies that trimming a static
+tail at an anchor-safe boundary eliminates the independently measured
+1.47–2.80s hold, keeps both narrative anchors, 120 frames, and identical
+decoded audio. This is a technical fixture, not evidence of human taste.
+Repeat genuine Qwen cloud pilot before promoting the new change.

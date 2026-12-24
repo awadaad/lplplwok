@@ -99,6 +99,7 @@ def run(root, model):
         m=data["metrics"]
         trials.append(dict(chosen=bool(chosen),frames=m["frames"],silent=m["silent"],
           gap=m["av_length_gap_s"],faults=m["faults_s"],near_static=m["near_static_s"],
+          freeze_duration=m.get("freeze_duration"),
           mean_join_cost=m["watch"]["mean_cost"],proposal=data["proposal"],
           timeline=data["timeline"],story=data.get("story"),story_alignment=data.get("story_alignment"),
           story_before_repair=data.get("story_before_repair"),shot_repairs=data.get("shot_repairs"),

@@ -290,3 +290,12 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Reject any repair that loses a retained story event or measured impulse.
 - Preserve intended silence during visual comparison and repair; prioritize
   retained story evidence when technical integrity is equal.
+
+### Static-tail pacing and defect severity (development)
+
+- Record actual frozen duration as well as affected shot counts; accept
+  independently measured partial improvements only with no new/worsened faults.
+- For clean, linear untimed silent shots, test an earlier cut that preserves
+  the story anchor and the next shot's source-time mapping. Verify the
+  expanded source window and restore the original if QC is not better.
+- Correct obsolete documentation about automatic soundtrack synthesis.

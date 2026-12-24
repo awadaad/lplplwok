@@ -237,3 +237,55 @@ class ActionClockTests(unittest.TestCase):
         self.assertEqual(results["camera"],[])
         self.assertTrue(results["action"])
         self.assertLessEqual(abs(results["action"][0][0]-1.),.14)
+
+
+class StaticTailRenderTests(unittest.TestCase):
+    def test_decoded_render_removes_static_tail_without_timing_or_anchor_loss(self):
+        from unittest import mock
+        import editor_ai as editor
+        from studio import critic,director,competition
+        import copy
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            rng=np.random.default_rng(42)
+            sources=[]
+            for i in range(2):
+                texture=rng.integers(30,225,(16,16,3),dtype=np.uint8).repeat(8,0).repeat(8,1)
+                frames=np.array([np.roll(texture,3*(min(j,44) if i==0 else j),axis=1) for j in range(150)])
+                src=root/f"source-{i}.mp4"
+                subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24","-s","128x128",
+                                "-r","30","-i","-","-c:v","libx264","-pix_fmt","yuv420p",str(src)],
+                               input=frames.tobytes(),check=True)
+                sources.append(str(src))
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t","4",
+                            "-c:a","aac",str(root/"audio_master.m4a")],check=True)
+            infos=[editor.media_info(p) for p in sources]
+            base=[editor.shot(0,0.,2.8,t0=0.,no_track=True,zi=0.,story_phase="hook",
+                              story_target=dict(source=0,at=1.0)),
+                  editor.shot(1,2.,1.2,t0=2.8,no_track=True,zi=0.,story_phase="resolution",
+                              story_target=dict(source=1,at=2.5))]
+            story=dict(status="directed",anchors=dict(hook=dict(source=0,at=1.0),resolution=dict(source=1,at=2.5)))
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            def render_check(plan,name):
+                out=root/name
+                editor.render(plan,sources,infos,root,"silent.wav",None,out,dict(style),"crop",None,None)
+                qc=editor.qc_render(out,plan,[],4.,srcs=sources,out_ar=1.)
+                m=competition.inspect_render(dict(path=str(out),fps=30,duration=4.,
+                  timeline=plan,qc=qc,intentional_silence=True,story_alignment=director.story_alignment(plan,story)))
+                return qc,m
+            with mock.patch.multiple(editor,W=128,H=128,FPS=30,_ENC="libx264"), \
+                 mock.patch.object(editor,"master_audio",return_value="audio_master.m4a"):
+                old,m=render_check(copy.deepcopy(base),"before.mp4")
+                self.assertIn(0,old["frozen"],old)
+                new_plan=director.trim_static_tail(base,0,old,30)
+                self.assertIsNotNone(new_plan,old)
+                new,n=render_check(new_plan,"after.mp4")
+            self.assertTrue(critic.accept_shot_repair(old,new),(old,new))
+            self.assertNotIn(0,new["frozen"],new)
+            self.assertEqual(m["audio_hash"],n["audio_hash"])
+            self.assertEqual(m["frames"],n["frames"])
+            self.assertEqual(n["frames"],120)
+            self.assertTrue(director.preserves_story(director.story_alignment(base,story),
+                                                     director.story_alignment(new_plan,story)))
+            print("Decoded static-tail repair:",old["notes"],"->",new["notes"])

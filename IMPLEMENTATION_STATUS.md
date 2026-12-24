@@ -515,3 +515,13 @@ unresolved static opening and one alternate lost an intended story anchor
 during repair. Story-safe bounded repair and reference-image labeling fixes
 are now in development; independent viewer comparison, target GPU and
 musical/Telegram validation remain separate.
+
+## Anchor-preserving pacing repair
+
+The actual story-safe repair checkpoint passed with all anchors retained in
+both real renders, but a static opener remained. In the next checkpoint,
+technical comparisons include measured frozen duration; bounded pacing
+repair may trim a static tail and extend the following eligible source
+window without changing total duration or sound. The feature is limited to
+untimed, silent clean cuts to avoid altering music, dialogue or overlays.
+The controlled real-render test passes; repeat the genuine model pilot.

@@ -256,3 +256,12 @@ Do not infer human preference from this engineering outcome. New repairs
 must retain established story anchors or explicitly leave the fault unresolved.
 Reference labels can mislead models, so diagnostic times are now passed
 outside the pixels; model observations still need independent validation.
+
+### Measured static-tail repair scope
+
+The real story-safe run still had a static opener despite anchor retention.
+The next pacing repair is only eligible for clean linear explicitly silent
+windows; source availability, a narrative anchor within the bad interval,
+timed effects, and audio or text can make trim impossible. No speed or
+music changes are made merely to reduce a technical stillness score.
+Actual model and independent preference checks remain necessary.

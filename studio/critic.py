@@ -63,9 +63,30 @@ def accept(old,new,index):
 def accept_shot_repair(before, after):
     """Keep a repaired render only when measured defects improve without new defects."""
     keys = ('frozen', 'black', 'flashcut', 'repeat', 'soft')
+    if any(str(n).startswith("video check failed") for n in after.get("notes",())):
+        return False
     old = {k: set(before.get(k, ())) for k in keys}
     new = {k: set(after.get(k, ())) for k in keys}
-    return all(not (new[k] - old[k]) for k in keys) and any(old[k] - new[k] for k in keys)
+    if any(new[k] - old[k] for k in keys):
+        return False
+    # Shot counts alone cannot distinguish a half-second held frame from
+    # two seconds. Compare the total independently measured hold length per
+    # remaining defective shot, never trading a worse hold for improvement.
+    before_holds,after_holds=freeze_lengths(before),freeze_lengths(after)
+    comparable=old["frozen"]<=before_holds.keys() and new["frozen"]<=after_holds.keys()
+    if comparable and any(after_holds[k]>before_holds[k]+.04 for k in new["frozen"]):
+        return False
+    if any(old[k] - new[k] for k in keys):
+        return True
+    return comparable and any(before_holds[k]-after_holds[k]>=.15 for k in new["frozen"])
+
+
+def freeze_lengths(qc):
+    lengths={}
+    for t,d,k,cause in qc.get("freeze_causes",()):
+        if k in qc.get("frozen",()) and cause!="intentional" and np.isfinite(d) and d>0:
+            lengths[k]=lengths.get(k,0.)+float(d)
+    return lengths
 
 
 def shot_bounds(timeline, fps, n):

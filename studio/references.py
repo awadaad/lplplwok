@@ -82,6 +82,12 @@ class Index:
                 CREATE TABLE IF NOT EXISTS local_files(path TEXT PRIMARY KEY, size INTEGER,
                     mtime INTEGER, key TEXT NOT NULL);
             """)
+            # Existing measured local profiles may already contain visual descriptions.
+            # Upgrade their search terms once without reading or copying the videos.
+            if not self.db.execute("SELECT 1 FROM state WHERE name='local-content-terms-v1'").fetchone():
+                for row in self.db.execute("SELECT key,payload,profile FROM refs WHERE mode='local-authorized'").fetchall():
+                    self._index_terms(row["key"],json.loads(row["payload"]),json.loads(row["profile"] or "{}"))
+                self.db.execute("INSERT INTO state VALUES('local-content-terms-v1',1)")
     def __enter__(self): return self
     def __exit__(self,*_): self.db.close()
 
@@ -110,7 +116,17 @@ class Index:
         self.db.execute("""INSERT INTO refs(key,payload,creator,updated) VALUES(?,?,?,?)
             ON CONFLICT(key) DO UPDATE SET payload=excluded.payload,creator=excluded.creator,updated=excluded.updated""",
             (key,json.dumps(data,ensure_ascii=True),creator,now))
-        words=tokens(" ".join([data.get("title",""),data.get("channel","")," ".join(data.get("tags",[]))]))
+        row=self.db.execute("SELECT profile,mode FROM refs WHERE key=?",(key,)).fetchone()
+        profile=json.loads(row["profile"]) if row["mode"]=="local-authorized" and row["profile"] else {}
+        self._index_terms(key,data,profile)
+
+    def _index_terms(self,key,data,profile):
+        # Subject descriptions are model observations, not verified names or popularity.
+        # Only actual measured local profiles get these additional search terms.
+        ai=profile.get("ai",{})
+        words=tokens(" ".join([data.get("title",""),data.get("channel","")," ".join(data.get("tags",[])),
+                              " ".join(data.get("aliases",[])),ai.get("content",""),ai.get("color",""),
+                              " ".join(ai.get("effects",[])), " ".join(ai.get("transitions",[]))]))
         self.db.execute("DELETE FROM terms WHERE key=?",(key,))
         self.db.executemany("INSERT INTO terms(token,key) VALUES(?,?)",[(t,key) for t in words])
 
@@ -124,41 +140,77 @@ class Index:
         if not data: return False
         with self.db:
             self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",(json.dumps(data),mode,key))
+            if mode=="local-authorized":
+                self._index_terms(key,json.loads(row[0]),data)
         return True
+
+    def _remember_local(self,key,title):
+        old=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()
+        data=json.loads(old[0]) if old else dict(title=title,site="local",tags=[])
+        if old:
+            aliases=data.get("aliases",[])
+            if title!=data["title"] and title not in aliases:
+                data["aliases"]=(aliases+[title[:160]])[-12:]
+            else:
+                return
+        self._put(key,data,key,time.time(),old is None)
 
     def register_local(self,path,style):
         """One explicitly supplied reference; no file copy or raw data persistence."""
         path=Path(path)
         with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
         with self.db:
-            self._put(key,dict(title=path.stem,site="local",tags=[]),key,time.time())
+            self._remember_local(key,path.stem)
         return self.profile(key,style,"local-authorized")
 
-    def ingest_local(self,root,measure,limit=4,progress=None):
-        """Read only explicitly configured local library files; hash once, never copy."""
+    def ingest_local(self,root,measure,limit=4,progress=None,refresh_semantics=False):
+        """Read only explicitly configured local library files; hash once, never copy.
+
+        Rotate bounded attempts so unreadable files cannot starve the rest.
+        When the local vision model is ready, revisit previously measured files
+        that were analyzed without a subject description.
+        """
         root=Path(root)
-        if not root.is_dir(): return 0
+        if not root.is_dir() or limit<=0: return 0
+        paths=[p for p in sorted(root.iterdir()) if not p.is_symlink() and p.is_file()
+               and p.suffix.casefold() in (".mp4",".mov",".webm",".mkv")]
+        if not paths: return 0
+        cursor="local-scan:"+hashlib.sha256(str(root.resolve()).encode()).hexdigest()
+        state=self.db.execute("SELECT value FROM state WHERE name=?",(cursor,)).fetchone()
+        offset=(state[0] if state else 0)%len(paths)
         count=0
-        for path in sorted(root.iterdir()):
+        for i in range(len(paths)):
             if count>=limit: break
-            if path.is_symlink() or not path.is_file() or path.suffix.casefold() not in (".mp4",".mov",".webm",".mkv"): continue
+            pos=(offset+i)%len(paths)
+            path=paths[pos]
             try:
                 stat=path.stat()
-                row=self.db.execute("SELECT size,mtime,key FROM local_files WHERE path=?",(path.name,)).fetchone()
-                if row and tuple(row[:2])==(stat.st_size,stat.st_mtime_ns): continue
-                with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
+                cache_key=cursor+":"+path.name
+                row=self.db.execute("SELECT size,mtime,key FROM local_files WHERE path=?",(cache_key,)).fetchone()
+                if row and tuple(row[:2])==(stat.st_size,stat.st_mtime_ns):
+                    key=row["key"]
+                else:
+                    with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
                 record=self.db.execute("SELECT profile FROM refs WHERE key=?",(key,)).fetchone()
                 if record and record[0]:
-                    with self.db: self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(path.name,stat.st_size,stat.st_mtime_ns,key))
-                    continue
+                    existing=json.loads(record[0])
+                    with self.db:
+                        self._remember_local(key,path.stem)
+                        self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,stat.st_size,stat.st_mtime_ns,key))
+                    if not refresh_semantics or existing.get("ai",{}).get("content"): continue
+                else:
+                    existing={}
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO state VALUES(?,?)",(cursor,(pos+1)%len(paths)))
                 if progress: progress("Learning techniques from authorized local reference "+path.stem[:50])
                 count+=1
                 style=measure(path)
-                if not compact_profile(style,True): continue
+                candidate=compact_profile(style,True)
+                if not candidate or (existing and not candidate.get("ai",{}).get("content")): continue
                 with self.db:
-                    self._put(key,dict(title=path.stem,site="local",tags=[]),key,time.time())
+                    self._remember_local(key,path.stem)
                 if self.profile(key,style,"local-authorized"):
-                    with self.db: self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(path.name,stat.st_size,stat.st_mtime_ns,key))
+                    with self.db: self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,stat.st_size,stat.st_mtime_ns,key))
             except (OSError,ValueError,TypeError):
                 continue
         return count

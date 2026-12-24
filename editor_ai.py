@@ -2056,7 +2056,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             if st and st.get("_thumbs") is not None and AI.get("ok"):
                 st["ai"] = ai_look_at_edit(st, dict(title=path.stem, views=0))
             return st
-        index.ingest_local(root, local_measure, limit=4, progress=progress)
+        index.ingest_local(root, local_measure, limit=4, progress=progress, refresh_semantics=bool(AI.get("ok")))
         # One rotating cross-style query expands the index beyond the current
         # subject. Searches collect metadata only; media analysis is bounded.
         queries = list(dict.fromkeys([query, f"{topic or query} cinematic edit",

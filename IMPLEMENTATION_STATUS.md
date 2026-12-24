@@ -491,3 +491,12 @@ hash; the independent video/audio critic reruns. Missing candidates render
 normally; if the restored master wins, its unresumable optional repair
 closure is not recreated. Actual controlled restart and rejection tests
 passed; a physical crash and real Telegram/GPU still need validation.
+
+## Searchable reference evidence
+Measured local visual descriptions and renamed-file aliases now participate in
+reference retrieval. The metadata and measured counts remain separate; only
+relevant measured profiles influence numeric style priors. Bounded scans can
+progress beyond failed files, and a formerly unlabelled profile can be enriched
+when the local model becomes available. The model descriptions are advisory, not
+verified identity labels. Actual supplied references and local model behavior
+remain a target-PC pilot acceptance gate.

@@ -54,6 +54,79 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertTrue(self.index.general_profiles())
         self.assertNotEqual(self.index.next_genre(),self.index.next_genre())
 
+    def test_opaque_local_reference_retrieved_by_observed_subject_and_rename(self):
+        d=self.home/"library";d.mkdir()
+        original=d/"v00189384.mp4";original.write_bytes(b"fixture")
+        measure=mock.Mock(return_value=dict(shot=.6,ai=dict(content="football player scoring",
+                         effects=["camera shake"],color="warm amber",why_good="unverified claim")))
+        self.assertEqual(self.index.ingest_local(d,measure),1)
+        p=self.index.retrieve("football",measured=True)[0]
+        self.assertEqual(p["profile"]["shot"],.6)
+        self.assertFalse(self.index.retrieve("architecture",measured=True))
+        self.assertFalse(self.index.retrieve("unverified",measured=True))
+        renamed=original.rename(d/"verified penalty goal.mp4")
+        self.assertEqual(self.index.ingest_local(d,measure),0)
+        self.assertEqual(self.index.retrieve("penalty",measured=True)[0]["key"],p["key"])
+        self.assertEqual(self.index.retrieve("football",measured=True)[0]["key"],p["key"])
+        measure.assert_called_once()
+        self.assertEqual(self.index.stats(),dict(indexed=1,measured=1))
+        self.assertEqual(renamed.read_bytes(),b"fixture")
+
+    def test_existing_profile_terms_upgrade_without_file_access(self):
+        p=self.home/"opaque.mp4";p.write_bytes(b"fixture")
+        self.assertTrue(self.index.register_local(p,dict(shot=1,ai=dict(content="basketball athlete"))))
+        with self.index.db:
+            self.index.db.execute("DELETE FROM terms WHERE token='basketball'")
+            self.index.db.execute("DELETE FROM state WHERE name='local-content-terms-v1'")
+        p.unlink()
+        with references.Index(self.home/"index.sqlite3") as index:
+            self.assertEqual(len(index.retrieve("basketball",measured=True)),1)
+
+    def test_failed_early_files_do_not_starve_later_references(self):
+        d=self.home/"library";d.mkdir()
+        for i in range(5): (d/f"{i}.mp4").write_bytes(str(i).encode())
+        def measure(path): return dict(shot=1,ai=dict(content="football")) if path.stem=="4" else None
+        self.assertEqual(self.index.ingest_local(d,measure,limit=4),4)
+        self.assertEqual(self.index.stats()["measured"],0)
+        self.assertEqual(self.index.ingest_local(d,measure,limit=1),1)
+        self.assertEqual(self.index.stats()["measured"],1)
+        self.assertTrue(self.index.retrieve("football",measured=True))
+
+    def test_existing_unlabelled_profile_refreshed_when_vision_available(self):
+        d=self.home/"library";d.mkdir()
+        (d/"opaque.mp4").write_bytes(b"fixture")
+        first=mock.Mock(return_value=dict(shot=.9))
+        self.index.ingest_local(d,first)
+        self.assertEqual(self.index.ingest_local(d,first),0)
+        failure=mock.Mock(return_value=dict(shot=.4))
+        self.index.ingest_local(d,failure,refresh_semantics=True)
+        self.assertEqual(self.index.general_profiles()[0]["profile"]["shot"],.9)
+        vision=mock.Mock(return_value=dict(shot=.9,ai=dict(content="boxer sparring")))
+        self.assertEqual(self.index.ingest_local(d,vision,refresh_semantics=True),1)
+        self.assertEqual(self.index.retrieve("boxer",measured=True)[0]["profile"]["shot"],.9)
+        self.assertEqual(self.index.ingest_local(d,vision,refresh_semantics=True),0)
+        vision.assert_called_once()
+
+    def test_local_reference_changes_style_only_when_matched(self):
+        import editor_ai as e
+        d=self.home/"reference-library";d.mkdir()
+        (d/"opaque.mp4").write_bytes(b"fixture")
+        user=dict(shot=2.,palette="mono",hits=.6)
+        measured=dict(shot=.5,palette="film",hits=.2,ai=dict(content="football forward"))
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"DATA",self.home), \
+             mock.patch.object(e,"_search",return_value=[]), \
+             mock.patch.object(e,"measure_clip",return_value=measured), \
+             mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(d)}):
+            a=e.find_inspiration("football",self.home,None,topic="football")
+            b=e.find_inspiration("architecture",self.home,None,topic="architecture")
+        self.assertEqual(a["watched"],1)
+        self.assertEqual(a["reference_profiles"][0]["relevance"],"brief match")
+        self.assertEqual(b["watched"],0)
+        self.assertEqual(b["reference_profiles"][0]["relevance"],"cross-style inspiration")
+        self.assertAlmostEqual(e.reference_style(user,a)["shot"],1.025)
+        self.assertEqual(e.reference_style(user,b)["shot"],2.)
+        self.assertEqual(e.reference_style(user,a)["palette"],"film")
+
     def test_unlicensed_reference_not_streamed_and_metadata_learns(self):
         import editor_ai as e
         rows=[row(1,"boxing champion","A",license="standard",duration=12)]

@@ -224,3 +224,10 @@ or copied audio. Next run the complete v10 development pilot on the target
 Windows GPU with live local models, authorized real footage/recordings and
 Telegram, followed by matched independent viewer comparison. Do not equate
 synthetic engineering checks with the project's human-superiority goal.
+
+Work log: reference-retrieval from 0058207. Fix opaque local names, aliases,
+prior unlabelled measurements and ingestion starvation; test actual style
+prior influence and unrelated-brief control. Next gate is the existing
+target-PC pilot with two contrasting authorized references and matched
+independent footage. Keep metadata counts distinct from measured examples and
+actual reference use; hold out real preference cases.

@@ -668,3 +668,25 @@ and the selected preview exists. Tampered master/source/music bytes, changed
 settings, revoked library access and wrong excerpt bytes fail closed.
 This is a fault-injected restart boundary, not a physical power-loss or live
 Telegram/GPU test.
+
+## Reference retrieval and actual influence gate
+The 5,004-row capacity test contains synthetic metadata and **zero measured**
+profiles. Separate controlled tests verify that measured local content can
+match a brief even with an opaque filename, a renamed copy retains the same
+content identity, and a previously measured unlabelled reference can be
+enriched when the local vision model is ready. Four failed early files no
+longer starve the next eligible reference. With a controlled football
+description, the style path changes a 2.0-second prior shot to 1.025 seconds
+and the palette to film; the unrelated architecture brief retains the prior
+shot and does not receive a matching measured profile. These are controlled
+retrieval/planning tests, not real model understanding, verified identities,
+creative preference, or a populated library of successful edits.
+
+At the target-PC pilot, use two verified, contrasting authorized references in
+a disposable index, independently supplied footage, an identical brief, seed,
+model and authorized soundtrack (or silence). Compare metadata-only against
+measured profiles, and an unrelated brief; inspect the actual director context
+and timecoded plan delta. Report deduplicated indexed, measured, matched and
+actually used counts separately. Keep real reference files, descriptions and
+private test outputs out of the public repository. Reserve other material for
+held-out viewer preference evaluation.

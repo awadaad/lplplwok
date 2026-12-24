@@ -230,3 +230,11 @@ its independently decoded QC and soundtrack checks still apply. Changed or
 unavailable source/recording/configuration and unsupported long excerpts
 invalidate reuse. The test simulates interruption between rendered masters,
 not abrupt power loss on the target machine.
+
+## Real reference coverage and preference
+Index capacity does not establish a learned real corpus. Model content
+descriptions can be mistaken; lexical matches are not verified identities.
+Private videos must be locally authorized, and external analysis must avoid
+unapproved audio. The live pilot must inspect actual matched examples and
+demonstrate a grounded planning change, then use held-out blind comparisons to
+measure preference; a controlled style-prior change is not a quality win.

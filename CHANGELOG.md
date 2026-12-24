@@ -267,3 +267,10 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Re-decode saved candidates and verify their original soundtrack excerpts.
 - Resume missing alternatives, rebuild preview, and explicitly disclose
   unavailable optional live repair state rather than executing saved code.
+
+## v10 development checkpoint — searchable local reference evidence
+- Index compact local visual descriptions and aliases in addition to original
+  filenames; migrate existing measured profiles without decoding sources again.
+- Revisit previously unlabelled profiles when the vision model is available;
+  retain good numeric evidence if that enrichment fails.
+- Rotate bounded ingestion attempts to avoid starvation by unreadable files.

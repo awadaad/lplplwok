@@ -216,3 +216,10 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Robust distributed affine camera compensation and residual motion support.
 - Reject cut-adjacent, boundary and isolated weak flow artifacts before sync.
 - Require identity and source-window cleanliness after non-ramp alignment.
+
+### v10 motivated effects
+- Give the alternative creative treatment grounded shot-level camera,
+  transition and effect options using sampled footage and reference evidence.
+- Validate a maximum of three specific changes and keep the baseline candidate.
+- Allow a nominated existing composition only where the measured event and
+  framing safeguards permit it. Do not invent timing or bypass exclusions.

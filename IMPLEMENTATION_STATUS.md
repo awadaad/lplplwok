@@ -406,3 +406,17 @@ verified identity and a clean source window. A decoded synthetic camera-only
 control has no selected impulse, while a moving object retains an event near
 its annotated stop. Real semantic action, small/occluded targets and varied
 camera motion remain evaluation tasks.
+
+## Motivated effects checkpoint
+The alternative treatment gives the local creative director a bounded choice
+of actual eligible shot-level techniques. It receives sampled source frames,
+story phase, measured motion, timecoded musical hit evidence, present camera
+and transition choices, and compact reference profiles. It may soften a
+camera move, clean a join, restrain automatic flashes, place a punch only on
+a strong measured accent or nominate a feasible layer reveal. Exact indices,
+actions and reasons are validated. Source intervals and duration are unchanged;
+explicit exclusions and template/dialogue/card protection remain. Reveal
+nominations still require the existing projection/subject coverage check.
+Changes happen before audio mixing, and baseline/alternative render and
+decoded QC still compete. A controlled model fixture exercised an actual
+directed camera move. Real taste and live Qwen output remain unverified.

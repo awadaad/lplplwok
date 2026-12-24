@@ -189,14 +189,10 @@ def review(layer, output_size, source_size, samples, evidence):
     return choice, report
 
 
-def direct(plan, infos, events, fps, intent, portrait):
-    """Pick a single measured interior audio attack. No arbitrary fallback timestamps."""
-    for shot in plan:
-        shot.pop('reveal_s', None)
-        shot.pop('reveal_review', None)
-        shot.pop('_reveal', None)
+def reveal_options(plan, infos, events, fps, intent, portrait):
+    """Enumerate only feasible measured interior audio attacks."""
     if not portrait or intent not in ('aura','hard') or not events or not plan:
-        return
+        return []
     counts = frame_counts([s['dur'] for s in plan], fps)
     first = 0
     choices = []
@@ -221,6 +217,17 @@ def direct(plan, infos, events, fps, intent, portrait):
             if index == len(plan)-1 and tail < 1.02:
                 continue
             choices.append((float(strength), min(offset,tail), index, offset))
+    return choices
+
+
+def direct(plan, infos, events, fps, intent, portrait, preferred=None):
+    """Pick a measured interior attack; honor an eligible nominated shot."""
+    for shot in plan:
+        shot.pop('reveal_s', None)
+        shot.pop('reveal_review', None)
+        shot.pop('_reveal', None)
+    choices=reveal_options(plan,infos,events,fps,intent,portrait)
     if choices:
-        _, _, index, offset = max(choices)
-        plan[index]['reveal_s'] = offset
+        eligible=[c for c in choices if c[2]==preferred]
+        _,_,index,offset=max(eligible or choices)
+        plan[index]['reveal_s']=offset

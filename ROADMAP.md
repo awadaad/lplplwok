@@ -183,3 +183,9 @@ Work log: action-timing from 5cb24dc. More conservative source motion evidence
 and decoded camera-only/local-action controls. Next ground exact action types
 and payoffs with validated temporal model observations; don't confuse changes
 in camera or light with subject events.
+
+Work log: motivated-effects from a3993fb. Grounded creative choice of bounded
+existing shot-level techniques, preserving baseline competition and composition
+coverage safeguards. Next: richer layer/matte/text compositing and explicit
+semantic action observations; build durable checkpoint/resume without redoing
+completed work, and independently validate real viewer preferences.

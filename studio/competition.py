@@ -159,7 +159,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         db.execute('CREATE TABLE IF NOT EXISTS trial_failures(job TEXT, trial INTEGER, error_type TEXT, '
                    'PRIMARY KEY(job,trial))')
         for i in range(count):
-            settings = dict(opts, preview=False, _anticipate=bool(i%2))
+            settings = dict(opts, preview=False, _anticipate=bool(i%2), _design_variant=(i>0 or count==1))
             proposal = dict(source='original planner', pace=opts.get('pace','auto'))
             if not i and proposal["pace"] in ("auto", None):
                 pace = {"sad":"slow", "emotional":"slow", "hard":"fast"}.get(intent)
@@ -216,7 +216,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
                           story=result.get('story'), story_alignment=result.get('story_alignment'),
-                          story_before_repair=result.get('story_before_repair'))
+                          story_before_repair=result.get('story_before_repair'), effect_plan=result.get('effect_plan'))
             critique = None
             if best:
                 context = dict(brief, measurements=[evidence(best, report[winner]["metrics"]),

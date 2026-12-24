@@ -12349,6 +12349,42 @@ def choose_music(cands, L, footage_energy=0.5, style=None, progress=None):
     return mus, sound, report
 
 
+def direct_plan_effects(plan, ans, srcs, infos, style, opts, progress):
+    """Give the creative model bounded actual shot/effect choices before mixing."""
+    if not AI.get("ok") or not opts.get("_design_variant") or style.get("_tmpl"):
+        return {"status":"baseline or model unavailable", "adjustments":[]}
+    intent=style.get("intent","")
+    portrait=H>W and opts["layout"]=="crop" and os.getenv("EDITOR_REVEAL","1")!="0"
+    reveals=composition.reveal_options(plan,infos,style.get("_reveal_events"),FPS,intent,portrait)
+    options=director.effect_options(plan,reveals,intent,opts)
+    indices=sorted(options)
+    if len(indices)>10:
+        indices=[indices[j] for j in np.unique(np.linspace(0,len(indices)-1,10,dtype=int))]
+    cards,frames=[],[]
+    for i in indices:
+        p=plan[i]; t=p["s"]+.5*p["span"]
+        try:
+            frame=grab_frame(srcs[p["src"]],t)
+        except (OSError,ValueError,subprocess.SubprocessError):
+            continue
+        if frame is None:continue
+        f=moment_features(ans[p["src"]],t) or {}
+        frames.append(frame)
+        cards.append(dict(index=i,tile=len(frames),start=round(float(p["t0"]),3),
+                          duration=round(float(p["dur"]),3),story=p.get("story_phase"),
+                          motion=round(float(f.get("mot",0)),3),
+                          action_sync=p.get("hit_sync"),strong_beat=bool(p.get("_strong_hit")),
+                          camera=p.get("zoom"),join=p.get("tin"),flash=bool(p.get("flash")),
+                          options=options[i]))
+    if not frames:return {"status":"no eligible visual evidence","adjustments":[]}
+    progress("AI directing shot-specific visual effects…",stage=True)
+    context=dict(style.get("_story_context") or {}, treatment="alternative effect direction", style=style.get("name"))
+    adjustments=director.choose_effects(cards,context,ai_json,grid_jpeg(frames))
+    if adjustments is None:return {"status":"no validated model decisions","adjustments":[]}
+    preferred=director.apply_effects(plan,adjustments)
+    return dict(status="directed",adjustments=adjustments,reveal=preferred)
+
+
 def make_edit(*args, **kwargs):
     return competition.compete(render_candidate, ai_json, CACHE, OUT_DIR, *args, **kwargs)
 
@@ -12905,6 +12941,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     total = sum(p["dur"] for p in plan)
     if total < 1:
         raise UserError("The video is too short to edit.")
+    if mode=="montage":
+        try:
+            style["_effect_plan"]=direct_plan_effects(plan,ans,srcs,infos,style,o,progress)
+        except Cancelled:
+            raise
+        except (OSError,ValueError,TypeError):
+            style["_effect_plan"]={"status":"effect planning unavailable","adjustments":[]}
 
     try:                                                 # the edit decision list, for debugging / re-renders
         keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "flash", "look", "ramp", "hits",
@@ -13091,7 +13134,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if mode == "montage" and not tm_:
         timing.align(plan, srcs, infos, music, FPS, visual_impulses)
         composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
-                           H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
+                           H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0",
+                           preferred=(style.get("_effect_plan") or {}).get("reveal"))
     validate_confirmed_plan(plan, ans)
     render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
            o["layout"], progress, fonts, breaks, titles=tfx)
@@ -13137,7 +13181,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             if mode == "montage" and not tm_:
                 timing.align(plan, srcs, infos, music, FPS, visual_impulses)
                 composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
-                                   H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0")
+                                   H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0",
+                           preferred=(style.get("_effect_plan") or {}).get("reveal"))
             validate_confirmed_plan(plan, ans)
             render(plan, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, tmp_out, style,
                    o["layout"], progress, fonts, breaks, titles=tfx)
@@ -13251,7 +13296,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]
@@ -13270,7 +13315,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
-            "source_review": source_review, "story": style.get("_story"),
+            "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
             "story_alignment": director.story_alignment(plan, style.get("_story")),
             "story_before_repair": story_before_repair,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),

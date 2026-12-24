@@ -350,3 +350,39 @@ class StoryDirectionTests(unittest.TestCase):
         self.assertEqual(director.repair_targets(dict(qc,frozen=[2]),plan),[2])
         plan[0]["story_target"]=dict(source=0,at=.5)
         self.assertEqual(director.repair_targets(qc,plan),[2])
+
+
+class MotivatedEffectTests(unittest.TestCase):
+    def test_only_eligible_actions_and_explicit_exclusions(self):
+        plan=[dict(src=0,s=0.,span=1.,dur=1.,zoom="shake",flash=True,rgb=True,
+                   hits=[(.1,"glitch",3,0)],t0=0.,zi=1.),
+              dict(src=1,s=.2,span=1.,dur=1.,t0=1.,zoom="push",tin="whip",sfx="whoosh",
+                   _strong_hit=True,hit_sync=.08),
+              dict(src=0,s=2.,span=.8,dur=.8,t0=2.,zoom="push",dialogue=True)]
+        opts=director.effect_options(plan,[],"hard",{"flicker":True})
+        self.assertIn("gentle_push",opts[0])
+        self.assertNotIn("restrain_flash",opts[0])
+        self.assertIn("accent_punch",opts[1])
+        self.assertNotIn(2,opts)
+        plan[1]["hit_sync"]=.6
+        self.assertNotIn("accent_punch",director.effect_options(plan,[],"hard",{})[1])
+
+    def test_model_decisions_are_bounded_and_do_not_change_source_clock(self):
+        plan=[dict(src=0,s=0.,span=1.,dur=1.,zoom="shake",t0=0.,zi=1.,tout="whip"),
+              dict(src=1,s=.2,span=1.,dur=1.,t0=1.,zoom="push",tin="whip",sfx="whoosh")]
+        cards=[dict(index=0,options=["gentle_push"]),dict(index=1,options=["clean_join"])]
+        raw=dict(adjustments=[dict(index=0,operation="gentle_push",reason="Reveal face"),
+                              dict(index=1,operation="clean_join",reason="Match gesture")])
+        got=director.choose_effects(cards,{},lambda *a,**k:raw,"sheet")
+        self.assertEqual(got,raw["adjustments"])
+        old=[[p[k] for k in ("src","s","span","dur","t0")] for p in plan]
+        director.apply_effects(plan,got)
+        self.assertEqual(old,[[p[k] for k in ("src","s","span","dur","t0")] for p in plan])
+        self.assertEqual(plan[0]["zoom"],"push")
+        self.assertIsNone(plan[0]["tout"])
+        self.assertIsNone(plan[1]["tin"])
+        self.assertIsNone(plan[1]["sfx"])
+        for bad in ([dict(index=4,operation="gentle_push",reason="invented")],
+                    [dict(index=0,operation="glitch",reason="forbidden")],
+                    raw["adjustments"]+raw["adjustments"]):
+            self.assertIsNone(director.validate_effects(dict(adjustments=bad),cards))

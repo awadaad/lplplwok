@@ -85,6 +85,7 @@ def run(root):
     story_fixture='--story-fixture' in sys.argv
     sources=[src]
     directed=[]
+    effect_replies=[]
     if story_fixture:
         # Independent moving patterns, not color variants of one texture:
         # luma-only repeat detection should not confuse this positive control
@@ -113,6 +114,16 @@ def run(root):
                 reply=max(candidates,key=lambda x:x[0])[1]
                 directed.append(reply)
                 return reply
+            if prompt.startswith('Direct the visual effects'):
+                data=json.loads(prompt.split('Data: ',1)[1])
+                for card in data["cards"]:
+                    for op in card["options"]:
+                        if op in ("clean_join","gentle_push","restrain_flash","gentle_pull"):
+                            reply=dict(adjustments=[dict(index=card["index"],operation=op,
+                                reason="Controlled test of an eligible directed effect")])
+                            effect_replies.append(reply)
+                            return reply
+                return dict(adjustments=[])
             return None
         editor.AI_MODE='auto'
         editor.AI.update(ok=True, model='fixture:local', pause_until=0)
@@ -146,6 +157,13 @@ def run(root):
     with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db:
         records = db.execute('select report,chosen from trials order by trial').fetchall()
     assert len(records)==2 and sum(r[1] for r in records)==1
+    if story_fixture:
+        assert len(effect_replies)==1, effect_replies
+        design=json.loads(records[1][0])
+        assert design["effect_plan"]["status"]=="directed"
+        assert design["effect_plan"]["adjustments"]==effect_replies[0]["adjustments"]
+        assert any(p.get("directed_effect") for p in design["timeline"])
+        print("Grounded effect plan retained in trial:",design["effect_plan"],flush=True)
     for raw, chosen in records:
         m = json.loads(raw)['metrics']
         assert m['watch']['shot_evidence'], "No decoded interior shot observations"

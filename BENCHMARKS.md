@@ -585,3 +585,12 @@ the new multi-round test held its SQLite inspection connection open until
 temporary-directory cleanup (Windows WinError 32). Use explicit closing plus
 transaction contexts in the affected tests/replay utilities. No media or
 quality gate was weakened; the actual competition closes its journal.
+
+## Motivated effects
+The controlled director fixture now exercises a genuine alternative's
+eligible shot-specific effect decision before the mixer and renderer, retains
+the decision in the trial ledger and decodes the final alternatives. All
+three story anchors remain in the selected render. Unit tests reject invented
+indices/operations and over-budget modifications, preserve user flicker
+choices and actual shot clocks, and verify that a layer reveal nominee must
+remain eligible. No real model aesthetic performance is claimed.

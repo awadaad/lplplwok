@@ -176,3 +176,10 @@ Affine background compensation can overestimate a complex camera transform
 or fail under parallax and crowded foreground motion. Low-confidence residuals
 are intentionally not used for anchoring. Detected times describe a measured
 motion change rather than necessarily the semantically intended action.
+
+## Motivated effects
+The alternate treatment currently selects from a small validated action set.
+It does not invent a new compositing effect or establish that a sampled still
+justifies a particular aesthetic decision. A nominated reveal may still be
+rejected by framing coverage. Independent calibrated model and viewer testing
+is necessary to distinguish good taste from a technically clean effect.

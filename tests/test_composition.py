@@ -203,3 +203,18 @@ class FramingReviewTests(unittest.TestCase):
         self.assertEqual(framing_note({'timeline':[{'t0':1}]}), '—')
         shot = dict(t0=2.512, reveal_review=dict(self.choose(100)[1], at_s=3.0))
         self.assertEqual(framing_note({'timeline':[shot]}), '3.00s · clean · already framed')
+
+
+class NominatedRevealTests(unittest.TestCase):
+    def test_nomination_must_be_measured_and_eligible(self):
+        from studio.composition import direct
+        plan=[dict(dur=2.,src=0),dict(dur=2.,src=0)]
+        info=[dict(w=1920,h=1080)]
+        events=[(1.,.5),(2.8,1.)]
+        direct(plan,info,events,30,"aura",True,preferred=0)
+        self.assertIn("reveal_s",plan[0])
+        self.assertNotIn("reveal_s",plan[1])
+        plan[0]["card"]=True
+        direct(plan,info,events,30,"aura",True,preferred=0)
+        self.assertNotIn("reveal_s",plan[0])
+        self.assertIn("reveal_s",plan[1])

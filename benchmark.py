@@ -1,4 +1,5 @@
 """Generate a synthetic input and exercise the real planner, mixer, renderer and QC."""
+from contextlib import closing
 import json
 import os
 import shutil
@@ -45,10 +46,18 @@ def explicit_windows_popen(base, search=shutil.which):
     return ExplicitPopen
 
 
+def synthetic_no_speech(*args, **kwargs):
+    return [], [], None
+
+
 def run(root):
     os.environ.update(EDITOR_AI='off',EDITOR_FPS='30',EDITOR_VISION='off',EDITOR_RIFE='off',
                       EDITOR_CANDIDATES='2',EDITOR_DATA=str(root))
     import editor_ai as editor
+    # The fixture contains no speech. Never start ASR or fetch a model in this
+    # offline render benchmark; the separate speech smoke tests its runtime.
+    editor.transcribe = synthetic_no_speech
+    print('Synthetic speechless fixture; ASR not evaluated here.', flush=True)
     if os.name == 'nt':
         subprocess.Popen = explicit_windows_popen(subprocess.Popen)
     sys.addaudithook(offline)
@@ -79,7 +88,7 @@ def run(root):
         assert len(result['sound']['auditions'])>=2
         print('Auditioned',result['sound']['auditions'])
     import sqlite3
-    with sqlite3.connect(editor.CACHE/'trials.sqlite3') as db:
+    with closing(sqlite3.connect(editor.CACHE/'trials.sqlite3')) as db:
         records = db.execute('select report,chosen from trials order by trial').fetchall()
     assert len(records)==2 and sum(r[1] for r in records)==1
     for raw, chosen in records:

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
+import benchmark
 import pilot
 import updater as u
 
@@ -81,3 +82,33 @@ class PilotTests(unittest.TestCase):
         with u.locked(self.root/'engine-guard'), self.assertRaises(u.Failure):
             pilot.run(self.home,pilot.HERE,self.data)
         self.install.assert_not_called()
+
+class OfflineBenchmarkTests(unittest.TestCase):
+    def test_windows_popen_supplies_explicit_resolved_executable(self):
+        class Base:
+            def __init__(self, args, bufsize, executable, *rest, **kwargs):
+                self.executable = executable
+        search = Mock(return_value=r'C:\Program Files\FFmpeg\ffmpeg.exe')
+        popen = benchmark.explicit_windows_popen(Base, search)
+        result = popen(['ffmpeg', '-version'])
+        search.assert_called_once_with('ffmpeg')
+        self.assertEqual(result.executable, r'C:\Program Files\FFmpeg\ffmpeg.exe')
+
+    def test_windows_popen_rejects_unknown_ambiguous_or_script_commands(self):
+        class Base:
+            def __init__(self, *args, **kwargs):
+                raise AssertionError('must not launch')
+        search = Mock(return_value=r'C:\tools\ffmpeg.cmd')
+        popen = benchmark.explicit_windows_popen(Base, search)
+        for args in (['cmd.exe'], 'ffmpeg -version', ['ffmpeg'], []):
+            with self.subTest(args=args), self.assertRaises(RuntimeError):
+                popen(args)
+        with self.assertRaises(RuntimeError):
+            popen(['ffmpeg'], executable='cmd.exe')
+
+    def test_missing_audit_executable_and_network_fail_closed(self):
+        with self.assertRaises(RuntimeError):
+            benchmark.offline('subprocess.Popen', (None, 'ffmpeg -version', None, None))
+        with self.assertRaises(RuntimeError):
+            benchmark.offline('socket.connect', (None, None))
+        benchmark.offline('subprocess.Popen', ('ffmpeg.exe', [], None, None))

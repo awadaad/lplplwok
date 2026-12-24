@@ -1,4 +1,4 @@
-name: Scoped-subject reference pilot (development only)
+name: Bounded-shot reference evidence pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/91bcad493e49b96656268078cc458382bc9ce73a.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/94efd100b068cc85696e848072891a38af5edc37.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-91bcad493e49b96656268078cc458382bc9ce73a" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-94efd100b068cc85696e848072891a38af5edc37" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -89,57 +89,39 @@ jobs:
           cat > manifest.json <<'MANIFEST'
           [{"file":"fort.webm","title":"Guadeloupe fortress architecture montage","credit":"Filo gèn'","url":"https://commons.wikimedia.org/wiki/File:Le_Fort_Delgr%C3%A8s.webm","rights_url":"https://creativecommons.org/licenses/by-sa/4.0/","license":"CC BY-SA 4.0; original creation by uploader; video-only","approved_visual_only":true,"tags":["fortress","architecture","Guadeloupe","travel","heritage"]},{"file":"planets.webm","title":"Cosmic Cycles 5 Planetary Fantasia","credit":"James Tralie / NASA Scientific Visualization Studio","url":"https://science.nasa.gov/svs/cosmic-cycles-5-planetary-fantasia/","rights_url":"https://www.nasa.gov/nasa-brand-center/images-and-media/","license":"NASA published silent concert copy explicitly offered for reuse; analysis only","approved_visual_only":true,"tags":["planetary","Mars","Jupiter","Saturn","solar system"]},{"file":"port.webm","title":"Port of Amsterdam - SAIL 2015 (no audio)","credit":"Drone Addicts","url":"https://commons.wikimedia.org/wiki/File:Port_of_Amsterdam_-_SAIL_2015_(no_audio).webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; Commons reviewed 23 June 2016; silent edition","approved_visual_only":true,"tags":["Amsterdam","sail","port","boats","aerial timelapse"]},{"file":"pregnancy.webm","title":"Time Lapse Pregnancy - 6800 pictures in 37 seconds","credit":"Daniel Murillo","url":"https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; Commons reviewed 3 August 2023; video-only","approved_visual_only":true,"tags":["pregnancy","stop motion","timelapse","visual storytelling"]},{"file":"makeup.webm","title":"Makeup demonstration - Time Lapse","credit":"Ksenia Pechinina","url":"https://commons.wikimedia.org/wiki/File:Makeup_demonstration_-_Time_Lapse.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; Commons license verification 13 February 2020; video-only analysis","approved_visual_only":true,"tags":["makeup","cosmetics","fashion","transformation","timelapse"]},{"file":"nature.mov","title":"Nature montage around Aberfeldy","credit":"Rose Abrams","url":"https://commons.wikimedia.org/wiki/File:Nature_montage_around_Aberfeldy.webm","rights_url":"https://creativecommons.org/publicdomain/zero/1.0/","license":"CC0; creator-published muted montage; Commons 360p video-only transcode","approved_visual_only":true,"tags":["Aberfeldy","sheep","countryside","river","nature montage"]}]
           MANIFEST
-      - name: Install checksum-verified CPU Ollama release
+      - name: Measure six genuine edited silent references and verify pacing evidence
         run: |
           set -euo pipefail
-          mkdir -p "$PILOT_ROOT/runtime"
-          cd "$PILOT_ROOT/runtime"
-          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
-          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
-          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
-          rm ollama.tar.zst
-          mkdir -p home models
-      - name: Measure six genuine edited silent references with scoped observations
-        run: |
-          set -euo pipefail
-          cd "$PILOT_ROOT/runtime"
-          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
-          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
-          ollama list
           cd "$PILOT_REPO"
-          python -u evaluation/curated_corpus.py "$PILOT_ROOT/curated/manifest.json" --data "$PILOT_ROOT/corpus-data" --model qwen3-vl:4b-instruct
-          # Original files only in disposable directory; verify replay without them.
+          python -u evaluation/curated_corpus.py "$PILOT_ROOT/curated/manifest.json" --data "$PILOT_ROOT/corpus-data"
           rm -- "$PILOT_ROOT/curated/"*.webm "$PILOT_ROOT/curated/"*.mov
           export EDITOR_DATA="$PILOT_ROOT/corpus-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$PILOT_ROOT/empty-reference-library"
           python -u - <<'PY'
-          import json, re, editor_ai as e
+          import json, editor_ai as e
           from studio import references
           e._search=lambda *a,**k: []
           tests={}
           prior=dict(shot=2.,palette="mono",hits=.4)
           with references.Index(e.CACHE/"reference_index.sqlite3") as index:
               assert index.stats()==dict(indexed=6,measured=6),index.stats()
-              observations=[(json.loads(r["payload"])["title"],json.loads(r["profile"])["ai"]) for r in index.db.execute("SELECT payload,profile FROM refs WHERE mode='curated-visual-only'")]
-          print("SCOPED OBSERVATIONS "+json.dumps(observations,ensure_ascii=True),flush=True)
-          assert len(observations)==6
-          for title,obs in observations:
-              assert len(obs.get("sample_progression",[]))==3 and all(isinstance(s,str) and s.strip() and s.casefold()!="unknown" for s in obs["sample_progression"]), (title,obs)
-              assert not any(k in obs for k in ("structure","speedramps","transitions","transitions_amount")), (title,obs)
-              fields=[obs.get("content",""),obs.get("why_good",""),*obs["sample_progression"]]
-              assert not re.search(r"\b(grid|contact sheet|tiles?)\b"," ".join(fields),re.I), (title,obs)
+              rows=[(json.loads(r["payload"])["title"],json.loads(r["profile"])) for r in index.db.execute("SELECT payload,profile FROM refs WHERE mode='curated-visual-only'")]
+          print("PACE EVIDENCE "+json.dumps(rows,ensure_ascii=True),flush=True)
+          assert len(rows)==6
+          for title,profile in rows:
+              assert 0<=profile["pace_coverage"]<=1 and profile["observed_hold_max"]>0
+              assert ("shot" in profile)==(profile["pace_shots"]>=3 and profile["pace_coverage"]>=.5),(title,profile)
+              assert "shot_quantiles" not in profile and "bpm" not in profile
+          assert any("shot" not in p for _,p in rows),rows
+          assert any("shot" in p for _,p in rows),rows
           for query in ("planetary Mars Jupiter", "Guadeloupe fortress architecture", "Amsterdam sail port", "pregnancy stop motion", "makeup cosmetics", "Aberfeldy sheep", "football penalty"):
               found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
               changed=e.reference_style(prior,found)
               tests[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=changed)
-          print("CURATED RETRIEVAL "+json.dumps(tests,ensure_ascii=True),flush=True)
+              if "shot" not in found:
+                  assert changed["shot"]==prior["shot"],(query,found)
+          print("PACE RETRIEVAL "+json.dumps(tests,ensure_ascii=True),flush=True)
           assert all(tests[q]["watched"]>0 for q in tests if q!="football penalty")
           assert tests["football penalty"]["watched"]==0 and tests["football penalty"]["prior"]==prior
-          assert tests["planetary Mars Jupiter"]["prior"]!=prior and tests["Guadeloupe fortress architecture"]["prior"]!=prior
           PY
       - name: Record compact public evidence only
         if: always()

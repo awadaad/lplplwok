@@ -69,10 +69,17 @@ def run(root, model):
                 unrelated_prior=control,model=editor.AI.get("model"))
     write("reference-result.json",report)
     log("REFERENCE RESULT "+json.dumps(report,default=str))
-    assert matched["measured_library"]==2 and matched["watched"]==2
-    assert unrelated["watched"]==0 and control==prior and changed!=prior
-    assert all(x["techniques"].get("ai",{}).get("content") for x in matched["reference_profiles"]
-               if x["relevance"]=="brief match"), "Missing genuine model descriptions"
+    failures=[]
+    if matched["measured_library"]!=2 or matched["watched"]!=2:
+        failures.append("Expected two measured matching references")
+    if unrelated["watched"]!=0 or control!=prior or changed==prior:
+        failures.append("Reference relevance control failed")
+    if not all(x["techniques"].get("ai",{}).get("content") for x in matched["reference_profiles"]
+               if x["relevance"]=="brief match"):
+        failures.append("Missing genuine model descriptions")
+    # Keep collecting independent rendered evidence even if an earlier gate
+    # failed. The complete run still fails; never report a fallback as Qwen.
+    log("REFERENCE GATE "+json.dumps(failures))
     opts=dict(mode="montage",length=12,format="vertical",captions=False,inspire=True,
               research_depth=0,preview=True,original=True,automusic=False,sfx=False,
               crowd=False,topic="Roman telescope technology engineering",
@@ -101,11 +108,18 @@ def run(root, model):
     report=dict(result={k:result.get(k) for k in fields},trials=trials,model_calls=calls)
     write("render-result.json",report)
     log("REAL RENDER RESULT "+json.dumps(report,default=str))
-    assert len(trials)==2 and sum(t["chosen"] for t in trials)==1
-    assert metrics["frames"]==360 and metrics["silent"] and not result["degraded"]
-    assert metrics["av_length_gap_s"]<.08 and metrics["over_full_scale"]==0
-    assert result["ai"]==model and any(c["valid"] and "creative director" in c["prompt_head"].lower() for c in calls)
-    assert Path(result["preview"]).is_file() and Path(result["path"]).is_file()
+    if len(trials)!=2 or sum(t["chosen"] for t in trials)!=1:
+        failures.append("Expected two completed candidates and one winner")
+    if metrics["frames"]!=360 or not metrics["silent"] or result["degraded"]:
+        failures.append("Incorrect frames, unintended sound or degraded output")
+    if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:
+        failures.append("Decoded audio/video integrity failure")
+    if result["ai"]!=model or not any(c["valid"] and "creative director" in c["prompt_head"].lower() for c in calls):
+        failures.append("No genuine response from the creative director")
+    if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
+        failures.append("Missing output")
+    write("gate-result.json",{"failures":failures})
+    assert not failures, "; ".join(failures)
 
 
 if __name__=="__main__":

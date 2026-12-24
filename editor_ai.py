@@ -2057,12 +2057,14 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     root = Path(os.getenv("EDITOR_REFERENCE_LIBRARY") or DATA / "reference-library")
     lookup = " ".join(x for x in (topic, query, song or "", *list(extra_queries or [])[:2]) if x)
     with references.Index(CACHE / "reference_index.sqlite3") as index:
+        def vision_available():
+            return bool(AI.get("ok")) and time.time() >= AI.get("pause_until",0)
         def local_measure(path):
-            st = measure_clip(path, thumbs=bool(AI.get("ok")))
-            if st and st.get("_thumbs") is not None and AI.get("ok"):
+            st = measure_clip(path, thumbs=vision_available())
+            if st and st.get("_thumbs") is not None and vision_available():
                 st["ai"] = ai_look_at_edit(st, dict(title=path.stem, views=0))
             return st
-        index.ingest_local(root, local_measure, limit=4, progress=progress, refresh_semantics=bool(AI.get("ok")))
+        index.ingest_local(root, local_measure, limit=4, progress=progress, refresh_semantics=vision_available())
         # One rotating cross-style query expands the index beyond the current
         # subject. Searches collect metadata only; media analysis is bounded.
         queries = list(dict.fromkeys([query, f"{topic or query} cinematic edit",

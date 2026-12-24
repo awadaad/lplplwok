@@ -140,6 +140,23 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertNotIn("popular short-form edit",prompt)
         self.assertIn("visible strengths or weaknesses",prompt)
 
+    def test_paused_model_does_not_repeat_existing_reference_decodes(self):
+        import time
+        import editor_ai as e
+        d=self.home/"reference-library";d.mkdir()
+        (d/"equipment.mp4").write_bytes(b"fixture")
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"DATA",self.home), \
+             mock.patch.object(e,"_search",return_value=[]), \
+             mock.patch.object(e,"measure_clip",return_value=dict(shot=1.2)) as measure, \
+             mock.patch.dict(e.AI,{"ok":True,"pause_until":time.time()+300}), \
+             mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(d)}):
+            a=e.find_inspiration("equipment",self.home,None,topic="equipment")
+            b=e.find_inspiration("equipment",self.home,None,topic="equipment")
+        measure.assert_called_once()
+        self.assertFalse(measure.call_args.kwargs["thumbs"])
+        self.assertEqual(a["watched"],1)
+        self.assertEqual(b["watched"],1)
+
     def test_unlicensed_reference_not_streamed_and_metadata_learns(self):
         import editor_ai as e
         rows=[row(1,"boxing champion","A",license="standard",duration=12)]

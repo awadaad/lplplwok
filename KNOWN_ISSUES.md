@@ -243,3 +243,8 @@ measure preference; a controlled style-prior change is not a quality win.
 Cloud CPU visual inference is not representative of the user's GPU. Silent
 reference and rendered-video checks do not establish musical synchronization
 or elite social-edit preference. Distinguish model decisions from fallbacks.
+
+The first CPU pilot's thinking model hit the 240-second visual request timeout
+and returned no usable descriptions. Its real numeric reference profile test
+passed; no render completed. CPU instruct-model testing is separate from target
+GPU quality and does not change the default production model.

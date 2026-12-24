@@ -700,3 +700,13 @@ and video, and exposes story/effect decisions and faults. The CPU configuration
 and short-form silent NASA footage are a constrained engineering test, not
 proof of taste, target-GPU performance, or superiority to human editors.
 No generated soundtrack, external protected music, or private source uploads.
+
+### First durable CPU run: diagnostic failure
+Hosted run 51612717216 used the verified Qwen3-VL:4b thinking model.
+Both NASA references were decoded, measured and retrieved for the engineering
+brief; zero matched the unrelated football brief. The 2.0-second prior changed
+to 2.325 seconds (palette mono to violet). However, the actual vision requests
+timed out/returned empty; no genuine content descriptions or renders were
+completed. The Windows engineering smoke run passed. Retry with the explicitly
+tagged 4B instruct model on CPU, not a reduction in production GPU settings.
+Record every failed gate while allowing the subsequent independent render test.

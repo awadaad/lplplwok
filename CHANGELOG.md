@@ -279,3 +279,6 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Respect the sound-effect switch when no music is present.
 - Make reference criticism evidence-based rather than assume popularity or quality.
 - Add an isolated, genuine local-model pilot for explicitly authorized silent real footage.
+
+- Skip redundant reference redecodes while the local vision circuit is paused.
+- Record failed reference gates without aborting independent render evidence.

@@ -802,3 +802,22 @@ unchanged. This is measured visual variety, not popularity, music analysis
 or human editing superiority. Separate narrative calibration using real
 8B frame observations and 4B text reasoning (51669372731) failed all three
 order-swapped pairs; no critic change was deployed.
+
+## Actual fit-layout opener diagnosis and controlled repair
+
+Diagnostic hosted run 51673916863 measured motion at the source reader,
+camera warp and final frame. The actual opening selected a fit layout
+with a 2:1 strip, no tracking, and a centered wide view: 480 x 270 source
+scaled into a 480 x 854 portrait. The pre-encode motion fell below the
+full-canvas threshold after the slam. The reader was not stuck.
+A real three-shot NASA replay reproduces the selected 1.30s static opening
+using its exact source start, duration, camera, grade and anchor.
+Simply cropping removed the flag but lost telescope context in the source,
+so this repair preserves the strip. A 1.5x linear retime keeps anchor
+6.125s at the same output moment; a single later unanchored same-scene
+window moves 0.938s forward to prevent new overlap. The replay has 216
+frames before and after, identical decoded silent audio, two retained
+story anchors and no flagged faults after repair. Other cases abstain
+on timed effects, identity-sensitive sources, protected anchors, source
+bounds or scene changes. This is a controlled three-shot replay, not an
+elite creativity result or a successful full model run.

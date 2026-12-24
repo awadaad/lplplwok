@@ -1,5 +1,11 @@
 # Changelog
 
+## v10 development checkpoint — preserve wide composition during motion repair
+
+- Try a bounded fit-layout retime for an independently flagged, silent establishing hook with a retained anchor.
+- Preserve source framing, exact anchor timestamp and shot duration; move at most one eligible unanchored same-scene window to prevent re-use.
+- Reject the repair unless decoded quality improves, the affected freeze disappears and retained story evidence survives.
+
 ## v10 development checkpoint — seven additional creator-authored visual references
 
 - Add seven measured silent short films, animation and travel works, bringing the seed to fifteen distinct works.

@@ -289,3 +289,46 @@ class StaticTailRenderTests(unittest.TestCase):
             self.assertTrue(director.preserves_story(director.story_alignment(base,story),
                                                      director.story_alignment(new_plan,story)))
             print("Decoded static-tail repair:",old["notes"],"->",new["notes"])
+
+
+class FitMotionRepairTests(unittest.TestCase):
+    def test_fit_retime_preserves_anchor_and_moves_only_one_unanchored_window(self):
+        import copy
+        from unittest import mock
+        import editor_ai as e
+        from studio import director
+        a=e.shot(0,4.483077770482177,3.283844459035646,t0=0.,zoom="slam",
+                 story_phase="hook",story_target=dict(source=0,at=6.125))
+        b=e.shot(1,0.,1.54,t0=a["dur"],story_phase="payoff",story_target=dict(source=1,at=.875))
+        c=e.shot(0,7.7,2.3644726940585272,t0=a["dur"]+b["dur"],zoom="push")
+        plan=[a,b,c]
+        before=copy.deepcopy(plan)
+        ans=[dict(dur=12.,motion=np.ones(50),scene=np.zeros(50)),
+             dict(dur=12.,motion=np.ones(50),scene=np.zeros(50))]
+        infos=[dict(w=854,h=480,duration=12.,has_audio=False)]*2
+        qc=dict(frozen=[0],freeze_causes=[(2.,1.3,0,"static")])
+        with mock.patch.multiple(e,W=480,H=854), mock.patch.object(e,"crop_center",return_value=(.5,.5,False)):
+            proposal=e.propose_fit_motion_repair(plan,0,qc,ans,infos)
+            self.assertIsNotNone(proposal)
+            new,audit=proposal
+            self.assertEqual(plan,before)
+            self.assertEqual(new[1],b)
+            self.assertEqual(audit["relocated"]["shot"],2)
+            self.assertGreaterEqual(new[2]["s"],new[0]["s"]+new[0]["span"]+.049)
+            self.assertEqual([x["t0"] for x in new],[x["t0"] for x in plan])
+            self.assertEqual([x["dur"] for x in new],[x["dur"] for x in plan])
+            self.assertEqual(director.retained_story_points(new[0]),(6.125,))
+            self.assertAlmostEqual((6.125-new[0]["s"])/new[0]["speed"],6.125-a["s"])
+            # Refuse a collision with any retained narrative anchor, timed
+            # effects, missing source margin, or identity-sensitive material.
+            for patch in ({"story_target":dict(source=0,at=9.)},{"hits":[(.1,"flash")]}):
+                q=copy.deepcopy(plan);q[2].update(patch)
+                self.assertIsNone(e.propose_fit_motion_repair(q,0,qc,ans,infos))
+            self.assertIsNone(e.propose_fit_motion_repair(plan,0,dict(frozen=[0],freeze_causes=[(2.,1.3,0,"pipeline")]),ans,infos))
+            self.assertIsNone(e.propose_fit_motion_repair(plan,0,qc,[dict(ans[0],needs_id=True),ans[1]],infos))
+            self.assertIsNone(e.propose_fit_motion_repair(plan,0,qc,ans,[dict(infos[0],duration=10.),infos[1]]))
+            self.assertIsNone(e.propose_fit_motion_repair(plan,0,qc,ans,[dict(infos[0],has_audio=True),infos[1]]))
+            q=copy.deepcopy(plan);q[0]["story_target"]["temporal"]=dict(source=0,measured_impulse=6.5)
+            self.assertIsNone(e.propose_fit_motion_repair(q,0,qc,ans,infos))
+            q=copy.deepcopy(plan);q[0]["ramp"]=True
+            self.assertIsNone(e.propose_fit_motion_repair(q,0,qc,ans,infos))

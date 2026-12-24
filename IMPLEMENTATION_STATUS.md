@@ -538,3 +538,12 @@ to have been watched in full. Actual hosted corpus measurements have been comple
 The reviewed seed currently contains fifteen actual sampled visual works,
 not thousands of measured edits. Import is local and idempotent.
 A larger, diverse corpus and held-out comparisons remain outstanding.
+
+## Fit-layout diagnosis
+
+The prior full actual model run still failed its static-opening gate.
+Instrumented rendering traced movement loss to fit framing, not a held
+source reader. A controlled real source replay validates anchor-preserving
+linear retime with non-overlapping windows while retaining wide framing.
+Full genuine model validation remains necessary; no change to music,
+explicitly timed source material or narrative critic capability.

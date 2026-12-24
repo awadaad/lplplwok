@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 
 
-def run(root, model):
+def run(root, model, require_clean_opener=False):
     root=root.resolve()
     repo=Path(__file__).resolve().parents[1]
     sys.path.insert(0,str(repo))
@@ -116,6 +116,11 @@ def run(root, model):
         failures.append("A rendered repair discarded retained narrative evidence")
     if any(t["chosen"] and t["faults"]["frozen"] for t in trials):
         log("QUALITY WARNING: selected candidate still has independently flagged static/frozen footage")
+        if require_clean_opener:
+            failures.append("Selected candidate still has independently flagged static/frozen footage")
+    if require_clean_opener and not any(t["chosen"] and len(t.get("story_alignment") or ())==3
+            and all(a.get("retained") for a in t["story_alignment"]) for t in trials):
+        failures.append("Selected candidate lacks all three directed narrative anchors")
     if metrics["frames"]!=360 or not metrics["silent"] or result["degraded"]:
         failures.append("Incorrect frames, unintended sound or degraded output")
     if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:
@@ -132,5 +137,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
     parser.add_argument("--model",default="qwen3-vl:4b")
+    parser.add_argument("--require-clean-opener",action="store_true")
     args=parser.parse_args()
-    run(args.root,args.model)
+    run(args.root,args.model,args.require_clean_opener)

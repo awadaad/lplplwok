@@ -9631,6 +9631,86 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     return rep
 
 
+def propose_fit_motion_repair(plan, k, qc, ans, infos):
+    """Preserve the wide establishing view and its exact anchor timestamp.
+
+    A fit canvas can make slow real action look static in the final portrait.
+    Try a conservative speed increase on explicitly silent footage, never
+    fake motion with a shake. A single colliding unanchored same-scene window
+    may move forward; otherwise abstain. Caller checks actual decoded output.
+    """
+    import copy
+    if not 0 <= k < len(plan) or k not in qc.get("frozen", ()):
+        return None
+    if not any(j == k and cause == "static" for _, _, j, cause in qc.get("freeze_causes", ())):
+        return None
+    special=("card","dialogue","ramp","hits","beats","tin","tout","flash","rgb","sfx",
+             "layered_treatment","_reveal","reveal_s","hit_sync","pulse","impact","ref_still",
+             "ref_dark","directed_effect","_anchor","echo","fx3d","freeze","tmpl","loop_tail")
+    def linear(p):
+        return (not any(p.get(key) for key in special) and not p.get("face")
+                and abs(p.get("speed",1.)-1.)<1e-6 and abs(p["span"]-p["dur"])<.04)
+    old=plan[k]
+    si=old["src"]
+    if not linear(old) or old.get("story_phase") not in ("hook","establish"):
+        return None
+    points=set(director.retained_story_points(old))
+    if len(points)!=1 or not 0<=si<len(ans) or not 0<=si<len(infos):
+        return None
+    an,info=ans[si],infos[si]
+    if (an.get("person_mode") or an.get("needs_id") or info.get("has_audio")
+            or info.get("w",0)/max(1,info.get("h",1)) <= (W/H)*1.3):
+        return None
+    at=next(iter(points))
+    speed=1.5
+    a=at-(at-old["s"])*speed
+    end=a+old["dur"]*speed
+    limit=min(an["dur"],an.get("dead_from",an["dur"]),info.get("duration",an["dur"]))
+    def eligible(start,stop):
+        return (0<=start<stop<=limit-.08 and shot_is_them(an,start,stop)[0]
+                and shot_is_clean(an,start,stop) and window_penalty(an,start,stop,False)<3.)
+    if not eligible(a,end) or not a+.08<at<end-.08:
+        return None
+    def overlap(a,b,c,d):
+        return a<d-1e-6 and c<b-1e-6
+    collisions=[j for j,q in enumerate(plan) if j!=k and q.get("src")==si
+                and overlap(a,end,q["s"],q["s"]+q["span"])]
+    if len(collisions)>1:
+        return None
+    revised=copy.deepcopy(plan)
+    revised[k].update(s=a,span=end-a,speed=speed)
+    audit=dict(speed=speed,source_start=a,source_end=end,anchor=at,relocated=None)
+    if collisions:
+        j=collisions[0]
+        q=plan[j]
+        if (j<=k or not linear(q) or q.get("story_target") or q.get("story_phase")
+                or q["s"]<old["s"]):
+            return None
+        # Same source, same duration, same scene, no re-used frames. Only
+        # displace the minimum needed, never another narrative anchor.
+        start=max(q["s"],end+.05)
+        stop=start+q["span"]
+        if start-q["s"]>1.5 or not eligible(start,stop) or not shot_is_clean(an,q["s"],stop):
+            return None
+        if any(other!=j and other!=k and r.get("src")==si
+               and overlap(start,stop,r["s"],r["s"]+r["span"])
+               for other,r in enumerate(plan)):
+            return None
+        def motion(start,stop):
+            seg=an["motion"][int(start/STEP):int(stop/STEP)+1]
+            return float(np.percentile(seg,25)) if len(seg) else 0.
+        before=motion(q["s"],q["s"]+q["span"])
+        after=motion(start,stop)
+        if before<=0 or after<.75*before:
+            return None
+        cx,cy,face=crop_center(an,start,stop)
+        if face:
+            return None
+        revised[j].update(s=start,cx=cx,cy=cy,face=face)
+        audit["relocated"]=dict(shot=j,old_start=q["s"],new_start=start,old_motion=before,new_motion=after)
+    return revised,audit
+
+
 def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=(), prefer_motion=False, avoid_starts=()):
     """Choose a clean unused window. Preserve a retained story anchor and impulse."""
     need = p["span"]
@@ -13404,6 +13484,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         import copy
         rejected={}
         trimmed=set()
+        fit_retimed=set()
         # Bounded independent repairs: a bad replacement for one shot must
         # not cancel a good replacement for another, nor erase the story.
         for attempt in range(4):
@@ -13415,8 +13496,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             original_render=wd/"before_shot_repair.mp4"
             prior_story=director.story_alignment(plan,style.get("_story"))
             freeze=k in qc.get("frozen",[])
+            fit_retime=None
+            if (freeze and k not in fit_retimed and music is None and not tm_ and not breaks
+                    and not has_ass and not o.get("sfx") and o["layout"]=="fit" and W<H
+                    and not any(i.get("has_audio") for i in infos)):
+                fit_retimed.add(k)
+                try:
+                    fit_retime=propose_fit_motion_repair(plan,k,qc,ans,infos)
+                except (ValueError,TypeError,KeyError,IndexError,ArithmeticError) as error:
+                    log("Fit motion repair unavailable:",type(error).__name__)
+                if fit_retime is not None:
+                    log("Fit motion repair proposal:",fit_retime[1])
             bad=[]
-            if freeze and not old.get("ramp"):
+            if fit_retime is None and freeze and not old.get("ramp"):
                 for t,d,index,cause in qc.get("freeze_causes",[]):
                     if index==k and cause in ("static","source_dupes"):
                         a=max(old["t0"],t); b=min(old["t0"]+old["dur"],t+d)
@@ -13424,7 +13516,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                             speed=old.get("speed",1.)
                             bad.append((old["s"]+(a-old["t0"])*speed,
                                         old["s"]+(b-old["t0"])*speed))
-            if not bad and not director.retained_story_points(old):
+            if fit_retime is None and not bad and not director.retained_story_points(old):
                 bad=[(old["s"],old["s"]+old["span"])]
             an_=ans[old["src"]]
             windows=an_.setdefault("bad_windows",[])
@@ -13432,7 +13524,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             # For an explicitly silent, untimed edit, try ending a static
             # tail earlier. Leave musical cuts, dialogue and sound cues fixed.
             trim=None
-            if (freeze and k not in trimmed and music is None and not tm_ and not breaks
+            if (fit_retime is None and freeze and k not in trimmed and music is None and not tm_ and not breaks
                     and not has_ass and not tfx and not o.get("sfx")
                     and not any(i.get("has_audio") for i in infos)):
                 trimmed.add(k)
@@ -13458,7 +13550,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                             eligible=False
                     if not eligible:
                         trim=None
-            if trim is not None:
+            if fit_retime is not None:
+                plan=fit_retime[0]
+                kind="fit motion retime"
+            elif trim is not None:
                 plan=trim
                 for p in plan[k:k+2]:
                     p["cx"],p["cy"],p["face"]=crop_center(ans[p["src"]],p["s"],p["s"]+p["span"])
@@ -13474,7 +13569,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
             try:
-                if not tm_:
+                if not tm_ and fit_retime is None:
                     timing.align(plan,srcs,infos,music,FPS,visual_impulses)
                     composition.direct(plan,infos,style.get("_reveal_events"),FPS,style.get("intent"),
                                        H>W and o["layout"]=="crop" and os.getenv("EDITOR_REVEAL","1")!="0",
@@ -13493,9 +13588,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 repair_error=type(error).__name__
                 log("Optional shot repair failed:",repair_error)
             accepted=(repair_error is None and competition.critic.accept_shot_repair(qc,qc2)
+                      and (fit_retime is None or k not in qc2.get("frozen",()))
                       and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))))
             repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
-                 reason="measured defects improved" if accepted else repair_error or "measured defects not improved"))
+                 reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
+                 **({"fit_retime":fit_retime[1]} if fit_retime is not None else {})))
             if accepted:
                 qc=qc2
                 rejected.pop(k,None)
@@ -13507,7 +13604,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     style.pop("_render_qc",None)
                 else:
                     style["_render_qc"]=original_render_qc
-                if trim is None:
+                if trim is None and fit_retime is None:
                     rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
@@ -13598,7 +13695,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]

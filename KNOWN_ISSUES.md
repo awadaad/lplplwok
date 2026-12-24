@@ -283,3 +283,9 @@ text-only reasoning pass over the 8B observations (zero of three matched
 pairs). Do not deploy these as a creative preference judge. The genuine
 silent full-render gate also retained static opening footage despite a
 successful controlled retime replay. Both experimental changes were withheld.
+
+The latest fit-motion repair is intentionally limited to an untimed
+silent establishing hook with a single retained source anchor and a
+clean eligible source. It may abstain if a later collision cannot safely
+move. Do not equate the controlled three-shot replay with a clean full
+editor result or human creative preference.

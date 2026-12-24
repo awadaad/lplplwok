@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "measured_on": "2026-12-24",
+  "model": "qwen3-vl:4b-instruct",
+  "validation_run": 51641779304,
+  "source_commit": "0e8876558373d29cb64ef7cbb571dbea38b38d12", "commit_note": "public Git commit; pragma: allowlist secret",
+  "scope": "visual-only sampled windows; model observations not verified quality scores",
+  "records": [
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-5-planetary-fantasia/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 5 Planetary Fantasia",
+        "credit": "James Tralie / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 756.202,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            372.101,
+            384.101
+          ],
+          [
+            744.202,
+            756.202
+          ]
+        ],
+        "tags": [
+          "planetary",
+          "Mars",
+          "Jupiter",
+          "Saturn",
+          "solar system"
+        ],
+        "sha256": "58cf17def62c488cecb4ae35d7e63a2f438a26f67f86cf974b0152910267ca66", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.71667,
+        "lum": 26.00188,
+        "sat": 41.48682,
+        "hue": 29.86197,
+        "aspect": 1.77778,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "structure": "grid of planetary and rover shots",
+          "why_good": "clear visual contrast between scenes",
+          "text": "none",
+          "text_style": "",
+          "color": "high contrast",
+          "content": "planetary views and rover terrain",
+          "zoom": 0,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      }
+    },
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-7-echoes-of-the-big-bang/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 7 Echoes of the Big Bang",
+        "credit": "Scott Wiessinger / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 947.012,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            467.506,
+            479.506
+          ],
+          [
+            935.012,
+            947.012
+          ]
+        ],
+        "tags": [
+          "cosmology",
+          "galaxies",
+          "stars",
+          "universe",
+          "nebula"
+        ],
+        "sha256": "9b7b51aa1443107b31aa8b8a0ffe660530d32e8afabf52480925a7ade6d16b0c", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.14167,
+        "lum": 69.05209,
+        "sat": 94.28445,
+        "hue": 98.42097,
+        "aspect": 1.77778,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "structure": "static shots of Earth and nebula",
+          "why_good": "visual contrast, cosmic scale",
+          "text": "none",
+          "text_style": "",
+          "color": "vibrant nebula, deep space",
+          "content": "Earth and colorful nebula in space",
+          "zoom": 0.5,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0.7,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Le_Fort_Delgr%C3%A8s.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "title": "Guadeloupe fortress architecture montage",
+        "credit": "Filo gèn'",
+        "license": "CC BY-SA 4.0; original creation by uploader; video-only",
+        "site": "curated",
+        "source_duration": 52.5,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            20.25,
+            32.25
+          ],
+          [
+            40.5,
+            52.5
+          ]
+        ],
+        "tags": [
+          "fortress",
+          "architecture",
+          "Guadeloupe",
+          "travel",
+          "heritage"
+        ],
+        "sha256": "b4ee9b8c6b66dc3f8f02236017b3f8c5872b0edbc6bf74f260b601739bd7c6f5", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0,
+        "lum": 104.13908,
+        "sat": 64.88376,
+        "hue": 30.91798,
+        "aspect": 1,
+        "palette": "film",
+        "format": "vertical",
+        "ai": {
+          "structure": "grid of 3x3 static shots",
+          "why_good": "clear architectural details and natural setting",
+          "text": "none",
+          "color": "natural",
+          "content": "fortress architecture and surrounding landscape",
+          "zoom": 0,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      }
+    },
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-2-earth-our-home/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 2 Earth Our Home",
+        "credit": "Lauren Ward / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 723.98,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            355.99,
+            367.99
+          ],
+          [
+            711.98,
+            723.98
+          ]
+        ],
+        "tags": [
+          "Earth",
+          "oceans",
+          "climate",
+          "clouds",
+          "planet"
+        ],
+        "sha256": "f7a71cfd772951ef21f103d07e34264751a016fa98198f9381ec53ca517800c9", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.11667,
+        "lum": 7.22879,
+        "sat": 89.7027,
+        "hue": 145.74443,
+        "aspect": 1.77778,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "structure": "three Earth shots, no transitions",
+          "why_good": "clear visual data, labeled",
+          "text": "captions",
+          "text_style": "white, bottom right",
+          "color": "dark, contrasted",
+          "content": "Earth with animal migration overlays",
+          "zoom": 0.5,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0.5,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      }
+    }
+  ]
+}

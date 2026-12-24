@@ -200,6 +200,70 @@ class Index:
             self._index_terms(key,data,compact)
         return True
 
+    def bootstrap_seed(self):
+        """Install the reviewed bundled visual evidence once, without fetching media.
+
+        Existing user records are authoritative. Seed metadata is data only and
+        contains no audio measurements, media bytes, or quality certification.
+        Validate the complete file before beginning the database transaction.
+        """
+        seed=Path(__file__).with_name("reference_seed.json")
+        raw=seed.read_bytes()
+        digest=hashlib.sha256(raw).hexdigest()
+        if digest!="117f02b301e6e90e6a07dc1785f0a737e8d118062ade8a6f1393ca1cb4510c71":  # pragma: allowlist secret
+            raise ValueError("Bundled reference evidence checksum mismatch")
+        manifest=json.loads(raw)
+        if manifest.get("schema")!=1 or not 1<=len(manifest.get("records",[]))<=10000:
+            raise ValueError("Invalid bundled reference evidence schema")
+        origin={k:manifest[k] for k in ("measured_on","model","validation_run","source_commit","scope")}
+        validated=[]
+        seen=set()
+        from studio.curated_references import windows
+        for record in manifest["records"]:
+            data,style=record["payload"],record["profile"]
+            key=data.get("sha256","")
+            if not re.fullmatch(r"[a-f0-9]{64}",key) or key in seen or data.get("site")!="curated":
+                raise ValueError("Invalid bundled source identity")
+            seen.add(key)
+            for field in ("url","rights_url","title","credit","license"):
+                if not isinstance(data.get(field),str) or not data[field].strip() or len(data[field])>512:
+                    raise ValueError("Invalid bundled source attribution")
+            for field in ("url","rights_url"):
+                url=urlparse(data[field])
+                if url.scheme!="https" or not url.hostname or url.username or url.password or url.query or url.fragment:
+                    raise ValueError("Invalid bundled source URL")
+            expected=[[round(a,3),round(b,3)] for a,b in windows(data["source_duration"])]
+            compact=compact_profile(style,False)
+            if (data["sample_windows"]!=expected or not compact or compact!=style or
+                    abs(compact["dur"]-sum(b-a for a,b in expected))>.25 or
+                    not compact.get("ai",{}).get("content")):
+                raise ValueError("Invalid bundled source measurement")
+            # A contact sheet is diagnostic, not layout in the reference video.
+            # Keep the raw model evidence in the bundle, but omit any purported
+            # grid structure from the advice sent to the creative director.
+            if re.search(r"\b(grid|contact sheet|tiles?)\b",compact["ai"].get("structure",""),re.I):
+                compact["ai"].pop("structure",None)
+            data={k:v for k,v in data.items() if k != '_hash_note'}
+            data=dict(data,seed_provenance=origin)
+            validated.append((key,data,compact))
+        marker="reference-seed:"+digest
+        inserted=0
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.db.execute("SELECT 1 FROM state WHERE name=?",(marker,)).fetchone():
+                return 0
+            for key,data,compact in validated:
+                if self.db.execute("SELECT 1 FROM refs WHERE key IN (?,?)",("local:"+key,"curated:"+key)).fetchone():
+                    continue
+                key="curated:"+key
+                self._put(key,data,data["credit"],time.time(),True)
+                self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
+                                (json.dumps(compact),"curated-visual-only",key))
+                self._index_terms(key,data,compact)
+                inserted+=1
+            self.db.execute("INSERT INTO state VALUES(?,1)",(marker,))
+        return inserted
+
     def _remember_local(self,key,title):
         old=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()
         data=json.loads(old[0]) if old else dict(title=title,site="local",tags=[])

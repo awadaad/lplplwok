@@ -337,3 +337,47 @@ class CuratedReferencesTests(unittest.TestCase):
         self.assertEqual(output.call_args_list,[
             mock.call("Checking model",flush=True),
             mock.call("Model download: 50%",flush=True)])
+
+    def test_seed_bootstrap_real_evidence_no_media_or_duplicate(self):
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
+                 mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
+                 mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
+                self.assertEqual(editor.bootstrap_reference_knowledge(),4)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),0)
+                for topic in ("planetary Mars Jupiter","Guadeloupe fortress architecture"):
+                    found=editor.find_inspiration(topic,root,None,topic=topic,deep=0)
+                    self.assertEqual(found["watched"],1)
+                    self.assertEqual(found["measured_library"],4)
+                    matched=found["reference_profiles"][0]
+                    self.assertEqual(matched["mode"],"curated-visual-only")
+                    self.assertEqual(matched["provenance"]["seed_provenance"]["validation_run"],51641779304)
+                    self.assertNotIn("bpm",matched["techniques"])
+                    self.assertNotIn("structure",matched["techniques"]["ai"])
+                unrelated=editor.find_inspiration("football penalty",root,None,topic="football penalty",deep=0)
+                self.assertEqual(unrelated["watched"],0)
+                prior=dict(shot=2.,palette="mono",hits=.4)
+                self.assertEqual(editor.reference_style(prior,unrelated),prior)
+                self.assertEqual({p.name for p in root.iterdir()},{"reference_index.sqlite3"})
+
+    def test_seed_import_preserves_existing_owner_record(self):
+        import json
+        seed=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        record=seed["records"][0]
+        key="curated:"+record["payload"]["sha256"]
+        with tempfile.TemporaryDirectory() as td:
+            with references.Index(Path(td)/"index.sqlite3") as index:
+                data=dict(record["payload"],credit="owner's reviewed attribution",preferred=True)
+                style=dict(shot=.7,ai=dict(content="personal review"))
+                with index.db:
+                    index._put(key,data,data["credit"],0.)
+                    index.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
+                                     (json.dumps(style),"curated-visual-only",key))
+                self.assertEqual(index.bootstrap_seed(),3)
+                self.assertEqual(index.bootstrap_seed(),0)
+                saved=index.db.execute("SELECT payload,profile FROM refs WHERE key=?",(key,)).fetchone()
+                self.assertEqual(json.loads(saved["payload"]),data)
+                self.assertEqual(json.loads(saved["profile"]),style)
+                self.assertEqual(index.stats(),dict(indexed=4,measured=4))

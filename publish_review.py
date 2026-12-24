@@ -21,7 +21,7 @@ reference_benchmark.py publish_review.py pilot.py start_v10.bat tests/test_pilot
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
 studio/momentum.py studio/analysis_memo.py tests/test_analysis_memo.py studio/director.py studio/references.py tests/test_references.py studio/jobs.py studio/checkpoints.py tests/test_checkpoints.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
-tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py evaluation/cloud_pilot.py evaluation/curated_corpus.py studio/curated_references.py
+tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py evaluation/cloud_pilot.py evaluation/curated_corpus.py studio/curated_references.py studio/reference_seed.json
 evaluation/blind.py evaluation/matched.py tests/test_matched.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
@@ -59,6 +59,7 @@ def scan(folder):
 # Exact range endpoints bind every intervening first-parent commit. Before a
 # release, the integrator records the actual verified main checkpoint here.
 DEV_RANGES = {
+    '8f842702f052ebefd80a95418bc3e8c8b18fb655': '0e8876558373d29cb64ef7cbb571dbea38b38d12',  # pragma: allowlist secret
     'e59aca517ebd9bacce5e40c642b715bedbf63da0': 'e16d7f92b8caf330ab42f3820ee196944dd96ed4',  # pragma: allowlist secret
     'e16d7f92b8caf330ab42f3820ee196944dd96ed4': '175c0bdf6af7d04d733d6a35f81aca1ad6d6e968',  # pragma: allowlist secret
     '175c0bdf6af7d04d733d6a35f81aca1ad6d6e968': 'a3993fb5e7c40e2cd320b0aaaba6941f45c68475',  # pragma: allowlist secret

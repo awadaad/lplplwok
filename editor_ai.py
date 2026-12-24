@@ -2065,6 +2065,19 @@ What do viewers love or ask for? Return JSON: {"loved": ["max 6 short points"], 
     return j if isinstance(j, dict) else None
 
 
+def bootstrap_reference_knowledge():
+    """Initialize compact reference knowledge in the actual editor data directory."""
+    try:
+        with references.Index(CACHE/"reference_index.sqlite3") as index:
+            count=index.bootstrap_seed()
+        if count:
+            log(f"Imported {count} measured visual references (no media download).")
+        return count
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error) as exc:
+        log("Reference seed unavailable:",type(exc).__name__)
+        return 0
+
+
 def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, song=None, song_path=None):
     """Grow a metadata index; selectively learn from permitted source evidence."""
     progress = progress or (lambda *a, **k: None)
@@ -2144,7 +2157,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     def evidence(e, relevance):
         p=dict(title=e.get("title"),mode=e.get("mode"),techniques=e["profile"],relevance=relevance)
         if e.get("mode")=="curated-visual-only":
-            p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows")}
+            p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         return p
     prof=dict(query=query,time=time.time(),found=len(found),read=len(details),
               watched=len(measured),knowledge=counts["indexed"],measured_library=counts["measured"],
@@ -14190,6 +14203,7 @@ class Bot:
 
     # --- main loop
     def run(self):
+        bootstrap_reference_knowledge()
         try:                                   # a crash inside a native library (CUDA, onnxruntime, torch) kills Python
             import faulthandler                # without a traceback: this writes where it happened
             CACHE.mkdir(parents=True, exist_ok=True)
@@ -16679,6 +16693,7 @@ def main():
     if not a.inputs:
         ap.print_help()
         return 1
+    bootstrap_reference_knowledge()
     wd = WORK / f"cli_{int(time.time())}"
     srcs = []
     for i, x in enumerate(a.inputs):

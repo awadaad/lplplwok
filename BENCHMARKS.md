@@ -765,3 +765,19 @@ omit unobserved full-work arcs and audio techniques. The local operator
 manifest imports preauthorized video-only files; media is not downloaded
 or copied by the importer. Actual human-edited silent sources on a hosted
 pilot will test coverage after the raw files are removed.
+
+Hosted Linux run 51641779304 and Windows run 51641795024 passed
+the 316-test curated reference checkpoint. Qwen3-VL:4b-instruct described
+four actual human-edited silent works: three NASA concert visual masters
+and a Guadeloupe fortress montage. All four used three measured 12-second
+windows; no audio techniques were inferred. Two nominal audio streams
+were verified to be digitally silent (peak zero), then removed. Retrieval
+after removing all source videos matched one relevant work for each of
+the planetary and fortress briefs; the unrelated football brief matched
+zero and its style prior was unchanged. These are sparse samples, not
+evidence of elite short-form editing quality.
+
+The bundled JSON preserves the measured records and attribution, without
+raw images, video, audio or model weights. Bootstrap validates its hash
+and scope, inserts missing records once without overriding any existing
+user profile, and omits diagnostic-grid descriptions from creative advice.

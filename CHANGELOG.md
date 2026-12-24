@@ -308,3 +308,8 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Give the local model a single diagnostic grid with actual source times.
   Reuse compact technique summaries after the original temporary files
   are removed. Distinguish sparse visual evidence from full-work or audio evidence.
+
+- Bundle four independently measured, public silent visual reference profiles
+  with provenance. The CLI and Telegram engine import missing profiles
+  once into their selected data directory, without downloading source media
+  or replacing an existing reference record.

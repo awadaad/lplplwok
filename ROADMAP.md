@@ -161,3 +161,9 @@ Work log: core-narrative-direction from e16d7f9. Grounded three-beat plan,
 actual source-window reservation and final alignment audit. Next: richer
 semantic visual reasoning, reference retrieval tailored to the brief, and
 independent real creative-quality evaluation.
+
+Work log: reference-index from dc19f22. Grow broad metadata and compact observed
+technique memory instead of bulk-downloading videos. Relevance, diversity,
+selective analysis and bounded caches are first steps. Next: semantic embedding
+retrieval, richer technique clusters and quality/failure labels learned from
+held-out results and blind preferences. Treat views as weak evidence.

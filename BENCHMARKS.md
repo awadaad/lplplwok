@@ -522,3 +522,14 @@ heuristic similarity replacements, the selected candidate retained only one
 of three intended moments. After the fix, the selected candidate retained all
 three, verified the audio and decoded 180 frames with no flagged QC defects.
 This is a controlled narrative-wiring test, not a taste or real AI benchmark.
+
+## Reference index
+`python -m unittest discover -s tests -p test_references.py`: 8 tests.
+5,004 synthetic metadata records; creator-diverse query results; index under
+8 MiB; different sources remain distinguishable; local duplicates measured
+once; permitted visual-only sample reused from compact profile. An unlicensed
+record never enters the sampling path. All online metadata/sampling mocked;
+no external music or third-party media retrieved. No creative-quality claim.
+A real silent synthetic video also exercises decoded motion/cut measurements
+and compact storage without raw frames. The owner-taste blend test ensures
+the original examples do not override relevant measured evidence indefinitely.

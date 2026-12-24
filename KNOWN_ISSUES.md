@@ -143,3 +143,13 @@ A model's three selected still frames cannot establish a full causal story,
 the exact action or whether an edit feels emotional. Anchor retention measures
 source-window fidelity only. Evaluate more varied footage and a running local
 model, whole-video critique and matched blind human preferences before release.
+
+## Reference intelligence limits
+Public metadata can be inaccurate and does not prove a clip is successful
+because of its editing. Local metadata and filename terms are not semantic
+video embeddings. Online visual analysis is capped and requires reuse metadata
+and video-only access; many popular examples will have no measured profile.
+Cross-style summaries are illustrative, not evidence that a technique fits
+the current subject. A still frame cannot establish motion or sound. The index
+does not bypass provider access controls, fetch external reference audio or
+claim that a raw view count measures human preference.

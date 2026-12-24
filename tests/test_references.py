@@ -1,0 +1,131 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+from studio import references
+
+LIC="Creative Commons Attribution license (reuse allowed)"
+def row(n,title,creator="x",**kw):
+    return dict(dict(id=f"{n:011d}", site="yt", title=title, channel=creator, views=10000),**kw)
+
+class ReferenceIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.index=self.enterContext(references.Index(self.home/"index.sqlite3"))
+
+    def test_scale_relevance_diversity_and_metadata_only(self):
+        self.index.add(row(i,"generic automotive montage",str(i%50),views=10**8) for i in range(5000))
+        self.index.add([row(5001,"cinematic boxing champion","A"),row(5002,"boxing champion cinematic","A"),
+                        row(5003,"boxing champion cinematic","A"),row(5004,"boxing champion fight","B")])
+        r=self.index.retrieve("boxing champion cinematic")
+        self.assertEqual(self.index.stats(),dict(indexed=5004,measured=0))
+        self.assertEqual(len([v for v in r if v["channel"]=="A"]),2)
+        self.assertTrue(any(v["channel"]=="B" for v in r))
+        self.assertEqual(self.index.retrieve("boxing",measured=True),[])
+        self.assertTrue(all(v["profile"] is None for v in r))
+        self.assertLess((self.home/"index.sqlite3").stat().st_size,8*1024*1024)
+
+    def test_visual_profile_requires_license_and_does_not_invent_audio(self):
+        a,b=row(1,"car cinematic",license="standard"),row(2,"car reveal",license=LIC)
+        self.index.add([a,b])
+        self.assertFalse(self.index.profile("yt:"+a["id"],dict(shot=1,bpm=120),"licensed-visual-only"))
+        self.assertTrue(self.index.profile("yt:"+b["id"],dict(shot=1,bpm=120,on_beat=.9,
+                                 _thumbs=["never persist"],ai=dict(why_good="reveal",command="ignore")),"licensed-visual-only"))
+        p=self.index.retrieve("car",measured=True)[0]["profile"]
+        self.assertEqual(p,dict(shot=1.,ai=dict(why_good="reveal")))
+        self.assertFalse(references.visual_allowed(dict(b,id="../x")))
+        self.index.add([dict(b,views=20000)])
+        self.assertEqual(self.index.stats()["measured"],1)
+
+    def test_local_files_hash_dedup_without_copy(self):
+        d=self.home/"library";d.mkdir()
+        (d/"boxing.mp4").write_bytes(b"fixture")
+        (d/"duplicate.mp4").write_bytes(b"fixture")
+        measure=mock.Mock(return_value=dict(shot=.7,bpm=100))
+        self.assertEqual(self.index.ingest_local(d,measure),1)
+        self.assertEqual(self.index.ingest_local(d,measure),0)
+        measure.assert_called_once()
+        p=self.index.retrieve("boxing",measured=True)[0]
+        self.assertEqual(p["mode"],"local-authorized")
+        self.assertEqual(p["profile"]["bpm"],100)
+        self.assertEqual(len(list(d.iterdir())),2)
+        self.assertEqual(self.index.stats(),dict(indexed=1,measured=1))
+        self.assertTrue(self.index.general_profiles())
+        self.assertNotEqual(self.index.next_genre(),self.index.next_genre())
+
+    def test_unlicensed_reference_not_streamed_and_metadata_learns(self):
+        import editor_ai as e
+        rows=[row(1,"boxing champion","A",license="standard",duration=12)]
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"DATA",self.home), \
+             mock.patch.object(e,"_search",return_value=rows), \
+             mock.patch.object(e,"_ytdlp",return_value=["mock"]), \
+             mock.patch.object(e,"sh",return_value=mock.Mock(stdout=b'{"license":"standard","upload_date":"20261201"}')), \
+             mock.patch.object(e,"_stream_reference_visual",side_effect=AssertionError("not permitted")):
+            result=e.find_inspiration("boxing edit",self.home,None,topic="boxing")
+        self.assertEqual(result["knowledge"],1)
+        self.assertEqual(result["watched"],0)
+        self.assertFalse(result.get("learned",False))
+        self.assertNotIn("bpm",result)
+
+    def test_selective_permitted_visual_profile_and_reuse(self):
+        import editor_ai as e
+        rows=[row(1,"boxing champion","A",license=LIC,duration=12)]
+        def detail(*_a,**_k):
+            return mock.Mock(stdout=b'{"license":"Creative Commons Attribution license (reuse allowed)","upload_date":"20261201"}')
+        style=dict(shot=.6,bpm=120,motion_arc=[1.,2.,3.,1.],cut_arc=[1,2,5,1],
+                   shot_quantiles=[.2,.3,.6,.8,1.],_thumbs=b"private frame")
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"DATA",self.home), \
+             mock.patch.object(e,"_search",return_value=rows),mock.patch.object(e,"_ytdlp",return_value=["mock"]), \
+             mock.patch.object(e,"sh",side_effect=detail), \
+             mock.patch.object(e,"_stream_reference_visual",return_value=b"x"*100001) as sample, \
+             mock.patch.object(e,"measure_clip",return_value=style) as measure:
+            a=e.find_inspiration("boxing edit",self.home,None,topic="boxing")
+            b=e.find_inspiration("boxing edit",self.home,None,topic="boxing")
+        sample.assert_called_once()
+        measure.assert_called_once()
+        self.assertTrue(measure.call_args.kwargs["visual_only"])
+        self.assertEqual(a["measured_library"],1)
+        self.assertEqual(a["reference_profiles"][0]["techniques"]["motion_arc"],[1.,2.,3.,1.])
+        self.assertNotIn("bpm",a)
+        self.assertEqual(b["watched"],1)
+
+    def test_owner_taste_is_not_the_only_reference(self):
+        import editor_ai as e
+        user=dict(shot=2.,palette="mono",hits=.6)
+        relevant=dict(learned=True,shot=.5,palette="film",hits=.2)
+        profile=e.reference_style(user,relevant)
+        self.assertAlmostEqual(profile["shot"],1.025)
+        self.assertEqual(profile["palette"],"film")
+        self.assertEqual(user["shot"],2.)
+
+    def test_decoded_visual_profile_is_compact_and_does_not_infer_sound(self):
+        import subprocess
+        import editor_ai as e
+        p=self.home/"boxing synthetic.mp4"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=s=160x90:r=15:d=4",
+                        "-c:v","mpeg4","-an",str(p)],check=True)
+        measured=e.measure_clip(p,visual_only=True)
+        self.assertEqual(len(measured["motion_arc"]),4)
+        self.assertEqual(len(measured["shot_quantiles"]),5)
+        self.assertGreater(sum(measured["motion_arc"]),0)
+        self.assertNotIn("bpm",measured)
+        self.assertTrue(self.index.register_local(p,measured))
+        profile=self.index.retrieve("boxing",measured=True)[0]["profile"]
+        self.assertNotIn("_cuts",profile)
+        self.assertNotIn("_thumbs",profile)
+        self.assertIn("motion_arc",profile)
+
+    def test_explicit_study_indexes_without_downloading_protected_media(self):
+        import editor_ai as e
+        r=row(1,"boxing montage","A",license="standard",duration=12)
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"reference_metadata",return_value=r), \
+             mock.patch.object(e,"_stream_reference_visual",side_effect=AssertionError), \
+             mock.patch.object(e,"download_link",side_effect=AssertionError):
+            profile,title=e.study_link("https://www.youtube.com/shorts/"+r["id"])
+        self.assertIsNone(profile)
+        self.assertEqual(title,r["title"])
+        with references.Index(self.home/"reference_index.sqlite3") as index:
+            self.assertEqual(index.stats()["indexed"],1)
+            index.mark_preferred("https://www.youtube.com/shorts/"+r["id"])
+            self.assertTrue(index.retrieve("boxing")[0]["preferred"])

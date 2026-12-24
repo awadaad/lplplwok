@@ -180,3 +180,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
 - Preserve story anchors through assignment, clip timing and optional review;
   report actual retention after render.
 - Evaluate the real renderer with a controlled director reply.
+
+### v10 reference index checkpoint
+- Replace global averaging of previously watched edits with relevant, diverse
+  metadata and measured technique retrieval.
+- Index local authorized references by content hash without retaining copies.
+- Bound visual-only permitted reference sampling and store only compact metrics.
+- Give the director measured technique profiles and distinguish cross-style
+  examples from brief matches.

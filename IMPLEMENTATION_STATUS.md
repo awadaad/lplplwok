@@ -337,3 +337,22 @@ remains higher priority than preserving a weak anchor. Invalid or unavailable
 model output uses the existing role planner. The judge receives actual anchor
 retention as context, not a quality score. No live local-model or human preference
 validation has been done.
+
+## Reference index checkpoint
+A private SQLite index stores canonical source IDs, title/style terms, creator
+and engagement metadata, and compact visual/audio technique summaries. Research
+expands across a rotating set of genres, retrieves relevant creator-diverse
+examples, and remembers measured profiles separately from discovered metadata.
+Authorized local files are content-hash indexed without copying; public
+reference sampling requires explicit reuse metadata, strictly video-only
+formats, bounded temporary memory and time. No external reference soundtrack
+is fetched. Local audiovisual measurements can include audio timing.
+The director receives measured techniques, not video files or inferred audio.
+A 5,004-record synthetic exercise and mocked discovery are tested; the actual
+live catalog, creator normalization, quality labels and reference license
+metadata are not independently validated.
+The existing study and teaching link paths also use metadata-first indexing and
+at most four permitted silent samples per run rather than downloading a large
+audiovisual batch. Explicit teaching is a preference signal, not fabricated
+popularity. Relevant measured style contributes to the owner's learned taste
+instead of permanently locking the editor to the first examples.

@@ -150,3 +150,18 @@ prerequisite installer does not install or update NVIDIA drivers.
 To check external programs without installing them, run
 `py -3.12 windows_prerequisites.py` in a Windows terminal. Native Windows
 execution, package downloads, GPU inference and live Telegram remain unverified.
+
+### Growing reference intelligence (v10 development)
+The editor grows a private searchable SQLite reference index automatically
+during inspiration research. It stores metadata and compact measured technique
+profiles, not a local collection of videos. Relevant, creator-diverse examples
+are retrieved per brief; a rotating style query expands coverage. A bounded
+visual-only sample is read into temporary memory only for explicitly permitted
+reference metadata. No external soundtrack is fetched by this research path.
+To include authorized local audiovisual references, use
+`EDITOR_REFERENCE_LIBRARY` or the `reference-library` subfolder of EDITOR_DATA.
+The editor reads the existing files, saves their measurements once by content
+hash and does not copy them. Metadata-only records and measured profiles are
+separate. Missing audio timing is not guessed. Popularity is a retrieval signal,
+not proof of creative quality; actual model and blind preference tests remain
+required.

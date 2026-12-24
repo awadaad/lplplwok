@@ -30,7 +30,7 @@ if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
 
 import numpy as np
-from studio import composition, sections, picker, timing, tracking, competition, momentum, director, titles as title_guard, score as soundtrack
+from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal
 from studio.outbox import PreviewOutbox, valid_payload
@@ -1713,7 +1713,7 @@ def align_to_song(clip, song_env, dt, sr=22050):
     return None
 
 
-def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False):
+def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, visual_only=False):
     """Watch an edit like a human would and measure its style. `src` is a file path or the video bytes in memory.
     Returns pace (content shots vs. beat hits), black & white use, brightness, tint, format, tempo, drop, loudness."""
     data = src if isinstance(src, (bytes, bytearray)) else None
@@ -1776,6 +1776,12 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False):
            "lum": float(np.mean(lums)), "sat": float(np.mean(sats)), "hue": hue, "aspect": vw / vh,
            "format": "landscape" if vw > vh * 1.1 else "vertical"}
     res["palette"] = _hue_palette(hue, res["sat"])
+    # Compact technique profile, not stored frames: tempo distribution and
+    # progression of visual motion/detail over the four quarters of the edit.
+    res["shot_quantiles"] = [round(float(x),3) for x in np.percentile(content or [dur],[10,25,50,75,90])]
+    motion = np.abs(np.diff(frames.astype(np.int16),axis=0)).mean((1,2,3))
+    res["motion_arc"] = [round(float(x.mean()),3) if len(x) else 0. for x in np.array_split(motion,4)]
+    res["cut_arc"] = [sum(i*dur/4 <= c < (i+1)*dur/4 for c in cuts) for i in range(4)]
     res["_cuts"] = cuts
     if thumbs:                             # bigger frames for the AI (memory only)
         tw = 384
@@ -1786,6 +1792,8 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False):
         res["_thumbs"] = np.frombuffer(raw2[: n2 * tw * th * 3], np.uint8).reshape(n2, th, tw, 3) if n2 else None
     tail = [float(np.mean(f)) for f in frames[-15:]]
     res["fade_out"] = bool(len(tail) > 5 and tail[-1] < 0.4 * max(tail[:5]) + 1)
+    if visual_only:
+        return res
     pcm = run([FFMPEG, "-v", "error", "-i", inp, "-t", str(max_sec), "-vn", "-ac", "1", "-ar", "22050", "-f", "f32le", "-"])
     a = np.frombuffer(pcm[: len(pcm) // 4 * 4], np.float32)
     if len(a) > 22050 * 4:
@@ -1937,22 +1945,54 @@ def _song_of(meta):
     return None
 
 
-def _stream_bytes(url, max_mb=30, timeout=120):
-    """Play a video into memory (nothing is saved to disk), low quality, like scrolling past it."""
-    cmd = _ytdlp() + ["-f", "b[height<=480][vcodec!=none][acodec!=none]/b[height<=480]/w", "-o", "-", "--quiet", url]
-    p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
-    buf = bytearray()
-    t0 = time.time()
+def _stream_reference_visual(row, max_mb=16, timeout=90):
+    """Bounded, explicitly permitted video-only sampling. Never fetch audio."""
+    if not references.visual_allowed(row):
+        return b""
+    _, url = references.canonical(row)
+    cmd = _ytdlp() + ["--no-playlist", "--max-filesize", f"{max_mb}M",
+        "-f", "bv[height<=480][acodec=none]", "-o", "-", "--quiet", url]
+    p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, creationflags=NO_WIN)
+    work = queue.Queue(maxsize=4)
+    stopped = threading.Event()
+    def reader():
+        try:
+            while not stopped.is_set():
+                data = p.stdout.read(65536)
+                while not stopped.is_set():
+                    try:
+                        work.put(data, timeout=.2)
+                        break
+                    except queue.Full:
+                        continue
+                if not data:
+                    return
+        except OSError:
+            return
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    buf, deadline, complete = bytearray(), time.monotonic()+timeout, False
     try:
-        while len(buf) < max_mb * 1e6 and time.time() - t0 < timeout:
-            chunk = p.stdout.read(1 << 16)
+        while len(buf) <= max_mb*1024*1024 and time.monotonic() < deadline:
+            try:
+                chunk = work.get(timeout=min(.5,max(.01,deadline-time.monotonic())))
+            except queue.Empty:
+                if not thread.is_alive():
+                    break
+                continue
             if not chunk:
+                complete = p.wait(timeout=5) == 0
                 break
-            buf += chunk
+            buf.extend(chunk)
     finally:
-        p.kill()
+        stopped.set()
+        if p.poll() is None:
+            p.kill()
         p.wait()
-    return bytes(buf)
+        thread.join(timeout=2)
+        p.stdout.close()
+    return bytes(buf) if complete and len(buf)<=max_mb*1024*1024 else b""
 
 
 def ai_look_at_edit(st, e):
@@ -1966,7 +2006,7 @@ def ai_look_at_edit(st, e):
     labels = [f"{k + 1} @{i / 4:.1f}s" for k, i in enumerate(idx)]
     j = ai_json(f"""These frames are from a popular short-form edit ("{e.get('title', '')[:80]}", {e.get('views') or 0} views),
 taken around its cuts{' and at its most replayed moment (' + ', '.join(f'{p:.0f}s' for p in e['peaks']) + ')' if e.get('peaks') else ''}.
-Measured: {st['shot']:.2f}s per shot, {st['bw']:.0%} black & white, ~{st.get('bpm', 0):.0f} BPM, drop at {st.get('drop') or '?'}s.
+Measured: {st['shot']:.2f}s per shot, {st['bw']:.0%} black & white, audio timing {'measured' if st.get('bpm') else 'not analyzed'}.
 Describe how it is edited. Return JSON: {{"effects": ["short names"], "transitions": ["short names"],
 "text": "none|big titles|captions|lyrics|quotes", "text_style": "font / colour / placement in a few words",
 "color": "grade in a few words", "structure": "how the edit is built, max 20 words", "content": "what is shown, max 12 words",
@@ -2001,217 +2041,112 @@ What do viewers love or ask for? Return JSON: {"loved": ["max 6 short points"], 
 
 
 def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, song=None, song_path=None):
-    """Research popular edits like a human editor: search YouTube Shorts and TikTok, read titles, descriptions,
-    tags, views and the song of each edit, watch the most popular ones (streamed in memory, not downloaded),
-    measure their style and count which songs are trending. Returns a style profile + song ranking."""
-    cache_file = CACHE / "research.json"
-    try:
-        cache = json.loads(cache_file.read_text("utf-8"))
-    except Exception:
-        cache = {}
-    key = (query + (f" | {song}" if song else "")).lower().strip()
-    song_env = song_dt = None
-    if song_path:
-        try:
-            sa = load_audio(song_path, 22050, 1)
-            song_env, song_dt = onset_envelope(sa, 22050)
-            key += " | "+hashlib.sha256(song_env.tobytes()).hexdigest()[:20]
-        except Exception as e:
-            log("could not read the song for matching:", e)
-    if key in cache and time.time() - cache[key].get("time", 0) < 3 * 86400:
-        log("research from cache:", key)
-        return cache[key]
-    t_ = topic or query.replace(" edit", "")
-    queries = [query, f"{t_} edit 4k", f"{t_} edits tiktok", f"{t_} cinematic edit"] + list(extra_queries or [])
-    if song:                 # edits of this topic WITH this song first, then popular edits of the song itself
-        queries = [f"{t_} edit {song}", f"{song} edit", f"{song} edit 4k"] + queries
-    seen, found = set(), []
-    for q in queries:
-        if progress:
-            progress(f"🔎 Researching edits: “{q}”…")
-        for e in _search(q, 25, "yt"):
-            if e["id"] not in seen and 5 <= (e["duration"] or 30) <= 90:
-                seen.add(e["id"])
-                found.append(e)
-    base_tag = re.sub(r"[^a-z0-9]", "", (topic or query).lower().replace("edit", ""))
-    for tg_ in ([base_tag + "edit", base_tag] if base_tag else []):
-        for e in _search(tg_, 20, "tiktok"):
-            if e["id"] not in seen:
-                seen.add(e["id"])
-                found.append(e)
-    if len(found) < 25:      # few edits about this exact topic: also study edits in general
-        for q in ("cinematic edit", "velocity edit", "viral edit"):
-            if progress:
-                progress(f"🔎 Few edits about this topic, also studying: “{q}”…")
-            for e in _search(q, 15, "yt"):
-                if e["id"] not in seen and 5 <= (e["duration"] or 30) <= 90:
-                    seen.add(e["id"])
-                    e["general"] = True
-                    found.append(e)
-    if not found:
-        return None
-    found.sort(key=lambda e: -(e["views"] or 0))
-    # read the details of the most popular ones (metadata only)
-    details = []
-    for e in found[:max(deep * 2, 14)]:
-        try:
-            p = sh(_ytdlp() + ["-j", "--skip-download", e["url"]], timeout=60)
-            m = json.loads(p.stdout.decode("utf-8", "replace").strip().splitlines()[0])
-        except Exception:
-            continue
-        e.update(views=m.get("view_count") or e["views"], likes=m.get("like_count") or 0,
-                 title=m.get("title") or e["title"], tags=(m.get("tags") or [])[:15], song=_song_of(m),
-                 uploaded=m.get("upload_date"), duration=float(m.get("duration") or e["duration"] or 0),
-                 peaks=[float(h_["start_time"]) for h_ in sorted(m.get("heatmap") or [], key=lambda x: -(x.get("value") or 0))[:2]],
-                 w=m.get("width"), h=m.get("height"))
-        details.append(e)
-    if progress:
-        progress(f"🔎 Read {len(details)} of {len(found)} edits found. Watching the top {deep}…")
-    # watch the top ones and measure them
-    watched = []
-    for e in sorted(details, key=lambda e: -(e["views"] or 0)):
-        if len(watched) >= deep:
-            break
-        try:
-            data = _stream_bytes(e["url"])
-            st = measure_clip(data, song_env=song_env, song_dt=song_dt, thumbs=bool(AI.get("ok"))) \
-                if len(data) > 100000 else None
+    """Grow a metadata index; selectively learn from permitted source evidence."""
+    progress = progress or (lambda *a, **k: None)
+    root = Path(os.getenv("EDITOR_REFERENCE_LIBRARY") or DATA / "reference-library")
+    lookup = " ".join(x for x in (topic, query, song or "", *list(extra_queries or [])[:2]) if x)
+    with references.Index(CACHE / "reference_index.sqlite3") as index:
+        def local_measure(path):
+            st = measure_clip(path, thumbs=bool(AI.get("ok")))
             if st and st.get("_thumbs") is not None and AI.get("ok"):
-                st["ai"] = ai_look_at_edit(st, e)
-        except Exception as ex:
-            log("could not watch", e["url"], ex)
-            st = None
-        if st:
-            e["style"] = st
-            watched.append(e)
-            if progress:
-                progress(f"👀 Watched {len(watched)}/{deep}: “{e['title'][:45]}” ({(e['views'] or 0):,} views) – "
-                         f"{st['shot']:.2f}s shots, {st['bw']:.0%} B&W, {st.get('bpm', 0):.0f} BPM"
-                         + (f", uses your song from {st['song_at']:.0f}s" if st.get("song_at") is not None else ""))
-    # songs: count across all edits, weighted by popularity
-    songs = {}
-    for e in details:
-        if e.get("song"):
-            k = re.sub(r"\s+", " ", e["song"].lower()).strip()
-            r = songs.setdefault(k, {"song": e["song"], "count": 0, "views": 0, "slowed": False})
-            r["count"] += 1
-            r["views"] += e["views"] or 0
-            if re.search(r"(?i)slowed|reverb|sped ?up", e["song"] + " " + e["title"]):
-                r["slowed"] = True
-    song_rank = sorted(songs.values(), key=lambda r: (-r["count"], -r["views"]))
-    n_watched = len(watched)
-    for e in watched:              # the song field may also say it's this song
-        if song and e.get("song") and set(re.findall(r"\w+", song.lower())) & set(re.findall(r"\w+", e["song"].lower())):
-            e["style"].setdefault("song_named", True)
-    prof = {"query": query, "time": time.time(), "found": len(found), "read": len(details), "watched": n_watched,
-            "song_evidence": [{"song": e["song"], "url": e.get("url"), "views": e.get("views") or 0,
-                               "uploaded": e.get("uploaded"), "channel": e.get("channel") or "",
-                               "title": (e.get("title") or "")[:100]} for e in details if e.get("song")],
-            "songs": song_rank[:10], "refs": [{"title": e["title"], "url": e["url"], "views": e["views"]}
-                                              for e in watched]}
-    # knowledge base: every edit ever studied is remembered, so the bot gets better over time
-    kb_file = CACHE / "knowledge.json"
-    try:
-        kb = json.loads(kb_file.read_text("utf-8"))
-    except Exception:
-        kb = {}
-    for e in watched:
-        kb[e["id"]] = {"title": e["title"][:120], "views": e["views"] or 0, "topic": topic or query,
-                       "song": e.get("song"), "style": {k: v for k, v in e["style"].items()
-                                                        if isinstance(v, (int, float, str, bool)) or v is None},
-                       "time": time.time()}
-    if len(kb) > 3000:
-        for k_ in sorted(kb, key=lambda k_: kb[k_]["time"])[:len(kb) - 3000]:
-            kb.pop(k_)
-    try:
-        kb_file.write_text(json.dumps(kb), "utf-8")
-    except Exception:
-        pass
-    # this topic's edits count fully, everything studied before counts a little (general taste of good edits)
-    def trend_w(e):        # new uploads and edits people really like count more (what's trending NOW)
-        w_ = 1.0
-        try:
-            age = (time.time() - time.mktime(time.strptime(str(e.get("uploaded")), "%Y%m%d"))) / 86400
-            w_ *= 1.5 if age < 90 else (1.15 if age < 365 else 0.8)
-        except Exception:
-            pass
-        if e.get("views"):
-            w_ *= 1 + 0.4 * clamp((e.get("likes") or 0) / e["views"] * 20, 0, 1)
-        return w_
-    pool_ = [(e["style"], math.log10((e["views"] or 0) + 10) * trend_w(e) * (0.6 if e.get("general") else 1.0)
-              * (2.5 if (e["style"].get("song_at") is not None or e["style"].get("song_named")) else 1.0))
-             for e in watched]   # edits with your song count most
-    al = [(e["style"]["song_at"], e["style"]["song_rate"], math.log10((e["views"] or 0) + 10))
-          for e in watched if e["style"].get("song_at") is not None]
-    if al:                    # which part of the song do editors use, and at what speed
-        rates = {}
-        for _, r_, w_ in al:
-            rates[r_] = rates.get(r_, 0) + w_
-        rate = max(rates, key=rates.get)
-        starts = sorted(a_ for a_, r_, _ in al if r_ == rate)
-        prof.update(song_offsets=[float(t) for t,_,_ in al], song_uses=len(al), song_rate=rate, song_start=float(starts[len(starts) // 2]))
-    ids_now = {e["id"] for e in watched}
-    pool_ += [(v["style"], (0.6 if v.get("pick") else 0.15) * math.log10(v["views"] + 10))
-              for k_, v in kb.items() if k_ not in ids_now]
-    prof["knowledge"] = len(kb)
-    if pool_:
-        wts = np.array([w_ for _, w_ in pool_])
-        watched = [{"style": st_} for st_, _ in pool_]
-
-        def avg(k, d=0.0):
-            vals = [e["style"].get(k) for e in watched]
-            ok = [(v, w) for v, w in zip(vals, wts) if v is not None]
-            return float(np.average([v for v, _ in ok], weights=[w for _, w in ok])) if ok else d
-        pals = {}
-        fmts = {}
-        for e, w in zip(watched, wts):
-            pals[e["style"]["palette"]] = pals.get(e["style"]["palette"], 0) + w
-            fmts[e["style"]["format"]] = fmts.get(e["style"]["format"], 0) + w
-        prof.update(shot_main=clamp(avg("shot_main", avg("shot", 0.6)), 0.3, 2.5),
-                    shot_intro=clamp(avg("shot_intro", 1.6), 0.6, 2.5), lead=clamp(avg("drop", 0) or 4.0, 1.5, 6.0),
-                    fade_out=avg("fade_out", 0.5) > 0.5,
-                    shot=clamp(avg("shot", 0.6), 0.3, 2.5), hits=clamp(avg("hits", 1.0) / 2.0, 0.1, 0.9),
-                    bw=avg("bw", 0.1), lum=avg("lum", 80), sat=avg("sat", 90), bpm=avg("bpm", 120),
-                    drop=avg("drop", 0) or None, palette=max(pals, key=pals.get), format=max(fmts, key=fmts.get),
-                    on_beat=avg("on_beat", 0.4), learned=True)
-    # what the local AI saw in the edits, and what viewers say
-    ai_seen = [e for e in details if isinstance((e.get("style") or {}).get("ai"), dict)]
-    if ai_seen:
-        A = [e["style"]["ai"] for e in ai_seen]
-        prof["ai"] = {k: float(np.mean([ai_num(a, src_k) for a in A])) for k, src_k in
-                      (("zoom", "zoom"), ("flash", "flash"), ("shake", "shake"), ("rgb", "rgb"),
-                       ("transitions", "transitions_amount"), ("speedramps", "speedramps"), ("glow", "glow"))}
-        texts_ = [str(a.get("text", "")).lower() for a in A]
-        prof["text_use"] = max(set(texts_), key=texts_.count) if texts_ else ""
-        prof["ai_notes"] = [str(a.get("why_good", ""))[:120] for a in A if a.get("why_good")][:4]
-        prof["ai_effects"] = sorted({str(x).lower() for a in A for x in (a.get("effects") or [])
-                                     + (a.get("transitions") or [])})[:12]
-    if AI.get("ok"):
-        prof["viewers"] = ai_read_comments(sorted(details, key=lambda e: -(e["views"] or 0)), progress)
-    # hashtags and title words that the popular edits use (counted, weighted by views)
-    tags = {}
-    for e in details:
-        e.get("style", {}).pop("_thumbs", None)
-        wv = math.log10((e["views"] or 0) + 10)
-        found_tags = set(t.lower() for t in re.findall(r"#(\w{2,30})", e["title"] + " " + " ".join(e.get("tags") or [])))
-        found_tags |= {re.sub(r"\W", "", t.lower()) for t in (e.get("tags") or []) if 2 < len(t) < 25 and " " not in t}
-        for t in found_tags:
-            if t and t not in ("shorts", "short", "youtubeshorts"):
-                tags[t] = tags.get(t, 0) + wv
-    prof["hashtags"] = ["#" + t for t in sorted(tags, key=lambda t: -tags[t])[:6]]
-    if prof.get("learned"):
-        top_song = song_rank[0]["song"] if song_rank else None
-        prof["summary"] = ((f"{prof['song_uses']} studied edits use your song (from {prof['song_start']:.0f}s"
-                            + (f", {prof['song_rate']:.2f}x speed" if prof.get('song_rate', 1) != 1 else "") + "); "
-                            if prof.get("song_uses") else "") + f"intro {prof['lead']:.0f}s at {prof['shot_intro']:.1f}s/shot, then {prof['shot_main']:.2f}s/shot, "
-                           f"{prof['bw']:.0%} black & white, "
-                           f"{prof['palette']} look, ~{prof['bpm']:.0f} BPM, mostly {prof['format']}"
-                           + (f"; most used song: {top_song}" if top_song else ""))
-    cache[key] = prof
-    try:
-        cache_file.write_text(json.dumps(cache, indent=1), "utf-8")
-    except Exception:
-        pass
+                st["ai"] = ai_look_at_edit(st, dict(title=path.stem, views=0))
+            return st
+        index.ingest_local(root, local_measure, limit=4, progress=progress)
+        # One rotating cross-style query expands the index beyond the current
+        # subject. Searches collect metadata only; media analysis is bounded.
+        queries = list(dict.fromkeys([query, f"{topic or query} cinematic edit",
+                         f"{topic or query} high quality edit", *list(extra_queries or [])[:2],
+                         index.next_genre()+" edit"]))
+        found = {}
+        for q in queries:
+            if YT_BLOCK.get("bot"): break
+            progress(f"Researching reference metadata: {q[:90]}")
+            for e in _search(q,25,"yt"):
+                ident = references.canonical(e)
+                if ident and 5 <= (e.get("duration") or 30) <= 90:
+                    found[ident[0]]=e
+        tag=re.sub(r"[^a-z0-9]","",(topic or query).casefold().replace("edit",""))[:80]
+        if tag:
+            for e in _search(tag+"edit",20,"tiktok"):
+                ident=references.canonical(e)
+                if ident and 5 <= (e.get("duration") or 30) <= 90:
+                    found[ident[0]]=e
+        index.add(found.values())
+        candidates=index.retrieve(lookup,limit=24)
+        details=[]
+        for e in candidates:
+            if e.get("site") not in ("yt","tiktok") or (e.get("site")=="yt" and YT_BLOCK.get("bot")):
+                continue
+            if len(details)>=max(8,min(20,deep*2)): break
+            if time.time()-float(e.get("details_checked") or 0)>3*86400:
+                e["details_checked"]=time.time()
+                try:
+                    p=sh(_ytdlp()+["-j","--skip-download","--no-playlist",e["url"]],timeout=45)
+                    m=json.loads(p.stdout.decode("utf-8","replace").strip().splitlines()[0])
+                    e.update(title=m.get("title") or e.get("title"),tags=(m.get("tags") or [])[:15],
+                             views=m.get("view_count") or e.get("views"),likes=m.get("like_count") or 0,
+                             song=_song_of(m),uploaded=m.get("upload_date"),license=m.get("license"),
+                             duration=m.get("duration") or e.get("duration"))
+                except Cancelled: raise
+                except (OSError,ValueError,TypeError,IndexError,subprocess.SubprocessError): pass
+            details.append(e)
+        index.add(details)
+        sampled=0
+        # Retrieval is relevance-first, not a global average of unrelated styles.
+        for e in index.retrieve(lookup,limit=24):
+            if sampled>=min(4,max(0,deep)): break
+            if e.get("profile") or not references.visual_allowed(e) or \
+                    time.time()-float(e.get("visual_checked") or 0)<7*86400: continue
+            sampled+=1
+            e["visual_checked"]=time.time()
+            index.add([e])
+            progress("Analyzing a permitted visual-only reference (temporary memory)")
+            try:
+                data=_stream_reference_visual(e)
+                st=measure_clip(data,thumbs=bool(AI.get("ok")),visual_only=True) if len(data)>100000 else None
+                if st and st.get("_thumbs") is not None and AI.get("ok"):
+                    st["ai"]=ai_look_at_edit(st,e)
+                if st: index.profile(e["key"],st,"licensed-visual-only")
+            except Cancelled: raise
+            except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
+        relevant=index.retrieve(lookup,limit=16)
+        measured=index.retrieve(lookup,limit=12,measured=True)
+        general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
+        counts=index.stats()
+    # Do not let metadata-only records masquerade as observed editing techniques.
+    prof=dict(query=query,time=time.time(),found=len(found),read=len(details),
+              watched=len(measured),knowledge=counts["indexed"],measured_library=counts["measured"],
+              refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
+              reference_profiles=[dict(title=e.get("title"),mode=e.get("mode"),techniques=e["profile"],
+                                  relevance="brief match") for e in measured[:4]]+
+                                  [dict(title=e.get("title"),mode=e.get("mode"),techniques=e["profile"],
+                                  relevance="cross-style inspiration") for e in general])
+    prof["song_evidence"]=[dict(song=e["song"],url=e["url"],views=e.get("views") or 0,
+                       uploaded=e.get("uploaded"),channel=e.get("channel",""),title=e.get("title",""))
+                       for e in relevant if e.get("song") and e.get("url")]
+    songs={}
+    for e in prof["song_evidence"]:
+        key=e["song"].casefold()
+        row=songs.setdefault(key,dict(song=e["song"],count=0,views=0,slowed=False))
+        row["count"]+=1; row["views"]+=e["views"]
+    prof["songs"]=sorted(songs.values(),key=lambda x:(-x["count"],-x["views"]))[:10]
+    if measured:
+        profiles=[e["profile"] for e in measured]
+        for k in ("shot","shot_main","shot_intro","hits","bw","lum","sat","bpm","drop","on_beat"):
+            vals=[x[k] for x in profiles if type(x.get(k)) in (float,int)]
+            if vals: prof[k]=float(np.median(vals))
+        prof["shot"]=clamp(prof["shot"],.3,2.5)
+        if "hits" in prof: prof["hits"]=clamp(prof["hits"]/2,.1,.9)
+        for k in ("palette","format"):
+            vals=[x[k] for x in profiles if isinstance(x.get(k),str)]
+            if vals: prof[k]=max(sorted(set(vals)),key=vals.count)
+        prof["learned"]=True
+        notes=[x.get("ai",{}).get("why_good") for x in profiles]
+        prof["ai_notes"]=[x for x in notes if x][:4]
+        prof["summary"]=f"{len(measured)} relevant measured references from {counts['indexed']} indexed examples; {counts['measured']} measured in total."
+    else:
+        prof["summary"]=f"{counts['indexed']} metadata records; no matching measured reference profiles yet."
+    progress(prof["summary"])
     return prof
 
 
@@ -2455,6 +2390,19 @@ def choose_edit_style(o, insp, music, rng):
     names = [name for name in w if name not in blocked]
     return rng.choices(names, [w[n] for n in names])[0]
 
+
+def reference_style(user, inspiration):
+    learned = inspiration if inspiration and inspiration.get("learned") else None
+    if not user: return learned
+    if not learned: return user
+    combined=dict(user)
+    for k in ("shot","shot_main","shot_intro","hits","bw","lum","sat","lead"):
+        a,b=user.get(k),learned.get(k)
+        if type(b) in (float,int) and math.isfinite(b):
+            combined[k]=.35*a+.65*b if type(a) in (float,int) and math.isfinite(a) else b
+    if learned.get("palette"): combined["palette"]=learned["palette"]
+    combined["learned"]=True
+    return combined
 
 def make_style(mode, pace, insp, ref=None, rng=None):
     rng = rng or random.Random()
@@ -10346,9 +10294,9 @@ def learn_sources(arg):
 
 def learn_summary(videos):
     """A short overview over all studied edits."""
-    ok = [v for v in videos if not v.get("error")]
+    ok = [v for v in videos if not v.get("error") and v.get("status") != "metadata only"]
     if not ok:
-        return {"videos": len(videos), "analysed": 0}
+        return {"videos": len(videos), "analysed": 0, "metadata_only":sum(v.get("status")=="metadata only" for v in videos)}
     tr = {}
     for v in ok:
         for c in v.get("cuts") or []:
@@ -10369,6 +10317,7 @@ def learn_write(state):
     import gzip
     LEARN_DIR.mkdir(parents=True, exist_ok=True)
     state["summary"] = learn_summary(state["videos"])
+    state["summary"]["metadata_only"]=sum(v.get("status")=="metadata only" for v in state["videos"])
     tmp = state["path"].with_suffix(".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as f:
         json.dump({k: v for k, v in state.items() if k != "path"}, f)
@@ -10408,20 +10357,24 @@ def learn_run(arg, progress, chat_note=None):
         tmp = WORK / f"learn_{int(time.time() * 1000)}"
         try:
             if kind == "url":
-                path, title = download_link(val, tmp, extra=["--write-info-json"])
+                # Study hundreds of metadata records without mass downloading.
+                # Only a few explicitly permitted visual references per run.
+                st, title = study_link(val, allow_sample=i<4)
                 meta["title"] = title
-                try:
-                    ij = json.loads(next(tmp.glob("*.info.json")).read_text("utf-8"))
-                    meta.update({"id": ij.get("id"), "site": ij.get("extractor_key"), "uploader": ij.get("uploader"),
-                                 "views": ij.get("view_count"), "likes": ij.get("like_count"),
-                                 "comments": ij.get("comment_count"), "upload_date": ij.get("upload_date"),
-                                 "song": _song_of(ij), "tags": (ij.get("tags") or [])[:15]})
-                except Exception:
-                    pass
+                rec = {"meta":meta,"status":"measured" if st else "metadata only"}
+                if not title and not st:
+                    rec.update(status="unavailable",error="reference metadata unavailable")
+                if st:
+                    rec["structure"]={"shot_median":st["shot"]}
+                    rec["profile"]=st
             else:
                 path = val
                 meta["title"] = Path(val).stem
-            rec = learn_video(path, meta, progress=lambda _t=None: progress())
+                rec = learn_video(path, meta, progress=lambda _t=None: progress())
+                st=measure_clip(path)
+                if st:
+                    with references.Index(CACHE/"reference_index.sqlite3") as index:
+                        index.register_local(path,st)
         except Cancelled:
             raise
         except Exception as e:
@@ -12638,7 +12591,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         progress(f"🌐 Researching popular edits online (“{query}”" + (f" + “{o['song']}”" if named else "") + ")…",
                  stage=True)
         try:
+            style_query = " ".join(str(x) for x in (topic, o.get("intent"), o.get("preset")) if x)
             insp = find_inspiration(query, wd, progress, topic=topic, deep=int(o.get("research_depth", 12)),
+                                    extra_queries=[style_query+" edit"] if style_query else [],
                                     song=o.get("song") if named else None,
                                     song_path=named["path"] if named else None)
         except Exception as e:
@@ -12659,7 +12614,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         brief["title"] = text_suggestion["title"]
     if text_suggestion.get("hashtags"):
         brief["hashtags"] = text_suggestion["hashtags"]
-    ref = o.get("ref_style") or (insp if insp and insp.get("learned") else None)
+    ref = reference_style(o.get("ref_style"), insp)
     if o.get("name") and mode == "montage" and not o.get("facts"):
         try:
             o["facts"] = fetch_facts(o["name"])
@@ -12687,7 +12642,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             if direction is None:
                 progress("Local style planning was unavailable. Using footage and music analysis.", stage=True)
         director.apply(o, direction)
-    ref = o.get("ref_style") or (insp if insp and insp.get("learned") else None)
+    ref = reference_style(o.get("ref_style"), insp)
     style = make_style(mode, o["pace"], insp, ref, rng)
     style["_category"] = category
     style["breaks_on"] = bool(o.get("breaks_on"))
@@ -12898,7 +12853,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             brief=str(o.get("_music_brief") or "")[:300], category=category,
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
-                       if isinstance((insp or {}).get(k), (str, int, float))})
+                       if isinstance((insp or {}).get(k), (str, int, float))},
+            reference_profiles=((insp or {}).get("reference_profiles") or [])[:7])
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside
@@ -14488,9 +14444,9 @@ class Bot:
             self.send(chat, f"📚 Studying {len(urls)} edits (cuts, speed ramps, beat hits, colours, B&W, format, "
                             f"music). Nothing is kept on the PC. This takes a few minutes.")
             ok, bad = [], 0
-            for u in urls:
+            for i, u in enumerate(urls):
                 try:
-                    st, title = study_link(u)
+                    st, title = study_link(u,allow_sample=i<4)
                 except Exception as e:
                     log(f"learn {u}: {e}")
                     st, title = None, ""
@@ -14501,7 +14457,7 @@ class Bot:
                 kb_add_pick(u, title, st)
                 ok.append(st)
             if not ok:
-                self.send(chat, "❌ I couldn't open any of those links (private, removed or blocked).")
+                self.send(chat, "No measured visual profiles were available. Permitted metadata was indexed; upload an authorized local reference for audiovisual analysis.")
                 return
             c = self.chat_cfg(chat)
             rsn = c["ref_style"]
@@ -14887,9 +14843,8 @@ class Bot:
     def run_study(self, job):
         """/study: the learning mode (learn_run) as a queued job, so it never runs during an edit."""
         chat = job["chat"]
-        st = self.send(chat, "📚 Learning mode: studying edits in depth. Nothing is kept on the PC — every video "
-                             "is deleted right after it is measured. /cancel stops (what's done is kept; the same "
-                             "/study continues).")
+        st = self.send(chat, "📚 Learning mode: indexing metadata and compact measured techniques. "
+                             "No online video collection is saved. /cancel stops; completed evidence is kept.")
         mid = st["message_id"] if st else None
         state = {"stage": "", "t": 0.0, "frac": None}
 
@@ -14922,7 +14877,7 @@ class Bot:
             self.send(chat, f"❌ {e}")
             return
         tr = ", ".join(f"{k} {v:.0%}" for k, v in list((sm.get("transitions") or {}).items())[:6])
-        txt = (f"✅ Studied {sm.get('analysed', 0)} of {sm.get('videos', 0)} edits ({sm.get('cuts', 0)} cuts).\n"
+        txt = (f"✅ Measured {sm.get('analysed', 0)} of {sm.get('videos', 0)} references; {sm.get('metadata_only', 0)} metadata only.\n"
                f"Shot length (median): {sm.get('shot_median_s')}s · cuts on a music hit: {sm.get('cuts_on_a_hit')}\n"
                f"Transitions: {tr or '-'}\nEdits with text: {sm.get('edits_with_text', 0)}\n\n"
                f"Local report saved in learning/{path.name}")
@@ -16207,32 +16162,68 @@ ESDEE_EDITS = [
 ]
 
 
-def study_link(url):
-    """Download one edit to a temp folder, measure its style, delete it. Returns (style, title)."""
-    tmp = WORK / f"learn_{int(time.time() * 1000)}"
-    try:
-        path, title = download_link(url, tmp)
-        return measure_clip(path, max_sec=90), title
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+def reference_metadata(url):
+    from urllib.parse import urlparse, parse_qs
+    u=urlparse(url)
+    if u.scheme != "https" or u.username or u.password or u.port is not None:
+        return None
+    if u.netloc in ("www.youtube.com","youtube.com","youtu.be"):
+        ident=(parse_qs(u.query).get("v") or [u.path.rstrip("/").split("/")[-1]])[0]
+        row=dict(site="yt",id=ident)
+    elif u.netloc in ("tiktok.com","www.tiktok.com"):
+        row=dict(site="tiktok",id=u.path.rstrip("/").split("/")[-1],url=url)
+    else:
+        return None
+    ident=references.canonical(row)
+    if not ident:
+        return None
+    _,canonical=ident
+    p=sh(_ytdlp()+["-j","--skip-download","--no-playlist",canonical],timeout=45)
+    m=json.loads(p.stdout.decode("utf-8","replace").strip().splitlines()[0])
+    if str(m.get("id")) != row["id"]:
+        return None
+    row.update(url=canonical,title=m.get("title",""),channel=m.get("channel") or m.get("uploader"),
+               license=m.get("license"),views=m.get("view_count"),likes=m.get("like_count"),
+               tags=m.get("tags"),uploaded=m.get("upload_date"),song=_song_of(m),duration=m.get("duration"),
+               details_checked=time.time())
+    return row
+
+def study_link(url,allow_sample=True):
+    """Metadata-first explicit teaching; no full online audiovisual downloads."""
+    row=reference_metadata(url)
+    if not row:
+        return None,""
+    key,_=references.canonical(row)
+    with references.Index(CACHE/"reference_index.sqlite3") as index:
+        index.add([row])
+        prev=index.db.execute("SELECT profile FROM refs WHERE key=?",(key,)).fetchone()
+        if prev and prev[0]:
+            return json.loads(prev[0]),row.get("title","")
+        if not allow_sample or not references.visual_allowed(row):
+            return None,row.get("title","")
+        data=_stream_reference_visual(row)
+        st=measure_clip(data,max_sec=40,visual_only=True,thumbs=bool(AI.get("ok"))) if len(data)>100000 else None
+        if st and st.get("_thumbs") is not None and AI.get("ok"): st["ai"]=ai_look_at_edit(st,row)
+        if st and index.profile(key,st,"licensed-visual-only"):
+            return references.compact_profile(st),row.get("title","")
+    return None,row.get("title","")
 
 
 def kb_add_pick(url, title, st):
-    """Edits you chose to teach count strongly in every future research (knowledge base)."""
-    kb_file = CACHE / "knowledge.json"
-    try:
-        kb = json.loads(kb_file.read_text("utf-8"))
-    except Exception:
-        kb = {}
-    m = re.search(r"/video/(\d+)", url)
-    kb["pick_" + (m.group(1) if m else hashlib.md5(url.encode()).hexdigest()[:12])] = {
-        "title": (title or "")[:120], "views": 10 ** 6, "topic": "taught", "song": None, "pick": True,
-        "style": {k: v for k, v in st.items() if isinstance(v, (int, float, str, bool)) or v is None},
-        "time": time.time()}
-    try:
-        kb_file.write_text(json.dumps(kb), "utf-8")
-    except Exception:
-        pass
+    """Explicit teaching is a preference signal, not invented view counts."""
+    from urllib.parse import urlparse, parse_qs
+    u=urlparse(url)
+    if u.netloc in ("youtube.com","www.youtube.com","youtu.be"):
+        ident=(parse_qs(u.query).get("v") or [u.path.rstrip("/").split("/")[-1]])[0]
+        row=dict(site="yt",id=ident)
+    elif u.netloc in ("tiktok.com","www.tiktok.com"):
+        row=dict(site="tiktok",id=u.path.rstrip("/").split("/")[-1],url=url)
+    else:
+        return
+    canonical=references.canonical(row)
+    if canonical:
+        with references.Index(CACHE/"reference_index.sqlite3") as index:
+            index.mark_preferred(canonical[1])
 
 
 def download_link(url, dest_dir, i=0, extra=()):

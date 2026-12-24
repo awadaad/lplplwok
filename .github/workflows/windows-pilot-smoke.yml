@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/e80a4d56fc0d5b2f9df78e0b73b3125ccaae65cd.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/e16d7f92b8caf330ab42f3820ee196944dd96ed4.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -101,6 +101,22 @@ jobs:
           popd
           echo Offline pilot exit: %pilot_rc%
           exit /b %pilot_rc%
+      - name: Verify source evidence and confirmed identity regressions
+        run: |
+          $env:PATH = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:LOCALAPPDATA\Programs\Ollama;$env:LOCALAPPDATA\Programs\Python\Python312;$env:PATH"
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pilot-home'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'director-test-data'
+          $env:EDITOR_AI = 'off'
+          $env:TELEGRAM_BOT_TOKEN = ''; $env:GH_TOKEN = ''; $env:GITHUB_TOKEN = ''
+          $root = Join-Path $env:LOCALAPPDATA 'EditorAI-versions'
+          $markers = @(Get-ChildItem -LiteralPath $root -File -Filter 'pilot-*.json')
+          if ($markers.Count -ne 1) { throw 'Pilot runtime unavailable' }
+          $key = (Get-Content -LiteralPath $markers[0].FullName -Raw | ConvertFrom-Json)[1]
+          if ($key -notmatch '^[a-f0-9]{40}$') { throw 'Unexpected snapshot key' }
+          $slot = Join-Path $root $key
+          Set-Location -LiteralPath (Join-Path $slot 'app')
+          & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m unittest discover -s tests -p test_director.py -v
+          exit $LASTEXITCODE
       - name: Diagnose failed synthetic render using installed disposable runtime
         if: failure()
         run: |

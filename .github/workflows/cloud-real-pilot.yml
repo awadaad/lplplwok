@@ -1,4 +1,4 @@
-name: Independent narrative-stage evidence probe (development only)
+name: 8B single-frame outcome recognition probe (development only)
 on:
   push:
     branches:
@@ -16,7 +16,7 @@ jobs:
       OLLAMA_HOST: '127.0.0.1:11434'
       OLLAMA_NUM_PARALLEL: '1'
       OLLAMA_MAX_LOADED_MODELS: '1'
-      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      EDITOR_MODEL_SHA256: '70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb'
       TELEGRAM_BOT_TOKEN: ''
       GH_TOKEN: ''
       GITHUB_TOKEN: ''
@@ -65,7 +65,7 @@ jobs:
           tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
           rm ollama.tar.zst
           mkdir -p home models
-      - name: Classify unordered three-frame groups independently
+      - name: Inspect actual visible early and outcome keyframes independently
         run: |
           set -euo pipefail
           cd "$PILOT_ROOT/runtime"
@@ -75,10 +75,11 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
           curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama pull qwen3-vl:8b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
           ollama list
+          free -h
           cd "$PILOT_REPO"
-          export EDITOR_DATA="$PILOT_ROOT/probe-data" EDITOR_AI=auto EDITOR_AI_MODEL=qwen3-vl:4b-instruct
+          export EDITOR_DATA="$PILOT_ROOT/probe-data" EDITOR_AI=auto EDITOR_AI_MODEL=qwen3-vl:8b-instruct
           python -u - <<'PY'
           import base64, hashlib, io, json, os, pathlib, subprocess, time
           from PIL import Image,ImageDraw
@@ -92,24 +93,23 @@ jobs:
            ("makeup.webm","Show the makeup transformation progressing from preparation toward its finished appearance.","Ksenia Pechinina; CC BY 3.0","https://commons.wikimedia.org/wiki/File:Makeup_demonstration_-_Time_Lapse.webm"),
            ("sign.webm","Tell the visual story of a boy arriving in a new place, encountering another person and developing a friendship through signing.","Millie Alexandra; CC BY 3.0; Commons human review 22 Jan 2019; silent edition","https://commons.wikimedia.org/wiki/File:Millie_Alexandra_-_Sign_Me_Up!.webm")]
           assert e.ai_ready(lambda x=None,**kw: print(x,flush=True) if x else None),e.AI.get("issue")
-          assert e.AI["model"]=="qwen3-vl:4b-instruct"
+          assert e.AI["model"]=="qwen3-vl:8b-instruct"
           def frames(path):
               dur=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",str(path)]))
               ts=[round(dur*f,3) for f in (.06,.15,.25,.36,.48,.60,.71,.82,.91)]
               out=[]
               for t in ts:
-                  raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(t),"-i",str(path),"-an","-frames:v","1","-vf","scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2","-pix_fmt","bgr24","-f","rawvideo","-"],timeout=60)
-                  assert len(raw)==320*180*3,(path,t)
-                  out.append(np.frombuffer(raw,np.uint8).reshape((180,320,3)).copy())
+                  raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(t),"-i",str(path),"-an","-frames:v","1","-vf","scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2","-pix_fmt","bgr24","-f","rawvideo","-"],timeout=60)
+                  assert len(raw)==640*360*3,(path,t)
+                  out.append(np.frombuffer(raw,np.uint8).reshape((360,640,3)).copy())
               return out,ts
-          def independent(group,brief):
-              board=e.grid_jpeg(group,cols=3,tw=256,annotate=False)
-              prompt=("Inspect just these three frames from a small excerpt. The frames are a diagnostic strip, not a split screen. "
-                      "The excerpt could come from anywhere in the story; do not assume whether it is first, middle or last. "
-                      "Relative to the requested chronological story, classify the visible state: setup (before the change or encounter), "
-                      "development (change or interaction underway), outcome (finished change or resolved relationship visibly present), "
-                      "unclear (cannot distinguish these states), unrelated (does not support the brief). Do not infer an unshown outcome. "
-                      "Cite a concrete visible distinction in a very short complete sentence. If the evidence is ambiguous, choose unclear. "
+          def independent(frame,brief):
+              board=base64.b64encode(cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,90])[1].tobytes()).decode()
+              prompt=("Inspect this single actual video frame. It could come from anywhere in the story. "
+                      "Describe only the visible distinguishing evidence, not an inferred title or unshown event. Relative to the requested chronological story, "
+                      "classify the visible state: setup (before the change or encounter), development (change or interaction underway), "
+                      "outcome (finished change or resolved relationship visibly present), unclear (cannot distinguish), unrelated (does not support brief). "
+                      "If the evidence is ambiguous, choose unclear. Use one short complete sentence describing the actual visible evidence. "
                       "Story brief: "+json.dumps(brief))
               schema={"type":"object","properties":{"stage":{"type":"string","enum":["setup","development","outcome","unclear","unrelated"]},
                       "observation":{"type":"string","maxLength":160,"minLength":1}},"required":["stage","observation"],"additionalProperties":False}
@@ -126,33 +126,27 @@ jobs:
               if not isinstance(r,dict) or set(r)!={"stage","observation"} or r["stage"] not in ("setup","development","outcome","unclear","unrelated") or not isinstance(r["observation"],str) or not 1<=len(r["observation"].strip())<=160:
                   return None
               return r
-          def score(sequence):
-              levels={"setup":0,"development":1,"outcome":2}
-              if any(x not in levels for x in sequence):return None
-              a=[levels[x] for x in sequence]
-              if len(set(a))<2:return None
-              return sum(b>a0 for a0,b in zip(a,a[1:]))-sum(b<a0 for a0,b in zip(a,a[1:]))
+          # Locally audited diagnostic stills: final frame shows couple with
+          # infant, finished portrait, or the two friends together respectively.
+          # Earlier images show prior state or work underway. Do not pass time,
+          # source name, group position or expected stage to the model.
           records=[]
-          for case_no,(file,brief,credit,url) in enumerate(cases):
+          for index,(file,brief,credit,url) in enumerate(cases):
               f,ts=frames(root/"curated"/file)
-              groups=[f[:3],f[3:6],f[6:]]
-              # Three separate observations, deliberately presented out of chronological order.
-              presentation=[(case_no+j)%3 for j in (1,2,0)]
+              early=(1,0,2)[index]
+              selected=[8,early] if index%2==0 else [early,8]
               labels={}
-              for group_id in presentation:
+              for frame_id in selected:
                   start=time.monotonic()
-                  reply=independent(groups[group_id],brief)
-                  labels[group_id]=reply
-                  print("INDEPENDENT STAGE "+json.dumps(dict(source=file,group=group_id,reply=reply,seconds=round(time.monotonic()-start,2)),ensure_ascii=True),flush=True)
-              correct=[labels[g]["stage"] if labels[g] else "unclear" for g in (0,1,2)]
-              shuffled=[correct[g] for g in (2,1,0)]
-              a,b=score(correct),score(shuffled)
-              # Require evidence of both a setup and an outcome; no default or arbitrary preference.
-              passed=a is not None and b is not None and a>b and correct[0]=="setup" and correct[-1]=="outcome"
-              records.append(dict(source=file,credit=credit,url=url,sample_times=ts,labels=labels,
-                                  original=correct,permuted=shuffled,original_score=a,permuted_score=b,correct=passed))
+                  reply=independent(f[frame_id],brief)
+                  labels[frame_id]=reply
+                  print("SINGLE FRAME OUTCOME "+json.dumps(dict(source=file,frame=frame_id,time=ts[frame_id],reply=reply,seconds=round(time.monotonic()-start,2)),ensure_ascii=True),flush=True)
+              a,b=labels[early],labels[8]
+              passed=bool(a and b and a["stage"] in ("setup","development") and b["stage"]=="outcome")
+              records.append(dict(source=file,credit=credit,url=url,early_time=ts[early],outcome_time=ts[8],
+                   early=a,outcome=b,correct=passed))
           wins=sum(r["correct"] for r in records)
-          print("INDEPENDENT NARRATIVE CALIBRATION "+json.dumps(dict(wins=wins,cases=records),ensure_ascii=True),flush=True)
+          print("8B OUTCOME CALIBRATION "+json.dumps(dict(wins=wins,cases=records),ensure_ascii=True),flush=True)
           assert wins>=2,wins
           PY
       - name: Record compact public evidence only

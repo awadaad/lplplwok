@@ -2221,3 +2221,46 @@ asserts these boundaries using dummy file metadata and real admission/worker
 methods. Existing 61-reference and typography tests are retained. Individual
 numeric, silent and mock controls remain separate from any real musical or
 human preference evidence.
+
+### Native local 8B structured-answer diagnostics (synthetic only)
+
+The exact published 61-work request code (`0041a113`, same request path as
+`5263a74`) remembered a single successful request style across unrelated
+calls, used a 1400-token first completion cap, accepted internal thinking as
+if it were final JSON, and paused the entire AI after two invalid requests.
+A real owner-authorized, isolated RTX 3080 Ti pilot had only 3 parsed model
+returns from 10 requests, no validated story anchors, then a 10-minute
+fallback pause despite technically clean NVIDIA render/decoder output.
+
+Bounded sequential localhost tests on that PC used its already installed
+Ollama 0.40.17 and exact `qwen3-vl:8b` 8.2B Q4_K_M model ID prefix
+`9cf69da2b16d`, no pulls, weights changes, user footage, audio or live bot.
+Context 8192, temperature 0.2; model-reported VRAM 6331 MiB, observed GPU
+8314 MiB total/93% utilization during the first request. The inputs were
+in-memory 1/9 numbered tiles of authored red circles, blue squares and green
+triangles, eligible synthetic story cards, and grounded synthetic style/title
+contexts. Only final-response validity, counts, latency and termination
+metadata were recorded; no internal draft text was retained or parsed as a
+result. Model unmounted after each diagnostic batch.
+
+| Request | Legacy evidence | Explicit schema evidence |
+|---|---|---|
+| 9-tile label | `think:false`/generic JSON, cap 1400: length, 0 final chars; default/generic cap 3000: 1601 tokens, all 9 valid and 9/9 subject truths | `think:false`/schema cap1400 also length, 0 final; cap3000 seeds12/34: 2555/2508 tokens, all 9 valid and 9/9 subject truths, 24.07s including load/21.88s warm |
+| 9-tile story | cap1400: final JSON not valid against the card schema; default/generic cap3000: length, 0 final chars | schema cap1400: valid; schema cap3000 seeds12/34: 1142/1243 tokens and valid 3 eligible anchors, 10.13/11.86s warm |
+| Style enum | default/generic cap3000: valid, 2876 tokens/24.68s | schema cap1800: length, 0 final; cap3000 seeds12/34: valid, 990/1216 tokens, 10.74s including load/9.28s warm |
+| One image | separate exact legacy one-image pilot valid | schema: exact color/shape, 76 tokens/1.38s warm |
+| Optional title | prior native pilot repeatedly returned no validated title | explicit schema cap3000 then5800: both length and 0 final chars, 27.66/54.47s; not cured by budget alone |
+
+Observed `think:false` did not suppress this installed model's thinking; it
+is not treated as a guarantee or a substitute for reasoning quality. Results
+vary even with a fixed seed; typed validity is not semantic or human creative
+judgment. The protocol now starts with cap3000 per request, uses explicit
+validated label/style/story schemas, allows one context-bounded larger retry
+(up to5800) on a reported length stop, and retains valid partial numbered
+observations if the full retry fails. A responsive empty/invalid/unfinished
+answer cannot globally pause the AI. Only consecutive service failures do;
+optional titles use one bounded attempt and the existing grounded validator.
+Only complete final content is parsed, with independent caller validation.
+No model defaults, installation, reference or rendering policy was changed.
+Eight new offline request regressions and 66 existing targeted checks passed;
+full native same-pipeline replay remains a separate validation gate.

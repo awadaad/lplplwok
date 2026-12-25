@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
+tests/test_ai_requests.py
 SEED_ENRICHMENT.md tests/test_seed_enrichment.py
 tests/test_crop_coordinates.py tests/test_effect_clock.py tests/test_fast_shutter.py tests/test_kinetic_viewport.py tests/test_transition_direction.py
 GENRE_RETRIEVAL_HOLDOUT.md evaluation/genre_retrieval.py evaluation/genre_retrieval_holdout.json tests/test_genre_retrieval.py

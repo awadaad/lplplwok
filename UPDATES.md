@@ -6,7 +6,7 @@ Stop the old bot first with /stopbot in Telegram. Extract the entire new ZIP to 
 
 Use /diagnostics for the launcher version, model issue and last failure. Use /status for progress and /cancel for the current edit. The private owner can send /stopbot to finish active and queued work and exit. Start the batch file again to restart. Sleep and shutdown still interrupt work.
 
-If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
+If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. An already installed compatible model is selected without automatic Ollama installation or model downloads; an explicit local tag and an explicit digest pin are not silently replaced. If the NVIDIA memory query is unavailable, an already installed Qwen3-VL 8B can be considered instead of automatically downloading a smaller model. Install or repair the approved local model explicitly, then send /ai on and retry. Never clear a model pin without checking the replacement's provenance. `/diagnostics` reports local service reachability, selected tag, verified file digest prefix and last actual parseable/failed text and visual response evidence without loading a model or starting an edit. Verified bytes and parseable responses are not proof of creative quality; that still needs separate measured and blind comparisons.
 
 ## One-time Windows setup
 

@@ -678,3 +678,15 @@ both lingering and prematurely removed one-frame overlay errors at fractional
 joins, unchanged timed source samples and a byte-identical frame-aligned
 control. Shot-local effects and retime decisions remain unchanged. See
 BENCHMARKS.md for evidence and scope.
+
+## Local thinking-capable model response reliability
+
+Real isolated native 8B diagnostics exposed completion-budget exhaustion and
+invalid final structure, not a CUDA or encoder failure. Explicit measured
+style/story/tile schemas, useful first-token budget, bounded length retry,
+final-only parsing, preserved partial tile observations and service/content
+failure separation address those failure paths without model substitution.
+Optional title failure cannot suppress subsequent creative direction.
+See BENCHMARKS.md for actual synthetic response counts and limits. Full
+creative pipeline reachability and independent preference still require
+separate verification.

@@ -134,7 +134,7 @@ media and investigate durable stage resume and preview-generation failure.
 
 ## Local v10 pilot
 
-Codex, v10/local-pilot from 459aaa8. Validate start_v10.bat on clean and previously paired Windows profiles, profile a real portrait edit and compare blind ratings across unfamiliar subjects.
+Codex, v10/local-pilot from 459aaa8. Validate start_v10.bat on clean and previously paired Windows profiles, profile a real standard landscape edit plus an explicit portrait control, and compare blind ratings across unfamiliar subjects.
 
 ## Core completion gates (owner's December 24 objective)
 

@@ -224,8 +224,11 @@ only when two local model replies agree and exactly partition the heuristic
 name. Literal subjects and unavailable or conflicting responses keep their
 original search. Model agreement does not prove a name is correct.
 
-Automatic short-form output defaults to vertical. Explicit saved and per-job
-formats override it. Non-human Wikidata subjects bypass face reference checks.
+New short-form jobs and Auto fallback default to landscape 1920×1080 at 60 fps.
+Explicit saved and per-job formats override it. Auto may adopt a deliberately
+selected portrait template; ordinary reference research and learned styles
+do not set export aspect. Existing explicit portrait choices remain valid.
+Non-human Wikidata subjects bypass face reference checks.
 If a face reference is missing, the editor reports an unverified result rather
 than claiming identity. It no longer discards source clips using a cluster of
 the most frequent faces when the local model is unavailable. Subject screening

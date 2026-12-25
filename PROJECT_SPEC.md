@@ -2,6 +2,8 @@
 
 A private Windows workstation should receive one Telegram brief and deliver a polished, original short without requiring the operator to find footage, music, examples or effects. Style instructions, subject emphasis and ratings are optional. Professional human preference under blind comparison is the acceptance criterion. Overnight work is acceptable. Preserve quality, report unsupported capabilities and allow cancellation and recovery.
 
+The standard master is landscape 1920×1080 (16:9) at 60 fps. Portrait is an explicit choice, or the aspect of an intentionally selected portrait template in Auto mode; routine inspiration never controls export aspect. Preserve saved explicit choices and per-job overrides.
+
 ## Target workflow
 
 1. Interpret the subject, context, intended audience and emotional goal. Research reliable facts, creators, techniques, sound trends and relevant reference edits. Respect permissions and platform access controls. Verify provenance and use rights for every asset.

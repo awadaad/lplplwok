@@ -1,5 +1,16 @@
 # Changelog
 
+## v10 development checkpoint — landscape as the standard
+
+- Default to 1920×1080 at 60 fps for new jobs and unqualified Auto jobs.
+- Preserve explicit saved/per-brief portrait choices. A deliberately selected
+  portrait template controls aspect only in Auto; reference research and
+  generated learned-style templates cannot override it.
+- Expose the same format choice in Telegram and the CLI. Verified actual
+  silent 1920×1080 and 1080×1920 H.264 outputs: each 180 decoded frames at
+  60 fps with identical silent decoded audio. Controlled visuals and plan;
+  this is a format regression test, not a human preference result.
+
 ## v10 development checkpoint: matched human panel
 
 Preregister distinct rehearsal and human-panel modes. Reject confounded genre/editor allocations before rendering, report per-editor wins, reviewer agreement and side preference, and reject silent tracks in sound cases. No human preference result is implied.

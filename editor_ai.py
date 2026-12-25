@@ -3,13 +3,13 @@
 """
 AI Short Edit bot
 =================
-Makes fast-paced vertical edits (TikTok / Reels / Shorts) completely on its own,
+Makes polished edits in landscape by default (portrait on request) completely on its own,
 controlled from Telegram. Start it with start_editor_bot.bat.
 
   python editor_ai.py --bot                    run the Telegram bot
   python editor_ai.py clip.mp4 [more.mp4]      make one edit from the command line
         [--music song.mp3] [--mode auto|talk|montage] [--length 30]
-        [--pace auto|slow|normal|fast|insane] [--layout crop|fit] [--nocaps]
+        [--pace auto|slow|normal|fast|insane] [--layout crop|fit] [--format landscape|vertical|auto] [--nocaps]
         [--noinspo] [--topic "words"] [--out edit.mp4]
 
 What it does for every edit
@@ -21,7 +21,7 @@ What it does for every edit
                                   shake, RGB split, slow-mo, whooshes
                        talk     = best moment, silences cut out, hook teaser, zoom cuts,
                                   word-by-word animated captions
-  5. renders 1080x1920 30fps with a colour grade and loudness normalisation, and sends it back
+  5. renders 1920x1080 60fps by default with a colour grade and loudness normalisation, and sends it back
 """
 import os, sys, re, json, tempfile, time, math, wave, random, shutil, threading, subprocess, traceback, queue, argparse, glob, hashlib
 from pathlib import Path
@@ -60,13 +60,29 @@ VERSION = "9.40.0-dev"                      # shown by /version and in the "onli
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
+DEFAULT_FORMAT = "landscape"
 TITLE_FONT = os.environ.get("EDITOR_TITLE_FONT", "Impact")
 WATERMARK = os.environ.get("EDITOR_WATERMARK", "").strip()
 
 
 def set_format(fmt):
     global W, H
-    W, H = FORMATS.get(fmt, FORMATS["landscape"])
+    W, H = FORMATS.get(fmt, FORMATS[DEFAULT_FORMAT])
+
+
+def output_format(opts=None, template=None):
+    """Only explicit portrait or an intentionally selected portrait template in Auto."""
+    opts = opts or {}
+    fmt = opts.get("format")
+    if fmt in FORMATS:
+        return fmt
+    if (fmt == "auto" and opts.get("template") and isinstance(template, dict)
+            and not template.get("generated")):
+        w, h = template.get("w"), template.get("h")
+        if (type(w) in (int, float) and type(h) in (int, float)
+                and math.isfinite(w) and math.isfinite(h) and 0 < w < h):
+            return "vertical"
+    return DEFAULT_FORMAT
 
 
 def crop_box(fw, fh):
@@ -84,7 +100,7 @@ NO_WIN = 0x08000000 if os.name == "nt" else 0
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".flv", ".ts", ".wmv", ".3gp"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wma"}
 DEFAULTS = {"mode": "auto", "length": 30, "pace": "auto", "captions": True, "layout": "crop", "inspire": True,
-            "automusic": True, "format": "auto"}
+            "automusic": True, "format": DEFAULT_FORMAT}
 
 
 import weakref
@@ -14022,7 +14038,7 @@ def style_template(prof, mus, L, rng, name="style"):
     if prof.get("typo_refs"):
         tr = prof["typo_refs"][int(rng.integers(len(prof["typo_refs"])))]
         typo_st = tr["style"]
-        typo_ar = tr.get("ar", 9 / 16)
+        typo_ar = tr.get("ar", 16 / 9)
         # text moments where vocal phrases start (else strong accents), at that editor's rate, with its blocks
         score = F[:, 11] * 1.0 + 0.3 * F[:, 3] * (F[:, 10] < 0.2)
         want = max(1, int(round(typo_st.get("per_s", 0.3) * L)))
@@ -14046,7 +14062,7 @@ def style_template(prof, mus, L, rng, name="style"):
                 typo.append(dict(e, t0=round(e["t0"] + sh_, 2), t1=round(min(e["t1"] + sh_, L), 2)))
     return {"name": name, "source": str(mus.get("path")), "dur": round(L, 3), "fps": 30.0,
             "typo": typo, "typo_style": typo_st, "typo_ar": typo_ar if typo else None,
-            "w": 1080 if prof.get("portrait", 1) >= 0.5 else 1920, "h": 1920 if prof.get("portrait", 1) >= 0.5 else 1080,
+            "w": 1080 if prof.get("portrait", 0) >= 0.5 else 1920, "h": 1920 if prof.get("portrait", 0) >= 0.5 else 1080,
             "bpm": mus.get("bpm"), "beats": [], "drop": None, "shots": shots, "look": prof.get("look", {}),
             "version": 1, "style": prof["name"], "generated": True}
 
@@ -14072,8 +14088,10 @@ def template_look(style, tmpl, o=None):
         # reference gets a negative amount (a slight blur), like soft / compressed footage of real edits
         style["sharpen"] = round(clamp(0.55 - (11.7 - sh_m) / 3.7, -1.0, 1.2), 2)
         style["noise_s"] = round(clamp((gr_m - 1.0) * 6.0, 0.0, 12.0), 1)
-    if tmpl.get("w") and tmpl.get("h") and not (o or {}).get("format_set"):
-        set_format("landscape" if tmpl["w"] > tmpl["h"] else "vertical")
+    # A style-derived synthetic template is not an explicit portrait request.
+    # Honor both saved and per-job explicit formats; only selected templates
+    # are allowed to supply a portrait aspect when format is Auto.
+    set_format(output_format(o, tmpl))
 
 
 
@@ -14526,7 +14544,7 @@ def typo_events_for_edit(tmpl, words, L, music=None):
     out = []
     wi = 0
     phrase = [w.upper() for w in words]
-    ref_ar = float(tmpl.get("typo_ar") or (float(tmpl.get("w") or 1080) / float(tmpl.get("h") or 1920)))
+    ref_ar = float(tmpl.get("typo_ar") or (float(tmpl.get("w") or 1920) / float(tmpl.get("h") or 1080)))
     for blk in blocks:
         lines = sorted(blk["lines"], key=lambda l_: l_["cy"])
         tot_n = sum(l_["n"] for l_ in lines)
@@ -15342,7 +15360,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
     memo=o.pop("_analysis_memo",None)
     progress = progress or (lambda *a, **k: None)
-    set_format(o.get("format") if o.get("format") in FORMATS else "vertical")
+    set_format(output_format(o))
 
     progress("Checking source video metadata…",stage=True)
     pairs = []
@@ -15724,8 +15742,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
     if not o.get("fx3d_on") and not o.get("template"):
         style["fx3d"] = 0.0                            # one-off 3D cards broke the look of the edit: opt-in ("3d")
-    if o.get("format") not in FORMATS:
-        set_format("vertical")                # short-form default, unless the user chose another format
+    set_format(output_format(o))              # reset before an explicitly selected template is applied
     log("style:", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in style.items()})
 
     L = float(o["length"])
@@ -16652,6 +16669,13 @@ def parse_opts(text):
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
+    # Explicit format syntax may reset a saved portrait preference to Auto.
+    # A negative portrait request is an explicit landscape request, not
+    # permission for the bare positive token to re-enable portrait.
+    low = re.sub(r"(?i)\b(?:no|without|not|zonder)\s+(?:vertical|portrait|9:16)\b",
+                 "format:landscape", low)
+    low = re.sub(r"(?i)\bformat(?:\s*[:=]\s*|\s+)(auto|landscape|horizontal|vertical|portrait|16:9|9:16)\b",
+                 lambda m_: "format:" + m_.group(1).lower(), low)
     low, brief = momentum.parse_brief(low)
     o.update(brief)
     rest = []
@@ -16704,10 +16728,14 @@ def parse_opts(text):
             o["captions"] = True
         elif l in ("fit", "blur", "full"):
             o["layout"] = "fit"
-        elif l in ("landscape", "horizontal", "16:9", "wide", "cinematic"):
+        elif l in ("landscape", "horizontal", "16:9", "wide", "format:landscape", "format:horizontal", "format:16:9"):
             o["format"] = "landscape"
-        elif l in ("vertical", "portrait", "9:16", "reels", "shorts"):
+        elif l in ("vertical", "portrait", "9:16", "reels", "shorts", "format:vertical", "format:portrait", "format:9:16"):
             o["format"] = "vertical"
+        elif l == "format:auto":
+            o["format"] = "auto"
+        elif l == "cinematic":
+            o["cinematic"] = True                       # a look, not an aspect ratio
         elif l.startswith("preset:") and len(l) > 7:
             o["preset"] = PRESET_ALIASES.get(l[7:], l[7:])
         elif l in ("underground", "ukunderground"):
@@ -16794,7 +16822,7 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /pace auto|slow|normal|fast|insane
 /captions on|off
 /layout crop|fit
-/format auto|landscape|vertical
+/format landscape|vertical|auto — 1920×1080 at 60 fps by default; Auto follows an explicitly selected portrait template only
 /inspire on|off (alias /research)
 /song Artist - Title [from 1:05.125] · /song off
 /nomusic · /music · /automusic on|off
@@ -16816,7 +16844,7 @@ TELEGRAM_COMMANDS = (
     ("person", "Make an edit: /person LeBron James"), ("again", "Another version of the last saved sources"),
     ("local", "List or select authorized input videos"), ("status", "Current progress and queue"),
     ("jobs", "Owner: list exact waiting and active job IDs"), ("cancel", "Request cancellation of your active job; use /cancel JOB_ID for one job"),
-    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "auto, landscape or vertical"),
+    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "Landscape default; vertical or template Auto"),
     ("length", "Length: whole number from 5 to 180 seconds"), ("pace", "auto, slow, normal, fast or insane"),
     ("captions", "Captions on or off"), ("layout", "crop or fit"), ("research", "Reference research on or off"),
     ("song", "Set exact authorized recording title"), ("music", "Current saved music"),
@@ -18165,7 +18193,11 @@ class Bot:
                 AI["tried"] = 0
             setting("ai", ["on", "off"], arg)
         elif cmd == "/format":
-            setting("format", ["auto", "landscape", "vertical"], arg)
+            if not arg:
+                self.send(chat, f"Format: {c.get('format', DEFAULT_FORMAT)} · default landscape 1920×1080 at {FPS} fps. "
+                                "Use /format landscape|vertical|auto. Auto follows only an explicitly selected portrait template.")
+            else:
+                setting("format", ["landscape", "vertical", "auto"], arg)
         elif cmd == "/study":
             raw_ = " ".join(text.split()[1:]).strip()
             if not raw_:
@@ -20922,6 +20954,8 @@ def main():
     ap.add_argument("--length", type=int, default=30)
     ap.add_argument("--pace", default="auto")
     ap.add_argument("--layout", default="crop", choices=["crop", "fit"])
+    ap.add_argument("--format", default=DEFAULT_FORMAT, choices=[*FORMATS, "auto"],
+                    help="1920x1080 landscape by default; vertical for portrait")
     ap.add_argument("--nocaps", action="store_true")
     ap.add_argument("--noinspo", action="store_true")
     ap.add_argument("--topic")
@@ -20958,7 +20992,7 @@ def main():
         if text:
             log(text)
     opts = {"mode": a.mode, "length": a.length, "pace": a.pace, "layout": a.layout, "captions": not a.nocaps,
-            "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook}
+            "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook, "format": a.format}
     try:
         if a.topic:
             subject, brief = momentum.parse_brief(a.topic)

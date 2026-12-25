@@ -2886,3 +2886,44 @@ independently validate audible synchronization or prove preference on
 non-silent footage; all actual decoded PCM in the tests is silence and
 the non-silent measurements are numeric mocks only. No protected audio
 or model was acquired.
+
+### Original-sound velocity ramp shares the picture source clock
+
+On e6bc4d7, actual visual ramp source times were nonlinear while the
+original-only mixer read the same source span linearly. A normal 1.8 s
+ramp at 60 fps (peak .45) reached visual source position .8332 s relative
+to the shot at frame 77, while the linear input resample read 1.3600 s:
+526.8 ms of source-coordinate mismatch. A 2.4 s ramp reached 702.3 ms
+maximum error. These are numeric source-read positions, not synthesized
+sound or a measured audible waveform.
+
+Eligible original-source non-dialogue montage ramps now share the actual
+bounded visual time map with audio interpolation. The cumulative picture
+writer frame clock, including fractional planned joins, maps the existing
+absolute output sample positions to the same source-time knots. The
+existing exact mix sample length, requested source span, source-end
+protection and per-shot fades remain intact; unavailable tail samples
+are not manufactured by stretching a shorter decode. Both the writer
+and mixer cap the eligible map to the actual selected source interval.
+Dialogue/talk and sources classified as speech or substantial mixed
+speech, cards, pulse/anchor/time-reversal treatments and independent
+soundtracks keep their existing separate behavior. Rolled-over source
+audio proof binds the actual ramp frame interval and peak in addition
+to its earlier admitted source and selected interval; changed time
+treatment cannot inherit that receipt.
+
+For 30 and 60 fps numeric controls, each shared output frame instant
+now matches the visual source-read position within two 48 kHz sample
+periods rather than the measured half-second mismatch, including
+a source-end-limited case. An actual three-second all-zero AAC source-only
+render with a fractional .37-second prior cut instrumented the real
+ShotReader and mixer: all overlapping ramp frame/sample instants match
+within two sample periods, 90 frames are decoded and the WAV contains
+exactly 144,000 stereo samples, all zero. The actual subsequent visual
+revision retains the same source-window attestation and decoded output
+audio hash. No additional soundtrack, sound effects or non-silent
+audio were generated or fetched. These are source-clock and silent
+pipeline controls, not audible pitch-quality, exact native-frame
+decoder timing, dialogue-ramp semantics or human preference evidence.
+Other temporal treatments and pre-existing post-mix replacement
+semantics are not established by this test.

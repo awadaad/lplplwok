@@ -136,6 +136,54 @@ class SilenceTests(unittest.TestCase):
                         self.assertIsNone(metrics['source_audio_proof'])
                         if label=='automatic soundtrack':
                             self.assertIsNotNone(competition.required_soundtrack_issue(metrics))
+                # Actual original-ramp render, with a fractional prior cut:
+                # inspect the very source-time requests used by the writer
+                # and the positions passed into the silent audio interpolation.
+                ramp_duration=1.8
+                def ramp_plan(*args):
+                    return ([e.shot(0,.1,.37,t0=0.,look='none',no_track=True),
+                             e.shot(0,1.3,ramp_duration,t0=.37,look='none',no_track=True,
+                                    ramp=True,ramp_peak=.45,span=ramp_duration*e.ramp_avg(.45)),
+                             e.shot(0,4.2,.83,t0=2.17,look='none',no_track=True)],[])
+                traces=[];positions=[]
+                Reader=e.ShotReader
+                class ClockReader(Reader):
+                    def get(self,tau,*args,**kw):
+                        traces.append(float(tau))
+                        return super().get(tau,*args,**kw)
+                real_positions=e._original_ramp_sample_positions
+                def capture(*args):
+                    sampled=real_positions(*args)
+                    positions.append(sampled.copy())
+                    return sampled
+                with patch.object(e,'plan_montage',side_effect=ramp_plan), \
+                     patch.object(e,'ShotReader',ClockReader), \
+                     patch.object(e,'_original_ramp_sample_positions',side_effect=capture):
+                    ramp_result=e.render_candidate([str(with_sound)],dict(ai=False,original=True,
+                        automusic=False,inspire=False,mode='montage',length=3.,pace='normal',
+                        sfx=False,captions=False,preview=False),None,root/'ramp-work',out_path=root/'ramp.mp4')
+                ramp_metrics=competition.inspect_render(ramp_result)
+                self.assertEqual(len(traces),90)
+                self.assertEqual(ramp_metrics['frames'],90)
+                self.assertTrue(ramp_metrics['silent'])
+                self.assertTrue(ramp_result['intentional_silence'])
+                self.assertEqual(len(positions),1)
+                self.assertEqual(len(positions[0]),round(ramp_duration*e.SR))
+                import wave
+                with wave.open(str(root/'ramp-work'/'audio.wav'),'rb') as wav:
+                    self.assertEqual(wav.getnframes(),3*e.SR)
+                    self.assertFalse(any(wav.readframes(3*e.SR)))
+                start=11;count=54;offset=round(.37*e.SR)
+                indices=np.round((start+np.arange(count))*e.SR/30).astype(int)-offset
+                valid=(indices>=0)&(indices<len(positions[0]))
+                np.testing.assert_allclose(positions[0][indices[valid]]/e.SR,
+                                           np.asarray(traces[start:start+count])[valid],atol=2/e.SR)
+                self.assertEqual(ramp_metrics['source_audio_proof']['windows'],3)
+                ramp_revision,ramp_check=ramp_result['_revise'](1)
+                newly=competition.inspect_render(dict(ramp_result,path=str(ramp_revision),qc=ramp_check,
+                    _source_audio_proof=ramp_check['source_audio_proof']))
+                self.assertEqual(newly['source_audio_proof'],ramp_metrics['source_audio_proof'])
+                self.assertEqual(newly['audio_hash'],ramp_metrics['audio_hash'])
                 # Same bytes at a changed source identity are not implicitly
                 # authorized by a previous receipt; revalidation must fail.
                 times=with_sound.stat()
@@ -222,6 +270,68 @@ class SilenceTests(unittest.TestCase):
                 decoded=e.load_audio('silent',sr,2,decode_status=status)
             self.assertEqual(status['ok'],ok)
             self.assertFalse(np.any(decoded))
+
+
+    def test_original_ramp_audio_uses_picture_source_clock(self):
+        # Numeric source-read positions, not a waveform or generated sound.
+        import editor_ai as e
+        from unittest.mock import patch
+        for fps in (30,60):
+            with self.subTest(fps=fps),patch.object(e,'FPS',fps):
+                d=1.8;span=d*e.ramp_avg(.45);n=round(d*fps)
+                p=e.shot(0,3.,d,t0=.37,ramp=True,ramp_peak=.45,span=span)
+                info=dict(has_audio=True,duration=15.,fps=60.)
+                start_frame=round(p['t0']*fps)
+                out=round(d*e.SR);offset=round(p['t0']*e.SR)
+                tau,vel=e.time_map(p,n)
+                obs=np.round((start_frame+np.arange(n))*e.SR/fps).astype(int)-offset
+                valid=(obs>=0)&(obs<out)
+                old=(round(span*e.SR)-1)*obs[valid]/(out-1)/e.SR
+                self.assertGreater(float(np.max(abs(old-tau[valid]))),.45)
+                positions=e._original_ramp_sample_positions(p,info,out,offset,start_frame,n)
+                self.assertEqual(len(positions),out)
+                np.testing.assert_allclose(positions[obs[valid]]/e.SR,tau[valid],atol=2/e.SR)
+                self.assertTrue(np.all(np.diff(positions)>=0))
+                self.assertGreaterEqual(positions.min(),0.)
+                self.assertLessEqual(positions.max(),round(span*e.SR)-1)
+                # Same original-source clock also enforces a short source's
+                # renderer bounds without stretching a different interval.
+                close=dict(info,duration=4.)
+                limited,_,endpoint=e._original_ramp_time_map(p,n,close)
+                limited_positions=e._original_ramp_sample_positions(p,close,out,offset,start_frame,n)
+                self.assertLess(limited[-1],1.)
+                self.assertLessEqual(endpoint,1.)
+                np.testing.assert_allclose(limited_positions[obs[valid]]/e.SR,limited[valid],atol=2/e.SR)
+
+    def test_original_ramp_preserves_dialogue_talk_and_explicit_audio_paths(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        d=1.2;span=d*e.ramp_avg(.45)
+        for label,mode,changes,music in (
+                ('original','montage',{},None),
+                ('talk','talk',{},None),
+                ('dialogue','montage',dict(dialogue=True),None),
+                ('classified speech','montage',{},None),
+                ('mixed speech','montage',{},None),
+                ('card','montage',dict(card=True),None),
+                ('pulse','montage',dict(pulse=True,beats=[.4]),None),
+                ('rewind','montage',dict(hits=[(.4,'rewind',1,None)]),None),
+                ('explicit soundtrack','montage',dict(dialogue=True),
+                 dict(start=0.,audio=np.zeros((round(d*e.SR),2),np.float32)))):
+            p=e.shot(0,1.,d,t0=0.,ramp=True,span=span,**changes)
+            info=dict(has_audio=True,duration=15.,fps=60.)
+            if label=='classified speech':info['audio_kind']=dict(kind='speech')
+            if label=='mixed speech':info['audio_kind']=dict(kind='mixed',parts={'speech':.4})
+            with self.subTest(label=label), \
+                 patch.dict(e.AUDIO_EXTRAS,{'sfx':False,'bed':False}), \
+                 patch.object(e,'load_audio',return_value=np.zeros((round(span*e.SR),2),np.float32)), \
+                 patch.object(e,'_resample_original_ramp',wraps=e._resample_original_ramp) as warp:
+                mix=e.build_audio([p],['silent'],[info],music,mode,d,np.random.default_rng(7))
+            self.assertEqual(mix.shape,(round(d*e.SR),2))
+            self.assertFalse(np.any(mix))
+            self.assertEqual(warp.call_count,int(label=='original'))
+            self.assertEqual('_source_ramp_clock' in p,label=='original')
+
 
 
 class SourceClockTests(unittest.TestCase):

@@ -1,0 +1,793 @@
+{
+  "schema": 1,
+  "width": 160,
+  "height": 90,
+  "fps": 30,
+  "encoding": "ffmpeg libx264 ultrafast, crf 18, yuv420p; no audio stream",
+  "truth": "Exact authored source cut frame indices and separate dissolve intervals; continuous motion, flashes, grades and overlays are not hard cuts. Synthetic visual-only controls, not viral edits or external copyrighted source.",
+  "matching": {
+    "tolerance_frames": 3,
+    "strict_tolerance_frames": 1,
+    "match_one_to_one": true,
+    "transition_intervals_separate": true,
+    "work_admission": "at least one detected event; report raw false admissions and edited abstentions; cannot establish real editing authorship"
+  },
+  "methods": [
+    {
+      "id": "actual_hist10",
+      "description": "Production measure_clip visual_only full window _cuts at 10 fps HSV/BGR histogram correlation <0.5."
+    },
+    {
+      "id": "actual_sparse_curated",
+      "description": "Same actual histogram detector in production curated windows only; preserve unsampled gaps and report sampled-cut eligibility."
+    },
+    {
+      "id": "actual_dense30",
+      "description": "Production _dense_cuts default 30fps grayscale difference/histogram and 1-frame return check."
+    },
+    {
+      "id": "scenedetect_adaptive15",
+      "description": "Official PySceneDetect pinned 0.6.7.1 AdaptiveDetector adaptive_threshold=3.0,min_scene_len=15, other official defaults."
+    },
+    {
+      "id": "scenedetect_adaptive3",
+      "description": "Same predeclared preset with min_scene_len=3 to consider very short authored cuts."
+    },
+    {
+      "id": "scenedetect_content15",
+      "description": "Official PySceneDetect ContentDetector threshold=27,min_scene_len=15 defaults."
+    },
+    {
+      "id": "scenedetect_content3",
+      "description": "Same predeclared preset with min_scene_len=3."
+    },
+    {
+      "id": "ffmpeg_scdet10",
+      "description": "Official FFmpeg scdet threshold default 10 fixed."
+    }
+  ],
+  "calibration": [
+    {
+      "id": "c01",
+      "split": "calibration",
+      "frames": 210,
+      "seed": 101,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          45,
+          1,
+          "static"
+        ],
+        [
+          90,
+          2,
+          "static"
+        ],
+        [
+          135,
+          3,
+          "static"
+        ],
+        [
+          180,
+          4,
+          "static"
+        ]
+      ],
+      "hard": [
+        45,
+        90,
+        135,
+        180
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Distinct palette hard cuts."
+    },
+    {
+      "id": "c02",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 102,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          60,
+          0,
+          "flipx"
+        ],
+        [
+          120,
+          0,
+          "flipy"
+        ]
+      ],
+      "hard": [
+        60,
+        120
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Exact pixel-histogram-preserving spatial arrangement cuts."
+    },
+    {
+      "id": "c03",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 103,
+      "segments": [
+        [
+          0,
+          0,
+          "pan"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [],
+      "desc": "Continuous camera pan and motion, no hard edit."
+    },
+    {
+      "id": "c04",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 104,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [
+        [
+          "flash",
+          48,
+          49
+        ],
+        [
+          "flash",
+          100,
+          104
+        ]
+      ],
+      "desc": "One- and four-frame white flashes on one shot."
+    },
+    {
+      "id": "c05",
+      "split": "calibration",
+      "frames": 160,
+      "seed": 105,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          60,
+          1,
+          "static"
+        ],
+        [
+          66,
+          2,
+          "static"
+        ],
+        [
+          72,
+          3,
+          "static"
+        ],
+        [
+          80,
+          4,
+          "static"
+        ],
+        [
+          112,
+          5,
+          "static"
+        ]
+      ],
+      "hard": [
+        60,
+        66,
+        72,
+        80,
+        112
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Genuine bursts of short authored shots."
+    },
+    {
+      "id": "c06",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 106,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          75,
+          1,
+          "static",
+          18
+        ],
+        [
+          135,
+          2,
+          "static"
+        ]
+      ],
+      "hard": [
+        135
+      ],
+      "transitions": [
+        [
+          75,
+          92
+        ]
+      ],
+      "effects": [],
+      "desc": "Dissolve interval then genuine hard cut."
+    },
+    {
+      "id": "c07",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 107,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [
+        [
+          "grade",
+          90,
+          180
+        ]
+      ],
+      "desc": "Abrupt grading change on identical shot; not a new source shot."
+    },
+    {
+      "id": "c08",
+      "split": "calibration",
+      "frames": 180,
+      "seed": 108,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          50,
+          1,
+          "static"
+        ],
+        [
+          100,
+          2,
+          "static"
+        ]
+      ],
+      "hard": [
+        50,
+        100
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Same-palette distinct composition scene IDs.",
+      "palette": "same"
+    }
+  ],
+  "held_out": [
+    {
+      "id": "h01",
+      "split": "held_out",
+      "frames": 270,
+      "seed": 901,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          37,
+          1,
+          "static"
+        ],
+        [
+          71,
+          2,
+          "static"
+        ],
+        [
+          109,
+          3,
+          "static"
+        ],
+        [
+          153,
+          4,
+          "static"
+        ],
+        [
+          191,
+          5,
+          "static"
+        ],
+        [
+          233,
+          6,
+          "static"
+        ]
+      ],
+      "hard": [
+        37,
+        71,
+        109,
+        153,
+        191,
+        233
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Uneven distinct-color editorial hard cuts."
+    },
+    {
+      "id": "h02",
+      "split": "held_out",
+      "frames": 235,
+      "seed": 902,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          47,
+          0,
+          "flipx"
+        ],
+        [
+          94,
+          0,
+          "tiles"
+        ],
+        [
+          141,
+          0,
+          "flipy"
+        ],
+        [
+          188,
+          0,
+          "flipxy"
+        ]
+      ],
+      "hard": [
+        47,
+        94,
+        141,
+        188
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Spatially different authored scenes with identical color histogram."
+    },
+    {
+      "id": "h03",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 903,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          44,
+          1,
+          "static"
+        ],
+        [
+          97,
+          2,
+          "static"
+        ],
+        [
+          150,
+          3,
+          "static"
+        ]
+      ],
+      "hard": [
+        44,
+        97,
+        150
+      ],
+      "transitions": [],
+      "effects": [],
+      "palette": "dark",
+      "desc": "Underexposed similar-color scene changes."
+    },
+    {
+      "id": "h04",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 904,
+      "segments": [
+        [
+          0,
+          0,
+          "whip"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [],
+      "desc": "Fast continuous whip-pan/translation in one source shot."
+    },
+    {
+      "id": "h05",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 905,
+      "segments": [
+        [
+          0,
+          0,
+          "zoom"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [],
+      "desc": "Continuous shake and zoom, no shot change."
+    },
+    {
+      "id": "h06",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 906,
+      "segments": [
+        [
+          0,
+          0,
+          "pan"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [
+        [
+          "flash",
+          39,
+          41
+        ],
+        [
+          "flash",
+          91,
+          95
+        ],
+        [
+          "flash",
+          151,
+          159
+        ]
+      ],
+      "desc": "Two-, four- and eight-frame flashes during movement, no source change."
+    },
+    {
+      "id": "h07",
+      "split": "held_out",
+      "frames": 180,
+      "seed": 907,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          40,
+          1,
+          "static"
+        ],
+        [
+          45,
+          2,
+          "static"
+        ],
+        [
+          54,
+          3,
+          "static"
+        ],
+        [
+          61,
+          4,
+          "static"
+        ],
+        [
+          66,
+          5,
+          "static"
+        ],
+        [
+          75,
+          6,
+          "static"
+        ],
+        [
+          82,
+          7,
+          "static"
+        ],
+        [
+          131,
+          8,
+          "static"
+        ]
+      ],
+      "hard": [
+        40,
+        45,
+        54,
+        61,
+        66,
+        75,
+        82,
+        131
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "Distinct real alternate shots at 167–300ms duration."
+    },
+    {
+      "id": "h08",
+      "split": "held_out",
+      "frames": 240,
+      "seed": 908,
+      "segments": [
+        [
+          0,
+          0,
+          "pan"
+        ],
+        [
+          59,
+          1,
+          "whip"
+        ],
+        [
+          127,
+          2,
+          "zoom"
+        ],
+        [
+          188,
+          3,
+          "pan"
+        ]
+      ],
+      "hard": [
+        59,
+        127,
+        188
+      ],
+      "transitions": [],
+      "effects": [
+        [
+          "flash",
+          94,
+          98
+        ]
+      ],
+      "desc": "Genuine source cuts during motion and unrelated strobe artifact."
+    },
+    {
+      "id": "h09",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 909,
+      "segments": [
+        [
+          0,
+          0,
+          "pan"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [
+        [
+          "overlay",
+          54,
+          102
+        ],
+        [
+          "overlay2",
+          103,
+          155
+        ]
+      ],
+      "desc": "Large on-screen graphic/title changes in a continuous shot."
+    },
+    {
+      "id": "h10",
+      "split": "held_out",
+      "frames": 240,
+      "seed": 910,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          61,
+          1,
+          "static",
+          18
+        ],
+        [
+          155,
+          2,
+          "static",
+          24
+        ]
+      ],
+      "hard": [],
+      "transitions": [
+        [
+          61,
+          78
+        ],
+        [
+          155,
+          178
+        ]
+      ],
+      "effects": [],
+      "desc": "Two gradual dissolves; true authored edit transitions, no hard boundary."
+    },
+    {
+      "id": "h11",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 911,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          204,
+          1,
+          "static"
+        ]
+      ],
+      "hard": [
+        204
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "One real hard cut near end; not a raw one-shot clip."
+    },
+    {
+      "id": "h12",
+      "split": "held_out",
+      "frames": 2250,
+      "seed": 912,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ],
+        [
+          600,
+          1,
+          "static"
+        ],
+        [
+          780,
+          2,
+          "static"
+        ],
+        [
+          1410,
+          3,
+          "static"
+        ],
+        [
+          1530,
+          4,
+          "static"
+        ]
+      ],
+      "hard": [
+        600,
+        780,
+        1410,
+        1530
+      ],
+      "transitions": [],
+      "effects": [],
+      "desc": "75-second genuine assembly with all hard cuts outside the current three sampled 12s windows; scope abstention is not no edit.",
+      "long": true
+    },
+    {
+      "id": "h13",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 913,
+      "segments": [
+        [
+          0,
+          0,
+          "static"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [
+        [
+          "grade",
+          60,
+          125
+        ],
+        [
+          "grade2",
+          125,
+          210
+        ]
+      ],
+      "desc": "Persistent abrupt brightness/color effects within one source shot."
+    },
+    {
+      "id": "h14",
+      "split": "held_out",
+      "frames": 210,
+      "seed": 914,
+      "segments": [
+        [
+          0,
+          0,
+          "object"
+        ]
+      ],
+      "hard": [],
+      "transitions": [],
+      "effects": [],
+      "desc": "Large moving foreground occludes the background, no shot change."
+    }
+  ]
+}

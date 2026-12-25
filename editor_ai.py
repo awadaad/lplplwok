@@ -6325,6 +6325,38 @@ def _source_audio_attestation(plan, srcs, infos, admitted, receipts):
         return None
 
 
+def _source_bed_eligible(p,info,music,mode):
+    ak=info.get("audio_kind") or {}
+    parts=ak.get("parts") or {}
+    kind=ak.get("kind")
+    if kind=="mixed" and parts.get("crowd",0)+parts.get("ambience",0)>=.5 and parts.get("speech",0)<.3:
+        kind="crowd"
+    return bool(music is not None and mode!="talk" and not p.get("dialogue")
+                and kind in ("crowd","ambience") and p["dur"]>=.4 and info.get("has_audio")
+                and not (music or {}).get("from_source"))
+
+
+def _prepared_source_audio_preserved(before,after,infos,music,mode,bed):
+    """The already-made mix and captions cannot follow a new source window.
+
+    Even a container classified as silence is not proof that a different
+    selected audio window is identical. Permit picture-only changes, or
+    replacement windows with no retained source sound/captions, but do
+    not claim a repaired picture is sound-synchronous without remixing.
+    """
+    def dependent(p):
+        info=infos[p["src"]]
+        return bool(p.get("dialogue") or mode=="talk"
+                    or (music is None and info.get("has_audio") is not False)
+                    or (bed and _source_bed_eligible(p,info,music,mode)))
+    if len(before)!=len(after):
+        return not any(dependent(p) for p in before+after)
+    return all(not (dependent(a) or dependent(b))
+               or (_source_window_key(a)==_source_window_key(b)
+                   and bool(a.get("dialogue"))==bool(b.get("dialogue")))
+               for a,b in zip(before,after))
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
                 *, source_silence=None, source_audio_receipts=None):
     end = round(total * SR)
@@ -6337,13 +6369,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     first_frames=np.r_[0,np.cumsum(ramp_counts)] if ramp_counts is not None else None
     for pi,p in enumerate(plan):
         p.pop("_source_ramp_clock",None)
-        ak_ = infos[p["src"]].get("audio_kind") or {}
-        pt_ = ak_.get("parts") or {}
-        kind_ = ak_.get("kind")
-        if kind_ == "mixed" and pt_.get("crowd", 0) + pt_.get("ambience", 0) >= 0.5 and pt_.get("speech", 0) < 0.3:
-            kind_ = "crowd"
-        if music is not None and mode != "talk" and not p.get("dialogue") and kind_ in ("crowd", "ambience") \
-                and p["dur"] >= 0.4 and infos[p["src"]]["has_audio"] and not (music or {}).get("from_source"):
+        if _source_bed_eligible(p,infos[p["src"]],music,mode):
             a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02)
             if len(a) >= 10:
                 n_out = int(round(p["dur"] * SR))
@@ -14844,6 +14870,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     continue
                 kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
+            if not _prepared_source_audio_preserved(original_plan,plan,infos,music,mode,AUDIO_EXTRAS.get("bed")):
+                reason="retained source audio or dialogue would need a new mix/captions"
+                repair_history.append(dict(shot=k,accepted=False,kind=kind,reason=reason))
+                plan=original_plan
+                rejected.setdefault(k,[]).append(worked)
+                log("QC repair withheld:",reason)
+                continue
             progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None

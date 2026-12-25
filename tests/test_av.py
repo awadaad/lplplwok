@@ -334,6 +334,112 @@ class SilenceTests(unittest.TestCase):
 
 
 
+    def test_postmix_source_repair_cannot_reuse_unknown_source_audio(self):
+        # Both recordings are actual AAC silence, but only selected original
+        # input windows have been decoded into the mix. A new picture window
+        # must not silently inherit different source audio without proof.
+        from unittest.mock import patch,Mock
+        from studio import competition
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            sources=[];plain=[]
+            for name,visual in (('static','color=c=gray:size=128x72:rate=30'),
+                                ('moving','testsrc2=size=128x72:rate=30')):
+                path=root/f'{name}-audio.mp4';silent=root/f'{name}-visual.mp4'
+                subprocess.run([e.FFMPEG,'-v','error','-nostdin','-f','lavfi','-i',visual,
+                    '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','6',
+                    '-c:v','libx264','-threads','1','-c:a','aac',str(path)],check=True)
+                subprocess.run([e.FFMPEG,'-v','error','-nostdin','-i',str(path),'-an','-c:v','copy',
+                               str(silent)],check=True)
+                sources.append(str(path));plain.append(str(silent))
+            actual_style=e.make_style
+            def style(*args,**kw):
+                result=actual_style(*args,**kw)
+                result.update(looks=False,grade=False,sharpen=0.,contrast=1.,sat=1.,
+                              grain=0.,vignette=False,glow=0.,end_card=False,loop=True)
+                return result
+            def planner(*args):
+                return ([e.shot(0,.35,1.5,t0=0.,look='none',no_track=True),
+                         e.shot(1,3.2,1.5,t0=1.5,look='none',no_track=True)],[])
+            def replacement(p,*args,**kw):
+                if p['src']!=0:return False
+                p.update(src=1,s=.2)
+                return True
+            with patch.multiple(e,W=128,H=72,FPS=30,_ENC='libx264',AI_MODE='off',
+                         set_format=Mock(),CACHE=root,DATA=root,OUT_DIR=root,
+                         face_detector=Mock(return_value=None),person_segmenter=Mock(return_value=None),
+                         person_size=Mock(return_value=None),vision_describe=Mock(return_value=None),
+                         aesthetic_scores=Mock(return_value=None),transcribe=Mock(return_value=([],[],None)),
+                         automatic_music=Mock(side_effect=AssertionError('unexpected soundtrack')),
+                         choose_edit_style=Mock(return_value='fixture'),
+                         make_style=Mock(side_effect=style),plan_montage=Mock(side_effect=planner),
+                         review_edit=Mock(return_value={}),enforce_identity=Mock(),WATERMARK=''), \
+                 patch.dict(e.AI,{'ok':False}),patch.dict(e.AUDIO_EXTRAS), \
+                 patch.dict(os.environ,EDITOR_SCENES='off',EDITOR_RIFE='off',EDITOR_REPAIR='1'), \
+                 patch.object(e.director,'trim_static_tail',return_value=None):
+                for label,paths in (('audio stream',sources),('no stream',plain)):
+                    with self.subTest(label=label), \
+                         patch.object(e,'load_audio',wraps=e.load_audio) as decode, \
+                         patch.object(e,'replace_moment',side_effect=replacement) as replace:
+                        result=e.render_candidate(paths,dict(ai=False,original=True,automusic=False,
+                            inspire=False,mode='montage',length=3.,pace='normal',sfx=False,
+                            captions=False,preview=False),None,root/f'work-{label}',out_path=root/f'out-{label}.mp4')
+                        self.assertTrue(replace.called)
+                        metrics=competition.inspect_render(result)
+                        self.assertTrue(metrics['silent'])
+                        self.assertEqual(metrics['frames'],90)
+                        reads=[(call.args[0],call.args[3]) for call in decode.call_args_list
+                               if call.kwargs.get('decode_status') is not None]
+                        if label=='audio stream':
+                            # A new window at moving .2s was never mixed.
+                            self.assertEqual(reads,[(paths[0],.35),(paths[1],3.2)])
+                            self.assertEqual(result['timeline'][0]['src'],0,
+                                f"Picture moved to {result['timeline'][0]['src']}:{result['timeline'][0]['s']} "
+                                f"but source audio retained {reads}")
+                            self.assertIn(0,result['qc']['frozen'])
+                            self.assertTrue(any(not r['accepted'] and 'source audio' in r['reason']
+                                                for r in result['shot_repairs']))
+                        else:
+                            self.assertEqual(reads,[])
+                            self.assertEqual(result['timeline'][0]['src'],1)
+                            self.assertAlmostEqual(result['timeline'][0]['s'],.2)
+                            self.assertNotIn(0,result['qc']['frozen'])
+                            self.assertTrue(any(r['accepted'] for r in result['shot_repairs']))
+
+
+
+    def test_postmix_repair_source_dependency_matches_mixer_policy(self):
+        import editor_ai as e
+        old=e.shot(0,.35,1.5,t0=0.)
+        new=dict(old,src=1,s=.2)
+        none=dict(has_audio=False)
+        crowd=dict(has_audio=True,audio_kind=dict(kind='crowd'))
+        mixed=dict(has_audio=True,audio_kind=dict(kind='mixed',parts={'crowd':.3,'ambience':.3,'speech':.2}))
+        speech=dict(has_audio=True,audio_kind=dict(kind='speech'))
+        # Original sound in either window cannot be changed after mixing,
+        # regardless of classifier or whether the existing mix decodes silent.
+        for infos in ([crowd,none],[none,crowd],[crowd,mixed],[speech,speech]):
+            self.assertFalse(e._prepared_source_audio_preserved([old],[new],infos,None,'montage',False))
+        self.assertTrue(e._prepared_source_audio_preserved([old],[new],[none,none],None,'montage',False))
+        self.assertTrue(e._prepared_source_audio_preserved([old],[dict(old,zoom='push')],[crowd,mixed],None,'montage',True))
+        self.assertFalse(e._prepared_source_audio_preserved([old],[dict(old,t0=.1)],[crowd,none],None,'montage',False))
+        # Independent soundtrack alone follows the edit clock, not a source
+        # image. An opted-in original crowd/ambience bed does depend on it.
+        music=dict(from_source=False)
+        self.assertTrue(e._prepared_source_audio_preserved([old],[new],[crowd,mixed],music,'montage',False))
+        for infos in ([crowd,none],[none,mixed],[mixed,crowd]):
+            self.assertFalse(e._prepared_source_audio_preserved([old],[new],infos,music,'montage',True))
+        self.assertTrue(e._prepared_source_audio_preserved([old],[new],[speech,speech],music,'montage',True))
+        self.assertTrue(e._prepared_source_audio_preserved([old],[new],[crowd,mixed],dict(from_source=True),'montage',True))
+        # Spoken-line captions are tied to the exact source even if the
+        # source declares no audio stream. Talk's outer repair gate stays.
+        self.assertFalse(e._prepared_source_audio_preserved([dict(old,dialogue=True)],
+            [dict(new,dialogue=True)],[none,none],music,'montage',False))
+        self.assertFalse(e._prepared_source_audio_preserved([old],[new],[none,none],None,'talk',False))
+
+
+
 class SourceClockTests(unittest.TestCase):
     def test_round_absolute_beat_once(self):
         from studio.timing import align

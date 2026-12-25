@@ -2927,3 +2927,41 @@ pipeline controls, not audible pitch-quality, exact native-frame
 decoder timing, dialogue-ramp semantics or human preference evidence.
 Other temporal treatments and pre-existing post-mix replacement
 semantics are not established by this test.
+
+### Post-mix picture repair cannot substitute a different retained source window
+
+On 38071f5, an actual source-only three-second edit selected a static
+first source at .35 s and a moving second source at 3.2 s, both with
+all-zero AAC streams. The actual mixer decoded just those two input
+windows. QC found the static first shot frozen for 0–1.5 s, and a
+controlled picture-repair proposal replaced it with the moving source
+at .2 s. The actual rerender passed the picture freeze check and the old
+repair loop accepted it, but the new .2 s source window had never been
+decoded into the mix: source selection and prepared audio no longer
+corresponded. The source attestation correctly stopped certifying the
+new window, but did not previously prevent delivery of the stale mix.
+
+The post-mix repair guard now checks both original and proposed source
+windows, including output timing. If a changed window contributes
+retained original sound, spoken-line audio/captions, or an opted-in
+crowd/ambience bed, the repair is withheld unless its original source
+interval is unchanged. The source-bed definition is shared with the
+actual mixer; a separately selected soundtrack with no retained source
+sound remains independent of the picture window. The existing talk
+repair exclusion stays intact. A silence classifier or a silent render
+cannot attest that an unprocessed new audio window is identical.
+
+In the actual matched audio-bearing control, the proposed replacement
+is withheld before rerender; the original .35 s source window, prepared
+mix and unresolved 0–1.5 s frozen-picture QC remain intact, with the
+explicit repair-history reason that source sound/captions need to be
+rebuilt. In the matched no-audio-stream visual control, the same
+controlled replacement is independently rendered and the genuine
+freeze is cleared. Both masters have 90 decoded frames and silent
+output. Numeric controls cover original sound in either window,
+unchanged visual effects, independent soundtrack, crowd/mixed bed
+selection, explicit dialogue/talk and output placement. This is a
+fail-closed safety gate, not a reconstruction of source-dependent
+repairs or evidence of improved artistic quality for the unresolved
+shot. All actual test audio is silence; no protected track, recording
+or model was retrieved or generated.

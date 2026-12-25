@@ -4458,3 +4458,63 @@ recurrence resets per shot. YuNet is currently cached per input dimension;
 actual model weights are not provisioned in this control, so no measured model
 RAM savings or detector replacement is claimed. No protected media, actual
 music, generated non-silent audio or optional model downloads were used.
+
+
+### Creative craft: preserve the observed reveal through a safe linear source-cut repair
+
+A technically clean replacement is not necessarily a good edit. On three
+authored silent 640×360/30fps sources the actual grounded director sheet
+contains distinct red opening, gold reveal and blue resolving pictures.
+Deterministic, independently checked visual control selections (not a real
+model or preference score) select source1 at 2.625s for the gold payoff.
+Actual dense source decoding finds a cut at 2.100s. The original clean
+nominal card [2.125,3.125] is eligible, but the existing action-fast
+treatment expands its linear source span to 1.3s, centered
+[1.975,3.275]. This crosses the source cut. The generic hard source-cut
+repair ranked other moments and considered the invalid old window
+occupied, moving the payoff to source0 at 2.60s: another red shot.
+A nearby actual [2.100,3.400] clean same-source window with quality
+penalty0 still contained the physically observed gold event and supported
+measured local visual impulse; no replacement was needed.
+
+The narrowly grounded first opportunity now seeks the *nearest* clean
+same-scene window of the existing linear duration/speed/span on the
+existing source, bounded by actual cut/identity/quality and occupied
+non-overlap constraints. Only already retained exact story/visual
+impulse times qualify; a generic score cannot substitute different
+content. The invalid current window cannot obstruct its own repair.
+No timeline slots, speed, duration, audio, deliberate chronology or
+other shots change. Unsupported nonlinear/time-effect clocks
+(ramp/pulse/rewind/stutter/loop/ref-still), missing/ambiguous support and
+impossible safe windows do not authorize a nominal-span shift or unsafe
+retention. The existing hard-safe fallback remains honest about lost
+creative evidence when no feasible anchored repair exists.
+
+Actual matched neutral 90-frame/3-second silent landscape renders
+demonstrate the meaningful difference independently of technical
+self-scores. Old generic repair retained 2/3 actual reader-observed
+anchors and had **zero** gold payoff pixels (red share .0781) even
+though decoded technical QC reported no defects. New clean anchored
+repair retains all3, with gold payoff pixel share .049283, and the same
+no-defect QC. The selected source reader sampled 2.633333s for
+target2.625 (error .008333s); independently matched decoded source
+frame79/expected79 (normalized image similarity .970244).
+The actual independently measured source-local visual impulse at
+2.458333s also remains displayed; matched independent decoded source
+frame74/expected74. Output cut clocks and unchanged other shot fields
+agree, source cut and quality constraints pass in the actual repaired
+span. This is measured retention of real supporting visual content,
+not an assertion that the rendering is aesthetically better than humans.
+
+Two actual failure controls ensure the hard gate wins. A second real
+cut at3.300 leaves only the 1.2s gold scene: no legal 1.3s anchored
+window. The original hard-safe alternative is used, all windows clean,
+actual output has no gold reveal and correctly reports 2/3 retained.
+An independent synthetic identity-marker stamp is visibly present only
+in actual 4fps bins9,10,11: nominal card identity share .60 qualifies,
+but no expanded window can achieve .60 (the proposed same-scene span
+has .50). The anchored repair abstains, alternative confirmed footage
+passes the identity gate and actual rendered story again honestly
+reports 2/3. Both actual fallback renders remain technically clean.
+No real face recognition, music/model generation, external media,
+new dependency, or human preference comparison was performed.

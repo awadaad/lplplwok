@@ -1030,3 +1030,5 @@ uses numeric arrays. No protected music was fetched, no user media or live
 Telegram session was used. Hosted model/render and Windows checks remain
 separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
+
+Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.

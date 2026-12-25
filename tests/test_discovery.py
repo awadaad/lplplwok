@@ -1,5 +1,5 @@
 """Discovery is NOT evidence of editing technique. All counts/IDs are fictitious."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -104,11 +104,12 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_unrelated_db_untouched(self):
         with tempfile.TemporaryDirectory() as root:
-            with sqlite3.connect(Path(root)/"discovery_index.sqlite3") as db:
+            with closing(sqlite3.connect(Path(root)/"discovery_index.sqlite3")) as db:
                 db.execute("CREATE TABLE unrelated(x)")
+                db.commit()
             with self.assertRaises(ValueError):
                 d.Catalog(root)
-            with sqlite3.connect(Path(root)/"discovery_index.sqlite3") as db:
+            with closing(sqlite3.connect(Path(root)/"discovery_index.sqlite3")) as db:
                 self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),[("unrelated",)])
 
     def test_freshness_checked_on_reopen(self):

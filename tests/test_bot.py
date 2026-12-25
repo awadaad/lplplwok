@@ -240,7 +240,9 @@ class CommandAuditTests(unittest.TestCase):
         self.assertEqual(record['job_id'],job['_queue_id'])
         oid=record['output_id']
         self.b.on_button({'id':'cb','data':f'again:{oid}','from':{'id':1},'message':{'chat':{'id':1}}})
-        self.assertEqual(self.b.jobs.get_nowait()['paths'],[str(source)])
+        paths=self.b.jobs.get_nowait()['paths']
+        self.assertEqual(len(paths),1)
+        self.assertTrue(os.path.samefile(paths[0],source))
 
     def test_unsupported_upload_and_help(self):
         self.message(caption='Tupac',document={'file_name':'archive.zip'})

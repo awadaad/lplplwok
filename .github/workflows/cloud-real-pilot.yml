@@ -1,4 +1,4 @@
-name: Closing-picture evidence: exact NASA and narrative pilots
+name: Closing picture evidence and narrative pilots
 on:
   push:
     branches:

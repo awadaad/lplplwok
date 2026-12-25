@@ -1413,7 +1413,7 @@ def crop_center(an, s, e):
 
 
 # ----------------------------------------------------------------------------- speech
-from studio.speech import release_whisper, transcribe
+from studio.speech import release_whisper, transcribe, SPEECH_UNAVAILABLE
 
 
 # ----------------------------------------------------------------------------- local AI (Ollama on this PC)
@@ -13772,9 +13772,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if True:   # always listen: needed for the language, captions and choosing the mode
         for k, (p, inf) in enumerate(pairs):
             if inf["has_audio"]:
+                speech_unavailable=False
+                def speech_progress(text=None,frac=None,stage=False):
+                    nonlocal speech_unavailable
+                    if text==SPEECH_UNAVAILABLE:
+                        speech_unavailable=True
+                    progress(text,frac=frac,stage=stage)
                 def listen():
                     progress(f"📝 Listening to the speech ({k + 1}/{len(pairs)})…", stage=True)
-                    return transcribe(p, inf["duration"], progress)
+                    return transcribe(p, inf["duration"], speech_progress)
                 sig=signatures[k]
                 if sig is not None:
                     text,reused=memo.get(sig,"speech",(inf["duration"],tuple(os.getenv(k) for k in
@@ -13785,6 +13791,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if reused:
                     progress(f"Reusing verified speech observations {k + 1}/{len(pairs)}…",stage=True)
                 source_review[source_indices[k]]["speech_reused"]=reused
+                source_review[source_indices[k]]["speech_evidence"]=("unavailable" if speech_unavailable else
+                    "recognized words" if text[0] else "no recognized words")
                 ans[k]["words"], ans[k]["sents"], ans[k]["lang"] = text
     for i_, an in enumerate(ans):
         an["group"] = ((o.get("src_meta") or {}).get(srcs[i_]) or {}).get("vid", srcs[i_])
@@ -13957,6 +13965,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # ducking under them. A talk edit (one long spoken stretch, captions) only when "talk" is asked for.
         mode = "montage"
     if mode == "talk" and speech < 2:
+        if any(row.get("speech_evidence")=="unavailable" for row in source_review):
+            raise UserError("The requested talk edit needs speech timing, but local recognition was unavailable or failed. "
+                            "Provision a complete approved local speech model and retry, or request a montage explicitly.")
         mode = "montage"
     log(f"mode={mode} speech_ratio={speech_ratio:.2f} sources={len(srcs)} total={total_src:.1f}s")
 
@@ -17097,6 +17108,10 @@ class Bot:
             progress("📤 Sending the preview…")
             took = time.time() - t_start
             lines = []
+            missing_speech=sum(1 for row in res.get("source_review") or [] if isinstance(row,dict) and
+                               row.get("speech_evidence")=="unavailable")
+            if missing_speech:
+                lines.append(f"⚠️ Speech-derived timing unverified on {missing_speech} input(s); local speech recognition unavailable or failed.")
             if (res.get("identity") or {}).get("verified") is False:
                 lines.append("⚠️ The subject's identity or visual match could not be verified automatically.")
             if res["title"]:

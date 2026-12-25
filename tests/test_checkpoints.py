@@ -90,6 +90,7 @@ class CheckpointTests(unittest.TestCase):
         preview=wd/"preview.mp4";preview.write_bytes(b"preview")
         result=dict(path=str(master),preview=str(preview),title="Test",hashtags=[],mode="montage",duration=6,shots=3,
                     music=False,sound=None,research=dict(shot=.6,bpm=None,bw=None,song="metadata only"),
+                    source_review=[dict(input=0,speech_evidence="unavailable"),dict(input=1,speech_evidence="no recognized words")],
                     competition=dict(winner=0,trials=2,metrics=dict(silent=True),job="trial"),degraded=True)
         cp.save("rendered",checkpoints.request_key(job),dict(title="Test",result=result),[master,preview],roots=(out,wd))
         bot=e.Bot.__new__(e.Bot)
@@ -105,6 +106,7 @@ class CheckpointTests(unittest.TestCase):
             bot.run_job(job)
         bot.send_preview.assert_called_once()
         self.assertEqual(bot.send_preview.call_args.args[1],str(preview))
+        self.assertIn("Speech-derived timing unverified on 1 input(s)",bot.send_preview.call_args.args[2])
         self.assertTrue(master.exists())
         # Simulated restart after an acknowledged delivery but before the
         # journal cleanup boundary. Do not send the same preview again.

@@ -26,6 +26,44 @@ FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 
 
 _WHISPER = {}
+SPEECH_UNAVAILABLE = ("Speech recognition unavailable or failed for this input. "
+                      "No automatic model download attempted; speech-derived timing is unverified.")
+
+
+class SpeechModelUnavailable(RuntimeError):
+    pass
+
+
+def local_model_path(name):
+    """Use only a complete existing CTranslate2 model or cached snapshot.
+
+    Faster-Whisper 1.2.1 can separately fetch a fallback tokenizer even when
+    its model resolver is local-only. Require the local tokenizer before
+    constructing the model. This checks presence, not independent weight
+    provenance; explicitly provision reviewed local model files beforehand.
+    """
+    from faster_whisper import download_model
+    try:
+        path=Path(name).expanduser()
+        if not path.is_dir():
+            if path.is_absolute() or name.startswith((".","~")) or "\\" in name:
+                raise ValueError("Missing configured local speech directory")
+            # This upstream helper also resolves an existing HF cache. With
+            # local_files_only=True it must not retrieve any files online.
+            path=Path(download_model(name,local_files_only=True,use_auth_token=False))
+        path=path.resolve(strict=True)
+        def present(file):
+            return file.is_file() and file.stat().st_size>0
+        if (not path.is_dir() or not all(present(path/file) for file in
+                ("model.bin","config.json","tokenizer.json")) or
+                not any(present(file) for file in path.glob("vocabulary.*"))):
+            raise ValueError("Incomplete local model files")
+        return str(path)
+    except (OSError,ValueError,TypeError) as exc:
+        raise SpeechModelUnavailable("Approved local speech model missing or incomplete (including tokenizer); no download attempted.") from exc
+    except Exception as exc:
+        # The installed hub client can use its own LocalEntryNotFoundError.
+        raise SpeechModelUnavailable("Local speech model cache unavailable; no download attempted.") from exc
 
 
 def get_whisper(force_cpu=False):
@@ -35,18 +73,18 @@ def get_whisper(force_cpu=False):
             import ctranslate2
             if ctranslate2.get_cuda_device_count() > 0:
                 name = os.environ.get("EDITOR_GPU_MODEL", "large-v3")
-                m_ = WhisperModel(name, device="cuda", compute_type="float16")
+                m_ = WhisperModel(local_model_path(name), device="cuda", compute_type="float16",local_files_only=True)
                 list(m_.transcribe(np.zeros(16000, np.float32), beam_size=1)[0])   # missing CUDA libs only show here
                 _WHISPER["gpu"] = m_
                 log("Speech model on GPU:", name)
         except Exception as e:
-            log("GPU speech model not available, using CPU:", e)
+            log("GPU speech model not available; checking existing CPU model:", type(e).__name__)
             _WHISPER["gpu"] = None
     if not force_cpu and _WHISPER.get("gpu") is not None:
         return _WHISPER["gpu"], "cuda"
     if "cpu" not in _WHISPER:
         name = os.environ.get("EDITOR_CPU_MODEL", "small")
-        _WHISPER["cpu"] = WhisperModel(name, device="cpu", compute_type="int8")
+        _WHISPER["cpu"] = WhisperModel(local_model_path(name), device="cpu", compute_type="int8",local_files_only=True)
         log("Speech model on CPU:", name)
     return _WHISPER["cpu"], "cpu"
 
@@ -63,12 +101,16 @@ def _transcribe(path, dur, progress, prompt=None, vad=True):
     try:
         model, dev = get_whisper()
     except Exception as e:
-        log("speech recognition unavailable:", e)
+        log("speech recognition unavailable:", type(e).__name__)
+        if progress:
+            progress(SPEECH_UNAVAILABLE,stage=True)
         return [], [], None
     try:
         audio = _speech_audio(path)
     except Exception as e:
-        log("could not read the audio for speech recognition:", e)
+        log("could not read the audio for speech recognition:", type(e).__name__)
+        if progress:
+            progress(SPEECH_UNAVAILABLE,stage=True)
         return [], [], None
     if len(audio) < 1600:
         return [], [], None
@@ -120,9 +162,11 @@ def _transcribe(path, dur, progress, prompt=None, vad=True):
             except Cancelled:
                 raise
             except Exception as e2:
-                log("CPU transcription failed:", e2)
+                log("CPU transcription failed:", type(e2).__name__)
         else:
-            log("transcription failed:", e)     # not a GPU problem: keep using the GPU for the next files
+            log("transcription failed:", type(e).__name__)  # Keep the GPU for other inputs.
+    if progress:
+        progress(SPEECH_UNAVAILABLE,stage=True)
     return [], [], None
 
 
@@ -157,6 +201,9 @@ def isolated(exe,path,dur,progress,prompt,vad):
                 event=json.loads(line)
                 if 'result' in event:
                     result=event['result']
+                elif event=={'notice':'speech_unavailable'}:
+                    if progress:
+                        progress(SPEECH_UNAVAILABLE,stage=True)
                 elif progress:
                     progress(None,frac=event['frac'])
             if child.wait() or result is None:
@@ -193,4 +240,9 @@ if __name__=='__main__':
                 raise SystemExit(step) from None
         else:
             path,dur,prompt,vad=json.loads(sys.stdin.buffer.readline())
-            send(result=_transcribe(path,dur,lambda _,frac:send(frac=frac),prompt,vad))
+            def report(text=None,frac=None,stage=False):
+                if text==SPEECH_UNAVAILABLE:
+                    send(notice='speech_unavailable')
+                elif frac is not None:
+                    send(frac=frac)
+            send(result=_transcribe(path,dur,report,prompt,vad))

@@ -25,6 +25,29 @@ creator identifiers, URLs, engagement values, model text or private briefs
 are echoed. The read-only DB connection never initializes an index, prunes it,
 scans media, fetches metadata, starts a model or updates the reference/style prior.
 
+The optional coverage diagnostic uses only validated, deduplicated recorded
+scope fields and explicit reviewed cohort identifiers. On the exact 68-source
+seed this reports 11 full declared visual durations sampled, 57 partial-window
+profiles, and 6 supported bounded-cadence profiles. The 64 policy vote units
+(6 works in 2 cohorts, 62 ungrouped) do **not** establish independent creators.
+A local or older profile without recorded source-coordinate windows is unknown
+scope; conflicting same-content scope/cohort records abstain instead of
+inventing full coverage or treating ambiguous records as independent votes.
+For an explicit brief, the same actual user visual-domain/scene eligibility
+route is previewed from its supplied visual topic text only, not the broad
+genre bucket or speculative music/discovery terms. It reports direct measured
+context, withheld content-only candidates, and generic cross-style advisory
+counts separately, alongside the unchanged lexical and discovery advisory
+counts. Generic ideas do not become direct style/pace votes. “Car night” can
+have a broad automotive example without nighttime proof; “car drifting” or
+unverified rap-artist scenes can correctly have no eligible direct evidence.
+Use an explicit subject/scene in the brief, rather than assuming genre query
+membership is verified coverage. This is a read-only approximation of actual
+eligibility, not a fully analyzed job, identity, precise action or quality claim.
+No title, prompt, source path or creator identifier is echoed. The two frozen
+24-case reference/subject evaluations independently check this report against
+the actual production route; no retrieval or style algorithm is changed.
+
 `/review` is the latest **locally recorded Telegram-acknowledged preview**
 for the verified owner and current bot. The selected render's durable job ID,
 trial ID, HQ master and upload-preview SHA-256 fingerprints and compact measured

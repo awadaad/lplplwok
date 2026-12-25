@@ -148,8 +148,59 @@ def _identity(key,payload,mode,profile):
         return None
 
 
+def _recorded_scope(payload,mode,profile):
+    """Stored scope only: do not infer coverage from duration or a filename."""
+    dur=references.finite(payload.get('source_duration'),-1.)
+    sampled=references.finite(profile.get('dur'),-1.)
+    windows=payload.get('sample_windows')
+    scope='unknown'
+    # The reviewed curated importer records actual source windows. Older,
+    # owner-local and provider profiles may have no explicit source clock.
+    if (mode=='curated-visual-only' and 0<dur<=86400 and sampled>0
+            and isinstance(windows,list) and 1<=len(windows)<=4):
+        total=0.;last=0.;gapless=True;valid=True
+        for w in windows:
+            if not isinstance(w,list) or len(w)!=2:
+                valid=False;break
+            a,b=(references.finite(v,-1.) for v in w)
+            if not (0<=a<b<=dur+.05 and a>=last-.001):
+                valid=False;break
+            if abs(a-last)>.001:gapless=False
+            total+=b-a;last=b
+        if valid and abs(total-sampled)<=.25 and sampled<=dur+.1:
+            scope='full_sampled' if gapless and abs(last-dur)<=.1 and abs(sampled-dur)<=.1 else 'partial_sampled'
+    bounded=(scope!='unknown' and references.finite(profile.get('pace_shots'))>=3
+             and .5<=references.finite(profile.get('pace_coverage'),-1.)<=1
+             and references.finite(profile.get('shot'))>0)
+    return dict(scope=scope,bounded=bounded,group=references.measured_group(payload,mode,profile),ambiguous_group=False)
+
+
+def _merge_scope(old,new):
+    # Same exact content may be present as both a local and curated record.
+    # Conflicting scope/cohort must not promote it to full or independent.
+    if old is None:return new
+    conflict=old['ambiguous_group'] or new['ambiguous_group'] or old['group']!=new['group']
+    same_scope=old['scope']==new['scope']
+    return dict(scope=old['scope'] if same_scope else 'unknown',
+                bounded=bool(same_scope and old['bounded'] and new['bounded']),
+                group=None if conflict else old['group'],ambiguous_group=conflict)
+
+
+def _summarize_scope(selected):
+    rows=list(selected.values());groups={r['group'] for r in rows if r['group'] and not r['ambiguous_group']}
+    grouped=sum(bool(r['group']) and not r['ambiguous_group'] for r in rows)
+    unknown_group=sum(r['ambiguous_group'] for r in rows)
+    ungrouped=len(rows)-grouped-unknown_group
+    return dict(works=len(rows),full_sampled=sum(r['scope']=='full_sampled' for r in rows),
+                partial_sampled=sum(r['scope']=='partial_sampled' for r in rows),
+                unknown_scope=sum(r['scope']=='unknown' for r in rows),
+                bounded_cadence=sum(r['bounded'] for r in rows),groups=len(groups),
+                grouped_works=grouped,ungrouped_works=ungrouped,ambiguous_group=unknown_group,
+                policy_units=len(groups)+ungrouped)
+
+
 def _read_measured(db,genre,brief):
-    ids=set();legacy=set();valid_keys={}
+    ids=set();legacy=set();valid_keys={};scope_by_id={}
     for i,r in enumerate(db.execute('SELECT key,payload,profile,mode FROM refs')):
         if i>=MAX_MEASURED_ROWS: raise ValueError('Inventory bound exceeded')
         try:
@@ -163,6 +214,7 @@ def _read_measured(db,genre,brief):
             ident=_identity(r['key'],payload,r['mode'],profile)
             if ident:
                 ids.add(ident);valid_keys[r['key']]=ident
+                scope_by_id[ident]=_merge_scope(scope_by_id.get(ident),_recorded_scope(payload,r['mode'],profile))
         except (ValueError,TypeError,AttributeError,KeyError,OverflowError):
             continue
     index=ReadOnlyIndex(db)
@@ -186,9 +238,30 @@ def _read_measured(db,genre,brief):
                         for p in selected.values())}
         except (ValueError,TypeError,AttributeError,KeyError,OverflowError,sqlite3.Error):
             return None
+    def eligibility(query):
+        """Topic-only preview of the actual user visual-brief gate; no search."""
+        try:
+            # Keep the genre bucket separate as before: only the supplied
+            # visual text is routed, as an editor topic + query. The user can
+            # include the actual subject/scene in this brief. This cannot
+            # parse an entire job's options, music or downloaded footage.
+            visual_query=query+' '+query+' edit'
+            direct,withheld=index.route_measured_scene(visual_query,limit=LIMIT,
+                scene_query=visual_query,visual_domain=True)
+            general=index.general_profiles(exclude=[r['key'] for r in direct+withheld],limit=3)
+            def identities(rows):
+                return {valid_keys[r['key']] for r in rows if r.get('key') in valid_keys}
+            yes=identities(direct);no=identities(withheld)-yes
+            cross=identities(general)-yes-no
+            return {'direct':_summarize_scope({i:scope_by_id[i] for i in yes}),
+                    'withheld':len(no),'cross_style':len(cross)}
+        except (ValueError,TypeError,AttributeError,KeyError,OverflowError,sqlite3.Error):
+            return None
     genres={k:match(GENRE_QUERIES[k]) for k in ([genre] if genre else GENRE_QUERIES)}
     return {'measured':len(ids),'legacy_metadata':len(legacy),
-            'genres':genres,'brief':match(brief) if brief else None}
+            'coverage':_summarize_scope(scope_by_id),
+            'genres':genres,'brief':match(brief) if brief else None,
+            'eligibility':eligibility(brief) if brief else None}
 
 
 def _read_discovery(db,genre,brief,now):
@@ -251,9 +324,18 @@ def library_report(cache,data,argument='',now=None):
          f"Legacy editor metadata-only leads: {m['legacy_metadata'] if m else ms}",
          f"Fresh permissioned discovery-only leads: {d['total'] if d else ds}",
          'Separate inventories; do not add them. Discovery leads are not measured edits or proof of quality.']
+    if m:
+        c=m['coverage']
+        out.extend((f"Recorded visual scope: {c['full_sampled']} full declared durations sampled, {c['partial_sampled']} partial-window, "
+                    f"{c['unknown_scope']} unknown scope; {c['bounded_cadence']} bounded cadence profiles.",
+                    f"Explicit policy vote units: {c['policy_units']} ({c['grouped_works']} works in {c['groups']} reviewed cohorts, "
+                    f"{c['ungrouped_works']} ungrouped, {c['ambiguous_group']} conflicting cohort records excluded from this count). "
+                    "Not independent creators."))
+    else:
+        out.append('Recorded scope and cohort evidence: '+ms)
     def measured(x):
         return ('unavailable' if x is None else f"{x['matches']} match(es), {x['pace']} pace, {x['visual_content']} visual description")
-    out.append('Genre query advisories (production balanced lexical top 12; one vote per reviewed cohort; matches can overlap, not verified genre labels):')
+    out.append('Genre query advisories (production balanced lexical top 12; one vote per reviewed cohort; matches can overlap, not verified genre labels; a zero may reflect strict combined scene terms):')
     for k in ([genre] if genre else GENRE_QUERIES):
         x=measured(m['genres'][k]) if m else ms
         y=d['genres'][k] if d else ds
@@ -261,5 +343,19 @@ def library_report(cache,data,argument='',now=None):
     if brief:
         out.extend(('Brief lexical retrieval (not verified identity): '+(measured(m['brief']) if m else ms),
                     'Exact catalog subject-bucket leads: '+str(d['exact_subject'] if d else ds)))
+        eligible=m.get('eligibility') if m else None
+        if eligible is None:
+            out.append('Direct visual-brief eligibility: '+('unavailable' if m else ms))
+        else:
+            v=eligible['direct']
+            out.append(f"Direct visual-brief eligibility: {v['works']} measured work(s), {v['policy_units']} explicit policy vote units, "
+                       f"{v['bounded_cadence']} bounded cadence; scope {v['full_sampled']} full-duration sampled / "
+                       f"{v['partial_sampled']} partial / {v['unknown_scope']} unknown.")
+            out.append(f"Withheld content-only candidates: {eligible['withheld']}; generic cross-style advisory: {eligible['cross_style']}. "
+                       "Neither casts a direct style vote.")
+            if not v['works']:
+                out.append('No eligible direct measured context for this visual brief; the library does not establish that subject or scene.')
+            out.append('Topic-only preview of the supplied visual text; genre bucket is not added. A direct broad context match '
+                       'does not establish an exact scene (e.g. car at night), event, named person or verified genre coverage.')
     out.append('Counts reflect stored available evidence, not popularity, editing quality or blind preference. No search, model, download or edit was started.')
     return '\n'.join(out)

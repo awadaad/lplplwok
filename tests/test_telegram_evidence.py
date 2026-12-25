@@ -132,4 +132,70 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(c,{'selected':'unchanged'})
 
 
+    def test_exact_seed_scope_and_actual_visual_eligibility(self):
+        self.seed();before=self.measured.read_bytes()
+        expected=dict(works=68,full_sampled=11,partial_sampled=57,unknown_scope=0,bounded_cadence=6,
+                      groups=2,grouped_works=6,ungrouped_works=62,ambiguous_group=0,policy_units=64)
+        examples=[('cars','car night',1,1,1,0),('rap','Tupac rap artist',0,2,0,0),
+                  ('cars','car drifting tire smoke',0,1,0,0),('gym','gym power rack strength training',1,0,1,0),
+                  ('football','American football practice receivers',1,0,0,1),
+                  ('basketball','basketball dunk match highlights',0,3,0,0),('basketball','basketball fans New York',1,0,0,1)]
+        for genre,brief,direct,withheld,partial,complete in examples:
+            with self.subTest(brief=brief):
+                with t._read_only(self.measured) as db:
+                    r=t._read_measured(db,genre,brief)
+                self.assertEqual(r['measured'],68);self.assertEqual(r['coverage'],expected)
+                v=r['eligibility'];self.assertEqual((v['direct']['works'],v['withheld']),(direct,withheld))
+                self.assertEqual((v['direct']['partial_sampled'],v['direct']['full_sampled']),(partial,complete))
+                self.assertEqual(v['cross_style'],3)
+                report=self.report(genre+' '+brief)
+                self.assertIn(f'Direct visual-brief eligibility: {direct} measured work(s)',report)
+                self.assertIn(f'Withheld content-only candidates: {withheld}',report)
+                self.assertIn('does not establish an exact scene',report)
+                self.assertIn('11 full declared durations sampled, 57 partial-window, 0 unknown scope; 6 bounded cadence profiles.',report)
+                self.assertIn('Explicit policy vote units: 64',report)
+                self.assertNotIn(brief,report)
+                if not direct:self.assertIn('No eligible direct measured context',report)
+        self.assertEqual(before,self.measured.read_bytes())
+
+    def test_scope_and_cohort_conflicts_do_not_invent_complete_coverage_or_votes(self):
+        self.seed()
+        with references.Index(self.measured) as idx:
+            row=idx.db.execute("SELECT key,payload,profile FROM refs WHERE json_extract(payload,'$.source_group') IS NOT NULL LIMIT 1").fetchone()
+            digest=row['key'].split(':')[1];payload=json.loads(row['payload'])
+            idx.db.execute('INSERT INTO refs VALUES(?,?,?,?,?,?)',('local:'+digest,json.dumps(dict(site='local',title='private-local-reference',source_group='other-reviewed-cohort')),
+                        'local',1.,row['profile'],'local-authorized'))
+            idx.db.commit()
+            bad=idx.db.execute("SELECT key,payload FROM refs WHERE json_extract(payload,'$.source_group') IS NULL AND mode='curated-visual-only' LIMIT 1").fetchone()
+            p=json.loads(bad['payload']);p['sample_windows']=[[0.,10.],[5.,15.]]
+            idx.db.execute('UPDATE refs SET payload=? WHERE key=?',(json.dumps(p),bad['key']));idx.db.commit()
+        before=self.measured.read_bytes()
+        with t._read_only(self.measured) as db:r=t._read_measured(db,'cars','car night')
+        self.assertEqual(r['measured'],68);c=r['coverage']
+        self.assertEqual(c['ambiguous_group'],1);self.assertEqual(c['unknown_scope'],2)
+        self.assertLessEqual(c['policy_units'],64);self.assertEqual(c['full_sampled']+c['partial_sampled']+c['unknown_scope'],68)
+        self.assertEqual(before,self.measured.read_bytes());self.assertNotIn('private-local-reference',self.report('cars car night'))
+
+    def test_frozen_real68_brief_diagnostic_matches_actual_editor_eligibility(self):
+        # Compare actual production routes, not genre-name heuristics, against
+        # both earlier frozen reference-use and user-domain evaluation cases.
+        from test_references import (evaluate_reference_use_flow,evaluate_user_domain_holdout,
+                                     FROZEN_REFERENCE_USE_JSON,USER_VISUAL_DOMAIN_HOLDOUT_JSON)
+        self.seed();before=self.measured.read_bytes()
+        previous=evaluate_reference_use_flow();current=evaluate_user_domain_holdout()
+        labels=json.loads(FROZEN_REFERENCE_USE_JSON);total=0
+        with t._read_only(self.measured) as db:
+            for section in ('calibration','holdout'):
+                for case,proof in zip(labels[section],previous[section]['results']):
+                    self.assertEqual(case['id'],proof['id'])
+                    d=t._read_measured(db,'other',case['query'].casefold())['eligibility']
+                    self.assertIsNotNone(d);self.assertEqual(d['direct']['works'],proof['clean']['watched'],case['id'])
+                    self.assertEqual(d['withheld'],len(proof['clean']['route']['advisory']),case['id']);total+=1
+                for proof in current[section]['results']:
+                    d=t._read_measured(db,'other',proof['topic'].casefold())['eligibility']
+                    self.assertIsNotNone(d);self.assertEqual(d['direct']['works'],proof['watched'],proof['id'])
+                    self.assertEqual(d['withheld'],proof['withheld'],proof['id']);total+=1
+        self.assertEqual(total,48);self.assertEqual(before,self.measured.read_bytes())
+
+
 if __name__=='__main__':unittest.main()

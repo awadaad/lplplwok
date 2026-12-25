@@ -3102,3 +3102,35 @@ No audio or music was generated or accessed; the controls use only
 analyzer feature arrays and inert authorized-library identity bytes.
 This verifies legal excerpt candidate coverage and honest timing
 claims, not the artistic value of a real recording.
+
+### Timed requests consider genuinely metered RMS alternates
+
+On 6c439341, two equally audible six-second intervals in the same
+numeric analyzer record were legal RMS alternates: 8–14 seconds was
+unmetered; 20–26 seconds had twelve measured beat-strength pairs.
+The only structural candidate was the silent opening. A calm edit
+correctly chose eight seconds, but an energetic brief, a rapid
+cut rate, and an explicitly metered style all chose that same
+unmetered interval and then rejected the recording, overlooking
+its supported later interval.
+
+Only for a brief whose existing audition gate requires meter, the
+bounded RMS candidate scan now ranks intervals with measured
+within-window beat support ahead of otherwise legal unmetered
+intervals. Coverage, complete-bin requirements and stable earliest
+tie-breaking remain unchanged within each class. If none have
+support, the best unmetered interval still fails the same gate.
+The actual picker controls now commit source sample 960000 (20
+seconds at 48 kHz), not the unsupported earlier window, for all
+three timed treatments, both with equal RMS coverage and with one
+isolated quiet bin in the later interval. Calm selection remains
+exactly source sample 384000 (8 seconds); explicit named time
+4.125 seconds remains unchanged. Fresh same-window replay retains
+the evidence, low confidence and no claimed phrase/drop. A timed
+request with no measured supported beat interval still rejects
+the recording. The 240-second numeric search used no beat probes
+for an ordinary brief and at most 469 beat checks for a six-second
+timed interval; one local run took 3.9/11.1 ms respectively. This
+is a bounded numeric selection correction, not proof of actual
+recording suitability or musical taste. No music, audio or user
+recording was accessed or generated.

@@ -133,7 +133,13 @@ def audible_excerpt(mus, start, seconds):
     return bool(np.any(np.isfinite(window) & (window >= -55)))
 
 
-def rms_backed_window(mus,seconds,sample_rate=48000,*,exact_start=None):
+def rms_needs_meter(energy,style):
+    """Same timed-brief admission requirement for ranking and audition."""
+    style=style or {}
+    return energy>=.8 or (style.get('rate') or 0.)>3.5 or bool(style.get('require_metered'))
+
+
+def rms_backed_window(mus,seconds,sample_rate=48000,*,exact_start=None,prefer_metered=False):
     """One bounded legal alternate from complete measured RMS bins.
 
     This is used only when all existing section candidates are inaudible.
@@ -143,6 +149,9 @@ def rms_backed_window(mus,seconds,sample_rate=48000,*,exact_start=None):
     pulse or long unknown hole cannot justify rescue.
     No rhythm, chorus, lyric or drop inferred from power alone.
     On replay, validate the locked sample without looking elsewhere.
+    Timed briefs rank genuinely supported metered intervals first.
+    If none qualify, retain the best RMS-only interval solely so the
+    audition gate can report why it is unsuitable.
     """
     dur=float(mus["dur"])
     seconds=float(seconds)
@@ -188,7 +197,8 @@ def rms_backed_window(mus,seconds,sample_rate=48000,*,exact_start=None):
                 or np.any(~audible[:-2]&~audible[1:-1]&~audible[2:])):
             continue
         coverage=n/len(observed)
-        score=(coverage,n,-sample)
+        meter=bool(prefer_metered and measured_beat_support(mus,start,seconds))
+        score=(meter,coverage,n,-sample)
         if best is None or score>best[0]:
             best=(score,dict(start=start,score=coverage,
                 why=f"RMS-backed alternate ({n}/{len(observed)} measured audible bins; structural timing unverified)",
@@ -230,7 +240,7 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
                 continue
             rms_only=section.get("section_evidence")=="rms-backed"
             unmetered=rms_only and section.get("metered") is not True
-            if unmetered and (profile['energy']>=.8 or (style.get('rate') or 0.)>3.5 or style.get('require_metered')):
+            if unmetered and rms_needs_meter(profile['energy'],style):
                 report.append(dict(title=item['title'],id=item['id'],
                     status="rejected: unmetered RMS alternate does not support requested timed treatment",
                     start=section['start'],reason=section.get('why','')))

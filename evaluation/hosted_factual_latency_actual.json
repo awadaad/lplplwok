@@ -1,0 +1,537 @@
+{
+  "source_commit": "6848416c90b8bf6a9dfc2b414104deee76381365",
+  "source_tree": "b57673096ca824d42f5e02b5a822109c0fa8a20e",
+  "harness_commit": "1ebc3981a7f1d02fcafb6831afa4f35428eddfe7",
+  "harness_tree": "7a64a3eeb565686785d1b2b3791cd890b0979d5b",
+  "workflow_commit": "eeb422095c99bed5278a230354c9009686b97e05",
+  "run_id": 51775968362,
+  "job_id": 160064058146,
+  "conclusion": "success",
+  "semantic_gate_passed": false,
+  "prior_production_failed": {
+    "run_id": 51771996605,
+    "job_id": 160051321268,
+    "first_two_picture_transport_timeout_seconds": 120.1,
+    "factual_corroboration_count": 0
+  },
+  "actual_rows": [
+    {
+      "event": "EXACT_FACTUAL_PICTURE_INPUTS",
+      "model": "qwen3-vl:8b-instruct-q4_K_M",
+      "manifest": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "requirements": {
+        "state_3b60f639ab2d34cb": "early pregnancy",
+        "state_3a739c0cd75661c8": "the growing belly",
+        "state_7c673b0bd6f46bb3": "the two parents holding their newborn baby"
+      },
+      "cards": [
+        {
+          "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+          "frame": 124,
+          "source_pts": 63488,
+          "origin_pts": 0,
+          "time_base": "1/15360",
+          "relative_us": 4133333,
+          "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371",
+          "prompt_sha256": [
+            "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+            "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+          ],
+          "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+          "request_sha256": [
+            "1f8a3e0050d74202486e1f5ce111aa6ea03b1a9f9ab16013618c370974f04fda",
+            "f0a7aeecc8d7b96ace3c0fbe2883b6121d5cc64f42d3b9b1475564ed7a55746f"
+          ]
+        },
+        {
+          "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+          "frame": 116,
+          "source_pts": 59899,
+          "origin_pts": 507,
+          "time_base": "1/15360",
+          "relative_us": 3866667,
+          "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391",
+          "prompt_sha256": [
+            "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+            "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+          ],
+          "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+          "request_sha256": [
+            "f9d648fb7fef102ea02f1eefaf3bf7dd7c96b2c6ffc4da368f78afb5c51e9c54",
+            "8b79ac6ed4bc16db80a35bc88bfd0b7c2911ba6a1c2066b14633d1c9fe59c0dc"
+          ]
+        },
+        {
+          "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+          "frame": 259,
+          "source_pts": 133115,
+          "origin_pts": 507,
+          "time_base": "1/15360",
+          "relative_us": 8633333,
+          "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053",
+          "prompt_sha256": [
+            "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+            "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+          ],
+          "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+          "request_sha256": [
+            "6e642c0dd645e19f684d7ba94f492d84ff83988a54ec7eb90f236b8590656506",
+            "7658d131935c83d8c3f91800f11ca57df454911b1d523ac9cc3b911bbb70f40d"
+          ]
+        }
+      ],
+      "options": {
+        "temperature": 0.2,
+        "num_ctx": 8192,
+        "num_predict": 3000
+      },
+      "previous_wall_seconds": 120,
+      "diagnostic_max_request_seconds": 300,
+      "max_total_seconds": 1500,
+      "max_requests": 6
+    },
+    {
+      "event": "INSTRUCT_RUNTIME_READY",
+      "ollama_version": "0.40.17",
+      "model": {
+        "tag": "qwen3-vl:8b-instruct-q4_K_M",
+        "digest": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+        "size_bytes": 6190971795,
+        "details": {
+          "parent_model": "dhiltgen/qwen3-vl:8b-instruct-q4_K_M-llamacpp",
+          "format": "gguf",
+          "family": "qwen3vl",
+          "families": [
+            "qwen3vl",
+            "clip"
+          ],
+          "parameter_size": "8.2B",
+          "quantization_level": "Q4_K_M",
+          "context_length": 262144,
+          "embedding_length": 4096,
+          "runner": "llamacpp"
+        }
+      },
+      "device_requested": "CPU",
+      "context_requested": 8192
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+        "frame": 124,
+        "source_pts": 63488,
+        "origin_pts": 0,
+        "time_base": "1/15360",
+        "relative_us": 4133333,
+        "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "1f8a3e0050d74202486e1f5ce111aa6ea03b1a9f9ab16013618c370974f04fda",
+          "f0a7aeecc8d7b96ace3c0fbe2883b6121d5cc64f42d3b9b1475564ed7a55746f"
+        ]
+      },
+      "blind_round": 1,
+      "attempted_request_sha256": "1f8a3e0050d74202486e1f5ce111aa6ea03b1a9f9ab16013618c370974f04fda",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1251,
+      "completion_tokens": 154,
+      "total_duration_ns": 79382312470,
+      "load_duration_ns": 4292034130,
+      "prompt_eval_duration_ns": 54423682000,
+      "eval_duration_ns": 20644441000,
+      "final_content_chars": 483,
+      "seconds": 79.385,
+      "actual_request_sha256": "1f8a3e0050d74202486e1f5ce111aa6ea03b1a9f9ab16013618c370974f04fda",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "contradicted",
+          "cue": "The woman's belly is not visibly enlarged or pregnant; her posture and clothing do not suggest pregnancy."
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "contradicted",
+          "cue": "The woman's belly is not visibly enlarged or pregnant; her posture and clothing do not suggest pregnancy."
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "contradicted",
+          "cue": "There is no newborn baby visible in the image; only two adults are present."
+        }
+      }
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+        "frame": 124,
+        "source_pts": 63488,
+        "origin_pts": 0,
+        "time_base": "1/15360",
+        "relative_us": 4133333,
+        "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "1f8a3e0050d74202486e1f5ce111aa6ea03b1a9f9ab16013618c370974f04fda",
+          "f0a7aeecc8d7b96ace3c0fbe2883b6121d5cc64f42d3b9b1475564ed7a55746f"
+        ]
+      },
+      "blind_round": 2,
+      "attempted_request_sha256": "f0a7aeecc8d7b96ace3c0fbe2883b6121d5cc64f42d3b9b1475564ed7a55746f",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1227,
+      "completion_tokens": 168,
+      "total_duration_ns": 26416322215,
+      "load_duration_ns": 1446855,
+      "prompt_eval_duration_ns": 4317846000,
+      "eval_duration_ns": 22074173000,
+      "final_content_chars": 546,
+      "seconds": 26.418,
+      "actual_request_sha256": "f0a7aeecc8d7b96ace3c0fbe2883b6121d5cc64f42d3b9b1475564ed7a55746f",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "uncertain",
+          "cue": "The individuals in the image are adults, and there is no visible baby or indication of pregnancy. The woman's belly does"
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "uncertain",
+          "cue": "There is no visible sign of pregnancy in the woman's body shape or any other visual cue to suggest early pregnancy."
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "contradicted",
+          "cue": "There is no newborn baby visible in the image. The two adults are holding hands and standing, with no child present."
+        }
+      }
+    },
+    {
+      "event": "EXACT_FACT_CARD_RESULT",
+      "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+      "frame": 124,
+      "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371",
+      "corroborated_labels": {
+        "state_7c673b0bd6f46bb3": "contradicted"
+      }
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+        "frame": 116,
+        "source_pts": 59899,
+        "origin_pts": 507,
+        "time_base": "1/15360",
+        "relative_us": 3866667,
+        "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "f9d648fb7fef102ea02f1eefaf3bf7dd7c96b2c6ffc4da368f78afb5c51e9c54",
+          "8b79ac6ed4bc16db80a35bc88bfd0b7c2911ba6a1c2066b14633d1c9fe59c0dc"
+        ]
+      },
+      "blind_round": 1,
+      "attempted_request_sha256": "f9d648fb7fef102ea02f1eefaf3bf7dd7c96b2c6ffc4da368f78afb5c51e9c54",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1251,
+      "completion_tokens": 160,
+      "total_duration_ns": 75335950864,
+      "load_duration_ns": 1259308,
+      "prompt_eval_duration_ns": 54306972000,
+      "eval_duration_ns": 20938644000,
+      "final_content_chars": 508,
+      "seconds": 75.344,
+      "actual_request_sha256": "f9d648fb7fef102ea02f1eefaf3bf7dd7c96b2c6ffc4da368f78afb5c51e9c54",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "visible",
+          "cue": "The woman has a visibly large, rounded belly, consistent with late-stage pregnancy, not early pregnancy."
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "contradicted",
+          "cue": "The woman's belly is large and prominent, indicating she is far beyond early pregnancy. Early pregnancy would show a far"
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "contradicted",
+          "cue": "There is no newborn baby visible in the image. The couple is standing, not holding a baby."
+        }
+      }
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+        "frame": 116,
+        "source_pts": 59899,
+        "origin_pts": 507,
+        "time_base": "1/15360",
+        "relative_us": 3866667,
+        "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "f9d648fb7fef102ea02f1eefaf3bf7dd7c96b2c6ffc4da368f78afb5c51e9c54",
+          "8b79ac6ed4bc16db80a35bc88bfd0b7c2911ba6a1c2066b14633d1c9fe59c0dc"
+        ]
+      },
+      "blind_round": 2,
+      "attempted_request_sha256": "8b79ac6ed4bc16db80a35bc88bfd0b7c2911ba6a1c2066b14633d1c9fe59c0dc",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1227,
+      "completion_tokens": 165,
+      "total_duration_ns": 26247855160,
+      "load_duration_ns": 1969085,
+      "prompt_eval_duration_ns": 4390256000,
+      "eval_duration_ns": 21830611000,
+      "final_content_chars": 533,
+      "seconds": 26.249,
+      "actual_request_sha256": "8b79ac6ed4bc16db80a35bc88bfd0b7c2911ba6a1c2066b14633d1c9fe59c0dc",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "uncertain",
+          "cue": "The woman's belly is visibly large, consistent with late pregnancy, not early pregnancy. The condition 'early pregnancy'"
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "uncertain",
+          "cue": "The woman's belly is visibly large, consistent with late pregnancy, not early pregnancy. The condition 'early pregnancy'"
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "contradicted",
+          "cue": "There is no newborn baby visible in the image. The two adults are present, but no infant is visible."
+        }
+      }
+    },
+    {
+      "event": "EXACT_FACT_CARD_RESULT",
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "frame": 116,
+      "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391",
+      "corroborated_labels": {
+        "state_7c673b0bd6f46bb3": "contradicted"
+      }
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+        "frame": 259,
+        "source_pts": 133115,
+        "origin_pts": 507,
+        "time_base": "1/15360",
+        "relative_us": 8633333,
+        "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "6e642c0dd645e19f684d7ba94f492d84ff83988a54ec7eb90f236b8590656506",
+          "7658d131935c83d8c3f91800f11ca57df454911b1d523ac9cc3b911bbb70f40d"
+        ]
+      },
+      "blind_round": 1,
+      "attempted_request_sha256": "6e642c0dd645e19f684d7ba94f492d84ff83988a54ec7eb90f236b8590656506",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1251,
+      "completion_tokens": 140,
+      "total_duration_ns": 73726218661,
+      "load_duration_ns": 1087444,
+      "prompt_eval_duration_ns": 55557263000,
+      "eval_duration_ns": 18080778000,
+      "final_content_chars": 408,
+      "seconds": 73.728,
+      "actual_request_sha256": "6e642c0dd645e19f684d7ba94f492d84ff83988a54ec7eb90f236b8590656506",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "contradicted",
+          "cue": "The woman is holding a baby, not visibly pregnant with a growing belly."
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "contradicted",
+          "cue": "The woman is holding a baby, not visibly pregnant in early pregnancy."
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "visible",
+          "cue": "The man and woman are holding a baby between them, standing close together."
+        }
+      }
+    },
+    {
+      "event": "ACTUAL_EXACT_FACT_REQUEST",
+      "sample": {
+        "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+        "frame": 259,
+        "source_pts": 133115,
+        "origin_pts": 507,
+        "time_base": "1/15360",
+        "relative_us": 8633333,
+        "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053",
+        "prompt_sha256": [
+          "dc0a7394ecfaee46f455c8ccd584884915f917d8cb0d4946ca44b83217bff443",
+          "558c99f3d44d5be859b2a0827c9fce8cf7bc76f1b6a10116e5de30921406347e"
+        ],
+        "schema_sha256": "b80a2a708f42333699bf1837c8266e94bb137a53fa0768e5d6beebc809418479",
+        "request_sha256": [
+          "6e642c0dd645e19f684d7ba94f492d84ff83988a54ec7eb90f236b8590656506",
+          "7658d131935c83d8c3f91800f11ca57df454911b1d523ac9cc3b911bbb70f40d"
+        ]
+      },
+      "blind_round": 2,
+      "attempted_request_sha256": "7658d131935c83d8c3f91800f11ca57df454911b1d523ac9cc3b911bbb70f40d",
+      "model_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "timeout_seconds": 300,
+      "shared_weights": true,
+      "status": "valid",
+      "done_reason": "stop",
+      "prompt_tokens": 1227,
+      "completion_tokens": 168,
+      "total_duration_ns": 27641406742,
+      "load_duration_ns": 1354347,
+      "prompt_eval_duration_ns": 4193219000,
+      "eval_duration_ns": 23435706000,
+      "final_content_chars": 539,
+      "seconds": 27.643,
+      "actual_request_sha256": "7658d131935c83d8c3f91800f11ca57df454911b1d523ac9cc3b911bbb70f40d",
+      "actual_typed_facts": {
+        "state_3a739c0cd75661c8": {
+          "verdict": "uncertain",
+          "cue": "The woman's belly is not visibly pregnant; she appears to be holding a newborn baby, which suggests she is not in early,"
+        },
+        "state_3b60f639ab2d34cb": {
+          "verdict": "uncertain",
+          "cue": "There is no visible evidence of early pregnancy; the woman is holding a newborn, which implies she is not in early"
+        },
+        "state_7c673b0bd6f46bb3": {
+          "verdict": "visible",
+          "cue": "The man and woman are both holding the baby, with their arms wrapped around it, clearly showing them holding their"
+        }
+      }
+    },
+    {
+      "event": "EXACT_FACT_CARD_RESULT",
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "frame": 259,
+      "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053",
+      "corroborated_labels": {
+        "state_7c673b0bd6f46bb3": "visible"
+      }
+    },
+    {
+      "event": "EXACT_FACT_LATENCY_RESULT",
+      "attempted_requests": 6,
+      "cards": [
+        {
+          "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+          "frame": 124,
+          "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371",
+          "corroborated_labels": {
+            "state_7c673b0bd6f46bb3": "contradicted"
+          }
+        },
+        {
+          "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+          "frame": 116,
+          "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391",
+          "corroborated_labels": {
+            "state_7c673b0bd6f46bb3": "contradicted"
+          }
+        },
+        {
+          "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+          "frame": 259,
+          "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053",
+          "corroborated_labels": {
+            "state_7c673b0bd6f46bb3": "visible"
+          }
+        }
+      ],
+      "seconds": 308.94,
+      "stop_reason": null,
+      "corroboration_count": 3,
+      "independent_semantic_gate_passed": false,
+      "story_arc_or_render_validated": false,
+      "human_quality_proven": false,
+      "same_weight_requests_correlated": true
+    },
+    {
+      "event": "ACTUAL_FACT_LATENCY_RESOURCES",
+      "elapsed_seconds": 312.177,
+      "exit_status": 0,
+      "model_reverified": true,
+      "resident_model_raw": [
+        {
+          "name": "qwen3-vl:8b-instruct-q4_K_M",
+          "digest": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+          "size": 7056811621,
+          "size_vram": 0,
+          "context_length": 8192
+        }
+      ],
+      "requested_cpu": true,
+      "hardware_residency_proven": false,
+      "memory": {
+        "baseline": {
+          "gpu": null,
+          "host": {
+            "total_mib": 15983,
+            "used_mib": 1061
+          }
+        },
+        "last": {
+          "gpu": null,
+          "host": {
+            "total_mib": 15983,
+            "used_mib": 9416
+          }
+        },
+        "peak_gpu_used_mib": null,
+        "peak_host_used_mib": 9636,
+        "samples": 625
+      },
+      "stop_reason": null
+    }
+  ],
+  "interpretation": {
+    "replayed_exact_two_timeout_images_and_newborn_control": true,
+    "six_complete_production_validator_valid": true,
+    "all_fresh_isolated_requests_below_prior_120_second_cap": true,
+    "transport_timeout_cause_or_cap_fix_proven": false,
+    "independently_visible_infant_control_supported_by_two_shared_weight_requests": true,
+    "still_cannot_verify_parent_relationship_or_newborn_age": true,
+    "early_pregnancy_and_growing_belly_not_corroborated": true,
+    "accepted_negative_cues_absence_led_not_independent_proof": true,
+    "no_arc_render_or_human_quality_proven": true
+  }
+}

@@ -1247,3 +1247,23 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Winning source-soundtrack excerpt regression
+
+`choose_music` is the candidate selector for explicitly requested music
+from local source footage. On runtime 5263a74 it discarded the target-aware
+winning section and returned the preparer's earlier default timing. A
+feature-only 16 s recording and 6 s edit fixture had a drop at source 2 s.
+The intrinsic start was 2 s; target-aware scoring selected 0 s, retaining
+the two-second build and the drop at 33% of the edit. The old return
+incorrectly kept source 2 s (no interior edit-clock drop). The corrected
+return commits source 0 s and edit-clock drop 2 s, and records the selected
+section reason. A separate 12 s / 4 s fixture chose source 4 s instead of
+the intrinsic source 0 s: the old return offset was wrong by 192,000
+samples (4 s at 48 kHz), now exactly aligned to the selected source window.
+Both fixtures verify relative beat/strength data; the second also verifies
+beat kinds, phrase and downbeat timestamps. Later lead recalculation cannot
+replace the committed excerpt. These are numeric analyzer fixtures only;
+no sound, waveform, song download, authorized recording playback or audio
+decode. They establish the correct selected time base, not music detector
+accuracy, subjective fit, or human-editor superiority.

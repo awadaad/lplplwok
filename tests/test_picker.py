@@ -202,3 +202,61 @@ class SongSelection(unittest.TestCase):
                 self.assertEqual(e.download_link("https://example.test/clip",td),(str(p),"Title"))
             cmd=sh.call_args.args[0]
             self.assertEqual(cmd[cmd.index("-f")+1],e.REMOTE_VIDEO_FORMAT)
+
+
+class SourceExcerptSelection(unittest.TestCase):
+    """Use analyzer features, not generated or decoded music."""
+
+    def analyzed(self, duration, length, energy, boundary, drop=None):
+        import numpy as np
+        import editor_ai as editor
+        beats = np.arange(0., duration, .5)
+        n = round(duration*editor.AM_HZ)
+        level = np.where(np.arange(n) < boundary*editor.AM_HZ, energy[0], energy[1])
+        mus = dict(dur=duration, bpm=120., period=.5, path='local-video.mp4',
+                   beats_abs=beats, strength_abs=np.linspace(.2, .95, len(beats)),
+                   kinds_abs=np.array(['kick' if i%2==0 else 'snare' for i in range(len(beats))]),
+                   downbeats_abs=beats[::4], phrases_abs=np.array([0., boundary]),
+                   drop_abs=drop, rms=np.full(round(duration*2), -25.),
+                   acc=dict(energy=level, vocal=level*0, pause=level*0))
+        # Exactly the same initial section selection as prepare_music.
+        editor.set_music_window(mus, length, 0.)
+        return mus
+
+    def test_scored_build_before_drop_is_the_excerpt_actually_selected(self):
+        import numpy as np
+        import editor_ai as editor
+        mus = self.analyzed(16., 6., (.2, .45), 2., drop=2.)
+        self.assertEqual((mus['start'], mus['drop']), (2., None))
+        fit, wanted = editor.track_fit(mus, 6., .2)
+        self.assertEqual(wanted['start'], 0.)
+        self.assertIn('drop at 33%', wanted['why'])
+        with patch.object(editor, 'prepare_music', return_value=mus) as prepare:
+            actual, sound, report = editor.choose_music([('local-video.mp4', 'music in your video', 1)], 6., .2)
+        prepare.assert_called_once_with('local-video.mp4', 6.)
+        self.assertIs(actual, mus)
+        self.assertEqual((actual['start'], actual['drop'], actual['L']), (0., 2., 6.))
+        self.assertEqual((sound['section'], sound['section_reason']), (0., wanted['why']))
+        self.assertEqual(report[0][2:], (fit, wanted['why']))
+        np.testing.assert_array_equal(actual['beats'], np.arange(0., 6., .5))
+        np.testing.assert_array_equal(actual['strength'], actual['strength_abs'][:12])
+        # Later planner lead changes must not silently replace the ranked excerpt.
+        editor.set_music_window(actual, 6., 0.9)
+        self.assertEqual((actual['start'], actual['drop']), (0., 2.))
+
+    def test_nonzero_winning_excerpt_and_relative_beat_metadata_match(self):
+        import numpy as np
+        import editor_ai as editor
+        mus = self.analyzed(12., 4., (.85, .2), 6.)
+        self.assertEqual(mus['start'], 0.)
+        _, wanted = editor.track_fit(mus, 4., .2)
+        self.assertEqual(wanted['start'], 4.)
+        with patch.object(editor, 'prepare_music', return_value=mus):
+            actual, sound, _ = editor.choose_music([('local-video.mp4', 'music in your video', 1)], 4., .2)
+        self.assertEqual(round(actual['start']*editor.SR), 4*editor.SR)
+        self.assertEqual(sound['section'], 4.)
+        np.testing.assert_array_equal(actual['beats'], actual['beats_abs'][8:16]-4.)
+        np.testing.assert_array_equal(actual['strength'], actual['strength_abs'][8:16])
+        np.testing.assert_array_equal(actual['kinds'], actual['kinds_abs'][8:16])
+        np.testing.assert_array_equal(actual['downbeats'], [0., 2.])
+        np.testing.assert_array_equal(actual['phrases'], [2.])

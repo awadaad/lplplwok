@@ -12931,6 +12931,12 @@ def choose_music(cands, L, footage_energy=0.5, style=None, progress=None):
     if best is None:
         return None, None, report
     _, mus, sound, sec = best
+    # The audition ranked a particular source excerpt, not the preparer's
+    # initial energy-only window. Commit that same offset and rebuild all
+    # relative timing evidence before planning or mixing.
+    set_music_window(mus, L, 0, start=sec["start"])
+    mus["section_why"] = sec.get("why") or "best-fitting analyzed section"
+    sound.update(section=mus["start"], section_reason=mus["section_why"])
     return mus, sound, report
 
 

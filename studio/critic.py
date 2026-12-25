@@ -138,6 +138,61 @@ def motion_evidence(change, detail, attack, scale, fps, timeline):
     return rows
 
 
+def color_midpoint_sheet(video,entries,path,fallback_fps=30):
+    """Show sampled rendered frames without drawing review labels on the picture.
+
+    Entries are already selected in timeline order. The 34-pixel header is
+    outside each complete image; gray NO FRAME slots are not video frames.
+    The existing midpoint sampling, 384-pixel image width, five columns
+    and JPEG quality are retained (fewer columns for fewer than five frames).
+    Native decoded image aspect is preserved within the editor's supported
+    formats. At most 40 pictures, each at most 384 x 768 plus its header.
+    """
+    import cv2
+    cap=cv2.VideoCapture(str(video))
+    tiles=[]
+    try:
+        fps=cap.get(cv2.CAP_PROP_FPS)
+        if not np.isfinite(fps) or fps<=0:
+            fps=fallback_fps
+        if not np.isfinite(fps) or fps<=0:
+            return None
+        for row in entries[:40]:
+            time=float(row["t0"])+float(row["dur"])/2
+            if not np.isfinite(time) or time<0:
+                continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES,int(time*fps))
+            ok,frame=cap.read()
+            if not ok or frame is None:
+                continue
+            h,w=frame.shape[:2]
+            if not h or not w:
+                continue
+            if not .5<=w/h<=2:
+                return None  # The editor's supported master formats are bounded.
+            image=cv2.resize(frame,(384,int(384*h/w)))
+            header=np.zeros((34,384,3),np.uint8)
+            status=str(row.get("status") or "")
+            cv2.putText(header,f"{row['t0']:.1f}s  {status}",(4,13),0,.42,
+                        (80,255,80) if status.startswith("CONFIRMED") else (40,40,255),1,cv2.LINE_AA)
+            cv2.putText(header,str(row.get("source") or "")[:46],(4,28),0,.36,(230,230,230),1,cv2.LINE_AA)
+            tile=np.vstack((header,image))
+            if tiles and tile.shape!=tiles[0].shape:
+                return None  # Do not silently stretch inconsistent frame geometry.
+            tiles.append(tile)
+    finally:
+        cap.release()
+    if not tiles:
+        return None
+    cols=min(5,len(tiles))
+    while len(tiles)%cols:
+        empty=np.full_like(tiles[0],128)
+        cv2.putText(empty,"NO FRAME",(4,22),0,.55,(30,30,30),1,cv2.LINE_AA)
+        tiles.append(empty)
+    sheet=np.vstack([np.hstack(tiles[k:k+cols]) for k in range(0,len(tiles),cols)])
+    return str(path) if cv2.imwrite(str(path),sheet,[cv2.IMWRITE_JPEG_QUALITY,85]) else None
+
+
 def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
     """Four time samples per shot, with the encoded master's display geometry.
 

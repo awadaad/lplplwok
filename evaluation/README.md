@@ -427,3 +427,49 @@ Output is a JSON candidate with provenance or explicit abstention/unavailable,
 not a new edit instruction. Inspect it before using it. It reads a closed
 SQLite index without writing to it; do not send its output from a private
 index to third parties. This tool is not invoked by normal planner operation.
+
+### Preserve actual picture pixels in the color review sheet
+
+The old color midpoint sheet painted a black 34-pixel metadata rectangle
+(with an inclusive OpenCV endpoint, 35 pixel rows) directly on top of each
+real picture. In a 384 × 216 landscape tile that hid roughly one sixth of
+the original frame; top captions or subjects could disappear before the
+vision critic even saw the edit. The color sheet also filled unused grid
+slots with unlabeled black tiles. The color midpoint/temporal review is
+diagnostic imagery, not the video itself.
+
+Run `python -m tests.test_review_sheet --probe` and
+`python -m unittest tests.test_review_sheet`. The control encodes three
+ephemeral, intentionally silent two-second masters with white top-picture
+marks and an asymmetric moving marker. It uses the same actual decoded
+midpoint sampling, 384-pixel real-picture width, aspect and JPEG quality in
+the previous in-picture-label layout and the corrected external-header
+layout. No reference footage, audio, model or identity inference is used.
+The local Linux paired results were:
+
+| Native format | Picture pixels under metadata bar | Legacy white-mark recall | Corrected white-mark recall | Top-row MAE before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 180×320 portrait | 8160 | 0% | 99.877% | 85.59852 → 1.43317 |
+| 180×180 square | 4488 | 0% | 100% | 76.22847 → 1.28124 |
+| 320×180 landscape | 2604 | 0% | 99.232% | 70.06318 → 1.22263 |
+
+Picture rasters remain 384 × 682, 384 × 384 and 384 × 216 respectively.
+The largest measured movement-marker center error was under 0.08 pixels.
+Labels remain in a separate 34-pixel header; the unused image slots are
+neutral gray with a marked NO FRAME header. The comparison and repair
+prompts explicitly exclude diagnostic labels/grid/unused slots from
+their visual judgment. The exact revised JPEG reaches the comparison
+mock. This measures evidence preservation at the actual model-input
+boundary, not a change in real model decisions or human preferences.
+
+The image raster is not downsampled further: only the external label
+header adds space (68 extra rows in the six-picture/two-row controls).
+Sheets with fewer than five pictures no longer contain unnecessary
+empty columns. Maximum is still 40 sampled pictures and five columns,
+bounded to picture width 384 and height at most 768 plus header;
+out-of-range decoded aspect omits this optional sheet. There is no
+claim about model-side resizing, token/latency cost or whether Qwen
+can recognize a particular font from the sheet. Ending/card selection
+and the 40-picture limit are unchanged; long edits may have unsampled
+ending information. Temporal sheet, numerical QC, ranking and master
+render contents are unchanged.

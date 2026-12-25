@@ -183,6 +183,32 @@ _add_cuda_dlls()
 
 
 # ----------------------------------------------------------------------------- media helpers
+def _square_pixel_size(w, h, sar):
+    """Working picture geometry, distinct from the original sample resolution.
+
+    FFmpeg raw BGR has no sample-aspect metadata. Preserve the declared
+    display shape before auto-rotation and before analysis/render resizing.
+    Missing, malformed or extreme values retain the established square-pixel
+    fallback; constrain both aspect and expansion to a bounded useful picture.
+    """
+    if w<=0 or h<=0 or not isinstance(sar,str) or len(sar)>32:
+        return w,h
+    try:
+        a,b=map(int,sar.split(":"))
+        if a<=0 or b<=0 or a==b or 4*a<b or a>4*b or 8*w*a<h*b or w*a>8*h*b:
+            return w,h
+    except (ValueError,TypeError,ArithmeticError):
+        return w,h
+    # Expand the stretched axis, not shrink away source samples unnecessarily.
+    # The original native dimensions remain separately available for quality.
+    dw,dh=((w*a+b//2)//b,h) if a>b else (w,(h*b+a//2)//a)
+    limit=max(8192,w,h)
+    if max(dw,dh)>limit:
+        scale=limit/max(dw,dh)
+        dw,dh=round(dw*scale),round(dh*scale)
+    return max(1,dw),max(1,dh)
+
+
 def media_info(path):
     p = sh([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], timeout=60)
     try:
@@ -205,7 +231,8 @@ def media_info(path):
             break
     info = {"duration": dur, "has_audio": a is not None, "has_video": v is not None, "w": 0, "h": 0, "fps": 30.0}
     if v:
-        w, h = int(v.get("width") or 0), int(v.get("height") or 0)
+        native_w, native_h = int(v.get("width") or 0), int(v.get("height") or 0)
+        w,h = _square_pixel_size(native_w,native_h,v.get("sample_aspect_ratio"))
         rot = 0
         try:
             rot = int(float((v.get("tags") or {}).get("rotate", 0)))
@@ -219,6 +246,7 @@ def media_info(path):
                     pass
         if abs(rot) % 180 == 90:
             w, h = h, w
+            native_w, native_h = native_h, native_w
         fps = 30.0
         for key in ("avg_frame_rate", "r_frame_rate"):
             try:
@@ -228,7 +256,7 @@ def media_info(path):
                     break
             except Exception:
                 pass
-        info.update(w=w, h=h, fps=fps)
+        info.update(w=w, h=h, fps=fps, native_w=native_w, native_h=native_h)
         if w <= 0 or h <= 0:
             info["has_video"] = False
     return info
@@ -1033,7 +1061,8 @@ def _ramp(x, pts):
 def clip_extra_quality(path, info):
     """Things measured on the original file: real resolution, codec blocking (full-res frames), effective frame
     rate (duplicate frames = choppy / dropped frames). Long videos: three 5 s windows only."""
-    out = {"h_native": min(info["w"], info["h"]) or 0, "block": 1.3, "eff_fps": info.get("fps", 30)}
+    out = {"h_native": min(info.get("native_w",info["w"]),info.get("native_h",info["h"])) or 0,
+           "block": 1.3, "eff_fps": info.get("fps", 30)}
     try:
         cap = cv2.VideoCapture(str(path))
         n0 = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
@@ -11267,8 +11296,12 @@ def desc_dist(a, b, bw=False):
 
 
 def grab_frame(path, t, w=320):
+    # The director's direct frame grabs also lose SAR when converted to raw
+    # BGR. Normalize valid non-square display geometry, keep the exact legacy
+    # scale=-2 for ordinary or unsupported/unknown pixel aspect.
+    height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({w}/dar/2)*2),-2)"
     raw = sh([FFMPEG, "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1",
-              "-vf", f"scale={w}:-2", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], timeout=60).stdout
+              "-vf", f"scale={w}:'{height}',setsar=1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], timeout=60).stdout
     if not raw:
         return None
     h = len(raw) // (w * 3)
@@ -14088,7 +14121,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):

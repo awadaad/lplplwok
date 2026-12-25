@@ -3226,3 +3226,28 @@ caption-only control. Full requested lyrics and reservations not reached
 by an optional display remain unchanged. The reservation is restricted to
 already-known selected text intervals; this does not assert arbitrary
 subject occlusion detection, musical alignment or human preference.
+
+
+### Native sample aspect versus display framing at a portrait cut
+
+Actual square-pixel working geometry matters independently of the encoded
+sample count. A matched silent visual fixture authored the *same* moving
+circle and two internal landmarks in display space, once as 320×240 samples
+with SAR2:1, and once as native 640×240 square pixels. Two 1.8s shots were
+rendered by the actual moving subject tracker and portrait180×320/30fps
+writer (108 decoded frames, no audio). Old metadata ignored SAR, squeezing
+the first subject to median width/height .50575, area2897.5 visible pixels;
+the square-pixel reference shot was aspect1.0, area5879. Correct display
+normalization before rotation gives the first shot aspect1.01149, area5805
+(98.74% of the matched reference area). The actual moving crop now follows
+the same center (90.74–92.16 vs the reference90.74–92.17 output pixels), with
+clear margin and unchanged source-time traces and source hashes. Ordinary
+square-pixel control geometry stays unchanged. Direct AI frame grabs also
+preserve the declared display shape instead of losing SAR in raw BGR.
+The 320×120 SAR1:2 control becomes 320×240 working geometry but still
+reports native quality120 pixels; a real display-matrix rotation yields
+240×320 working geometry and 120×320 native samples, preserving orientation.
+Missing, malformed or extreme ratios retain the square-pixel fallback;
+valid non-square geometry has bounded expansion/aspect. Native resolution
+and display dimensions remain separately reported. This establishes decoded
+shape preservation across source formats, not person identity or viewer taste.

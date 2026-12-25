@@ -32,7 +32,9 @@ def run(root):
         if v["q_border_ui"]>.03:
             layout=min(layout,.25)
         overlay=e._ramp(v["q_wm"],[(.02,1.),(.035,.4)])
-        return dict(score=score,median_window=float(np.median(bins)),size=[info["w"],info["h"]],
+        return dict(score=score,median_window=float(np.median(bins)),
+                    size=[info.get("native_w",info["w"]),info.get("native_h",info["h"])],
+                    display_size=[info["w"],info["h"]],
                     factors={k:round(float(v[k]),5) for k in ("q_content","q_wm","q_border_ui","q_area")},
                     old_layout_factor=layout,old_overlay_factor=overlay,
                     reasons=reasons,advisories=e.quality_advisories(v))

@@ -84,6 +84,17 @@ without exposing local paths or claiming creative quality. Restart after
 approved provisioning. This does not make every other optional legacy vision
 library cache-only.
 
+Optional RTMLib gesture ranking also never selects remote defaults during an
+edit. If separately installed, it requires explicit reviewed extracted-ONNX
+pins for the balanced detector/pose pair (`pose_yolox_m`, `pose_rtmpose_m`
+in `EDITOR_ASSETS`; see [MODEL_REGISTRY.md](MODEL_REGISTRY.md)). No model
+weights, approval records or further packages are included with the update.
+Keep the exact pre-provisioned files in the editor or standard RTMLib cache;
+missing, unapproved or altered models skip gesture scoring without downloading.
+Do not confuse archive SHA-256 with graph SHA-256. A frame with no person
+detection is no longer treated as one whole-image pose. Diagnostics state
+what was actually loaded or observed, not a quality guarantee.
+
 ## Windows version compatibility
 
 Use the extracted 9.30 launcher for protocol 3. Older launchers cannot provision the new speech runtime and will skip this build. A fresh Windows install of 9.26 through 9.29 requires a missing onnxruntime-gpu 1.20.1 wheel. The launcher checks historical manifests intact and refuses those fresh installs before downloading CUDA packages. Already installed verified versions may still be selected if they pass health checks. Select 9.32-dev for the repaired Windows package plan. If an older working version is pinned, use /latest with a fresh code to move forward.

@@ -183,6 +183,32 @@ _add_cuda_dlls()
 
 
 # ----------------------------------------------------------------------------- media helpers
+def _square_pixel_size(w, h, sar):
+    """Working picture geometry, distinct from the original sample resolution.
+
+    FFmpeg raw BGR has no sample-aspect metadata. Preserve the declared
+    display shape before auto-rotation and before analysis/render resizing.
+    Missing, malformed or extreme values retain the established square-pixel
+    fallback; constrain both aspect and expansion to a bounded useful picture.
+    """
+    if w<=0 or h<=0 or not isinstance(sar,str) or len(sar)>32:
+        return w,h
+    try:
+        a,b=map(int,sar.split(":"))
+        if a<=0 or b<=0 or a==b or 4*a<b or a>4*b or 8*w*a<h*b or w*a>8*h*b:
+            return w,h
+    except (ValueError,TypeError,ArithmeticError):
+        return w,h
+    # Expand the stretched axis, not shrink away source samples unnecessarily.
+    # The original native dimensions remain separately available for quality.
+    dw,dh=((w*a+b//2)//b,h) if a>b else (w,(h*b+a//2)//a)
+    limit=max(8192,w,h)
+    if max(dw,dh)>limit:
+        scale=limit/max(dw,dh)
+        dw,dh=round(dw*scale),round(dh*scale)
+    return max(1,dw),max(1,dh)
+
+
 def media_info(path):
     p = sh([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], timeout=60)
     try:
@@ -205,7 +231,8 @@ def media_info(path):
             break
     info = {"duration": dur, "has_audio": a is not None, "has_video": v is not None, "w": 0, "h": 0, "fps": 30.0}
     if v:
-        w, h = int(v.get("width") or 0), int(v.get("height") or 0)
+        native_w, native_h = int(v.get("width") or 0), int(v.get("height") or 0)
+        w,h = _square_pixel_size(native_w,native_h,v.get("sample_aspect_ratio"))
         rot = 0
         try:
             rot = int(float((v.get("tags") or {}).get("rotate", 0)))
@@ -219,6 +246,7 @@ def media_info(path):
                     pass
         if abs(rot) % 180 == 90:
             w, h = h, w
+            native_w, native_h = native_h, native_w
         fps = 30.0
         for key in ("avg_frame_rate", "r_frame_rate"):
             try:
@@ -228,7 +256,7 @@ def media_info(path):
                     break
             except Exception:
                 pass
-        info.update(w=w, h=h, fps=fps)
+        info.update(w=w, h=h, fps=fps, native_w=native_w, native_h=native_h)
         if w <= 0 or h <= 0:
             info["has_video"] = False
     return info
@@ -1033,7 +1061,8 @@ def _ramp(x, pts):
 def clip_extra_quality(path, info):
     """Things measured on the original file: real resolution, codec blocking (full-res frames), effective frame
     rate (duplicate frames = choppy / dropped frames). Long videos: three 5 s windows only."""
-    out = {"h_native": min(info["w"], info["h"]) or 0, "block": 1.3, "eff_fps": info.get("fps", 30)}
+    out = {"h_native": min(info.get("native_w",info["w"]),info.get("native_h",info["h"])) or 0,
+           "block": 1.3, "eff_fps": info.get("fps", 30)}
     try:
         cap = cv2.VideoCapture(str(path))
         n0 = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
@@ -6482,6 +6511,38 @@ def _source_audio_attestation(plan, srcs, infos, admitted, receipts):
         return None
 
 
+def _source_bed_eligible(p,info,music,mode):
+    ak=info.get("audio_kind") or {}
+    parts=ak.get("parts") or {}
+    kind=ak.get("kind")
+    if kind=="mixed" and parts.get("crowd",0)+parts.get("ambience",0)>=.5 and parts.get("speech",0)<.3:
+        kind="crowd"
+    return bool(music is not None and mode!="talk" and not p.get("dialogue")
+                and kind in ("crowd","ambience") and p["dur"]>=.4 and info.get("has_audio")
+                and not (music or {}).get("from_source"))
+
+
+def _prepared_source_audio_preserved(before,after,infos,music,mode,bed):
+    """The already-made mix and captions cannot follow a new source window.
+
+    Even a container classified as silence is not proof that a different
+    selected audio window is identical. Permit picture-only changes, or
+    replacement windows with no retained source sound/captions, but do
+    not claim a repaired picture is sound-synchronous without remixing.
+    """
+    def dependent(p):
+        info=infos[p["src"]]
+        return bool(p.get("dialogue") or mode=="talk"
+                    or (music is None and info.get("has_audio") is not False)
+                    or (bed and _source_bed_eligible(p,info,music,mode)))
+    if len(before)!=len(after):
+        return not any(dependent(p) for p in before+after)
+    return all(not (dependent(a) or dependent(b))
+               or (_source_window_key(a)==_source_window_key(b)
+                   and bool(a.get("dialogue"))==bool(b.get("dialogue")))
+               for a,b in zip(before,after))
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
                 *, source_silence=None, source_audio_receipts=None):
     end = round(total * SR)
@@ -6494,13 +6555,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     first_frames=np.r_[0,np.cumsum(ramp_counts)] if ramp_counts is not None else None
     for pi,p in enumerate(plan):
         p.pop("_source_ramp_clock",None)
-        ak_ = infos[p["src"]].get("audio_kind") or {}
-        pt_ = ak_.get("parts") or {}
-        kind_ = ak_.get("kind")
-        if kind_ == "mixed" and pt_.get("crowd", 0) + pt_.get("ambience", 0) >= 0.5 and pt_.get("speech", 0) < 0.3:
-            kind_ = "crowd"
-        if music is not None and mode != "talk" and not p.get("dialogue") and kind_ in ("crowd", "ambience") \
-                and p["dur"] >= 0.4 and infos[p["src"]]["has_audio"] and not (music or {}).get("from_source"):
+        if _source_bed_eligible(p,infos[p["src"]],music,mode):
             a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02)
             if len(a) >= 10:
                 n_out = int(round(p["dur"] * SR))
@@ -11270,16 +11325,70 @@ def shot_desc(img):
 
 
 _POSE = {"model": None, "checked": False}
+_POSE_FILES = {"pose_yolox_m": "yolox_m_8xb8-300e_humanart-c2c7a14a.onnx",
+               "pose_rtmpose_m": "rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.onnx"}
+
+
+def _stage_local_pose_pair(folder):
+    """Copy only the approved extracted graphs into a private, disposable directory.
+
+    RTMLib constructors take filenames, not verified bytes. Hash the bytes while
+    copying before either constructor runs; never pass a mutable cache file or URL.
+    """
+    import stat
+    registry=os.environ.get("EDITOR_ASSETS")
+    if not registry:
+        raise ValueError("Explicit extracted pose model approval required")
+    records=json.loads(Path(registry).read_text(encoding="utf-8"))
+    home=os.path.expanduser(os.getenv("TORCH_HOME",os.path.join(os.getenv("XDG_CACHE_HOME","~/.cache"),"rtmlib")))
+    hub=Path(home)/"hub"/"checkpoints"
+    paths=[]
+    maximum=160*1024*1024       # balanced detector ~101 MB, pose ~54 MB
+    for key,name in _POSE_FILES.items():
+        record=records[key]
+        expected=record.get("sha256")
+        url=record.get("url")
+        if (record.get("license_approved") is not True or not isinstance(url,str) or not url.startswith("https://")
+                or not isinstance(expected,str) or not re.fullmatch(r"[a-f0-9]{64}",expected)):
+            raise ValueError("Invalid approved extracted pose model pin")
+        # Prefer an explicitly provisioned editor asset to the exact legacy cache
+        # name. Do not scan arbitrary ONNX files, extract archives or substitute modes.
+        local=CACHE/name
+        if not (local.exists() or local.is_symlink() or local.is_junction()):
+            local=hub/name
+        info=local.lstat()
+        if (not stat.S_ISREG(info.st_mode) or local.is_symlink() or local.is_junction()
+                or not 0<info.st_size<=maximum):
+            raise ValueError("Missing or invalid local pose graph")
+        staged=folder/name
+        digest=hashlib.sha256();size=0
+        with local.open("rb") as source, staged.open("xb") as out:
+            while block:=source.read(1024*1024):
+                size+=len(block)
+                if size>maximum:
+                    raise ValueError("Local pose graph exceeds size limit")
+                digest.update(block);out.write(block)
+        if size!=info.st_size or digest.hexdigest()!=expected:
+            raise ValueError("Local pose graph SHA-256 mismatch")
+        paths.append(str(staged.absolute()))
+    return paths
+
+
+def pose_report():
+    """Read-only process status; no model/cache access or private paths."""
+    disabled=os.environ.get("EDITOR_POSE", "").lower() in ("off","0","no")
+    return "RTMPose gesture evidence: "+("disabled by configuration" if disabled else
+                _POSE.get("status","not checked in this process"))+"."
 
 
 def pose_model():
-    """RTMPose (rtmlib: Apache-2.0, onnxruntime, models auto-downloaded from OpenMMLab on first use).
-    None when it can't be installed / loaded; EDITOR_POSE=off disables it."""
+    """Optional local-only balanced YOLOX + COCO17 RTMPose; no runtime downloads."""
+    if os.environ.get("EDITOR_POSE", "").lower() in ("off", "0", "no"):
+        return None
     if _POSE["checked"]:
         return _POSE["model"]
     _POSE["checked"] = True
-    if os.environ.get("EDITOR_POSE", "").lower() in ("off", "0", "no"):
-        return None
+    _POSE["status"]="unavailable; optional gesture scoring skipped"
     rt = ensure_pkg("rtmlib", "rtmlib")
     if rt is None:
         return None
@@ -11290,30 +11399,64 @@ def pose_model():
         except Exception:
             pass
         dev = "cuda" if "CUDAExecutionProvider" in ort.get_available_providers() else "cpu"
-        _POSE["model"] = rt.Body(mode="balanced", backend="onnxruntime", device=dev)
-        log(f"RTMPose ready ({dev}): footage is scored on poses and gestures")
+        # Body() selects remote defaults, and changes modes when a supplied path
+        # happens to contain 'rtmo'. Low-level APIs accept the exact local graph.
+        with tempfile.TemporaryDirectory(prefix="editor-pose-") as temp:
+            try:
+                detector_path,pose_path=_stage_local_pose_pair(Path(temp))
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                _POSE["status"]="approved local model pair unavailable; gesture scoring skipped (no automatic download)"
+                log("RTMPose approved local model pair unavailable; continuing without optional gesture scoring")
+                return None
+            detector=rt.YOLOX(detector_path,model_input_size=(640,640),backend="onnxruntime",device=dev)
+            estimate=rt.RTMPose(pose_path,model_input_size=(192,256),to_openpose=False,backend="onnxruntime",device=dev)
+        # ONNX Runtime has loaded the graphs; no persistent second model cache.
+        # RTMPose's empty-box fallback interprets the entire image as a person.
+        def detect_pose(img):
+            boxes=np.array(detector(img),dtype=float,copy=True)
+            if boxes.shape in ((0,),(0,4)):
+                return np.empty((0,17,2)),np.empty((0,17))
+            if boxes.ndim!=2 or boxes.shape[1]!=4 or not np.isfinite(boxes).all():
+                raise ValueError("Incompatible detector output")
+            h,w=img.shape[:2]
+            boxes[:,0::2]=np.clip(boxes[:,0::2],0,w)
+            boxes[:,1::2]=np.clip(boxes[:,1::2],0,h)
+            boxes=boxes[(boxes[:,2]>boxes[:,0]) & (boxes[:,3]>boxes[:,1])]
+            if not len(boxes):
+                raise ValueError("No valid detector boxes")
+            points,scores=estimate(img,bboxes=boxes.tolist())
+            points=np.asarray(points,dtype=float);scores=np.asarray(scores,dtype=float)
+            if (points.shape!=(len(boxes),17,2) or scores.shape!=(len(boxes),17)
+                    or not np.isfinite(points).all() or not np.isfinite(scores).all()):
+                raise ValueError("Incompatible pose observations")
+            return points,scores
+        _POSE["model"] = detect_pose
+        _POSE["status"]="approved local model pair loaded; gesture observations not yet verified"
+        log(f"RTMPose local model pair loaded ({dev}); gesture observations not yet verified")
     except Exception as e:
-        log("RTMPose not available:", e)
+        log("RTMPose unavailable (local-only):",type(e).__name__)
         _POSE["model"] = None
     return _POSE["model"]
 
 
 def pose_power(img):
     """How strong the pose in a frame is (0..1): arms raised / spread, a big clearly visible body, facing the
-    camera. None = no pose model on this machine."""
+    camera. None = no valid local pose observation."""
     m = pose_model()
     if m is None:
         return None
     try:
         kp, sc = m(img)
     except Exception:
+        _POSE["status"]="local gesture inference failed; observation skipped"
         return None
     if kp is None or len(kp) == 0:
+        _POSE["status"]="local detector ran; no person detected in last frame"
         return 0.0
     h = img.shape[0]
     best = 0.0
     for k, c in zip(np.asarray(kp), np.asarray(sc)):
-        if c[[5, 6]].min() < 0.3:                   # both shoulders seen: a real, readable body
+        if c[[5, 6]].min() <= 0.3:                   # both shoulders seen: a real, readable body
             continue
         sh_w = max(4.0, abs(k[5, 0] - k[6, 0]))
         sh_y = (k[5, 1] + k[6, 1]) / 2
@@ -11322,6 +11465,7 @@ def pose_power(img):
         size = clamp((max(k[c > 0.3, 1]) - min(k[c > 0.3, 1])) / h, 0, 1)
         facing = 1.0 if min(c[1], c[2]) > 0.4 else 0.4                                         # both eyes seen
         best = max(best, (0.4 * up + 0.3 * clamp((span - 1) / 2.5, 0, 1) + 0.3 * size) * facing)
+    _POSE["status"]="local gesture inference returned finite COCO17 observations"
     return round(float(best), 3)
 
 
@@ -11356,8 +11500,12 @@ def desc_dist(a, b, bw=False):
 
 
 def grab_frame(path, t, w=320):
+    # The director's direct frame grabs also lose SAR when converted to raw
+    # BGR. Normalize valid non-square display geometry, keep the exact legacy
+    # scale=-2 for ordinary or unsupported/unknown pixel aspect.
+    height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({w}/dar/2)*2),-2)"
     raw = sh([FFMPEG, "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1",
-              "-vf", f"scale={w}:-2", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], timeout=60).stdout
+              "-vf", f"scale={w}:'{height}',setsar=1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], timeout=60).stdout
     if not raw:
         return None
     h = len(raw) // (w * 3)
@@ -14177,7 +14325,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
@@ -15071,6 +15219,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     continue
                 kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
+            if not _prepared_source_audio_preserved(original_plan,plan,infos,music,mode,AUDIO_EXTRAS.get("bed")):
+                reason="retained source audio or dialogue would need a new mix/captions"
+                repair_history.append(dict(shot=k,accepted=False,kind=kind,reason=reason))
+                plan=original_plan
+                rejected.setdefault(k,[]).append(worked)
+                log("QC repair withheld:",reason)
+                continue
             progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
@@ -16836,6 +16991,7 @@ class Bot:
                       + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
                       + optional_vision_report()+"\n"
                       + person_segmentation_report()+"\n"
+                      + pose_report()+"\n"
                       + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":

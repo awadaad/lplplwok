@@ -285,6 +285,146 @@ class CropCoordinateTests(unittest.TestCase):
                 tracked_centers(path,tau,**geometry)
 
 
+class AnamorphicFramingTests(unittest.TestCase):
+    """Display-space marker geometry, native coded quality and actual portrait writer."""
+
+    @staticmethod
+    def source(path,frames,width,height,sar):
+        images=np.stack([cv2.resize(f,(width,height),interpolation=cv2.INTER_AREA) for f in frames])
+        subprocess.run(["ffmpeg","-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+            "-s",f"{width}x{height}","-r",str(FPS),"-i","pipe:0","-an","-threads","1",
+            "-vf",f"setsar={sar}","-c:v","libx264","-crf","12","-pix_fmt","yuv420p",str(path)],
+            input=images.tobytes(),check=True,stderr=subprocess.PIPE,timeout=60)
+
+    @staticmethod
+    def marker(frames):
+        rows=[]
+        for frame in frames:
+            y,x=np.where(bright(frame))
+            assert len(x)>100
+            rows.append(((x.max()-x.min()+1)/(y.max()-y.min()+1),x.mean(),len(x),x.min(),x.max()))
+        return np.asarray(rows)
+
+    def test_decoded_shape_and_tracking_do_not_jump_at_sample_resolution_cut(self):
+        import copy
+        import hashlib
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=OUT_W,H=OUT_H,FPS=FPS):
+            root=Path(td)
+            # Same authored circle in display space, once at a rectangular
+            # sample lattice and once at square pixels. Two dark internal
+            # landmarks make the shape more than a uniform rectangle.
+            frames=[]
+            for i in range(90):
+                frame=np.full((240,640,3),45,np.uint8);x=245+round(45*i/89)
+                cv2.circle(frame,(x,120),33,(215,240,210),-1)
+                for dx in (-10,10):cv2.circle(frame,(x+dx,115),3,(30,35,30),-1)
+                frames.append(frame)
+            a,b=root/"anamorphic.mp4",root/"square.mp4"
+            self.source(a,frames,320,240,"2/1");self.source(b,frames,640,240,"1/1")
+            srcs=[str(a),str(b)];fingerprints=[hashlib.sha256(p.read_bytes()).hexdigest() for p in (a,b)]
+            with patch.object(e,"_square_pixel_size",side_effect=lambda w,h,sar:(w,h)):
+                before=[e.media_info(p) for p in srcs]
+            after=[e.media_info(p) for p in srcs]
+            self.assertEqual((before[0]["w"],before[0]["h"]),(320,240))
+            self.assertEqual((after[0]["w"],after[0]["h"]),(640,240))
+            self.assertEqual((after[0]["native_w"],after[0]["native_h"]),(320,240))
+            self.assertEqual(before[1],after[1])
+            plan=[e.shot(i,.1,1.8,t0=1.8*i,cx=.42,cy=.5,zoom="static",base=1.,zi=0.) for i in (0,1)]
+            style=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,vignette=False,grain=0.,loop=True,glow=0.)
+            popen=e.subprocess.Popen;reader=e.ShotReader
+            def render(label,infos):
+                out=root/(label+".mp4");times=[];tracks=[];muxed=[]
+                class Reader(reader):
+                    def get(self,*a,**kw):
+                        fr=super().get(*a,**kw);times.append(self.sample_time);return fr
+                def mux(cmd,*args,**kwargs):
+                    cmd=list(cmd)
+                    if "-map" in cmd and "1:a" in cmd:
+                        pos=cmd.index("-i",cmd.index("-i")+1)
+                        del cmd[pos:pos+2]
+                        for flag,val in (("-map","1:a"),("-c:a","copy")):
+                            i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,val]);del cmd[i:i+2]
+                        cmd.insert(-1,"-an");muxed.append(True)
+                    return popen(cmd,*args,**kwargs)
+                track=e.subject_path
+                def real_track(*a,**kw):
+                    result=track(*a,**kw);tracks.append(bool(result));return result
+                with patch.object(e,"master_audio",return_value="unused-no-audio"), \
+                     patch.object(e,"pick_encoder",return_value="libx264"),patch.object(e,"ShotReader",Reader), \
+                     patch.object(e,"subject_path",side_effect=real_track), \
+                     patch.object(e.subprocess,"Popen",side_effect=mux),patch.dict(e.os.environ,EDITOR_RIFE="off"):
+                    e.render(copy.deepcopy(plan),srcs,infos,root,None,None,out,dict(style),"crop",None,None)
+                self.assertEqual(tracks,[True,True])
+                self.assertEqual(muxed,[True])
+                self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a",
+                    "-show_entries","stream=index","-of","csv=p=0",str(out)]).strip())
+                data=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(out),"-an","-f","rawvideo",
+                    "-pix_fmt","bgr24","pipe:1"],timeout=60)
+                fs=np.frombuffer(data,np.uint8).reshape(-1,OUT_H,OUT_W,3)
+                self.assertEqual(len(fs),108)
+                return fs,times
+            old,ot=render("old",before);new,nt=render("new",after)
+            self.assertEqual(ot,nt)
+            self.assertEqual(fingerprints,[hashlib.sha256(p.read_bytes()).hexdigest() for p in (a,b)])
+            ma,mb,reference=self.marker(old[:54]),self.marker(new[:54]),self.marker(new[54:])
+            self.assertLess(float(np.median(ma[:,0])),.6)
+            self.assertLess(float(np.median(ma[:,2])/np.median(reference[:,2])),.6)
+            self.assertGreater(float(np.min(mb[:,0])),.95)
+            self.assertLess(float(np.max(mb[:,0])),1.05)
+            self.assertGreater(float(np.median(mb[:,2])/np.median(reference[:,2])),.96)
+            self.assertLess(float(np.max(np.abs(mb[:,1]-reference[:,1]))),2.)
+            self.assertGreater(float(np.min(np.r_[mb[:,3],OUT_W-1-mb[:,4]])),30.)
+            np.testing.assert_allclose(self.marker(old[54:]),reference,atol=2.,rtol=.005)
+            # The AI's directly grabbed frame sees the same true aspect, too.
+            grabbed=e.grab_frame(a,.5,320)
+            reference_grab=e.grab_frame(b,.5,320)
+            self.assertEqual(grabbed.shape,(120,320,3))
+            self.assertEqual(grabbed.shape,reference_grab.shape)
+            legacy_square=subprocess.check_output([e.FFMPEG,"-v","error","-ss","0.500","-i",str(b),
+              "-frames:v","1","-vf","scale=320:-2","-f","rawvideo","-pix_fmt","bgr24","-"])
+            np.testing.assert_array_equal(reference_grab,np.frombuffer(legacy_square,np.uint8).reshape(reference_grab.shape))
+            print("SAR decoded portrait aspect",float(np.median(ma[:,0])),float(np.median(mb[:,0])),
+                  "square",float(np.median(reference[:,0])),"areas",np.median(ma[:,2]),np.median(mb[:,2]),np.median(reference[:,2]))
+
+    def test_coded_quality_and_native_rotation_remain_distinct(self):
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            frame=np.full((240,320,3),45,np.uint8)
+            cv2.circle(frame,(160,120),35,(215,240,210),-1)
+            src=root/"tall-samples.mp4"
+            self.source(src,[frame]*20,320,120,"1/2")
+            info=e.media_info(str(src))
+            self.assertEqual((info["w"],info["h"]),(320,240))
+            self.assertEqual((info["native_w"],info["native_h"]),(320,120))
+            self.assertEqual(e.clip_extra_quality(str(src),info)["h_native"],120)
+            self.assertEqual(e.grab_frame(src,.1,160).shape,(120,160,3))
+            rot=root/"rot.mp4"
+            # Modern FFmpeg option is exact, older builds may use rotate
+            # metadata on remux; always verify resulting orientation.
+            result=subprocess.run([e.FFMPEG,"-v","error","-nostdin","-display_rotation:v:0","90","-i",
+                str(src),"-c","copy",str(rot)],capture_output=True,timeout=60)
+            if result.returncode:
+                subprocess.run([e.FFMPEG,"-y","-v","error","-nostdin","-i",str(src),"-c","copy",
+                    "-metadata:s:v:0","rotate=90",str(rot)],check=True,timeout=60)
+            rotated=e.media_info(str(rot))
+            self.assertEqual((rotated["w"],rotated["h"]),(240,320))
+            self.assertEqual((rotated["native_w"],rotated["native_h"]),(120,320))
+            self.assertEqual(e.grab_frame(rot,.1,120).shape,(160,120,3))
+            self.assertEqual(e.clip_extra_quality(str(rot),rotated)["h_native"],120)
+
+    def test_bounded_valid_rational_and_invalid_square_fallback(self):
+        import editor_ai as e
+        self.assertEqual(e._square_pixel_size(720,576,"16:15"),(768,576))
+        self.assertEqual(e._square_pixel_size(720,480,"8:9"),(720,540))
+        for sar in (None,"N/A","0:1","1:0","-1:2","2:-1","x:2",[],"500:1","1:600","1:"+"2"*40):
+            self.assertEqual(e._square_pixel_size(320,240,sar),(320,240))
+        w,h=e._square_pixel_size(7680,4320,"3:2")
+        self.assertLessEqual(max(w,h),8192)
+        self.assertAlmostEqual(w/h,7680*1.5/4320,delta=.001)
+
+
 if __name__=="__main__":
     if "--probe" in sys.argv:
         print(json.dumps(run(),indent=2))

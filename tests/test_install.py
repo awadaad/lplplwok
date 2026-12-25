@@ -941,3 +941,141 @@ class LocalSegmentationAdmission(unittest.TestCase):
         with patch.object(self.e.cv2.dnn,'readNetFromONNX',return_value=net):
             self.assertIsNone(self.e.person_segmenter())
         self.assertIn('no verified local mask model; mask-dependent effects unavailable',self.e.person_segmentation_report())
+
+
+class LocalPoseAdmission(unittest.TestCase):
+    def setUp(self):
+        import editor_ai as e
+        self.e=e
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory(prefix='rtmo-path-fixture-')))
+        self.cache=self.home/'editor-cache';self.cache.mkdir()
+        self.torch_home=self.home/'torch-cache'
+        self.hub=self.torch_home/'hub'/'checkpoints';self.hub.mkdir(parents=True)
+        self.registry=self.home/'approved-assets.json'
+        self.enterContext(patch.object(e,'CACHE',self.cache))
+        self.enterContext(patch.object(e,'_POSE',{'model':None,'checked':False}))
+        self.enterContext(patch.dict(os.environ,EDITOR_POSE='',EDITOR_ASSETS='',TORCH_HOME=str(self.torch_home)))
+        self.rt=Mock();self.ort=Mock()
+        self.ort.get_available_providers.return_value=['CPUExecutionProvider']
+        self.enterContext(patch.dict(sys.modules,{'onnxruntime':self.ort,'rtmlib':self.rt}))
+        self.enterContext(patch.object(e,'ensure_pkg',return_value=self.rt))
+        self.rt.Body.side_effect=OSError('fixture blocks upstream default URL resolution')
+
+    def test_missing_local_pair_does_not_invoke_upstream_default_downloader(self):
+        with patch.object(self.e,'fetch_asset') as fetch:
+            self.assertIsNone(self.e.pose_model())
+        self.rt.Body.assert_not_called()
+        self.rt.YOLOX.assert_not_called()
+        self.rt.RTMPose.assert_not_called()
+        fetch.assert_not_called()
+
+    def approved_pair(self,folder=None):
+        import hashlib
+        folder=folder or self.hub
+        payloads=[b'explicit detector fixture, not model weights',b'explicit pose fixture, not model weights']
+        records={}
+        paths=[]
+        for (key,name),raw in zip(self.e._POSE_FILES.items(),payloads):
+            path=folder/name;path.write_bytes(raw);paths.append(path)
+            records[key]={'url':'https://example.invalid/fixture.onnx','sha256':hashlib.sha256(raw).hexdigest(),
+                          'license_approved':True}
+        self.registry.write_text(json.dumps(records))
+        os.environ['EDITOR_ASSETS']=str(self.registry)
+        return paths,payloads
+
+    def test_exact_local_pair_constructs_low_level_balanced_models_from_verified_copies(self):
+        paths,payloads=self.approved_pair()
+        entries=[]
+        det=Mock();est=Mock()
+        def construct_det(path,**kw):
+            self.assertEqual(Path(path).read_bytes(),payloads[0]);entries.append(Path(path))
+            # Both inputs must already be copied and verified; later cache changes
+            # cannot change the approved pose graph handed to RTMLib.
+            paths[1].write_bytes(b'replaced after copying')
+            return det
+        def construct_est(path,**kw):
+            self.assertEqual(Path(path).read_bytes(),payloads[1]);entries.append(Path(path))
+            return est
+        self.rt.YOLOX.side_effect=construct_det;self.rt.RTMPose.side_effect=construct_est
+        self.ort.get_available_providers.return_value=['CUDAExecutionProvider','CPUExecutionProvider']
+        with patch.object(self.e,'fetch_asset') as fetch:
+            self.assertTrue(callable(self.e.pose_model()))
+        fetch.assert_not_called();self.rt.Body.assert_not_called()
+        self.rt.YOLOX.assert_called_once_with(str(entries[0]),model_input_size=(640,640),backend='onnxruntime',device='cuda')
+        self.rt.RTMPose.assert_called_once_with(str(entries[1]),model_input_size=(192,256),to_openpose=False,backend='onnxruntime',device='cuda')
+        for entry in entries:
+            self.assertTrue(entry.is_absolute());self.assertNotIn(entry,paths);self.assertFalse(entry.exists())
+        self.assertIn('loaded; gesture observations not yet verified',self.e.pose_report())
+
+    def test_unapproved_pair_at_exact_legacy_cache_names_is_not_loaded(self):
+        self.approved_pair();os.environ['EDITOR_ASSETS']=''
+        self.assertIsNone(self.e.pose_model())
+        self.rt.Body.assert_not_called();self.rt.YOLOX.assert_not_called();self.rt.RTMPose.assert_not_called()
+
+    def test_missing_or_changed_graph_loads_neither_model(self):
+        paths,_=self.approved_pair();paths[1].write_bytes(b'wrong graph')
+        self.assertIsNone(self.e.pose_model())
+        self.rt.YOLOX.assert_not_called();self.rt.RTMPose.assert_not_called()
+        self.assertIn('approved local model pair unavailable',self.e.pose_report())
+        self.assertNotIn(str(self.home),self.e.pose_report())
+        self.e._POSE.update(checked=False,model=None);paths[1].unlink()
+        self.assertIsNone(self.e.pose_model())
+        self.rt.YOLOX.assert_not_called();self.rt.RTMPose.assert_not_called()
+
+    def test_invalid_or_unlicensed_manifest_does_not_load_or_fall_back(self):
+        self.approved_pair();valid=json.loads(self.registry.read_text())
+        for key,value in [('license_approved',False),('sha256','abcd'),('url','http://example.invalid/fixture.onnx')]:
+            self.e._POSE.update(checked=False,model=None)
+            records=json.loads(json.dumps(valid));records['pose_rtmpose_m'][key]=value
+            self.registry.write_text(json.dumps(records))
+            with self.subTest(key=key):
+                self.assertIsNone(self.e.pose_model())
+                self.rt.YOLOX.assert_not_called();self.rt.RTMPose.assert_not_called();self.rt.Body.assert_not_called()
+
+    def test_explicit_editor_cache_pair_is_admitted_without_legacy_cache(self):
+        self.approved_pair(self.cache)
+        self.assertTrue(callable(self.e.pose_model()))
+        self.rt.Body.assert_not_called();self.rt.YOLOX.assert_called_once();self.rt.RTMPose.assert_called_once()
+
+    def test_no_boxes_does_not_call_pose_estimator_or_claim_whole_image_gesture(self):
+        self.approved_pair()
+        import numpy as np
+        det=Mock(return_value=np.empty((0,4)));est=Mock()
+        self.rt.YOLOX.return_value=det;self.rt.RTMPose.return_value=est
+        frame=np.zeros((80,120,3),np.uint8)
+        self.assertEqual(self.e.pose_power(frame),0.0)
+        est.assert_not_called();self.assertIn('no person detected',self.e.pose_report())
+        # Incompatible/malformed boxes are an unknown observation, not a clean zero.
+        for bad in ([[0,0,float('nan'),20]],[[20,30,10,5]],[[130,0,140,10]],[[10,20,30]]):
+            with self.subTest(box=bad):
+                det.return_value=bad;self.assertIsNone(self.e.pose_power(frame));est.assert_not_called()
+                self.assertIn('inference failed',self.e.pose_report())
+
+    def test_real_detector_boxes_and_finite_coco17_observations_are_used(self):
+        self.approved_pair()
+        import numpy as np
+        det=Mock(return_value=np.array([[-10,1,80,70]]));est=Mock()
+        self.rt.YOLOX.return_value=det;self.rt.RTMPose.return_value=est
+        # Pure geometry fixtures, not a model inference or media generation.
+        keypoints=np.full((1,17,2),20.,dtype=float);scores=np.full((1,17),.8)
+        keypoints[0,5]=[30,40];keypoints[0,6]=[50,40]
+        keypoints[0,9]=[1,5];keypoints[0,10]=[79,5]
+        est.return_value=(keypoints,scores)
+        frame=np.zeros((80,120,3),np.uint8)
+        self.assertGreater(self.e.pose_power(frame),.5)
+        self.assertIs(est.call_args.args[0],frame);self.assertEqual(est.call_args.kwargs['bboxes'],[[0.,1.,80.,70.]])
+        self.assertIn('finite COCO17 observations',self.e.pose_report())
+        # Exactly threshold confidences do not make a readable pose or crash.
+        est.return_value=(keypoints,np.full((1,17),.3))
+        self.assertEqual(self.e.pose_power(frame),0.0)
+        for bad in ((keypoints[:,:16],scores), (keypoints,np.full((1,17),float('nan')))):
+            est.return_value=bad;self.assertIsNone(self.e.pose_power(frame))
+
+    def test_diagnostics_and_off_switch_do_not_load_or_check_models(self):
+        bot=self.e.Bot.__new__(self.e.Bot);bot.send=Mock()
+        with patch.object(self.e,'_stage_local_pose_pair') as stage,patch.object(self.e,'ai_status_report',return_value='Fixture'):
+            bot.command(1,{},'/diagnostics')
+            self.assertIn('RTMPose gesture evidence: not checked in this process',bot.send.call_args.args[1])
+            os.environ['EDITOR_POSE']='off'
+            self.assertIsNone(self.e.pose_model());self.assertIn('disabled by configuration',self.e.pose_report())
+            stage.assert_not_called();self.rt.Body.assert_not_called();self.rt.YOLOX.assert_not_called()

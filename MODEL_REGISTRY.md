@@ -5,7 +5,7 @@ These are inherited candidates. No model weights ship with this build. The offic
 | Component | Purpose | Deployment status |
 |---|---|---|
 | Qwen3-VL through local Ollama | Visual analysis, direction and comparison | Automatic selection considers only installed local 4B, 8B and 30B tags compatible with measured GPU memory. The reported 3080 Ti would normally select the already installed 8B. If GPU memory discovery is unavailable, an installed 8B can be tried rather than assuming a smaller GPU or downloading 4B. These are heuristics, not quality rankings. |
-| faster-whisper | Speech timing | Windows dependency. Validate model downloads and CUDA runtime. |
+| faster-whisper | Speech timing | Active Windows speech worker, using complete already provisioned local model directories or cached snapshots only. Missing models are reported; no automatic model download. Validate actual speech and CUDA runtime separately. |
 | SigLIP, CLIP and aesthetic head | Semantic and framing features | Optional. Benchmark retrieval and bias separately. |
 | YuNet, SFace, buffalo_l | Face detection and recognition | Optional controlled assets. Check identity consent, terms and commercial restrictions before deployment. |
 | MediaPipe, PP-HumanSeg, RVM | Subject masks | Optional. Verify temporal stability and redistribution terms. |
@@ -102,11 +102,17 @@ must never trigger invented music or claims of listening.
   Windows x64 cp312. The official Small conversion is MIT, approximately
   486 MB (model repository revision 536b0662742c02347bc0e980a01041f333bce120).
   Before a real pilot, independently pin and verify all model-file digests
-  and terms; existing model-name loading can automatically download
-  weights and is not a verified offline provenance gate. Existing code
-  separates this runtime and defaults to Small INT8 on CPU and Large-v3
-  FP16 on GPU; it decodes via FFmpeg sample buffers, avoiding PyAV file
-  decoding. The resolver currently chooses PyAV 19, so direct decoder
+  and terms. The development speech worker now resolves named models from
+  the existing cache only, checks model.bin, config.json, tokenizer.json
+  and vocabulary files are present, and supplies the checked local directory
+  to the pinned loader. This prevents its normal online model resolution
+  and separate missing-tokenizer fallback (see the [v1.2.1 loader](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/transcribe.py)
+  and [cache resolver](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/utils.py)).
+  Presence is not independent digest/licensing verification. Explicitly
+  provision a reviewed complete local model before using speech analysis.
+  The separated runtime still defaults to Small INT8 on CPU and Large-v3
+  FP16 on GPU, using only existing files; it decodes via FFmpeg sample
+  buffers, avoiding PyAV file decoding. The resolver currently chooses PyAV 19, so direct decoder
   compatibility remains a separate test. Native GPU needs CUDA 12 cuBLAS and
   cuDNN 9, not merely a successful CTranslate2 import.
   [Small model card](https://huggingface.co/Systran/faster-whisper-small),
@@ -262,3 +268,33 @@ docs. Before integration, prove identity-grounded prompting, subject recall,
 occlusion/temporal consistency and rendered visual quality on new authorized
 moving inputs, then separately validate the 3080 Ti/16 GB Windows pilot,
 peak VRAM/RAM, time limits, cancellation and clean fallback.
+
+
+## Current stack adoption audit (development)
+
+These are code-path statuses, not a claim that every optional library was
+installed or executed on the target Windows GPU.
+
+| Component | Actual integration |
+|---|---|
+| Qwen/Ollama | Active local direction and visual comparison when the installed, verified tag is available; built-in path if absent. No automatic pull. |
+| FFmpeg/ffprobe, NVENC | Core probe/decode/render; a short actual hardware encode check chooses NVENC/AMF/QSV only on success, otherwise libx264. |
+| OpenCV, PySceneDetect | Core frames, tracking, masks and CPU DIS; optional AdaptiveDetector on longer clips with dense-cut fallback. Import failure does not install packages. |
+| Faster-Whisper | Active speech attempt on audio-bearing input; the isolated Windows worker uses only existing complete local models. The import/VAD smoke does not prove speech model inference. Missing speech evidence is explicit; a requested talk edit is not silently turned into a montage when recognition failure prevented timing. |
+| CLIP/SigLIP | Existing optional production frame/aesthetic feature paths, not proven on native target. Their legacy Transformers `from_pretrained` calls still allow library-managed resolution including downloads; do not claim the entire editor is cache-only. RTMLib, if separately installed, also has a library-managed model path. These need their own approved model-admission controls before an unconditional offline guarantee. |
+| RIFE | Optional production shot path, default off; explicit verified local executable/model and actual interpolation checks, DIS fallback. |
+| Librosa, FAISS | Opt-in evaluation code only; no production dependency or automatic adoption. Current soundtrack measurements are numerical; reference retrieval is not a mandatory FAISS stack. |
+| SAM2, Depth Anything | Separate CPU model feasibility experiments; not active production segmentation/depth backends. |
+| Demucs, Real-ESRGAN | Research/licensing and dependency feasibility only. No admitted weights or active separation/upscaling integration. |
+| ModernGL/GLSL | Optional separate layer compositor prototype, not a production render dependency; ordinary CPU composition remains active. |
+| Blender | No automated production Blender path or validated render integration in this source. |
+| SQLite, Telegram, GitHub | Active private local journal, reference/outbox evidence, managed Telegram handoff and verified version workflow. Mocked lifecycle and hosted checks are not live private-bot delivery or creative validation. |
+
+Optional asset manifests may authorize specific downloads; this stack audit
+does not convert them or arbitrary library-managed weights into trusted
+provenance. Next substantive native evidence: with approved installed local
+Whisper and Qwen, run a matched authorized speech/dialogue and montage job
+through the real Windows worker, record peak RAM/VRAM, verify recognized
+speech boundaries against a human annotation, decoded output, actual private
+Telegram receipt and blinded human preference. Do not add a renderer or
+heavy model merely to increase the package list.

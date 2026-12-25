@@ -2904,3 +2904,67 @@ and SQLite fixture releases its DB handle. Full integrated Windows gate
 still needed. The earlier real Windows cleanup/rollback/pin targeted
 protocol gate run51741526034 passed eight tests after the CRLF fixture fix.
 No user media or credentials in these results.
+
+### Bounded model-facing color and sequence evidence
+
+The observed native nine-second, 480x854, 30-fps comparative model request
+(5/3-shot candidates) used color sheets 1920x717 and 1152x717 and temporal
+sheets 409x835 and 409x503: 2,749,866 total pixels. Its actual reported input
+was 5,831 tokens; all 2,361 remaining context tokens went to thinking with no
+final response. These observed token counts are from the earlier native
+inference, not this offline control.
+
+The dedicated model-facing color view now samples at most eight actual
+encoded frames from the time-spanning sequence, including both endpoints,
+via exact FFmpeg presentation-order frame selection. The grayscale view
+keeps its entire writer-shot coverage and endpoint schedule at native-QC
+area, correct display aspect, and up to 48 tiles instead of cosmetic
+upsampling. On actual local silent portrait controls matching that native
+9s/270-frame and 5/3-shot geometry, total images decreased from 2,749,866
+to 1,365,092 pixels (50.36% reduction); there were eight color and 37
+sequence samples per candidate, still covering every writer shot. Exact
+raw decode hashes and unchanged master SHA bind both sheets, independently
+verified by redecoding the selected frames; the high-resolution user
+contact sheet is unchanged and is not sent to the model. Independently
+observed control glyphs retained at least 94 bright pixels in every color
+sample, color marker normalized error <= .00234, grayscale <= .00639. This
+only validates these known visible markers, not fine text or real identity.
+
+The same four model images per pair now have a maximum 1.7 million pixels
+(850,000 per candidate) and a 9,500-byte UTF-8 prompt budget, verified before
+the request. The controlled compact prompt was 4,564 bytes; numeric measured
+rows reconstruct exactly from compact tables with explicit absent columns.
+Exceeding either budget, missing/stale/mismatched sequence or color records,
+insufficient coverage or exact indistinguishability abstains rather than
+selecting a purported creative winner. The model sees exact time/frame
+coverage and tile resolution, and must abstain on microtext, small identity
+details, unobserved action, audio or fine effects beyond visible resolution.
+This is measured pixel/context reduction and local silent control evidence,
+not an exact token estimate, actual Qwen success, or human preference. A
+native comparative inference re-run on the same pair remains necessary.
+
+### Independent thumbnail identity corroboration
+
+The no-trusted-photo branch previously counted individual matching face
+fingerprints, not independent thumbnail packets. On reproducible numerical
+128-dimensional fingerprint controls (no recognition of real people), it
+returned a verified-reference vector for two video IDs with one repeated
+face detection, three video IDs with identical decoded thumbnail pixels, and
+three independently different thumbnails each containing the same two
+incompatible recurring face vectors. The last case selected the first vector
+arbitrarily. The thumbnail-only route now counts at most one representative
+per distinct video ID **and** exact decoded-pixel digest, requires at least
+three independent matching packets, and abstains if multiple incompatible
+clusters each have that support. All three false-verification controls now
+abstain; unequal competing three/four-packet clusters also abstain. A
+three-distinct-packet single-coherent-cluster control remains valid, a rival
+appearing in only one packet does not defeat it, and an owner-supplied
+reference retains its existing priority over unrelated thumbnail fingerprints.
+The actual production source admission path with numeric analysis controls
+retains both uncertain sources for individual review, reports identity
+unverified, and does not synthesize identity evidence when the thumbnail
+route abstains. Existing verified per-window identity gates still reject
+unconfirmed portions. This validates independent evidence accounting, not
+actual person recognition or certainty about a name. Visually similar but
+pixel-different re-encoded thumbnails remain a limitation and may still
+count separately; this change detects exact decoded-pixel duplicates.

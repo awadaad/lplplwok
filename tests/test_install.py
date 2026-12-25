@@ -122,6 +122,103 @@ class Installation(unittest.TestCase):
                           stage='Whisper import and voice detection')
 
 
+class SpeechLocalModels(unittest.TestCase):
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(speech,'_WHISPER',{}))
+        self.enterContext(patch.dict(os.environ,EDITOR_GPU_MODEL='large-v3',EDITOR_CPU_MODEL='small'))
+        self.fake=Mock()
+        self.cuda=Mock()
+        self.cuda.get_cuda_device_count.return_value=1
+        self.enterContext(patch.dict(sys.modules,{'faster_whisper':self.fake,'ctranslate2':self.cuda}))
+
+    def model(self,name='small',tokenizer=True,vocabulary='vocabulary.txt'):
+        folder=self.home/name;folder.mkdir()
+        for file in ('model.bin','config.json',vocabulary)+(('tokenizer.json',) if tokenizer else ()):
+            (folder/file).write_bytes(b'local metadata fixture; not model weights')
+        return folder
+
+    def test_missing_gpu_cache_uses_existing_cpu_model_without_remote_constructor(self):
+        local=self.model(); remote=[]
+        def resolve(name,**kwargs):
+            self.assertEqual(kwargs,dict(local_files_only=True,use_auth_token=False))
+            if name=='large-v3':raise OSError('cache miss')
+            self.assertEqual(name,'small')
+            return str(local)
+        self.fake.download_model.side_effect=resolve
+        model=Mock()
+        def construct(name,**kw):
+            if not kw.get('local_files_only') or not Path(name).is_dir():
+                remote.append((name,kw.get('local_files_only',False)))
+                raise OSError('fixture blocks implicit online resolution')
+            return model
+        self.fake.WhisperModel.side_effect=construct
+        try:
+            result=speech.get_whisper()
+        finally:
+            self.assertEqual(remote,[],'ordinary transcription attempted online model construction')
+        self.assertEqual(result,(model,'cpu'))
+        self.assertEqual([x.args[0] for x in self.fake.download_model.call_args_list],['large-v3','small'])
+        self.fake.WhisperModel.assert_called_once_with(str(local.resolve()),device='cpu',compute_type='int8',local_files_only=True)
+    def test_explicit_complete_gpu_path_uses_local_constructor_without_cache_lookup(self):
+        local=self.model('local GPU snapshot',vocabulary='vocabulary.json')
+        gpu=Mock();gpu.transcribe.return_value=(iter(()),None)
+        self.fake.WhisperModel.return_value=gpu
+        with patch.dict(os.environ,EDITOR_GPU_MODEL=str(local)):
+            self.assertEqual(speech.get_whisper(),(gpu,'cuda'))
+        self.fake.download_model.assert_not_called()
+        self.fake.WhisperModel.assert_called_once_with(str(local.resolve()),device='cuda',compute_type='float16',local_files_only=True)
+
+    def test_incomplete_cached_or_explicit_model_never_enters_tokenizer_fallback(self):
+        incomplete=self.model(tokenizer=False)
+        self.fake.download_model.return_value=str(incomplete)
+        with self.assertRaises(speech.SpeechModelUnavailable):
+            speech.get_whisper(force_cpu=True)
+        self.fake.WhisperModel.assert_not_called()
+        self.fake.download_model.assert_called_once_with('small',local_files_only=True,use_auth_token=False)
+        self.fake.download_model.reset_mock()
+        with patch.dict(os.environ,EDITOR_CPU_MODEL=str(incomplete)):
+            with self.assertRaises(speech.SpeechModelUnavailable):
+                speech.get_whisper(force_cpu=True)
+        self.fake.download_model.assert_not_called()
+        self.fake.WhisperModel.assert_not_called()
+
+    def test_missing_local_model_is_explicit_not_a_claim_of_silence(self):
+        self.fake.download_model.side_effect=OSError('empty cache')
+        progress=Mock()
+        with patch.object(speech,'_speech_audio',side_effect=AssertionError('no model; do not decode')) as decode:
+            self.assertEqual(speech._transcribe('authorized-placeholder',10,progress),([],[],None))
+        decode.assert_not_called()
+        self.fake.WhisperModel.assert_not_called()
+        progress.assert_called_once_with(speech.SPEECH_UNAVAILABLE,stage=True)
+
+    def test_isolated_worker_unavailability_notice_keeps_original_result_contract(self):
+        fixture=self.home/'child.py'
+        fixture.write_text('import sys,json\njson.loads(sys.stdin.readline())\n'
+                           'print(json.dumps(dict(notice="speech_unavailable")))\n'
+                           'print(json.dumps(dict(result=[[],[],None])))\n')
+        progress=Mock()
+        with patch.object(speech,'__file__',str(fixture)):
+            result=speech.isolated(sys.executable,'metadata only',1,progress,None,True)
+        self.assertEqual(result,([],[],None))
+        progress.assert_called_once_with(speech.SPEECH_UNAVAILABLE,stage=True)
+
+    def test_requested_talk_edit_does_not_silently_render_montage_on_missing_speech_model(self):
+        import editor_ai as e
+        self.fake.download_model.side_effect=OSError('missing local cache')
+        metadata=dict(has_audio=True,has_video=True,duration=8,w=640,h=360,fps=30)
+        raw=dict(dur=8,words=[],sents=[],lang=None)
+        progress=Mock()
+        with patch.multiple(e,AI_MODE='off',AI=dict(ok=False,disabled=False),CACHE=self.home), \
+             patch.object(e,'set_format'),patch.object(e,'media_info',return_value=metadata), \
+             patch.object(e,'analyze',return_value=raw),patch.object(e,'transcribe',side_effect=speech._transcribe), \
+             patch.object(e,'render',side_effect=AssertionError('must not render an unrelated montage')) as render:
+            with self.assertRaisesRegex(e.UserError,'requested talk edit needs speech timing'):
+                e.render_candidate(['metadata-only authorized source'],dict(mode='talk',ai=False),progress,self.home/'work')
+        render.assert_not_called()
+        self.fake.WhisperModel.assert_not_called()
+
+
 class WindowsElevation(unittest.TestCase):
     def test_request_and_reentry(self):
         import updater as u

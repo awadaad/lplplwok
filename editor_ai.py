@@ -663,13 +663,17 @@ def reference_identity(name, meta, progress=None):
     except Exception:
         pass
     seen = set()
+    thumbnail_packets = {}  # face index -> (video ID, exact decoded thumbnail pixels)
     for m in (meta or {}).values():                    # thumbnails of their own (official) videos
         vid = (m or {}).get("vid")
         if not vid or vid in seen or not m.get("official") or str(vid).startswith("broll"):
             continue
         seen.add(vid)
         img = _get_image(f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg")
+        packet = (str(vid), _observation_pixels(img)) if img is not None else None
         for e_ in face_embeds(img, 2):
+            if packet is not None:
+                thumbnail_packets[len(items)] = packet
             items.append((e_, 1.0, "official video", img))
         if len(seen) >= 5:
             break
@@ -689,12 +693,30 @@ def reference_identity(name, meta, progress=None):
         if dropped:
             log(f"identity of {name}: {dropped} video thumbnail face(s) left out (someone else)")
     else:
-        # thumbnails only: they must agree strongly, from several different videos
-        anchor = int(np.argmax((S > thr_).astype(np.float32) @ wts))
-        agree = [i for i in range(len(items)) if S[anchor, i] > thr_]
-        if len(agree) < 3:
-            log(f"identity of {name}: no trusted photo and the video thumbnails don't agree: not trusting them")
+        # No trusted photo: repeated detections of the same face in a
+        # thumbnail or reused identical thumbnail art are not independent
+        # corroboration. One vote/representative per video AND visual packet.
+        def independent(anchor):
+            videos, pixels, votes = set(), set(), []
+            for i in sorted(thumbnail_packets, key=lambda i:(-float(S[anchor,i]),i)):
+                vid, packet = thumbnail_packets[i]
+                if S[anchor,i]<=thr_ or vid in videos or packet in pixels:
+                    continue
+                videos.add(vid);pixels.add(packet);votes.append(i)
+            return votes
+        groups = [independent(i) for i in range(len(items))]
+        eligible = [i for i,g in enumerate(groups) if len(g)>=3]
+        if not eligible:
+            log(f"identity of {name}: no trusted photo and fewer than three independent agreeing video thumbnails")
             return None
+        # A recurring co-star can have equally strong independent evidence.
+        # Conflicting plausible clusters cannot identify which person the
+        # name refers to. Abstain rather than choose by arbitrary item order.
+        if np.any(S[np.ix_(eligible,eligible)]<=thr_):
+            log(f"identity of {name}: competing thumbnail faces; the requested identity is unverified")
+            return None
+        anchor = max(eligible,key=lambda i:(len(groups[i]),sum(float(S[i,j]) for j in groups[i])))
+        agree = groups[anchor]
     ref = (E[agree] * wts[agree, None]).sum(0)
     ref /= np.linalg.norm(ref) + 1e-9
     srcs_ = sorted({items[i][2] for i in agree})
@@ -1435,7 +1457,7 @@ def crop_center(an, s, e):
 
 
 # ----------------------------------------------------------------------------- speech
-from studio.speech import release_whisper, transcribe
+from studio.speech import release_whisper, transcribe, SPEECH_UNAVAILABLE
 
 
 # ----------------------------------------------------------------------------- local AI (Ollama on this PC)
@@ -13872,9 +13894,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if True:   # always listen: needed for the language, captions and choosing the mode
         for k, (p, inf) in enumerate(pairs):
             if inf["has_audio"]:
+                speech_unavailable=False
+                def speech_progress(text=None,frac=None,stage=False):
+                    nonlocal speech_unavailable
+                    if text==SPEECH_UNAVAILABLE:
+                        speech_unavailable=True
+                    progress(text,frac=frac,stage=stage)
                 def listen():
                     progress(f"📝 Listening to the speech ({k + 1}/{len(pairs)})…", stage=True)
-                    return transcribe(p, inf["duration"], progress)
+                    return transcribe(p, inf["duration"], speech_progress)
                 sig=signatures[k]
                 if sig is not None:
                     text,reused=memo.get(sig,"speech",(inf["duration"],tuple(os.getenv(k) for k in
@@ -13885,6 +13913,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if reused:
                     progress(f"Reusing verified speech observations {k + 1}/{len(pairs)}…",stage=True)
                 source_review[source_indices[k]]["speech_reused"]=reused
+                source_review[source_indices[k]]["speech_evidence"]=("unavailable" if speech_unavailable else
+                    "recognized words" if text[0] else "no recognized words")
                 ans[k]["words"], ans[k]["sents"], ans[k]["lang"] = text
     for i_, an in enumerate(ans):
         an["group"] = ((o.get("src_meta") or {}).get(srcs[i_]) or {}).get("vid", srcs[i_])
@@ -14057,6 +14087,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # ducking under them. A talk edit (one long spoken stretch, captions) only when "talk" is asked for.
         mode = "montage"
     if mode == "talk" and speech < 2:
+        if any(row.get("speech_evidence")=="unavailable" for row in source_review):
+            raise UserError("The requested talk edit needs speech timing, but local recognition was unavailable or failed. "
+                            "Provision a complete approved local speech model and retry, or request a montage explicitly.")
         mode = "montage"
     log(f"mode={mode} speech_ratio={speech_ratio:.2f} sources={len(srcs)} total={total_src:.1f}s")
 
@@ -17230,6 +17263,10 @@ class Bot:
             progress("📤 Sending the preview…")
             took = time.time() - t_start
             lines = []
+            missing_speech=sum(1 for row in res.get("source_review") or [] if isinstance(row,dict) and
+                               row.get("speech_evidence")=="unavailable")
+            if missing_speech:
+                lines.append(f"⚠️ Speech-derived timing unverified on {missing_speech} input(s); local speech recognition unavailable or failed.")
             if (res.get("identity") or {}).get("verified") is False:
                 lines.append("⚠️ The subject's identity or visual match could not be verified automatically.")
             if res["title"]:

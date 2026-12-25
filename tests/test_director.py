@@ -1676,3 +1676,102 @@ class RelativeDarkPictureEvidenceTests(unittest.TestCase):
                     else:
                         self.assertLess(float(g.mean()),1.)
                         self.assertLessEqual(an['dead_from'],8.01)
+
+
+class IndependentThumbnailIdentityTests(unittest.TestCase):
+    """Numerical face-fingerprint controls, not recognition of any real person."""
+    def test_only_independent_thumbnail_packets_may_establish_unambiguous_reference(self):
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import requests
+        import editor_ai as e
+        a,b=np.eye(2,128,dtype=np.float32)
+        def evaluate(packets,owner=False):
+            with tempfile.TemporaryDirectory() as temp:
+                root=Path(temp)
+                photos={f'video{i}':np.full((12,12,3),v,np.uint8) for i,(v,_) in enumerate(packets)}
+                vectors={v:vec for v,vec in packets}
+                if owner:
+                    d=root/e._norm('Same Name');d.mkdir()
+                    np.save(d/'face_0.npy',b)
+                    cv2.imwrite(str(d/'face_0.jpg'),np.full((12,12,3),99,np.uint8))
+                def image(url): return photos[url.split('/')[-2]].copy()
+                def fingerprint(img,_=1):return vectors[int(img[0,0,0])] if img is not None else []
+                meta={p:{'vid':p,'official':True} for p in photos}
+                with mock.patch.object(e,'FACES_DIR',root), \
+                     mock.patch.object(e,'face_recognizer',return_value=None), \
+                     mock.patch('requests.get',side_effect=requests.RequestException('offline control')), \
+                     mock.patch.object(e,'_get_image',side_effect=image), \
+                     mock.patch.object(e,'face_embeds',side_effect=fingerprint):
+                    return e.reference_identity('Same Name',meta)
+        # Prior implementation incorrectly called all three ambiguous or
+        # non-independent cases verified, choosing vector A arbitrarily.
+        self.assertIsNone(evaluate([(10,[a,a]),(20,[a])]))
+        self.assertIsNone(evaluate([(10,[a]),(10,[a]),(10,[a])]))
+        self.assertIsNone(evaluate([(10,[a,b]),(20,[a,b]),(30,[a,b])]))
+        self.assertIsNone(evaluate([(10,[a,b]),(20,[a,b]),(30,[a,b]),(40,[a])]))
+        valid=evaluate([(10,[a]),(20,[a]),(30,[a])])
+        self.assertEqual(valid['n'],3)
+        self.assertEqual(valid['sources'],['official video'])
+        self.assertEqual(len(valid['gallery']),3)
+        np.testing.assert_allclose(valid['emb'],a)
+        # One rival face seen once is not another supported reference. An
+        # exact repeated thumbnail contributes no additional evidence.
+        valid=evaluate([(10,[a,b]),(20,[a]),(30,[a]),(10,[a,b])])
+        self.assertEqual(valid['n'],3)
+        np.testing.assert_allclose(valid['emb'],a)
+        # Existing trusted owner photograph precedence remains untouched even
+        # if a different recurring thumbnail face is more frequent.
+        trusted=evaluate([(10,[a]),(20,[a]),(30,[a])],owner=True)
+        self.assertEqual(trusted['sources'],['your photo'])
+        np.testing.assert_allclose(trusted['emb'],b)
+
+    def test_uncertain_reference_does_not_discard_or_authenticate_unknown_windows(self):
+        import editor_ai as e
+        # With no established identity the official-only route abstains and
+        # the caller's existing unverified mode remains available for review.
+        # It must not turn unknown observations into a verified shot.
+        an=dict(person_mode=True,needs_id=False,own_footage=False,dur=2.)
+        self.assertEqual(e.shot_is_them(an,0.,1.),(True,1.))
+        self.assertNotIn('id_ref',an)
+        self.assertEqual(e.shot_is_them(dict(an,needs_id=True),0.,1.),(False,0.))
+        # An actually established independent reference still invokes the
+        # strict per-window gate, with no checked face remaining unconfirmed.
+        confirmed=dict(an,needs_id=True,id_ref=True,main=np.array([1]*4+[0]*4))
+        self.assertEqual(e.shot_is_them(confirmed,0.,1.),(True,1.))
+        self.assertEqual(e.shot_is_them(confirmed,1.,2.),(False,0.))
+
+        # Exercise the actual production admission path with numeric source
+        # analysis controls. A reference abstention must not cause the group
+        # model's uncertain advisory to erase a potentially useful source or
+        # turn either one into an identity-confirmed clip.
+        from pathlib import Path
+        import tempfile
+        class Reached(Exception): pass
+        def review(_title,analyses,_topic):
+            self.assertEqual([x['source_index'] for x in analyses],[0,1])
+            self.assertTrue(all(x['person_mode'] and not x['needs_id'] and 'id_ref' not in x for x in analyses))
+            raise Reached
+        progress=[]
+        def log(message,*_a,**_k):
+            if message:progress.append(message)
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);paths=[root/'candidate-a.mp4',root/'candidate-b.mp4']
+            for i,path in enumerate(paths):path.write_bytes(bytes([i]))
+            def analyze(*_):return dict(dur=4.,n=16,qclip=.9,qbin=np.ones(16),words=[],sents=[],lang=None,
+                                        embs=[],motion=np.ones(16))
+            with mock.patch.object(e,'media_info',return_value=dict(has_video=True,duration=4,has_audio=False)), \
+                 mock.patch.object(e,'analyze',side_effect=analyze), \
+                 mock.patch.object(e,'wikidata_is_human',return_value=True), \
+                 mock.patch.object(e,'reference_identity',return_value=None), \
+                 mock.patch.object(e,'ai_ready',return_value=True), \
+                 mock.patch.object(e,'release_whisper'), \
+                 mock.patch.object(e,'check_same_subject',return_value=[1]), \
+                 mock.patch.object(e,'find_main_person',side_effect=AssertionError('no trusted identity')), \
+                 mock.patch.object(e,'ai_label_footage'), \
+                 mock.patch.object(e,'local_brief',side_effect=review), \
+                 mock.patch.dict(e.AI,{'ok':True}),mock.patch.object(e,'AI_MODE','auto'):
+                with self.assertRaises(Reached):
+                    e.render_candidate(paths,dict(name='Same Name',ai=True),log,root/'out')
+            self.assertTrue(any('could not verify the identity' in line for line in progress))

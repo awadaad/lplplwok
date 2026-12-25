@@ -8901,6 +8901,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             p["anchor_applied"] = False
             p.pop("_story_sample",None)
             p.pop("_progression_trace",None)
+            p.pop("_qc_detail_sample",None)  # never carry a stale render observation into a rerender
             tau, vel = time_map(p, n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -9258,6 +9259,14 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     fade = min(fade, 0.06)
                 if fade < 0.999:
                     out = (out.astype(np.float32) * fade).astype(np.uint8)
+                if not ass_name and i==n//2 and 0<pi<len(plan)-1 and not (p.get("dialogue") or p.get("ramp")):
+                    try:
+                        # Compare the actual intended picture, including any
+                        # deliberate motion blur/glow, before encoding. A later
+                        # ASS overlay is not in this raster; abstain in that case.
+                        p["_qc_detail_sample"]=competition.critic.detail_reference(out,done,FPS,p)
+                    except (cv2.error,ValueError,TypeError,KeyError,ArithmeticError):
+                        pass  # optional evidence must not prevent rendering
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
@@ -9470,28 +9479,53 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
                 if kb not in res["repeat"]:
                     res["repeat"].append(kb)
                     res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
-    # sharpness per shot (Laplacian on a 160x90 frame): a soft / blurry shot well below the rest of the edit
+    # Sharpness: do not confuse unrelated scene texture with a demonstrated
+    # loss of detail from the renderer's actual intended picture.
     res["soft"] = []
+    res["soft_review"] = []
+    cap=None
     try:
         cap = cv2.VideoCapture(str(path))
-        shp = []
-        for k, p in enumerate(plan):
-            if p.get("card") or p.get("ramp") or p.get("dialogue") or k == 0 or k == len(plan) - 1:
-                continue                                 # (first / last shot: fade-in, title, end card)
-            cap.set(cv2.CAP_PROP_POS_MSEC, (p["t0"] + 0.5 * p["dur"]) * 1000)
-            ok, fr = cap.read()
+        shp=[];offset=0
+        counts=timing.frame_counts([p["dur"] for p in plan],fps) if plan else []
+        for k,(p,count) in enumerate(zip(plan,counts)):
+            index=offset+count//2;offset+=count
+            if p.get("card") or p.get("ramp") or p.get("dialogue") or k==0 or k==len(plan)-1:
+                continue  # preserve intentional speed ramps, dialogue and edge/caption exceptions
+            ref=p.get("_qc_detail_sample")
+            matched=competition.critic.valid_detail_reference(ref,p,index,fps)
+            if matched:
+                seek=cap.set(cv2.CAP_PROP_POS_FRAMES,index)
+                ok,fr=cap.read()
+                matched=(seek and ok and abs(cap.get(cv2.CAP_PROP_POS_FRAMES)-(index+1))<.5
+                         and list(fr.shape[1::-1])==ref["size"])
+            if not matched:
+                # Historical caller or unsupported exact-seek/geometry: retain
+                # the legacy evidence path, never claim an unverified pairing.
+                cap.set(cv2.CAP_PROP_POS_MSEC,(p["t0"]+.5*p["dur"])*1000)
+                ok,fr=cap.read()
             if ok:
-                g = cv2.cvtColor(cv2.resize(fr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-                shp.append((k, float(cv2.Laplacian(g, cv2.CV_32F).var())))
-        cap.release()
-        if len(shp) >= 5:
-            med = float(np.median([v for _, v in shp]))
-            for k, v in shp:
-                if v < 0.2 * med:
-                    res["soft"].append(k)
-                    res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+                detail=competition.critic.picture_detail(fr)
+                review=(dict(shot=k,frame=index,**competition.critic.matched_detail(ref,detail)) if matched else
+                        dict(shot=k,status="legacy relative detail",after={a:round(v,4) for a,v in detail.items()}))
+                shp.append((k,detail["laplacian"],review))
+        med=float(np.median([v for _,v,_ in shp])) if len(shp)>=5 else None
+        for k,v,review in shp:
+            relative=med is not None and v<.2*med
+            review["legacy_relative"]=relative
+            status=review["status"]
+            if status=="severe matched detail loss":
+                res["soft"].append(k)
+                res["notes"].append(f"matched detail loss in shot {k} (retained {review['retention']:.0%})")
+            elif relative and status!="matched detail preserved":
+                res["soft"].append(k)
+                res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+            res["soft_review"].append(review)
     except Exception as e:
         res["notes"].append(f"sharpness check failed: {e}")
+    finally:
+        if cap is not None:
+            cap.release()
     # pacing summary (reported, measured on the plan that was rendered)
     durs_ = [p["dur"] for p in plan if not p.get("card")]
     if durs_:

@@ -327,3 +327,15 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+### Matched soft-shot evidence limits
+
+A pre-encode intended-raster sample only validates its corresponding decoded
+frame, not every frame or the original camera's focus. Intended in-picture
+blur and contrast changes may retain the matched evidence even when other
+shots have more texture. Invalid/missing references, uncertain texture or
+retention, unsupported exact seeks and later ASS overlays use the established
+relative-detail path. The separate speed-ramp, dialogue, card and edge-shot
+exceptions remain. New severe-loss checks require strong matched evidence;
+not all visually unappealing sources or brief blur events are identifiable.
+No claim of human aesthetic calibration or model improvement is made.

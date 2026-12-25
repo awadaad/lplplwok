@@ -5,6 +5,120 @@ import numpy as np
 from studio import score,critic
 
 
+class DecodedDetailQCTests(unittest.TestCase):
+    """Paired exact intended/decoded visual samples; no audio or model."""
+    def setUp(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30;self.n=30
+        rng=np.random.default_rng(42);self.pictures=[]
+        for j in range(7):
+            if j==3:
+                yy,xx=np.mgrid[:128,:128];fs=[]
+                for i in range(self.n):
+                    x=44+i;g=40+25*xx/127+10*yy/127
+                    mask=((xx-x)/29)**2+((yy-64)/42)**2<1
+                    g[mask]=160+20*yy[mask]/127
+                    f=np.clip(g,0,255).astype(np.uint8)
+                    cv2.circle(f,(x-8,56),2,55,-1);cv2.circle(f,(x+8,56),2,55,-1)
+                    fs.append(f)
+                seq=np.stack(fs)
+            else:
+                tex=rng.integers(30,220,(32,32),dtype=np.uint8).repeat(4,0).repeat(4,1)
+                seq=np.stack([np.roll(np.roll(tex,k*3,axis=1),k,axis=0) for k in range(self.n)])
+            self.pictures.append(seq)
+
+    def plan(self, intended, matched=True):
+        plan=[dict(t0=float(i),dur=1.,src=i,s=0.,span=1.,speed=1.,zoom="static") for i in range(len(intended))]
+        if matched:
+            for k,shot in enumerate(plan):
+                if 0<k<len(plan)-1:
+                    shot["_qc_detail_sample"]=critic.detail_reference(intended[k][self.n//2],k*self.n+self.n//2,self.fps,shot)
+        return plan
+
+    def check(self,name,pictures,plan):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        combined=np.concatenate(pictures)
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=combined.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan,[],float(len(plan)),ans=[dict(cut_times=[])]*len(plan))
+        return qc
+
+    def test_same_picture_preserves_clean_low_texture_subject(self):
+        from studio import director
+        legacy=self.plan(self.pictures,False)
+        old=self.check("legacy-clean-low-texture",self.pictures,legacy)
+        self.assertEqual(old["soft"],[3])
+        self.assertEqual(director.repair_targets(old,legacy),[3])
+        plan=self.plan(self.pictures)
+        qc=self.check("matched-clean-low-texture",self.pictures,plan)
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertEqual(row["frame"],105)
+        self.assertTrue(row["legacy_relative"])
+        self.assertGreater(row["retention"],.95)
+        self.assertEqual(qc["soft"],[])
+        self.assertEqual(director.repair_targets(qc,plan),[])
+
+    def test_severe_same_picture_loss_without_cross_shot_median(self):
+        import cv2
+        from studio import director
+        intended=[self.pictures[i] for i in (0,1,2)]
+        degraded=list(intended)
+        degraded[1]=np.stack([cv2.GaussianBlur(frame,(21,21),5.) for frame in intended[1]])
+        plan=self.plan(intended)
+        qc=self.check("actual-degraded-decode",degraded,plan)
+        row=qc["soft_review"][0]
+        self.assertEqual(row["status"],"severe matched detail loss")
+        self.assertFalse(row["legacy_relative"])  # fewer than five comparable shots
+        self.assertLess(row["retention"],.2)
+        self.assertEqual(qc["soft"],[1])
+        self.assertIn(1,director.repair_targets(qc,plan))
+        self.assertEqual(self.check("actual-clean-decode",intended,plan)["soft"],[])
+
+    def test_intended_motion_softness_and_contrast_change_do_not_become_faults(self):
+        import cv2
+        # First control: intentionally softened final picture, before encode.
+        intended=list(self.pictures)
+        intended[3]=np.stack([cv2.GaussianBlur(frame,(11,11),2.5) for frame in self.pictures[2]])
+        plan=self.plan(intended)
+        plan[3]["tin"]="blur"
+        qc=self.check("intentional-soft-effect",intended,plan)
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertTrue(row["legacy_relative"])
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertNotIn(3,qc["soft"])
+        # Second control: an intentional post-encode-input contrast scale
+        # substantially lowers raw edge variance without new blur.
+        intended=list(self.pictures);graded=list(intended)
+        graded[3]=(intended[3].astype(float)*.45+65).astype(np.uint8)
+        qc=self.check("contrast-not-blur",graded,self.plan(intended))
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertLess(row["after"]["laplacian"],.3*row["before"]["laplacian"])
+        self.assertGreater(row["retention"],.75)
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertNotIn(3,qc["soft"])
+
+    def test_unverified_reference_does_not_authorise_preservation(self):
+        for key,value in (("frame",106),("source",99),("size",[1920,1080])):
+            plan=self.plan(self.pictures)
+            plan[3]["_qc_detail_sample"][key]=value
+            qc=self.check("unverified-"+key,self.pictures,plan)
+            row=next(x for x in qc["soft_review"] if x["shot"]==3)
+            self.assertEqual(row["status"],"legacy relative detail")
+            self.assertNotIn("frame",row)
+            self.assertEqual(qc["soft"],[3])
+
+
 class CriticTests(unittest.TestCase):
     def test_selected_excerpt_not_just_any_sound(self):
         rng=np.random.default_rng(42)

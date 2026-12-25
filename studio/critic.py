@@ -138,6 +138,55 @@ def motion_evidence(change, detail, attack, scale, fps, timeline):
     return rows
 
 
+def picture_detail(frame):
+    """The existing QC raster and Laplacian, with contrast for matched comparison."""
+    import cv2
+    small=cv2.resize(frame,(160,90),interpolation=cv2.INTER_AREA)
+    gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY) if small.ndim==3 else small
+    return dict(laplacian=float(cv2.Laplacian(gray,cv2.CV_32F).var()),contrast=float(gray.var()))
+
+
+def detail_reference(frame, output_frame, fps, shot):
+    """Numeric sample of the actual intended raster, after creative effects."""
+    h,w=frame.shape[:2]
+    return dict(picture_detail(frame),frame=int(output_frame),fps=float(fps),size=[int(w),int(h)],
+                source=int(shot["src"]),start=float(shot["s"]),span=float(shot["span"]))
+
+
+def valid_detail_reference(ref, shot, frame, fps):
+    if not isinstance(ref,dict) or type(ref.get("frame")) is not int or ref["frame"]!=frame:
+        return False
+    try:
+        return (ref["fps"]==fps and ref["source"]==shot["src"] and
+                abs(ref["start"]-float(shot["s"]))<=1e-6 and abs(ref["span"]-float(shot["span"]))<=1e-6
+                and isinstance(ref["size"],list) and len(ref["size"])==2 and all(type(x) is int and x>0 for x in ref["size"])
+                and all(type(ref[k]) in (int,float) and np.isfinite(ref[k]) and ref[k]>=0 for k in ("laplacian","contrast")))
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def matched_detail(ref, decoded):
+    """Compare only a verified same-frame pair; contrast is not sharpness.
+
+    Keep uncertain or textureless measurements separate from demonstrated
+    preservation or severe loss. Thresholds are engineering checks, not a
+    score of the artwork, and do not claim the source itself was in focus.
+    """
+    review=dict(before={k:round(ref[k],4) for k in ("laplacian","contrast")},
+                after={k:round(decoded[k],4) for k in ("laplacian","contrast")})
+    if min(ref["contrast"],decoded["contrast"])<16 or ref["laplacian"]<=1:
+        return dict(review,status="insufficient matched texture",retention=None)
+    retention=(decoded["laplacian"]/decoded["contrast"])/(ref["laplacian"]/ref["contrast"])
+    review["retention"]=round(retention,4)
+    if retention>=.75:
+        review["status"]="matched detail preserved"
+    elif ref["laplacian"]>=25 and retention<.2 and decoded["laplacian"]<.3*ref["laplacian"]:
+        review["status"]="severe matched detail loss"
+    else:
+        review["status"]="uncertain matched detail"
+    return review
+
+
 def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
     """Four time samples per shot, with the encoded master's display geometry.
 

@@ -1247,3 +1247,43 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Matched intended-picture detail versus cross-scene texture
+
+The prior soft-shot QC used a single midpoint's Laplacian variance relative
+to the unrelated edit-wide median. On a clean seven-shot visual-only control,
+the intended moving smooth portrait-like geometric subject had Laplacian
+variance 340.501 and its decoded master 348.444 (no measurable raw detail
+loss). The unrelated textured-shot median was 4456; the old detector flagged
+shot 3 as soft and the director targeted it for replacement, with zero other
+faults. The corrected decoder preserves the shot instead of treating its
+legitimate texture as blur.
+
+The actual renderer records one numeric detail/contrast sample for each
+eligible interior shot after its intended camera, motion blur, glow and
+other in-picture effects, immediately before encoding. It uses the same
+160×90 raster as the existing QC. Compare the exact decoded frame against
+that sample only with verified output frame/geometry and matching source
+window. Contrast-normalised detail distinguishes deliberate contrast changes
+from severe information loss. No source frames are retained, and unresolved
+seeks, stale references, later ASS overlays and existing exclusions keep the
+legacy path. The matched gate vetoes relative softness only when detail is
+preserved, and reports a hard fault for independently demonstrated severe loss.
+
+Paired silent visual controls:
+
+| Intended picture | Raw detail before → after | Contrast-normalized retention | Corrected soft QC |
+| --- | ---: | ---: | --- |
+| Clean low-texture portrait | 340.501 → 348.444 | 1.0216 | preserved |
+| Deliberately softened picture | 41.744 → 53.747 | 1.3001 | preserved |
+| Post-filter contrast scale, no blur | 340.501 → 68.205 | 0.9980 | preserved |
+| Severe injected blur | 4496.468 → 6.153 | 0.0231 | detected |
+
+The severe-loss test has only three shots, hence no legacy five-interior-shot
+median; it still triggers the existing soft-shot repair target. Four decoded
+visual-only tests passed (including invalid frame/source/geometry controls),
+and the existing silent story-render control confirms the actual renderer
+records its correct global midpoint index, while preserving the original
+first/last-shot exemptions. This measures a pixel-level engineering gate,
+not whether a source is inherently well focused, actual model inference, or
+human creative preference.

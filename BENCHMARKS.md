@@ -1247,3 +1247,33 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Decoded black-frame scope and repair regression
+
+Five new visual-only regression tests encode moving 120-frame, 30 fps
+control masters, independently decode every frame, and verify exact black
+frame counts with the existing pixel criterion (mean <5 and standard
+deviation <3). All controls have no audio stream. The prior QC exempted an
+entire dark run by its midpoint, or any blackout in a shot containing one
+planned black hit. A planned six-frame hit plus an unrelated 12-frame
+blackout later in the same shot gave no black, freeze or flashcut flag.
+The corrected QC masks only the planned hit and flags the actual later
+2.10–2.50 s defect. Planned hit alone remains clean. A .9 s black opening
+previously escaped its midpoint exemption; the legacy .5 s allowance now
+leaves a measured .4 s residual. Production passes actual opening/closing
+fade timing (and real end-card interval) from the renderer; loops do not
+invent fades. Breaks and card/reference-dark spans preserve their declared
+scope. Low-light moving detail remains distinct from true black. A six-frame
+unplanned run split across a cut flags both three-frame intersections; a
+five-frame run stays below the existing .2 s threshold. Fractional shot
+boundaries use the same cumulative frame allocation as the renderer.
+
+The matched repair control independently decodes .3 s black on each of two
+shots, then removes the first while worsening the second to 1.1 s. The exact
+prior `qc_render` and `accept_shot_repair` accepted the changed render, because
+only one defective shot remained. The corrected per-shot duration guard
+rejects this regression, and accepts removal of the first defect when the
+second remains .3 s. Existing freeze, flashcut, story and other hard gates
+are unchanged. No model inference, media acquisition or audio generation;
+these are direct rendered-picture and repair-gate controls, not evidence
+of subjective quality or human preference.

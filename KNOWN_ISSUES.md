@@ -327,3 +327,16 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+### Black-frame measurement scope
+
+Unplanned contiguous true-black runs are detected only after removing the
+actual planned black-hit, fade, break and card intervals. The existing
+minimum .2 s duration and low-detail pixel criterion remain. The legacy
+explicit reference-dark shot exemption is retained. The shot-repair guard
+uses measured per-shot black spans when available; the previous behavior
+is retained for historical records without spans. Detection is not semantic
+judgment of low-light composition, and does not guarantee discovery of
+sub-threshold flashes or intentional but unmarked blackouts. Candidate
+visual preference, end-to-end Windows rendering and general perceptual
+quality still require separate validation.

@@ -74,6 +74,122 @@ class ShotRepairTests(unittest.TestCase):
         self.assertFalse(accept_shot_repair(before,dict(before,frozen=[1],freeze_causes=[(4,1.6,1,"pipeline")])))
 
 
+class DecodedBlackQCTests(unittest.TestCase):
+    """Visual-only decoded matched controls, with no audio stream or model."""
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30
+        rng=np.random.default_rng(42)
+        texture=rng.integers(30,220,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        self.frames=np.stack([np.roll(np.roll(texture,k*3,axis=1),k,axis=0) for k in range(120)])
+        self.single=[dict(t0=0.,dur=4.,src=0,s=0.,speed=1.)]
+
+    def check(self,name,black,plan=None,breaks=(),policy=None,pixels=None):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        data=(self.frames if pixels is None else pixels).copy()
+        for a,b in black:
+            data[a:b]=0
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=data.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        # Independently confirm the intended defect really survived encoding.
+        decoded=np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                     "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"]),np.uint8).reshape(-1,42,24)
+        self.assertEqual(len(decoded),len(data))
+        true_black=(decoded.mean((1,2))<5)&(decoded.reshape(len(decoded),-1).std(1)<3)
+        expected=np.zeros(len(data),dtype=bool)
+        for a,b in black:expected[a:b]=True
+        np.testing.assert_array_equal(true_black,expected)
+        # No source cuts in this fixture: inserted darkness is an output defect,
+        # not a newly introduced source cut that would separately block repair.
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan if plan is not None else self.single,breaks,4.,
+                           ans=[dict(cut_times=[])],black_policy=policy)
+        return qc
+
+    def test_planned_hit_does_not_hide_unrelated_blackout(self):
+        plan=[dict(self.single[0],hits=[(1.,"black",6,None)])]
+        good=self.check("planned-hit",[(30,36)],plan)
+        bad=self.check("unplanned-later",[(30,36),(63,75)],plan)
+        self.assertEqual(good["black"],[])
+        self.assertEqual(bad["black"],[0])
+        self.assertEqual(bad["black_spans"],[(2.1,.4,0)])
+        self.assertEqual(bad["frozen"],[])
+        self.assertEqual(bad["flashcut"],[])
+
+    def test_fade_overrun_and_explicit_loop_policy(self):
+        # Legacy caller uses its existing .5/.6s protected edge allowances.
+        before=self.check("opening-overrun",[(0,27)])
+        self.assertEqual(before["black_spans"],[(.5,.4,0)])
+        self.assertEqual(self.check("legacy-intended-edges",[(0,12),(105,120)])["black"],[])
+        # Production passes the actual style-specific renderer timing.
+        fade=critic.black_timing(dict(loop=False,fade_in=.35))
+        self.assertEqual(fade,(.35,.45,0.))
+        self.assertEqual(self.check("actual-fades",[(0,10),(107,120)],policy=fade)["black"],[])
+        self.assertEqual(self.check("fade-spill",[(0,27)],policy=fade)["black_spans"],[(.3667,.5333,0)])
+        loop=critic.black_timing(dict(loop=True))
+        self.assertEqual(loop,(0.,0.,0.))
+        self.assertEqual(self.check("loop-has-no-fades",[(0,12)],policy=loop)["black_spans"],[(0.,.4,0)])
+        self.assertEqual(critic.black_timing(dict(loop=True),True),(0.,1.4,0.))
+
+    def test_card_break_and_template_darkness_respects_exact_scope(self):
+        plan=[dict(t0=0.,dur=1.2,src=0,s=0.),dict(t0=1.2,dur=1.2,src=0,s=0.,card="intentional"),
+              dict(t0=2.4,dur=1.6,src=0,s=0.)]
+        self.assertEqual(self.check("planned-card",[(36,72)],plan)["black"],[])
+        bad=self.check("card-spill",[(25,83)],plan)
+        self.assertEqual(bad["black"],[0,2])
+        self.assertEqual(bad["black_spans"],[(.8333,.3667,0),(2.4,.3667,2)])
+        policy=critic.black_timing(dict(loop=True))
+        self.assertEqual(self.check("planned-break",[(36,54)],breaks=[(1.2,1.8)],policy=policy)["black"],[])
+        bad=self.check("break-spill",[(24,66)],breaks=[(1.2,1.8)],policy=policy)
+        self.assertEqual(bad["black_spans"],[(.8,.4,0),(1.8,.4,0)])
+        self.assertEqual(self.check("intentional-ref-dark",[(0,120)],[dict(self.single[0],ref_dark=True)])["black"],[])
+
+    def test_low_light_detail_and_cut_spanning_duration_threshold(self):
+        # Moving dark textured subject is intentionally dim but not uniform.
+        dim=np.zeros_like(self.frames)
+        for k in range(len(dim)):
+            start=8+k%72
+            dim[k,:,start:start+32]=14
+        self.assertEqual(self.check("dark-visible-detail",[],pixels=dim)["black"],[])
+        pair=[dict(t0=0.,dur=2.,src=0,s=0.),dict(t0=2.,dur=2.,src=0,s=0.)]
+        self.assertEqual(self.check("short-cut-spill",[(58,63)],pair)["black"],[])
+        bad=self.check("threshold-cut-spill",[(57,63)],pair)
+        self.assertEqual(bad["black"],[0,1])
+        self.assertEqual(bad["black_spans"],[(1.9,.1,0),(2.,.1,1)])
+        # Fractional planned cut uses the actual cumulative frame allocation.
+        fractional=[dict(t0=0.,dur=1.23,src=0,s=0.),dict(t0=1.23,dur=1.07,src=0,s=0.,
+                     hits=[(.18,"black",6,None)]),dict(t0=2.3,dur=1.7,src=0,s=0.)]
+        good=self.check("fractional-hit",[(43,49)],fractional)
+        self.assertEqual(good["black"],[])
+        self.assertEqual(self.check("fractional-hit-spill",[(43,49),(50,56)],fractional)["black_spans"],
+                         [(1.6667,.2,1)])
+
+    def test_decoded_shot_repair_rejects_longer_retained_blackout(self):
+        pair=[dict(t0=0.,dur=2.,src=0,s=0.),dict(t0=2.,dur=2.,src=0,s=0.)]
+        before=self.check("repair-before",[(33,42),(72,81)],pair)
+        worse=self.check("repair-worse",[(63,96)],pair)
+        good=self.check("repair-good",[(72,81)],pair)
+        self.assertEqual(before["black"],[0,1])
+        self.assertEqual(worse["black"],[1])
+        self.assertEqual(good["black"],[1])
+        self.assertAlmostEqual(critic.black_lengths(before)[1],.3)
+        self.assertAlmostEqual(critic.black_lengths(worse)[1],1.1)
+        # The previous index-only rule sees no new defects and one removed
+        # defect, yet the residual black duration increased by .8s.
+        for key in ("black","frozen","flashcut","repeat","soft"):
+            self.assertFalse(set(worse[key])-set(before[key]))
+        self.assertFalse(critic.accept_shot_repair(before,worse))
+        self.assertTrue(critic.accept_shot_repair(before,good))
+
+
 class TemporalEvidenceTests(unittest.TestCase):
     def test_motion_peak_offset_and_cut_not_counted_as_action(self):
         frames=np.zeros((60,10,12),np.uint8)

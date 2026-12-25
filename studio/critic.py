@@ -60,6 +60,74 @@ def accept(old,new,index):
             and all(after[i]['cost']<=before[i]['cost']+.05 for i in before))
 
 
+def black_timing(style, end_card=False):
+    """The actual renderer's global fade/break timing, not a whole-shot exemption."""
+    opening=0. if style.get("loop") else float(style.get("fade_in",.35))
+    closing=max(0. if style.get("loop") else .45,1.4 if end_card else 0.)
+    return opening,closing,0.
+
+
+def unexpected_black_spans(dark, timeline, fps, total, breaks, end_card=False, policy=None):
+    """Remove only intended dark frames, then threshold contiguous residual runs.
+
+    Shot ownership uses the same cumulative frame allocation as the renderer;
+    its local clock controls a black hit, and its edit clock controls fades and
+    breaks. Return per-shot intersections of meaningful residual runs, not a
+    single midpoint that can exempt the entire affected interval.
+    """
+    from .timing import frame_counts
+    dark=np.asarray(dark,dtype=bool)
+    if not len(dark) or not timeline:
+        return []
+    opening,closing,pad=policy if policy is not None else (.5,1.5 if end_card else .6,.05)
+    owner=np.full(len(dark),-1,dtype=np.int32)
+    residual=dark.copy()
+    offset=0
+    for k,(shot,count) in enumerate(zip(timeline,frame_counts([p["dur"] for p in timeline],fps))):
+        end=min(len(dark),offset+count)
+        if end<=offset:
+            break
+        local=np.arange(end-offset,dtype=float)/fps
+        gt=float(shot["t0"])+local
+        allowed=np.zeros(len(local),dtype=bool)
+        if opening>0:
+            allowed|=gt<opening
+        if closing>0:
+            allowed|=gt>total-closing
+        for a,b in breaks:
+            allowed|=(gt>=a-pad)&((gt<=b+pad) if pad else (gt<b))
+        if shot.get("card") or shot.get("ref_dark"):
+            allowed[:]=True
+        else:
+            for h in shot.get("hits",()):
+                if isinstance(h,(list,tuple)) and len(h)>=3 and h[1]=="black":
+                    # Precisely the effect renderer's active frame interval.
+                    allowed|=(local>=h[0])&(local<h[0]+h[2]/fps)
+        owner[offset:end]=k
+        residual[offset:end]&=~allowed
+        offset+=count
+    residual[owner<0]=False  # independent frame-count QC handles unmatched frames
+    edges=np.flatnonzero(np.diff(np.r_[False,residual,False]))
+    spans=[]
+    for a,b in edges.reshape(-1,2):
+        if (b-a)/fps+1e-9<.2:
+            continue
+        # Attribute all actual shot intersections of this continuous visible
+        # defect. Do not lose a cut-spanning run whose two sides are <.2s.
+        cuts=np.r_[a,a+1+np.flatnonzero(np.diff(owner[a:b])),b]
+        for start,end in zip(cuts,cuts[1:]):
+            spans.append((round(float(start/fps),4),round(float((end-start)/fps),4),int(owner[start])))
+    return spans
+
+
+def black_lengths(qc):
+    lengths={}
+    for _,duration,k in qc.get("black_spans",()):
+        if k in qc.get("black",()) and np.isfinite(duration) and duration>0:
+            lengths[k]=lengths.get(k,0.)+float(duration)
+    return lengths
+
+
 def accept_shot_repair(before, after):
     """Keep a repaired render only when measured defects improve without new defects."""
     keys = ('frozen', 'black', 'flashcut', 'repeat', 'soft')
@@ -75,6 +143,12 @@ def accept_shot_repair(before, after):
     before_holds,after_holds=freeze_lengths(before),freeze_lengths(after)
     comparable=old["frozen"]<=before_holds.keys() and new["frozen"]<=after_holds.keys()
     if comparable and any(after_holds[k]>before_holds[k]+.04 for k in new["frozen"]):
+        return False
+    # Removing a different black shot must not hide a worsened retained one.
+    # Historical callers without span evidence retain the established gate.
+    old_black,new_black=black_lengths(before),black_lengths(after)
+    black_comparable=old["black"]<=old_black.keys() and new["black"]<=new_black.keys()
+    if black_comparable and any(new_black[k]>old_black[k]+.04 for k in new["black"]):
         return False
     if any(old[k] - new[k] for k in keys):
         return True

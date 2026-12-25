@@ -1,4 +1,4 @@
-name: Five reviewed video-only sports and portrait candidates
+name: Exact rights-reviewed NYC basketball hype promo silent visual analysis
 on:
   push:
     branches:
@@ -9,13 +9,13 @@ permissions:
   contents: read
 jobs:
   visual-content:
-    name: Sports visual measurements batch ${{ matrix.batch }}
+    name: NYC basketball promo visual-only
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        batch: [a, b]
+        batch: [a]
     env:
       TELEGRAM_BOT_TOKEN: ''
       GH_TOKEN: ''
@@ -46,7 +46,7 @@ jobs:
           curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/a2670f1ef46921a2dd85743a68db66f47e821d5a.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
           echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-a2670f1ef46921a2dd85743a68db66f47e821d5a" >> "$GITHUB_ENV"
-          echo "PILOT_ROOT=$RUNNER_TEMP/reviewed-visual-sports5" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/reviewed-visual-knicks" >> "$GITHUB_ENV"
           rm -f "$RUNNER_TEMP/editor.zip"
       - name: Verify source inventory and install existing dependencies
         run: |
@@ -55,7 +55,7 @@ jobs:
           sha256sum --quiet -c SHA256SUMS
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           python -m pip install -q -r requirements.txt
-      - name: Prepare reviewed exact sports and portrait visual-only editions
+      - name: Prepare exact newest rights-reviewed silent basketball promo edition
         run: |
           set -euo pipefail
           mkdir -p "$PILOT_ROOT"
@@ -63,10 +63,10 @@ jobs:
           python -u - <<'PY'
           import json, os
           from pathlib import Path
-          rows=json.loads(r'''[{"id":68,"batch":"a","file":"candidate-68.webm","title":"Minicamp day 1 highlights of WR Calvin Ridley","url":"https://upload.wikimedia.org/wikipedia/commons/5/57/Minicamp_day_1_highlights_of_WR_Calvin_Ridley.webm","source_page":"https://commons.wikimedia.org/wiki/File:Minicamp_day_1_highlights_of_WR_Calvin_Ridley.webm","sha1":"cbb7e0597b0f0e892a7235ccb85662bf5a92f29e","bytes":9148990,"duration":19.252,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; official Atlanta Falcons practice highlight; Commons reviewed 2018-06-27; exact visual-only edition","credit":"Atlanta Falcons","tags":["American football","practice highlight","football athlete","sports short","team media"],"assessment":"Original publishing team's training highlight; human reviewer Explicit confirmed license. Exact single VP8 video stream; no match broadcast or soundtrack permission implied."},{"id":69,"batch":"a","file":"candidate-69.webm","title":"KGC professional basketball team training, O! SPORTS (2021)","url":"https://upload.wikimedia.org/wikipedia/commons/2/23/6%EC%97%B0%EC%8A%B9_%EC%A4%91%EC%9D%B8_%EC%84%A0%EB%91%90_KGC%2C_%ED%99%94%EA%B8%B0%EC%95%A0%EC%95%A0%ED%95%9C_%ED%9B%88%EB%A0%A8%28O%21_SPORTS%29.webm","source_page":"https://commons.wikimedia.org/wiki/File:6%EC%97%B0%EC%8A%B9_%EC%A4%91%EC%9D%B8_%EC%84%A0%EB%91%90_KGC,_%ED%99%94%EA%B8%B0%EC%95%A0%EC%95%A0%ED%95%9C_%ED%9B%88%EB%A0%A8(O!_SPORTS).webm","sha1":"43d7598054804efcf36d8a7e798b040e12a891f6","bytes":162871121,"duration":83.067,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; original OSEN Sports reporting of practice; Commons LicenseReviewerBot confirmed grant 2021-05-16; video-only edition","credit":"OSEN SPORTS","tags":["basketball","basketball practice","court training","team sports","sports reporting"],"assessment":"Official sports news publisher's own described KGC team practice at Anyang gym, not match TV highlights. Independent automated license confirmation, manually reviewed creator/source metadata, exact VP9-only publisher metadata. No other footage permission inferred."},{"id":70,"batch":"b","file":"candidate-70.webm","title":"HILLSTRIKE CUP 2017 Soriška Planina","url":"https://upload.wikimedia.org/wikipedia/commons/c/c3/HILLSTRIKE_CUP_2017_Sori%C5%A1ka_Planina.webm","source_page":"https://commons.wikimedia.org/wiki/File:HILLSTRIKE_CUP_2017_Sori%C5%A1ka_Planina.webm","sha1":"250c4c18029062dddb52e2f16e920a05cc3845c2","bytes":99014890,"duration":171.56,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; original creator-published winter skibob racing event visual; Commons reviewed 2017-02-19; video-only edition","credit":"Eva Mastnak","tags":["winter sports","skibob racing","snow","action sports","event feature"],"assessment":"Original creator's skibob competition video, human INeverCry review of Vimeo license; exact VP8-only metadata. Measured evidence conditional on observed multi-shot cut."},{"id":71,"batch":"b","file":"candidate-71.webm","title":"OSEN Sports cheerleader Yu Bo-young portrait behind the scenes","url":"https://upload.wikimedia.org/wikipedia/commons/4/4b/%28O%21_SPORTS%29%EC%9C%A0%EB%B3%B4%EC%98%81_%EC%B9%98%EC%96%B4%EB%A6%AC%EB%8D%94%2C%E2%80%99OSEN_%EC%9D%B8%ED%84%B0%EB%B7%B0_%EC%B4%AC%EC%98%81_%ED%98%84%EC%9E%A5%E2%80%99.webm","source_page":"https://commons.wikimedia.org/wiki/File:(O!_SPORTS)%EC%9C%A0%EB%B3%B4%EC%98%81_%EC%B9%98%EC%96%B4%EB%A6%AC%EB%8D%94,%E2%80%99OSEN_%EC%9D%B8%ED%84%B0%EB%B7%B0_%EC%B4%AC%EC%98%81_%ED%98%84%EC%9E%A5%E2%80%99.webm","sha1":"d67854d7b6a669ec9e0068b0a4c57b6624ef2db5","bytes":16134383,"duration":71.686,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; original OSEN sports reporter's pre-interview portrait; Commons YouTubeReviewBot confirmed grant 2020-06-25; exact video-only edition","credit":"OSEN SPORTS","tags":["portrait","behind the scenes","cheerleader","sports personality","posed short"],"assessment":"Publisher describes cheerleader posing before its own interview, independently checked CC source grant and exact VP9-only metadata. Not dance, rap or identity verification."},{"id":72,"batch":"a","file":"candidate-72.webm","title":"Kartsport Wellington at Kaitoke grid (vertical visual edition)","url":"https://upload.wikimedia.org/wikipedia/commons/2/2b/KartsportKaitokeGRID.webm","source_page":"https://commons.wikimedia.org/wiki/File:KartsportKaitokeGRID.webm","sha1":"4c70b550a1a82c62f58563d9a971f2952f2fddc7","bytes":69654469,"duration":19.3,"rights_url":"https://creativecommons.org/licenses/by-sa/4.0/","license":"CC BY-SA 4.0; creator's own video with VRT permission record #2025042910004611; exact video-only original","credit":"L Maule","tags":["kart racing","motorsport","race grid","vertical video","automotive sport"],"assessment":"Creator's own footage with explicit independently reviewed VRT license grant. Exact VP9-only stream; conditional multi-shot admission, raw single-shot rejected."}]''')
+          rows=json.loads(r'''[{"id":73,"batch":"a","file":"candidate-73.webm","title":"Let's Go Knicks - NYC Mayor's Office (edited silent edition)","url":"https://upload.wikimedia.org/wikipedia/commons/5/53/Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_%28edited%29.webm","source_page":"https://commons.wikimedia.org/wiki/File:Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_(edited).webm","sha1":"da46f1bd2ae61a195f0bccd8e2747cb3a92fe8b8","bytes":6245528,"duration":29.697,"rights_url":"https://creativecommons.org/licenses/by/4.0/","license":"CC BY 4.0 official NYC Mayor's Office; exact silent edition explicitly deemed acceptable by Wikimedia Commons video copyright guidance, de minimis incidental nonfree elements","credit":"NYC Mayor's Office","tags":["basketball fandom","NBA Finals promotional edit","sports hype","city fan culture","short promo"],"assessment":"Original publishing municipal office grant CC BY4, Commons:Video copyright guidance independently identifies this exact silent edition as acceptable, incidental logos/bagel sign/one archival photo de minimis: https://commons.wikimedia.org/wiki/Commons:Video#Videos_and_copyright . Audio stream fully removed 2026-06-19; official publisher metadata exactly one AV1 picture stream. No incidental component crop, redistribution, NBA match footage claim, or soundtrack."}]''')
           batch=os.environ["PILOT_BATCH"]
           selected=[x for x in rows if x["batch"]==batch]
-          assert len(rows)==5 and len(selected)==(3 if batch=="a" else 2) and len({x["sha1"] for x in rows})==5
+          assert len(rows)==1 and len(selected)==1 and len({x["sha1"] for x in rows})==1
           assert all(x["url"].startswith("https://upload.wikimedia.org/wikipedia/commons/") and x["file"].endswith(".webm") for x in selected)
           for x in selected:
               Path("one-%02d.json"%x["id"]).write_text(json.dumps(x))
@@ -183,10 +183,10 @@ jobs:
           for m in "$PILOT_ROOT"/one-*.json; do
             if python -u "$PILOT_ROOT/observe_one.py" "$m"; then accepted=$((accepted+1)); fi
           done
-          echo "CONTENT SUMMARY accepted=$accepted attempted=$(test "$PILOT_BATCH" = a && echo 3 || echo 2)"
+          echo "CONTENT SUMMARY accepted=$accepted attempted=1"
           test "$accepted" -ge 1
       - name: Remove temporary reference media model and runtime
         if: always()
         run: |
-          if test "${PILOT_ROOT:-}" = "$RUNNER_TEMP/reviewed-visual-sports5"; then rm -rf -- "$PILOT_ROOT"; fi
+          if test "${PILOT_ROOT:-}" = "$RUNNER_TEMP/reviewed-visual-knicks"; then rm -rf -- "$PILOT_ROOT"; fi
           echo 'Only compact numeric, source-linked content and timestamp evidence in logs; no media or models/artifacts uploaded.'

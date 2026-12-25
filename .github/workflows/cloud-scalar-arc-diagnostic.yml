@@ -1,0 +1,183 @@
+name: Targeted scalar visual arc choice
+on:
+  push:
+    branches:
+      - review/v10-scalar-arc-diagnostic-80f0d01
+    paths:
+      - .github/workflows/cloud-scalar-arc-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  scalar-arc-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Install exact source dependencies (targeted diagnostic only)
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Run actual bounded scalar arc selection on genuine recorded contact sheets
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/chronological_arc_probe.py <<'PY'
+          """Targeted genuine Qwen arc-choice diagnostic, no full render or media upload."""
+          import base64, hashlib, itertools, json, os, random, sys, time
+          from pathlib import Path
+          import requests
+          
+          ROOT=Path(sys.argv[1]).resolve()
+          os.environ.update(EDITOR_DATA=str(ROOT/"arc-data"),EDITOR_REFERENCE_LIBRARY=str(ROOT/"references"),
+              EDITOR_AI="auto",EDITOR_AI_MODEL="qwen3-vl:4b-instruct",EDITOR_VISION="off",EDITOR_POSE="off",
+              EDITOR_MATTE="off",EDITOR_RIFE="off")
+          sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+          import editor_ai as editor
+          from studio import director
+          CASES=json.loads("[{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":3.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.342,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":2,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.15,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":0,\"at\":0.625,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.417,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":1,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.767,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"slots\":{\"hook\":{\"start\":0,\"seconds\":3.284,\"energy\":-0.193},\"payoff\":{\"start\":4.878,\"seconds\":1.54,\"energy\":1.163},\"resolution\":{\"start\":11.183,\"seconds\":0.817,\"energy\":-1.437}},\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4,5],\"payoff\":[1,2,3,4,5,6],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]}},{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":0.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.457,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":1,\"at\":1.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.921,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":1,\"at\":9.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.354,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":2,\"at\":0.375,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.192,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"slots\":{\"hook\":{\"start\":0,\"seconds\":4.095,\"energy\":0.122},\"payoff\":{\"start\":4.095,\"seconds\":1.867,\"energy\":1.285},\"resolution\":{\"start\":10.522,\"seconds\":1.478,\"energy\":-1.477}},\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4],\"payoff\":[1,2,3,4,5],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0]]}}]")
+          assert editor.ai_ready(lambda m,*a,**k: print(m,flush=True)), editor.AI.get("issue")
+          assert editor.AI["model"]=="qwen3-vl:4b-instruct"
+          assert editor.AI["verified_digest"]==os.environ["EDITOR_MODEL_SHA256"]
+          print("VERIFIED MODEL",editor.AI["model"],editor.AI["verified_digest"],flush=True)
+          srcs=[str(p) for p in sorted((ROOT/"sources").glob("*.mp4"))]
+          assert len(srcs)==3
+          infos=[editor.media_info(p) for p in srcs]
+          assert all(x["has_video"] and not x["has_audio"] for x in infos)
+          def sha(path):
+              with open(path,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          print("EXACT SILENT SOURCE SHA256",json.dumps([sha(p) for p in srcs]),flush=True)
+          outcomes=[]
+          for trial,data in enumerate(CASES,1):
+              cards=data["cards"];by={c["n"]:c for c in cards}
+              # These are actual recorded eligible six-card sheets from failed run 51742825311/job 159957505830.
+              # Re-extract the genuine pixels at the exact original observed source times.
+              cov=director.chronological_coverage(cards,len(srcs),director.explicit_chronology(data["brief"]))
+              assert cov==data["coverage"]
+              frames=[]
+              for c in cards:
+                  assert 0<=c["source"]<len(srcs) and 0<=c["at"]<infos[c["source"]]["duration"]
+                  for phase in c["fits"]:
+                      d=data["slots"][phase]["seconds"]
+                      # The logged fits used the actual unrounded durations; allow the
+                      # 1ms reporting rounding here. This only rechecks feasibility.
+                      assert max(0.,c["at"]-d/2)+d <= infos[c["source"]]["duration"] + .001
+                  frame=editor.grab_frame(srcs[c["source"]],c["at"])
+                  assert frame is not None
+                  frames.append(frame)
+              sheet=editor.grid_jpeg(frames)
+              digest=hashlib.sha256(base64.b64decode(sheet)).hexdigest()
+              # Enumerate ALL feasible distinct source assignments, never infer source
+              # order or rank by fixture order. The shuffle is independent of the gate.
+              arcs=[]
+              for ids in itertools.product(*(cov["phase_candidates"][p] for p in director.STORY_PHASES)):
+                  selected=[by[n] for n in ids]
+                  if len({c["source"] for c in selected})!=3:continue
+                  if [c["source"] for c in selected] not in cov["feasible_source_assignments"]:continue
+                  assert all(p in c["fits"] for p,c in zip(director.STORY_PHASES,selected))
+                  arcs.append(list(ids))
+              assert len(arcs)==(32 if trial==1 else 15)
+              random.Random(int(digest[:16],16)).shuffle(arcs)
+              options={str(i+1):ids for i,ids in enumerate(arcs)}
+              # All choices retain the entire actual contact sheet. No expected
+              # narrative/source order or newborn timestamp is provided to the model.
+              metadata=dict(brief=data["brief"],cards=[dict(n=c["n"],source=c["source"],at=c["at"],motion=c["motion"]) for c in cards],
+                            slots=data["slots"],arcs=options)
+              prompt=("Choose one original arc matching the brief and numbered actual pictures. "
+                      "Each arc is [hook,payoff,resolution] card IDs from three distinct eligible sources. "
+                      "Judge visible evidence, not source number or list order. If unsupported choose 0. "
+                      "Return only JSON with integer arc. Data: "+json.dumps(metadata,separators=(",",":"),ensure_ascii=True))
+              schema=director.json_object_schema({"arc":{"type":"integer","enum":list(range(len(arcs)+1))}})
+              body=editor._ai_payload(prompt,[sheet],fmt=schema,think=False,budget=128)
+              start=time.monotonic()
+              report=dict(trial=trial,sheet_sha256=digest,card_times=[(c["n"],c["source"],c["at"]) for c in cards],
+                          arcs=options,prompt_chars=len(prompt),budget=128,request_sha256=editor._payload_digest(body))
+              print("ARC REQUEST "+json.dumps(report),flush=True)
+              try:
+                  response=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=(5,240),allow_redirects=False)
+                  response.raise_for_status()
+                  result=response.json();message=result.get("message") or {}
+                  reply=editor._json_from(message.get("content"))
+                  code=reply.get("arc") if isinstance(reply,dict) and set(reply)=={"arc"} else None
+                  valid=type(code) is int and 0<=code<=len(arcs) and result.get("done_reason")=="stop"
+                  report.update(seconds=round(time.monotonic()-start,2),done=result.get("done_reason"),
+                                prompt_tokens=result.get("prompt_eval_count"),completion_tokens=result.get("eval_count"),
+                                valid=valid,arc=code if valid else None)
+                  if valid and code:
+                      selected=[by[n] for n in arcs[code-1]]
+                      report["selected"]=[dict(phase=p,card=c["n"],source=c["source"],at=c["at"]) for p,c in zip(director.STORY_PHASES,selected)]
+                      # Independent gate only AFTER the genuine model selection. No
+                      # fixed fixture ordering or known newborn time passed to prompt.
+                      report["correct_arc"]=([c["source"] for c in selected]==[1,2,0]
+                                             and abs(selected[-1]["at"]-8.582)<=.6)
+                  elif valid:
+                      report.update(abstained=True,correct_arc=False)
+              except requests.RequestException as exc:
+                  report.update(seconds=round(time.monotonic()-start,2),valid=False,error=type(exc).__name__)
+              outcomes.append(report)
+              print("ACTUAL ARC CHOICE "+json.dumps(report),flush=True)
+          print("ARC GATE "+json.dumps([dict(trial=x["trial"],valid=x.get("valid"),correct_arc=x.get("correct_arc",False),seconds=x.get("seconds")) for x in outcomes]),flush=True)
+          assert all(x.get("correct_arc") for x in outcomes), "Both genuine grounded arc choices must pass the independent criterion"
+          
+          PY
+          python -u evaluation/chronological_arc_probe.py "$PILOT_ROOT"
+      - name: No media or model artifacts uploaded
+        if: always()
+        run: echo 'Numeric evidence only; no source content, model blobs, audio, video or image uploads.'

@@ -4111,6 +4111,339 @@
         "observation_job": 159951235703,
         "observation_scope": "title-blind sampled still images only; no temporal technique/audio/identity/quality inference"
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Dark_Souls_III_-_Launch_Trailer_-_no_audio.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Dark Souls III - Launch Trailer - no audio",
+        "credit": "Bandai Namco Entertainment America",
+        "license": "CC BY 3.0; official studio trailer, Commons reviewed 2016-05-02, copyrighted audio removed",
+        "site": "curated",
+        "source_duration": 177.811,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            82.906,
+            94.906
+          ],
+          [
+            165.811,
+            177.811
+          ]
+        ],
+        "tags": [
+          "gaming",
+          "cinematic trailer",
+          "dark fantasy",
+          "action game",
+          "studio promo"
+        ],
+        "sha256": "a8240d44cbd67436d332d7d4b228ce8bfbcbf51cc36920e18351068736ba5768", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.04167,
+        "lum": 42.97926,
+        "sat": 88.37231,
+        "hue": 52.20678,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Blood Violence, Embrace the Darkness",
+          "sample_times": [
+            1.25,
+            6,
+            10.5,
+            84.156,
+            88.906,
+            93.406,
+            167.061,
+            171.811,
+            176.311
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51741953585,
+        "source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "Visual-only measured windows; title-blind sampled still content observation only; no motion technique, audio, identity, quality or popularity inference",
+        "observation_run": 51741953585,
+        "observation_commit": "c27f2a0315814d66636df57634f51c9921958e54", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/44/Dark_Souls_III_-_Launch_Trailer_-_no_audio.webm",
+        "source_sha1": "c7663cca50d03a8b2fc9513bcd4f6ea46bbe724d",
+        "source_sha256": "a8240d44cbd67436d332d7d4b228ce8bfbcbf51cc36920e18351068736ba5768", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "source_bytes": 118880037,
+        "assessment": "Original publishing studio's trailer; exact video-only variant confirmed by independent human reviewer INeverCry, VP8-only metadata. No other footage or soundtrack license inferred.",
+        "observation_model_sha256": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", "observation_model_hash_note": "public model digest; pragma: allowlist secret",
+        "observation_source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "observation_source_commit_note": "public Git commit; pragma: allowlist secret",
+        "observation_job": 159954683382,
+        "observation_scope": "title-blind sampled still images only; no temporal technique/audio/identity/quality inference"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Rock_My_BFDI.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Rock My BFDI (silent visual edition)",
+        "credit": "jacknjellify",
+        "license": "CC BY 3.0; original character creator's released specific visual work, Commons reviewed 2025-11-03; copyrighted audio muted",
+        "site": "curated",
+        "source_duration": 185.167,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            86.584,
+            98.584
+          ],
+          [
+            173.167,
+            185.167
+          ]
+        ],
+        "tags": [
+          "animated music video visual",
+          "2D animation",
+          "online animation",
+          "comedy edit"
+        ],
+        "sha256": "b016b954883da5fc8ca44dfb348400ca5aadf5260e544f94c08dda5554f9fb34", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0.04167,
+        "lum": 214.51803,
+        "sat": 84.05507,
+        "hue": 52.46322,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.03056,
+        "observed_hold_max": 12,
+        "cut_density": 0.13889,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "Cartoon characters in various scenes and settings",
+          "sample_times": [
+            1.25,
+            6,
+            10.5,
+            87.834,
+            92.584,
+            97.084,
+            174.417,
+            179.167,
+            183.667
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51741953585,
+        "source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "Visual-only measured windows; title-blind sampled still content observation only; no motion technique, audio, identity, quality or popularity inference",
+        "observation_run": 51741953585,
+        "observation_commit": "c27f2a0315814d66636df57634f51c9921958e54", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Rock_My_BFDI.webm",
+        "source_sha1": "3eb10f0a8502e06f3ad12412e0b273219585035d",
+        "source_sha256": "b016b954883da5fc8ca44dfb348400ca5aadf5260e544f94c08dda5554f9fb34", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "source_bytes": 27181535,
+        "assessment": "Creator's own visual animation, licensed specific character depictions; human reviewer Tvpuppy confirmed. Exact one AV1 picture stream; no other character depictions or soundtrack license inferred.",
+        "observation_model_sha256": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", "observation_model_hash_note": "public model digest; pragma: allowlist secret",
+        "observation_source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "observation_source_commit_note": "public Git commit; pragma: allowlist secret",
+        "observation_job": 159954683382,
+        "observation_scope": "title-blind sampled still images only; no temporal technique/audio/identity/quality inference"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Minicamp_day_1_highlights_of_WR_Calvin_Ridley.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Minicamp day 1 highlights of WR Calvin Ridley",
+        "credit": "Atlanta Falcons",
+        "license": "CC BY 3.0; official Atlanta Falcons practice highlight; Commons reviewed 2018-06-27; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 19.252,
+        "sample_windows": [
+          [
+            0,
+            19.252
+          ]
+        ],
+        "tags": [
+          "American football",
+          "practice highlight",
+          "football athlete",
+          "sports short",
+          "team media"
+        ],
+        "sha256": "7c9286a2b81264ec35f24a953dba9241a33b6212fc35c7ff4268b5596c1725ee", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 19.3,
+        "hits": 0.05181,
+        "cuts": 3,
+        "bw": 0,
+        "lum": 107.35524,
+        "sat": 111.81593,
+        "hue": 25.62088,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 6.3,
+        "cut_density": 0.15544,
+        "motion_arc": [
+          15.079,
+          19.489,
+          30.273,
+          19.646
+        ],
+        "cut_arc": [
+          0,
+          2,
+          0,
+          1
+        ],
+        "palette": "gold",
+        "format": "landscape",
+        "fade_out": true,
+        "ai": {
+          "content": "Football players practicing at mini camp",
+          "sample_times": [
+            1,
+            3,
+            5.25,
+            7.5,
+            10,
+            12.25,
+            14.5,
+            16.75,
+            18.5
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51743018451,
+        "source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "Visual-only measured windows; title-blind sampled still content observation only; no motion technique, audio, identity, quality or popularity inference",
+        "observation_run": 51743018451,
+        "observation_commit": "607f5276821e3b5e14e13bfc3a82c51bb12f7107", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/57/Minicamp_day_1_highlights_of_WR_Calvin_Ridley.webm",
+        "source_sha1": "cbb7e0597b0f0e892a7235ccb85662bf5a92f29e",
+        "source_sha256": "7c9286a2b81264ec35f24a953dba9241a33b6212fc35c7ff4268b5596c1725ee", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "source_bytes": 9148990,
+        "assessment": "Original publishing team's training highlight; human reviewer Explicit confirmed license. Exact single VP8 video stream; no match broadcast or soundtrack permission implied.",
+        "observation_model_sha256": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", "observation_model_hash_note": "public model digest; pragma: allowlist secret",
+        "observation_source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "observation_source_commit_note": "public Git commit; pragma: allowlist secret",
+        "observation_job": 159958148670,
+        "observation_scope": "title-blind sampled still images only; no temporal technique/audio/identity/quality inference"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_(edited).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/4.0/",
+        "title": "Let's Go Knicks - NYC Mayor's Office (edited silent edition)",
+        "credit": "NYC Mayor's Office",
+        "license": "CC BY 4.0 official NYC Mayor's Office; exact silent edition explicitly deemed acceptable by Wikimedia Commons video copyright guidance, de minimis incidental nonfree elements",
+        "site": "curated",
+        "source_duration": 29.697,
+        "sample_windows": [
+          [
+            0,
+            29.697
+          ]
+        ],
+        "tags": [
+          "basketball fandom",
+          "NBA Finals promotional edit",
+          "sports hype",
+          "city fan culture",
+          "short promo"
+        ],
+        "sha256": "b533cbde7782f128579717f0729b65a79fa83faa9eb823cc904b2f98489f231b", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 29.7,
+        "hits": 0.37037,
+        "cuts": 29,
+        "bw": 0.10774,
+        "lum": 118.28687,
+        "sat": 90.4832,
+        "hue": 0.42468,
+        "aspect": 1.77778,
+        "pace_shots": 7,
+        "pace_coverage": 0.30303,
+        "observed_hold_max": 2.5,
+        "cut_density": 0.97643,
+        "motion_arc": [
+          26.421,
+          37.285,
+          30.508,
+          18.156
+        ],
+        "cut_arc": [
+          3,
+          12,
+          7,
+          7
+        ],
+        "palette": "gold",
+        "format": "landscape",
+        "fade_out": false,
+        "ai": {
+          "content": "New York Knicks, street signs, city scenes",
+          "sample_times": [
+            1.5,
+            4.75,
+            8.25,
+            11.75,
+            15.25,
+            19,
+            22.5,
+            26,
+            29
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51743298052,
+        "source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "Visual-only measured windows; title-blind sampled still content observation only; no motion technique, audio, identity, quality or popularity inference",
+        "observation_run": 51743298052,
+        "observation_commit": "eb5e29f30e79abda491e49d361b70448953a9fbf", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/53/Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_%28edited%29.webm",
+        "source_sha1": "da46f1bd2ae61a195f0bccd8e2747cb3a92fe8b8",
+        "source_sha256": "b533cbde7782f128579717f0729b65a79fa83faa9eb823cc904b2f98489f231b", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "source_bytes": 6245528,
+        "assessment": "Original publishing municipal office grant CC BY4, Commons:Video copyright guidance independently identifies this exact silent edition as acceptable, incidental logos/bagel sign/one archival photo de minimis: https://commons.wikimedia.org/wiki/Commons:Video#Videos_and_copyright . Audio stream fully removed 2026-06-19; official publisher metadata exactly one AV1 picture stream. No incidental component crop, redistribution, NBA match footage claim, or soundtrack.",
+        "observation_model_sha256": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", "observation_model_hash_note": "public model digest; pragma: allowlist secret",
+        "observation_source_commit": "a2670f1ef46921a2dd85743a68db66f47e821d5a", "observation_source_commit_note": "public Git commit; pragma: allowlist secret",
+        "observation_job": 159959044131,
+        "observation_scope": "title-blind sampled still images only; no temporal technique/audio/identity/quality inference"
+      }
     }
   ]
 }

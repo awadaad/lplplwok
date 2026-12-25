@@ -1568,3 +1568,32 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Required soundtrack audibility in candidate selection
+
+On 0041a113 the production candidate competition considered only normalized
+waveform verification for `degraded`. Its renderer already warned about
+required soundtrack output below −30 LUFS, but this warning did not affect
+selection. A control with an explicitly named recording, both candidates
+reporting seven .99 normalized matches, no silent peak flag or other
+technical faults, and −52 vs −12 LUFS selected the −52 LUFS file because
+its visual cost was .1 vs .3. It falsely returned `degraded=False`.
+The normalized match remains meaningful as provenance, not as output level.
+
+The corrected gate uses the existing −30 LUFS warning threshold for known
+loudness, separately from waveform verification and the decoded silence
+flag. A valid audible alternate now wins before visual scores, a sole bad
+candidate stays explicitly degraded with its reason in the audit and final
+message, and a visual-only repair cannot clear or reintroduce a mix fault.
+No soundtrack level requirement is imposed on original-source-only speech
+or intentional source silence; explicitly requested music without verified
+output still fails. Unknown loudness remains unknown; this change does not
+establish loudness compliance in the absence of a measurement.
+
+Five focused controls drive actual competition selection/repair with mocked
+numeric reports and dummy file bytes, including boundary values, verified
+but effectively silent evidence, absent music, source-only dialogue and
+intentional silence. No waveform, recording, audio playback or soundtrack
+acquisition/generation was performed; real authorized audio and perception
+remain unvalidated. This is a gate on known failed output, not proof of
+musical taste or an automatic remaster.

@@ -14107,7 +14107,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     expect_song = o.get("automusic", True) and not o.get("original") and mode == "montage"
     if expect_song and music is None:
         progress("⚠️ Degraded output: no viable soundtrack. Any remaining effects are not music.")
-    elif music is not None and qc.get("lufs") is not None and qc["lufs"] < -30:
+    elif music is not None and qc.get("lufs") is not None and qc["lufs"] < competition.SOUNDTRACK_MIN_LUFS:
         log(f"QC: the soundtrack is almost silent in the render ({qc['lufs']} LUFS)")
         progress(f"⚠️ The music came out very quiet in the render ({qc['lufs']:.0f} LUFS). Something went wrong in the "
                  "mix; tell me and send the song again.")
@@ -16379,7 +16379,8 @@ class Bot:
             comparison = res["competition"]
             lines.append(f"Candidate {comparison['winner']+1} selected from {comparison['trials']}")
             if res.get("degraded"):
-                lines.insert(0,"⚠️ Degraded: selected soundtrack missing or unverified.")
+                issue = comparison["metrics"].get("soundtrack_quality_issue") or "selected soundtrack missing or unverified"
+                lines.insert(0,f"⚠️ Degraded: {issue}.")
             if comparison.get("resumed_trials"):
                 lines.append(f"Recovered {len(comparison['resumed_trials'])} completed candidate(s).")
             if comparison.get("repair_deferred"):

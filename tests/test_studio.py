@@ -378,3 +378,93 @@ class CandidateFailureTests(unittest.TestCase):
                     self.assertEqual(db.execute('select trial,error_type from trial_failures').fetchall(),[(1,'OSError')])
         exercise(OSError('source unavailable'))
         exercise(Cancelled())
+
+
+class SoundtrackAudibilityGate(unittest.TestCase):
+    """The real candidate-selection path with numeric measurement reports only."""
+
+    @staticmethod
+    def metrics(lufs,cost=.1,silent=False,verified=True,intentional=False,weak=None):
+        return dict(soundtrack=dict(verified=verified,matches=[.99]*7 if verified else [],delay_samples=[0]*7 if verified else []),
+                    lufs=lufs,watch=dict(joins=[weak] if weak else [],weak=weak,mean_cost=cost),
+                    faults_s={k:[] for k in ('black','frozen','flashcut','soft','repeat')},
+                    frames=90,silent=silent,intentional_silence=intentional,av_length_gap_s=0,video_error_s=0,
+                    over_full_scale=0,near_static_s=[],audio_hash='same')
+
+    def run_candidates(self,states,opts,music=True,mode='montage',revise=None,count=None):
+        from studio import competition
+        import os,sqlite3
+        results=[]
+        progress=lambda message,**kw:results.append(message)
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            def render(srcs,settings,progress,work,**kw):
+                work.mkdir(); p=kw['out_path']; p.write_bytes(f'candidate {kw["seed"]}'.encode())
+                return dict(path=p,mode=mode,timeline=[dict(t0=0.,dur=1.,tin=None),dict(t0=1.,dur=2.,tin='zoom')],
+                            excerpt=dict(start_sample=0,sha256='fixture') if music else {},music=music,pace=.5,
+                            _preview=lambda p:p,_revise=revise,transitions={'zoom':1})
+            with mock.patch.dict(os.environ,EDITOR_CANDIDATES=str(count or len(states)),EDITOR_REPAIR='1'), \
+                 mock.patch.object(competition,'inspect_render',side_effect=states), \
+                 mock.patch.object(competition,'refresh'):
+                final=competition.compete(render,None,root,root,[],dict(ai=False,pace='normal',preview=False,**opts),progress,root)
+            with closing(sqlite3.connect(root/'trials.sqlite3')) as db:
+                records=[(json.loads(raw),chosen) for raw,chosen in db.execute('select report,chosen from trials order by trial')]
+            return final,records,results,Path(final['path']).read_bytes()
+
+    def test_explicit_verified_but_very_quiet_mix_loses_even_if_picture_cost_is_lower(self):
+        quiet=self.metrics(-52,.1)
+        audible=self.metrics(-12,.3)
+        final,records,_,payload=self.run_candidates([quiet,audible],{'song':'Authorized fixture recording'})
+        self.assertEqual(final['competition']['winner'],1)
+        self.assertEqual(payload,b'candidate 1')
+        self.assertFalse(final['degraded'])
+        self.assertTrue(records[0][0]['degraded'])
+        self.assertTrue(records[0][0]['metrics']['soundtrack']['verified'])  # provenance stays distinct
+        self.assertEqual(records[0][0]['metrics']['soundtrack_quality_issue'],'selected soundtrack is too quiet (-52.0 LUFS)')
+        self.assertEqual(records[0][0]['rank'][0],1)
+        self.assertEqual(records[1][0]['rank'][0],0)
+        self.assertEqual([chosen for _,chosen in records],[0,1])
+
+    def test_only_degraded_candidate_reports_exact_failure_and_skips_visual_only_repair(self):
+        weak=dict(index=1,time_s=1.,kind='zoom',cost=.8)
+        for state,reason in ((self.metrics(-52,weak=weak),'too quiet'),
+                             (self.metrics(-30,silent=True,weak=weak),'effectively silent'),
+                             (self.metrics(-12,verified=False,weak=weak),'missing or unverified')):
+            with self.subTest(reason=reason):
+                revise=mock.Mock(side_effect=AssertionError('visual repair cannot fix failed mix'))
+                final,records,messages,_=self.run_candidates([state],{'song':'Authorized fixture recording'},revise=revise)
+                self.assertTrue(final['degraded'])
+                self.assertTrue(records[0][0]['metrics']['soundtrack_required'])
+                self.assertIn(reason,final['competition']['metrics']['soundtrack_quality_issue'])
+                self.assertTrue(any(reason in m and 'Degraded result' in m for m in messages))
+                revise.assert_not_called()
+
+    def test_source_only_short_dialogue_or_intentional_silence_has_no_song_floor(self):
+        for state in (self.metrics(-52,verified=False),self.metrics(-70,silent=True,verified=False,intentional=True)):
+            final,records,_,_=self.run_candidates([state],{'original':True,'automusic':False},music=False)
+            self.assertFalse(final['degraded'])
+            self.assertFalse(records[0][0]['metrics']['soundtrack_required'])
+            self.assertIsNone(final['competition']['metrics']['soundtrack_quality_issue'])
+        # Explicit requested soundtrack still requires verification if a candidate
+        # reports no music; a generic non-silent source bed is not a substitute.
+        final,_,_,_=self.run_candidates([self.metrics(-12,verified=False)],{'song':'Authorized fixture recording'},music=False)
+        self.assertTrue(final['degraded'])
+
+    def test_existing_loudness_floor_and_unknown_measurement_are_not_invented(self):
+        from studio.competition import required_soundtrack_issue
+        for lufs in (-30.,-12.,None):
+            self.assertIsNone(required_soundtrack_issue(self.metrics(lufs)))
+        self.assertIn('too quiet',required_soundtrack_issue(self.metrics(-30.1)))
+
+    def test_revision_cannot_reintroduce_known_soundtrack_quality_fault(self):
+        weak=dict(index=1,time_s=1.,kind='zoom',cost=.8)
+        state=self.metrics(-12,weak=weak)
+        degraded=self.metrics(-52,.1,weak=None)
+        revise=mock.Mock(return_value=('not-kept.mp4',{}))
+        final,records,_,payload=self.run_candidates([state,degraded],{'song':'Authorized fixture recording'},revise=revise,count=1)
+        self.assertFalse(final['degraded'])
+        self.assertEqual(payload,b'candidate 0')
+        self.assertEqual(final['competition']['metrics']['lufs'],-12)
+        self.assertFalse(final['competition']['revision']['accepted'])
+        self.assertIn('too quiet',records[0][0]['repairs'][0]['after']['soundtrack_quality_issue'])
+        revise.assert_called_once_with(1)

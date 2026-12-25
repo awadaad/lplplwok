@@ -383,3 +383,118 @@ not universal current perception or verified superiority.
 This is an opportunity/evidence ledger, not implementation or a benchmark
 pass. It does not change current frozen release, launch any workflow or request
 new media, model, music, or owner-PC use.
+
+## Subsequent owner-reported production failure (separate source of evidence)
+
+Owner's actual main Central Cee edit receipt, as relayed by project owner:
+identity / visual subject match **unverified**; 14 cuts across 11 sources;
+required soundtrack silent/degraded; research 20 results, 18 read, zero
+watched, no measured visual profile. No actual output or source pixels were
+available to this audit, so **do not claim the footage was wrong**, that
+the model saw the entire edit, or that a title/metadata match is identity
+confirmation. These are concrete unmet requirements even if the job
+technically rendered and delivered a file. Distinguish:
+- successful update/queue/render/preview upload receipt (operational);
+- verified selected subject/source picture, actual measured applicable
+  references versus discovery-only metadata, required soundtrack audible and
+  exact recording/section provenance, actual required story/shot evidence
+  (creative constraints);
+- actual independent viewer creative preference (human-quality gate).
+A selected model name, research-read count, many sources or technical QC
+cannot turn any unmet requirement into success. Show explicit fallback/
+degraded/unknown status and propose a genuine evidence-based rescue when
+available; never synthesize or retrieve protected music. For authorized
+silent fixtures only, deliberate verified silence is expected; for
+music-required jobs silence must fail the intended-soundtrack gate.
+
+Owner's new mandatory release rule: every upgrade must prove real
+Telegram intake→durable queue/worker→actual authorized-source rendering→
+independent preview/master decode→actual upload bytes→acknowledgement and
+durable output receipt. The hermetic test may stub only external Telegram
+transport/provider access and must label that truthfully; model-off
+operational evidence remains separate from real pinned model creative
+acceptance. Additional actual-model e2e on the same production route and
+live owner-setup Telegram acceptance when available are distinct gates.
+The separate direct actual visual/family model workflow must retain its
+existing exact silent sources and independent narrative/visual/audio/clock
+requirements. No renderer stub, model reply fabrication, unverified media
+or use of user tokens/PC for hosted tests. A delivered output is not proof
+of creativity; a clean master missing intended identity, song or story
+must not be called a creative success.
+
+## Named authorized-song section semantics — additional static audit and preregistration
+
+Owner specifically wants the editor to analyze the exact named song, pick
+the section appropriate for the subject/style/story and exploit it
+creatively, not an arbitrary trim. Current wired source:
+- editor_ai.py 15210 section_context uses existing timed lyric/context if
+  available, optionally transcript, aligned reference offsets and topic+pace+
+  raw brief. It happens after bounded style suggestion but before actual
+  grounded three-beat plan; **no source-event evidence, explicit role
+  timing/arc needs, final style or candidate arc objection** reaches the
+  section chooser. Do not fetch any protected song or song excerpts; only
+  existing authorized local recordings, preserve user-supplied exact material.
+- studio/sections.py 21 evidence sends first≤140 literal lyric lines as IDs
+  + short text with brief, not actual recording, line clock/end/phrase
+  context, audio-energy windows or visual cards. Model selects ≤3 IDs and
+  bonus is bounded; words/repetition/reference offsets are independent
+  heuristics but not semantic fit of recording. Lyric title/duration-only
+  alignment is not exact audio-version proof. False/uncertain timestamp
+  evidence stays uncertain. The model cannot hear this audio from text.
+- editor_ai.py 15298 song_sections enumerates legal sample-grid starts from
+  measured phrases/downbeats, drop offsets, observed lyric/reference starts.
+  Generic score favors high mean/variation and 12–50% drop, penalizes weak
+  opening and pauses; only vocal penalty approximates phrase endpoint.
+  studio/sections.py 53 bonus uses strongest one hook, early weighting and
+  bounded reference votes. No semantic mapping of actual music phrasing to
+  different narrative structures, quiet reveal, long emotional crescendo,
+  callback or ending closure. Without timed lyrics local semantic cue
+  choice is absent. This is measured structural/heuristic evidence, not proof
+  actual song sounds good with the pictures.
+- editor_ai.py 15236 user_song_window protects requested exact sample
+  timestamp/start, picks first audible ranked candidate for “best”; recording
+  never replaced. 16240–16310 selects and fixes this window before real story
+  plan 16399; competition later locks actual recording and exact excerpt/
+  writer clock for fair visual comparison. This lock is valuable and should
+  not be weakened. It means alternative creative plans do **not** independently
+  audition multiple same-recording sections prior to lock. Automatic recording
+  rescue is a separate verified audio issue path, not artistic section judgment.
+
+Concrete next architecture (review only, coordinate separate audio lane):
+Before lock, derive brief-grounded emotional/narrative need and actual
+feasible source event(s): e.g. sustained context→late quiet reveal versus
+aggressive build→early action peak. Map to bounded legal **same authorized
+recording** excerpts using measured start/end sample, phrase/downbeat,
+local attack/drop/energy/vocal and verified applicable line timing,
+including optional uncertain lyric semantics. No model-specified arbitrary
+offsets. Evaluate several predeclared candidate windows against actual
+observable arc needs; allow deliberate quiet/opening/ending where appropriate.
+Plan/actual render alternatives, compare via measured audio-visual action/
+phrase alignment plus independently judged actual playback. Keep
+same-recording section audition separate from matched same-excerpt visual
+comparison. When winner verified, lock exact recording+source samples,
+keep rejected candidate and rationale. Exact timestamp/start is never moved,
+requested recording never substituted; no available authorized recording
+or verified audible window must report missing/degraded instead of silence
+claimed as a complete song-backed edit.
+
+**Preregister held-out actual test before any inference or rendering.**
+Use only pre-existing authorized local recording supplied/approved for this
+test; no external protected music, new synthesis, unknown lyrics or private
+media sharing. Independently annotate at least two valid legal same-song
+windows with distinct real phrase/arrangement/energy/closing profiles,
+artifact SHA, exact sample clock, known cues, and measured audibility. Freeze
+two different source briefs (same subject/style where possible) whose
+independently observed story needs differ: late restrained reveal vs early
+impact/energetic build, with source identity/time/visual arc evidence. Compare
+baseline named-best selector to one bounded grounded semantic hypothesis,
+same recording, brief, length, format and source pool, no changed song.
+Measure chosen interval validity, independently tagged cue position and
+action/phrase/ending sync, actual hearable matched mix and master/preview
+decode, source-event visibility, no new defects. Blind A/B playback to
+qualified human editors; randomized order, neutral labels, tie/abstain,
+no inferred lyrics from absent data. Include timestamp/start hard-lock
+negative control, unverified lyric offset/no vocal, insufficient available
+window, silent/degraded required-sound guard and unrelated reference.
+Report failures/abstentions, no quality claim from proxy score or typed
+model reply. Current no audio/model/media requested/executed for this audit.

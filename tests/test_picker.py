@@ -35,7 +35,9 @@ class Picker(unittest.TestCase):
         items=[(bpm,dict(title=str(bpm),id=str(bpm))) for bpm in (88,141)]
         def rank(profile,recent):
             return picker.audition(items,profile,[],8,recent,
-                lambda bpm,L:dict(bpm=bpm,dur=30,rms=[-12]*60),
+                lambda bpm,L:dict(bpm=bpm,dur=30,rms=[-12]*60,
+                    beats_abs=[i*60/bpm for i in range(int(30*bpm/60))],
+                    strength_abs=[.8]*int(30*bpm/60)),
                 lambda *args:(1.6,dict(start=6,why='phrase')),None)[1]['id']
         self.assertEqual(rank(fast,[]),'141')
         self.assertEqual(rank(slow,[]),'88')
@@ -853,7 +855,8 @@ class MusicTrendScope(unittest.TestCase):
         items=[('neutral',dict(id='neutral',title='Neutral Flight')),
                ('techno',dict(id='techno',title='Workshop',tags=['techno']))]
         _,chosen=picker.audition(items,profile,updated,4.,[],
-                lambda k,L:dict(key=k,bpm=profile['bpm'],dur=8.,rms=[-12]*16),
+                lambda k,L:dict(key=k,bpm=profile['bpm'],dur=8.,rms=[-12]*16,
+                    beats_abs=[i*.5 for i in range(16)],strength_abs=[.8]*16),
                 lambda m,*a:(1.1 if m['key']=='neutral' else 1.,dict(start=0.,why='phrase')),None)
         self.assertEqual(chosen['id'],'neutral')
         self.assertEqual([x['score'] for x in chosen['auditions']],[1.1,1.])

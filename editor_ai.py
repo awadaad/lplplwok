@@ -3694,11 +3694,12 @@ def set_music_window(mus, L, lead, start=None):
 
 def apply_ranked_music_window(mus,L,start,sound):
     """Keep the exact auditioned source interval and its evidence on replay."""
-    if sound.get("section_evidence")=="rms-backed":
-        if picker.rms_backed_window(mus,L,SR,exact_start=start) is None:
-            raise UserError("The fixed RMS-backed source window no longer has complete measured audio evidence.")
-        if sound.get("metered") is True and not picker.measured_beat_support(mus,start,L):
-            raise UserError("The fixed source window no longer has measured beat support.")
+    rms_only=sound.get("section_evidence")=="rms-backed"
+    if rms_only and picker.rms_backed_window(mus,L,SR,exact_start=start) is None:
+        raise UserError("The fixed RMS-backed source window no longer has complete measured audio evidence.")
+    if sound.get("metered") is True and not picker.measured_beat_support(mus,start,L):
+        raise UserError("The fixed source window no longer has measured beat support.")
+    if rms_only:
         mus["_rms_only_excerpt"]=True
         mus["_unmetered_excerpt"]=sound.get("metered") is not True
         mus["section_why"]=sound.get("why","RMS-backed alternate; structural timing unverified")
@@ -15417,18 +15418,27 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
                 value -= .85*abs(float(np.mean(arr))-target)
         return value
     best=max(secs,key=section_fit)
-    if (style or {}).get("require_audible_excerpt") and not picker.audible_excerpt(mus,best["start"],L):
-        # Automatic auditions can rescue another measured section of this same
-        # recording. Never relocate an explicitly requested or locked start.
+    if (style or {}).get("require_audible_excerpt"):
+        # Automatic audition only: a perfectly legal, audible opening can
+        # still lack any measured beat support. Do not rank that opening as a
+        # timed candidate while another actual usable section is available.
+        # Named starts/timestamps and already locked excerpts never enter
+        # this selection search.
+        needs_meter=picker.rms_needs_meter(footage_energy,style)
         audible=[s for s in secs if picker.audible_excerpt(mus,s["start"],L)]
-        if audible:
-            best=max(audible,key=section_fit)
+        eligible=([s for s in audible if picker.measured_beat_support(mus,s["start"],L)]
+                  if needs_meter else audible)
+        if eligible:
+            best=max(eligible,key=section_fit)
         else:
-            alternate=picker.rms_backed_window(mus,L,SR,
-                prefer_metered=picker.rms_needs_meter(footage_energy,style))
+            alternate=picker.rms_backed_window(mus,L,SR,prefer_metered=needs_meter)
             if alternate is not None:
                 alternate["metered"]=picker.measured_beat_support(mus,alternate["start"],L)
                 best=alternate
+            elif audible:
+                # The audition reports missing timing evidence; do not
+                # invent a grid, force another recording, or claim a hit.
+                best=max(audible,key=section_fit)
     score=section_fit(best)
     if mus["dur"] < L * 0.8:
         score -= 1.0                                          # too short for this edit

@@ -239,10 +239,16 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
                 report.append(dict(title=item['title'],id=item['id'],status='rejected: no audible excerpt evidence'))
                 continue
             rms_only=section.get("section_evidence")=="rms-backed"
-            unmetered=rms_only and section.get("metered") is not True
-            if unmetered and rms_needs_meter(profile['energy'],style):
+            needs_meter=rms_needs_meter(profile['energy'],style)
+            # Check the selected interval, not a whole-recording BPM label,
+            # structural guess or stale scorer flag. A timed hard cut needs
+            # actual supported beat pairs even if the opening is audible.
+            metered=measured_beat_support(mus,section["start"],seconds) if needs_meter or rms_only else None
+            unmetered=rms_only and not metered
+            if needs_meter and not metered:
+                reason=("unmetered RMS alternate" if rms_only else "selected excerpt has no measured beat support")
                 report.append(dict(title=item['title'],id=item['id'],
-                    status="rejected: unmetered RMS alternate does not support requested timed treatment",
+                    status=f"rejected: {reason} does not support requested timed treatment",
                     start=section['start'],reason=section.get('why','')))
                 continue
             bpm=None if unmetered else float(mus['bpm'])
@@ -253,10 +259,11 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
             if not math.isfinite(value):
                 report.append(dict(title=item['title'],id=item['id'],status="rejected: invalid section score"))
                 continue
-            confidence="low" if rms_only or quality<.1 or value<.15 else "measured candidate"
+            confidence="low" if rms_only or (needs_meter and mus.get("acc") is None) or quality<.1 or value<.15 else "measured candidate"
             if item['id'] in avoid[-6:]:
                 value-=1.5
-            evidence=dict(section_evidence="rms-backed",metered=not unmetered) if rms_only else {}
+            evidence=(dict(section_evidence="rms-backed",metered=bool(metered)) if rms_only
+                      else dict(metered=True) if needs_meter else {})
             shown_bpm=None if unmetered else round(bpm)
             report.append(dict(title=item['title'],id=item['id'],status='auditioned',score=round(value,3),
                                confidence=confidence,start=section['start'],bpm=shown_bpm,

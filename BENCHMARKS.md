@@ -5113,3 +5113,42 @@ Exact actual baseline/proposed JSON receipt hashes (reproducible through the
 embedded evaluator):
 * user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
 * user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.
+
+### Future review: timed audition requires actual selected-interval meter
+
+Exact frozen parent `e90f87a4cb1cf602af41906c316dc474f07965e6`; this
+independent review does not modify the frozen release. In a numeric
+feature fixture (18 s recording, 6 s edit), unavailable accent-map
+analysis yielded "whole song" at start zero. Only one 0.5 s RMS bin
+was audible there, with no measured supported beat; the same recording
+had 12/12 audible bins and supported beat pairs at 8–14 s. The old
+actual `track_fit → picker.audition` still picked zero as a measured
+candidate/BPM120 on an expressly timed request. The no-beat-anywhere
+control also passed. The previous RMS fallback only ran when the
+whole candidate was inaudible, so partial audibility incorrectly
+prevented consideration of the legal metered alternate. These are
+numeric evidence controls, not actual recording, song quality or
+musical preference measurements.
+
+The review ranks existing audible **and meter-supported** legal sections
+first for timed automatic auditions; otherwise evaluate the existing
+bounded RMS-backed alternate and require actual measured beat support
+inside the selected interval. An unsupported timed candidate is
+reported/rejected even if an external scorer supplied a positive meter
+flag or a whole-track BPM label. The actual metered alternate at 8 s
+now survives with its exact sample start, no fabricated phrase/drop
+in RMS-only mode, and existing genuine structural section alternatives
+retain their original phrase evidence. A previously selected interval's
+meter receipt is rechecked on exact replay; a later available alternate
+cannot silently relocate it. Named starts/timestamps, owner's selected
+recording, quiet unmetered auditions and existing authorizations are
+unchanged.
+
+20 relevant pure numeric/inert tests passed (0.063 s): four new
+end-to-end selection, negative meter, ordinary structural alternative
+and explicit/quiet control tests plus 16 existing audition/context/
+trend/alias controls. Two old metadata-only fixtures now explicitly
+provide measured beat pairs so their intended valid timed state is not
+a BPM-only guess. No audio/media, model or full suite was accessed/run.
+Actual annotated recording/phrase evidence and human preference remain
+separate acceptance gates before adoption.

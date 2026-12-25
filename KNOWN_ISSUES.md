@@ -340,3 +340,7 @@ query splits, and a larger independently annotated corpus, different
 creators, languages and absent-subject controls are needed. The review
 utility has a 10,000-record exact search limit, batches document encoding,
 and does not maintain or validate a persistent vector cache yet.
+
+## Additional video-only source coverage limits
+
+The numeric-only batch covers a limited set of reviewed product, craft, sports, fashion, travel and cooking visual works. It does not establish a viral-performance or dialogue/narrative benchmark. Four measured files with no detectable internal cut in their sampled windows were held outside the seed. Numerical scene changes are not a guarantee of edit intention; no model or soundtrack analysis was performed. Two related Mahema works share an explicit cohort and never provide repeated style votes.

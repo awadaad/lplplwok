@@ -21,7 +21,7 @@ class EvidenceTests(unittest.TestCase):
 
     def seed(self):
         with references.Index(self.measured) as i:
-            self.assertEqual(i.bootstrap_seed(),49)
+            self.assertEqual(i.bootstrap_seed(),59)
 
     def record(self,ident='abcdefghijk',genre='rap',subject='private example',observed=NOW-1,cohort='all'):
         return dict(kind='creator_supplied',id=ident,url=discovery._url(ident),title='Private-title-do-not-send',
@@ -37,7 +37,7 @@ class EvidenceTests(unittest.TestCase):
         with mock.patch.object(references.Index,'__init__',side_effect=AssertionError('migration forbidden')), \
              mock.patch.object(discovery.Catalog,'__init__',side_effect=AssertionError('pruning forbidden')):
             result=self.report('rap Tupac')
-        self.assertIn('Unique measured profiles: 49',result)
+        self.assertIn('Unique measured profiles: 59',result)
         self.assertIn('rap: measured 0 match(es)',result)
         self.assertIn('Brief lexical retrieval (not verified identity): 0 match(es)',result)
         self.assertNotIn('Tupac',result)
@@ -64,7 +64,7 @@ class EvidenceTests(unittest.TestCase):
             cat.db.commit()
         before=self.discovery.read_bytes()
         result=self.report('rap private example')
-        self.assertIn('Unique measured profiles: 49',result)
+        self.assertIn('Unique measured profiles: 59',result)
         self.assertIn('Fresh permissioned discovery-only leads: 1',result)
         self.assertIn('discovery-only 1',result)
         self.assertIn('Exact catalog subject-bucket leads: 1',result)
@@ -81,7 +81,7 @@ class EvidenceTests(unittest.TestCase):
         with discovery.Catalog(self.discovery.parent,clock=lambda:NOW) as cat:
             cat.import_records([self.record()]);cat.db.execute('UPDATE video SET views=-1');cat.db.commit()
         result=self.report()
-        self.assertIn('Unique measured profiles: 49',result)
+        self.assertIn('Unique measured profiles: 59',result)
         self.assertIn('Legacy editor metadata-only leads: 1',result)
         self.assertIn('Fresh permissioned discovery-only leads: 0',result)
         self.assertNotIn('Unmeasured metadata',result)
@@ -94,7 +94,7 @@ class EvidenceTests(unittest.TestCase):
             idx.db.execute('INSERT INTO refs VALUES(?,?,?,?,?,?)',('local:'+digest,json.dumps(dict(site='local',title='local evidence')),
                         'local',1.,row['profile'],'local-authorized'))
             idx.db.commit()
-        self.assertIn('Unique measured profiles: 49',self.report())
+        self.assertIn('Unique measured profiles: 59',self.report())
 
     def test_bad_schema_and_scope_are_not_zero(self):
         self.measured.write_bytes(b'Not a database')

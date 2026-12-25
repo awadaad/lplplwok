@@ -3073,6 +3073,612 @@
         "source_sha1": "7906bbd21d3a2e0363434f3f9dfd24810c136d1a", "source_sha256": "d369716caba2b76e143195ac141f792205af3c527b93b69d286ae94622227317", "source_hash_note": "public source digests; pragma: allowlist secret",
         "assessment": "Narrative stakes and character empathy"
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Lowrider_film_Giveitup_51_japan.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Lowrider film Giveitup 51 japan",
+        "credit": "G.I.U: TV (G.I.U Hi:LOW, edit/camera/producer)",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 238.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            113.4,
+            125.4
+          ],
+          [
+            226.8,
+            238.8
+          ]
+        ],
+        "tags": [
+          "lowrider",
+          "street culture",
+          "car feature",
+          "music-video-adjacent"
+        ],
+        "sha256": "910a6e34bcf183e0d520b9ffd59c92da2269d7cc4b6a95cc36c1c012a4ca9fe4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 1,
+        "bw": 0.2,
+        "lum": 104.9624,
+        "sat": 35.75163,
+        "hue": 106.27831,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.02778,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Lowrider_film_Giveitup_51_japan.webm",
+        "source_sha1": "78d3c97f143ee108af34bbb00a302d73c31aa5a7", "source_sha256": "910a6e34bcf183e0d520b9ffd59c92da2269d7cc4b6a95cc36c1c012a4ca9fe4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Creator explicitly credits edit/camera/producer, Commons human review 2017-11-24; visual-only edition."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Using a Power Rack in bodybuilding, powerlifting, strength training, resistance exercise",
+        "credit": "FitnessScape",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 224.3,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            106.15,
+            118.15
+          ],
+          [
+            212.3,
+            224.3
+          ]
+        ],
+        "tags": [
+          "strength training",
+          "bodybuilding",
+          "product demonstration",
+          "gym"
+        ],
+        "sha256": "b755b675a30ca04d12ba7190ea552aedd55b1cf8515f02eb692557d060da24c2", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.39167,
+        "lum": 58.53296,
+        "sat": 22.91941,
+        "hue": 6.39701,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 6.9,
+        "cut_density": 0.16667,
+        "palette": "mono",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/52/Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm",
+        "source_sha1": "f7048a247c1f50109f8d47778ed6e0ab642edb54", "source_sha256": "b755b675a30ca04d12ba7190ea552aedd55b1cf8515f02eb692557d060da24c2", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Product presentation, not viral hype edit; review 2024-09-08; no endorsement inferred."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "POWER Workout • Zurkhaneh Ritual • Tehran • IRAN زور خانه",
+        "credit": "Oxlaey",
+        "license": "CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 174,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            81,
+            93
+          ],
+          [
+            162,
+            174
+          ]
+        ],
+        "tags": [
+          "strength",
+          "traditional athletics",
+          "documentary",
+          "ritual",
+          "human connection"
+        ],
+        "sha256": "64ae48e1bb9ab7e727ab236106a2bdedc341c3788bbeae89c4c85e47c24f8992", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.24167,
+        "lum": 84.13487,
+        "sat": 41.32396,
+        "hue": 2.74734,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.05278,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/e/e8/POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm",
+        "source_sha1": "81d846e53e9409688cbdbe0ac1b6e112bb3e5ac3", "source_sha256": "64ae48e1bb9ab7e727ab236106a2bdedc341c3788bbeae89c4c85e47c24f8992", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original short documentary, Vimeo license reviewed 2019-12-09; not modern gym hype; exact visual-only edition."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "FASHION STREET STYLE BY VŨ ĐĂNG KHOA",
+        "credit": "Runway Fashion Model",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 135.466,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            61.733,
+            73.733
+          ],
+          [
+            123.466,
+            135.466
+          ]
+        ],
+        "tags": [
+          "street style",
+          "artist portrait",
+          "fashion performance"
+        ],
+        "sha256": "2d7d49b215bc391040567b9b330c6676ad5babe6d829e0222015a84957b24962", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.41667,
+        "lum": 71.50023,
+        "sat": 113.09861,
+        "hue": 20.51117,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.13889,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d4/FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm",
+        "source_sha1": "1637c53d0ef66d8065b077a34d80cff39d636276", "source_sha256": "2d7d49b215bc391040567b9b330c6676ad5babe6d829e0222015a84957b24962", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Creator explicitly states YouTube video editor; Commons review 2017-07-09."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Louis_Vuitton_-_Artisanat_d%27art.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Louis Vuitton - Artisanat d'art",
+        "credit": "Mahema Productions",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 42.6,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            15.3,
+            27.3
+          ],
+          [
+            30.6,
+            42.6
+          ]
+        ],
+        "tags": [
+          "luxury fashion",
+          "product",
+          "craft",
+          "handbag"
+        ],
+        "sha256": "86e991f64b467ad100bf066f36553898ec2f92b19351dc9fe410ee7017552a34",
+        "source_group": "mahema-productions", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 1.45,
+        "hits": 0,
+        "cuts": 13,
+        "bw": 0.19167,
+        "lum": 87.8508,
+        "sat": 53.39847,
+        "hue": 31.16756,
+        "aspect": 1.77778,
+        "pace_shots": 10,
+        "pace_coverage": 0.52222,
+        "observed_hold_max": 6.1,
+        "cut_density": 0.36111,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Louis_Vuitton_-_Artisanat_d%27art.webm",
+        "source_sha1": "0c53ea126d93323c02afa34518f773e9f1346d55", "source_sha256": "86e991f64b467ad100bf066f36553898ec2f92b19351dc9fe410ee7017552a34", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Studio bag craftsmanship promo, reviewed Vimeo license; same creator group mahema-productions."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Louis_Vuitton_Savoir-faire.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Louis Vuitton Savoir-faire",
+        "credit": "Mahema Productions",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 44.56,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            16.28,
+            28.28
+          ],
+          [
+            32.56,
+            44.56
+          ]
+        ],
+        "tags": [
+          "luxury lifestyle",
+          "furniture",
+          "craft",
+          "short promo"
+        ],
+        "sha256": "8a2970cfb7d14b89f26958183e2b8dff72cc47ccc9896e6d985394b757ea2d81",
+        "source_group": "mahema-productions", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 1.15,
+        "hits": 0,
+        "cuts": 15,
+        "bw": 0,
+        "lum": 90.57047,
+        "sat": 107.61319,
+        "hue": 5.46073,
+        "aspect": 1.77778,
+        "pace_shots": 12,
+        "pace_coverage": 0.54444,
+        "observed_hold_max": 9.2,
+        "cut_density": 0.41667,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Louis_Vuitton_Savoir-faire.webm",
+        "source_sha1": "e947af70f6ca511f17dba410ec2d32250f87ca8a", "source_sha256": "8a2970cfb7d14b89f26958183e2b8dff72cc47ccc9896e6d985394b757ea2d81", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Separate studio furniture craft film, reviewed Vimeo license; same creator group mahema-productions."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Freeride_Skateboarding_%26_Downhill_Slides.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Freeride Skateboarding & Downhill Slides",
+        "credit": "GravitySkateboards",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 121.421,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            54.711,
+            66.71
+          ],
+          [
+            109.421,
+            121.421
+          ]
+        ],
+        "tags": [
+          "skateboarding",
+          "motion",
+          "team promo",
+          "sports"
+        ],
+        "sha256": "450194b61cfbcd47c70f2816351a4d5c952ded9a00ec8a80765424c7cbd6c5ff", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.05,
+        "lum": 69.52451,
+        "sat": 52.30898,
+        "hue": 64.96797,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.08611,
+        "observed_hold_max": 12,
+        "cut_density": 0.25,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Freeride_Skateboarding_%26_Downhill_Slides.webm",
+        "source_sha1": "3f937f8b74064a869a6068dbe73bac416879f855", "source_sha256": "450194b61cfbcd47c70f2816351a4d5c952ded9a00ec8a80765424c7cbd6c5ff", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original team promotional short, human license review 2015-05-29."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:UCF_Surf_Team_at_Typhoon_Lagoon.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "UCF Surf Team at Typhoon Lagoon",
+        "credit": "Adam Fricke (film/edit); Kevin Engelhardt (GoPro footage)",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 111.211,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            49.605,
+            61.605
+          ],
+          [
+            99.211,
+            111.211
+          ]
+        ],
+        "tags": [
+          "surf",
+          "action",
+          "alternate camera",
+          "team promo"
+        ],
+        "sha256": "15361a245dd55098995a532f8318c94011dcf7a90cb69b394629c4d46e7ae459", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 2.3,
+        "hits": 0,
+        "cuts": 14,
+        "bw": 0.03333,
+        "lum": 143.72609,
+        "sat": 55.4783,
+        "hue": 30.79195,
+        "aspect": 1.77778,
+        "pace_shots": 7,
+        "pace_coverage": 0.58056,
+        "observed_hold_max": 4.5,
+        "cut_density": 0.38889,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f1/UCF_Surf_Team_at_Typhoon_Lagoon.webm",
+        "source_sha1": "cddbaa243b6693942d12e1f98604244a1256f18a", "source_sha256": "15361a245dd55098995a532f8318c94011dcf7a90cb69b394629c4d46e7ae459", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Explicit edit and secondary camera credits; Commons confirms original audio removed; human review 2017-04-23."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Moodfilm - Fryslân - no audio",
+        "credit": "Artisan Creatives",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 223.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            105.9,
+            117.9
+          ],
+          [
+            211.8,
+            223.8
+          ]
+        ],
+        "tags": [
+          "travel",
+          "cultural promo",
+          "cinematic",
+          "color grading",
+          "mood"
+        ],
+        "sha256": "16c30d4e7df6b5dc51993c4e97caad4cc94e6e79a9458efbf0dbb4a3f6fdf68b", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.04167,
+        "lum": 119.74959,
+        "sat": 103.00857,
+        "hue": 18.35496,
+        "aspect": 1.89723,
+        "pace_shots": 2,
+        "pace_coverage": 0.40278,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm",
+        "source_sha1": "b9eda2f0d7fb1d8ca4565fe52e2577732ed6fd03", "source_sha256": "16c30d4e7df6b5dc51993c4e97caad4cc94e6e79a9458efbf0dbb4a3f6fdf68b", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Professional promotional moodfilm, RAW shots and DaVinci Resolve grading described; explicit no-audio edition; Vimeo reviewed 2019-12-10."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:How_to_Make_an_Apple_Crumble.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "How to Make an Apple Crumble",
+        "credit": "Jennifer Causey (camera/edit)",
+        "license": "CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 127.224,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            57.612,
+            69.612
+          ],
+          [
+            115.224,
+            127.224
+          ]
+        ],
+        "tags": [
+          "food",
+          "procedural story",
+          "editorial",
+          "lifestyle"
+        ],
+        "sha256": "48d730c158d97bc20996a9bd7e6c4d67d804d83e64b9200a59be7ecde8496199", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.38333,
+        "lum": 63.06734,
+        "sat": 64.7663,
+        "hue": 36.82769,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.18333,
+        "observed_hold_max": 12,
+        "cut_density": 0.08333,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/ac/How_to_Make_an_Apple_Crumble.webm",
+        "source_sha1": "df880e6d783d501e1dcb8384f4334de30cb4829b", "source_sha256": "48d730c158d97bc20996a9bd7e6c4d67d804d83e64b9200a59be7ecde8496199", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original short film explicit camera/edit credits; Vimeo review 2019-12-13."
+      }
     }
   ]
 }

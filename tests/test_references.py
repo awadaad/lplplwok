@@ -396,10 +396,10 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:117f02b301e6e90e6a07dc1785f0a737e8d118062ade8a6f1393ca1cb4510c71",))  # pragma: allowlist secret
                 old_rows=[tuple(row) for row in index.db.execute("SELECT * FROM refs ORDER BY key")]
-            for expected in (45,0):
+            for expected in (55,0):
                 with references.Index(root/"reference_index.sqlite3") as index:
                     self.assertEqual(index.bootstrap_seed(),expected)
-                    self.assertEqual(index.stats(),dict(indexed=49,measured=49))
+                    self.assertEqual(index.stats(),dict(indexed=59,measured=59))
                     matched=index.retrieve("planetary Mars Jupiter",measured=True)
                     self.assertEqual(len(matched),1)
                     self.assertNotIn("shot",matched[0]["profile"])
@@ -444,12 +444,12 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),49)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),59)
                 self.assertEqual(editor.bootstrap_reference_knowledge(),0)
                 for topic in ("planetary Mars Jupiter","Guadeloupe fortress architecture"):
                     found=editor.find_inspiration(topic,root,None,topic=topic,deep=0)
                     self.assertEqual(found["watched"],1)
-                    self.assertEqual(found["measured_library"],49)
+                    self.assertEqual(found["measured_library"],59)
                     matched=found["reference_profiles"][0]
                     self.assertEqual(matched["mode"],"curated-visual-only")
                     self.assertEqual(matched["provenance"]["seed_provenance"]["validation_run"],51641779304)
@@ -514,12 +514,12 @@ class CuratedReferencesTests(unittest.TestCase):
                     index._put(key,data,data["credit"],0.)
                     index.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
                                      (json.dumps(style),"curated-visual-only",key))
-                self.assertEqual(index.bootstrap_seed(),48)
+                self.assertEqual(index.bootstrap_seed(),58)
                 self.assertEqual(index.bootstrap_seed(),0)
                 saved=index.db.execute("SELECT payload,profile FROM refs WHERE key=?",(key,)).fetchone()
                 self.assertEqual(json.loads(saved["payload"]),data)
                 self.assertEqual(json.loads(saved["profile"]),style)
-                self.assertEqual(index.stats(),dict(indexed=49,measured=49))
+                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
 
 
     def test_seed_upgrade_from_eight_preserves_all_existing_rows(self):
@@ -540,9 +540,9 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:1c2dac6bb0d017c46f1097b4d056b43f2b1cc81c6a5d952554ec1e09f63c1b83",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),41)
+                self.assertEqual(index.bootstrap_seed(),51)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=49,measured=49))
+                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
 
@@ -554,7 +554,7 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),49)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),59)
                 prior=dict(shot=2.,palette="mono",hits=.4)
                 for topic, title in (
                     ("DreamDuo Films 2 Weeks in Italy", "2 Weeks In Italy"),
@@ -599,9 +599,9 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:118d6c41a46709d55ca4792016174d697d7838cfe7ea7b19302fbdb603fd4048",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),34)
+                self.assertEqual(index.bootstrap_seed(),44)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=49,measured=49))
+                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
 
@@ -610,10 +610,10 @@ class CuratedReferencesTests(unittest.TestCase):
         import json
         from studio import references
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
-        self.assertEqual(len(manifest["records"]),49)
+        self.assertEqual(len(manifest["records"]),59)
         with tempfile.TemporaryDirectory() as td:
             with references.Index(Path(td)/"index.sqlite3") as index:
-                self.assertEqual(index.bootstrap_seed(),49)
+                self.assertEqual(index.bootstrap_seed(),59)
                 self.assertEqual(index.bootstrap_seed(),0)
                 for record in manifest["records"][22:29]:
                     data,profile=record["payload"],record["profile"]
@@ -792,9 +792,9 @@ class ReferenceCohortTests(unittest.TestCase):
         self.assertEqual(p["seed_provenance"]["validation_run"],records[1]["origin"]["validation_run"])
 
     def test_actual_warrior_games_seed_has_one_style_vote(self):
-        self.assertEqual(self.index.bootstrap_seed(),49)
+        self.assertEqual(self.index.bootstrap_seed(),59)
         self.assertEqual(self.index.cohort_stats(),
-            dict(groups=1,grouped_works=4,ungrouped_works=45,vote_units=46))
+            dict(groups=2,grouped_works=6,ungrouped_works=53,vote_units=55))
         query="Team Navy DoD Warrior Games highlights"
         group="warrior-games-2017-navy"
         measured=self.index.retrieve(query,measured=True)
@@ -807,7 +807,7 @@ class ReferenceCohortTests(unittest.TestCase):
     def test_sixteen_additional_creator_works_preserve_exact_profiles(self):
         import json
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
-        self.assertEqual(self.index.bootstrap_seed(),49)
+        self.assertEqual(self.index.bootstrap_seed(),59)
         batch=manifest["records"][33:49]
         self.assertEqual(len(batch),16)
         self.assertEqual(len({r["payload"]["sha256"] for r in batch}),16)
@@ -821,3 +821,52 @@ class ReferenceCohortTests(unittest.TestCase):
             self.assertNotIn("bpm",profile)
             self.assertEqual("shot" in profile,data["title"]=="Coastal montage")
         self.assertEqual(self.index.retrieve("football penalty",measured=True),[])
+
+    def test_numeric_only_batch_keeps_exact_49_and_ten_verified_edited_sources(self):
+        import hashlib
+        import json
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        old=manifest["records"][:49]
+        self.assertEqual(hashlib.sha256(json.dumps(old,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()).hexdigest(),
+                         "6b70b39edd2c053d6b8025bb74b255a13b82a999b7423b765468bd2cdefa30d2")  # pragma: allowlist secret
+        batch=manifest["records"][49:]
+        expected={
+            "Lowrider film Giveitup 51 japan":(1,None),
+            "Using a Power Rack in bodybuilding, powerlifting, strength training, resistance exercise":(6,None),
+            "POWER Workout • Zurkhaneh Ritual • Tehran • IRAN زور خانه":(2,None),
+            "FASHION STREET STYLE BY VŨ ĐĂNG KHOA":(2,None),
+            "Louis Vuitton - Artisanat d'art":(13,1.45),
+            "Louis Vuitton Savoir-faire":(15,1.15),
+            "Freeride Skateboarding & Downhill Slides":(9,None),
+            "UCF Surf Team at Typhoon Lagoon":(14,2.3),
+            "Moodfilm - Fryslân - no audio":(4,None),
+            "How to Make an Apple Crumble":(3,None),
+        }
+        self.assertEqual({r["payload"]["title"] for r in batch},set(expected))
+        self.assertEqual(len(batch),10)
+        self.assertEqual(len({r["payload"]["sha256"] for r in manifest["records"]}),59)
+        self.assertEqual(sum(bool(r["origin"]["model"]) for r in manifest["records"]),39)
+        self.assertEqual(sum("shot" in r["profile"] for r in manifest["records"]),10)
+        self.assertTrue({"Speed City KL - Saturday Night Drift Assault","Reisbrennen Event Germany",
+                         "In the West of London","ABU RAMI"}.isdisjoint(
+                             {r["payload"]["title"] for r in manifest["records"]}))
+        self.assertEqual(self.index.bootstrap_seed(),59)
+        self.assertEqual(self.index.cohort_stats(),dict(groups=2,grouped_works=6,ungrouped_works=53,vote_units=55))
+        for record in batch:
+            data,profile,origin=record["payload"],record["profile"],record["origin"]
+            self.assertEqual((profile["cuts"],profile.get("shot")),expected[data["title"]])
+            self.assertEqual("shot" in profile,profile["pace_shots"]>=3 and profile["pace_coverage"]>=.5)
+            self.assertTrue(set(profile).isdisjoint({"ai","bpm","drop","loud","on_beat"}))
+            self.assertEqual(origin["validation_run"],51728394314)
+            self.assertEqual(origin["source_sha256"],data["sha256"])
+            self.assertIsNone(origin["model"])
+            self.assertIsNone(origin["observation_run"])
+            self.assertIsNone(origin["observation_commit"])
+            matches=self.index.retrieve(data["title"],measured=True,diverse=False)
+            self.assertTrue(matches,data["title"])
+            self.assertEqual(matches[0]["title"],data["title"])
+            self.assertEqual(matches[0].get("source_group"),"mahema-productions" if data["credit"]=="Mahema Productions" else None)
+        mahema=self.index.retrieve("Louis Vuitton craft",measured=True)
+        self.assertEqual(sum(r.get("source_group")=="mahema-productions" for r in mahema),1)
+        self.assertEqual(self.index.retrieve("football penalty",measured=True),[])
+        self.assertEqual(self.index.retrieve("rap Tupac",measured=True),[])

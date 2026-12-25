@@ -615,3 +615,7 @@ abstains/unavailable. Discovery-only rows never enter its search; no model,
 dependency, automatic style prior or media payload is added to the engine.
 The FAISS scale comparison does not justify a runtime dependency. Separate
 native Windows and true visual-semantic holdouts remain open.
+
+## Additional numeric-only edited reference evidence
+
+A successful reviewed video-only batch measured 14 source editions. Ten with observed cuts in sampled windows enter the seed; four remain held out, not classified as unedited whole works. The current inventory is 59 distinct measured works, 39 prior verified model content descriptions, 10 adequately bounded pacing profiles, two declared cohorts over six works, and 55 potential style votes including 53 ungrouped works. New numeric-only profiles contain no model inference, audio timing, dialogue or popularity claims. The original 49 records and frozen original22 semantic benchmark are preserved.

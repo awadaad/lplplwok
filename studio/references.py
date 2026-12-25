@@ -21,7 +21,7 @@ TECHNIQUE_TEXT = ("structure","why_good","text","text_style","color","content")
 TECHNIQUE_NUMBERS = ("zoom","flash","shake","rgb","transitions_amount","speedramps","glow")
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
-BUNDLED_REFERENCE_SHA256 = "7d218a6ba75bfc31df14d17a9684b3c5d73fd7df658a081ab1922716542063e6"  # pragma: allowlist secret
+BUNDLED_REFERENCE_SHA256 = "f7d655c8f568329e677a51603407f30caf9a77ca14dfa96f2d3d9ec23b52848f"  # pragma: allowlist secret
 
 
 def valid_source_group(value):

@@ -1316,3 +1316,31 @@ snapshot must pass Windows before promotion.
 The 49-work candidate passed 451 of 453 eligible local checks (two
 intentional optional-package skips). The frozen semantic corpus digest
 was reproduced; the two path identity fixes passed targeted reruns.
+
+### Numeric-only genre reference admission (run 51728394314)
+
+[Hosted job 159911419578](https://github.com/awadaad/lplplwok/actions/runs/51728394314/job/159911419578) completed successfully using the reviewed source archive at 93d91f1542e44298d590013483ea82185b774c3f (public commit; pragma: allowlist secret). The job checked the exact source SHA-1, true video-only stream inventory (any audio stream disqualified the file before processing), and matching original and analyzed SHA-256. All fourteen sources had compact numeric measurements; no model was invoked. Ten showed detected internal cuts in sampled windows and have explicitly reviewed creator/edition provenance, so ten enter the measured edit reference library. Four are held out because the sampled windows detected none, not because the whole works were proven unedited.
+
+| Accepted work | Detected cuts in sampled windows | Valid bounded median shot seconds |
+|---|---:|---:|
+| Lowrider film Giveitup 51 japan | 1 | — |
+| Using a Power Rack (product presentation) | 6 | — |
+| POWER Workout (traditional athletics documentary) | 2 | — |
+| FASHION STREET STYLE BY VŨ ĐĂNG KHOA | 2 | — |
+| Louis Vuitton - Artisanat d'art | 13 | 1.45 |
+| Louis Vuitton Savoir-faire | 15 | 1.15 |
+| Freeride Skateboarding & Downhill Slides | 9 | — |
+| UCF Surf Team at Typhoon Lagoon | 14 | 2.3 |
+| Moodfilm - Fryslân - no audio | 4 | — |
+| How to Make an Apple Crumble | 3 | — |
+
+Only three new profiles satisfy both the minimum three bounded shots and 0.5 coverage criterion. Neither the fitness demonstration nor traditional athletics documentary is labeled a viral gym hype edit. The reviewed metadata and limited numeric observations do not establish choreography, editorial intention, dialogue, narrative quality, identity, music or popularity. Both separate Mahema Productions films share the explicit cohort `mahema-productions`. The library becomes 59 distinct measured works, 39 genuine model-content observations from previous runs, 10 supported numeric pacing profiles, two explicit groups, six grouped works, 53 ungrouped works and 55 potential style vote units. All original 49 records remain byte-preserved as the append-only prefix; every new work remains individually searchable and the two Mahema works cast at most one style vote.
+
+The four held-out measurements below are the actual logged numeric profiles and sample windows. Reisbrennen's source has pre-existing borders; ABU RAMI's missing dialogue limits narrative evidence. Neither these nor the two other zero-cut samples are included in the measured edit seed. No media or audio bytes are bundled.
+
+```json
+{"title":"Speed City KL - Saturday Night Drift Assault","source_duration":124.04,"sample_windows":[[0,12],[56.02,68.02],[112.04,124.04]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.375,"lum":57.6051,"sat":88.54768,"hue":108.17838,"aspect":1.77778,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"violet","format":"landscape"},"assessment":"Creator-described night drift highlights; Vimeo license reviewed 2020-01-31.","source_page":"https://commons.wikimedia.org/wiki/File:Speed_City_KL_-_Saturday_Night_Drift_Assault.webm","source_sha1":"a9a50e709b9e5372403408ca3f906d46b984377b","source_sha256":"0ab1b6f90cb800b1d8d5e8dfcb4e4c31f09323aaf334ffc3cf2b1fb9bf76d944","hash_note":"public source digests; pragma: allowlist secret"}
+{"title":"Reisbrennen Event Germany","source_duration":142.76,"sample_windows":[[0,12],[65.38,77.38],[130.76,142.76]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.775,"lum":85.19797,"sat":17.31449,"hue":29.83594,"aspect":1.77778,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"mono","format":"landscape"},"assessment":"Creator-produced event film, Vimeo license reviewed 2019-12-13; pre-existing borders, no soundtrack inference.","source_page":"https://commons.wikimedia.org/wiki/File:Reisbrennen_Event_Germany.webm","source_sha1":"4e94214ed4ef9acd2ad1481e78a83f07e9ae8d47","source_sha256":"9abf55cf7aafe308eaddf6418a23651c8ce63946b9647db5c80a370438bf8936","hash_note":"public source digests; pragma: allowlist secret"}
+{"title":"In the West of London","source_duration":151.48,"sample_windows":[[0,12],[69.74,81.74],[139.48,151.48]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.7,"lum":28.01871,"sat":63.50935,"hue":15.56114,"aspect":1.33333,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"gold","format":"landscape"},"assessment":"Original film school commission responding to silent archive films; Vimeo reviewed 2019-12-09.","source_page":"https://commons.wikimedia.org/wiki/File:In_the_West_of_London.webm","source_sha1":"81d63267229445d734696705c82bd09f09692c79","source_sha256":"b56603aba64be6cef7444195f9dc32eb40919e0b68078c3e0b3f7e2ecf6a820a","hash_note":"public source digests; pragma: allowlist secret"}
+{"title":"ABU RAMI","source_duration":1054.76,"sample_windows":[[0,12],[521.38,533.38],[1042.76,1054.76]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.3,"lum":38.7351,"sat":52.50526,"hue":81.7701,"aspect":1.77778,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"violet","format":"landscape"},"assessment":"Independent Lebanese narrative short, review of creator Vimeo grant; visual-only edition, missing dialogue limits narrative evidence.","source_page":"https://commons.wikimedia.org/wiki/File:ABU_RAMI.webm","source_sha1":"f3ab233be15b6e5e9b3667127256ff8098593a5a","source_sha256":"e41e11f280ce10934bbb4a4debc8e8ee58c974c04fb05e5df9ddc0142eacac6e","hash_note":"public source digests; pragma: allowlist secret"}
+```

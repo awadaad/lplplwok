@@ -397,3 +397,9 @@ For explicitly chronological silent requests, use the three grounded model ancho
 - Supply a review-only command with validated model/tokenizer hashes and
   read-only measured-index access. No automatic style changes or weights
   bundled. Benchmark exact vector search before choosing dependencies.
+
+## v10 development checkpoint: additional measured visual edits
+
+- Admit ten additional creator-reviewed, genuinely video-only works with observed internal cuts from a 14-source successful numeric-only run; hold four zero-cut sample records outside the edit library.
+- Preserve 49 previous records, use the Mahema Productions cohort, and enforce bounded pace eligibility without synthetic audio or model descriptions.
+- Verify exact title retrieval, unchanged negative controls, cohort counts and the frozen original22 semantic lexical control.

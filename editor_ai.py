@@ -2934,6 +2934,12 @@ def shot(src, s, dur, speed=1.0, zoom="static", base=1.0, cx=0.5, cy=0.5, face=F
     return d
 
 
+def pair_transition_direction(previous, current, direction):
+    """Set direction for this join without changing the preceding join."""
+    current["tdir"] = current["tdir_in"] = direction or 1
+    previous["tdir_out"] = current["tdir_in"]
+
+
 RAMP_HI, RAMP_LO = 1.9, 0.28          # velocity edit speeds
 RAMP_AVG = (RAMP_HI + RAMP_LO) / 2
 
@@ -5278,6 +5284,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if plan and not plan[-1].get("dialogue") and plan[-1]["dur"] >= 0.32:   # whip into the drop
                 plan[-1]["tout"] = "whip"
                 p["tin"] = "whip"
+                pair_transition_direction(plan[-1], p, 1)
         elif (not intro and i > 0 and plan and not plan[-1].get("dialogue") and trans_budget > 0
               and (tr_db_ := _db_transition(i, p, plan, d, tt, mdir, prev_dir, roles, role, strengths, strong_b or strong,
                                             _last_holder[0], rng)) is not None):
@@ -5288,8 +5295,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             elif tr in ("dip", "blur"):
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr in ("zoom", "whip") else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -5305,8 +5311,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if tr != "flash":
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr != "flash" else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -6691,7 +6696,7 @@ def camera(p, t, T, pi):
             q = 1 - t / TRs                  # 1 -> 0 after the cut
         e = q ** 2.6                       # accelerate into the cut, decelerate out of it (expo-like)
         sign = 1 if side == "out" else -1
-        dirn = p.get("tdir", 1) or 1
+        dirn = p.get("tdir_" + side) or p.get("tdir") or 1
         if kind == "zoom":
             z *= 1 + 1.7 * amp_ * e
         elif kind == "whip":                 # along the direction the action moves, with a slight roll
@@ -11476,7 +11481,7 @@ def apply_template_shot(p, ts, prev, pal, rng):
             elif tin == "whip":
                 prev["tz_out"] = clamp(cp["xin"] / 0.166, 0.1, 2.5)
                 p["tz_in"] = clamp(cp["xout"] / 0.166, 0.1, 2.5)
-        p["tdir"] = prev["tdir"] = p.get("tdir") or 1
+        pair_transition_direction(prev, p, p.get("tdir_in") or p.get("tdir") or 1)
         p["sfx"] = "whoosh" if p["dur"] >= 0.3 else None
     elif tin == "flash":
         p["flash"] = True
@@ -13615,7 +13620,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             style["_effect_plan"]={"status":"effect planning unavailable","adjustments":[]}
 
     try:                                                 # the edit decision list, for debugging / re-renders
-        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "flash", "look", "ramp", "hits",
+        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "tdir", "tdir_in", "tdir_out", "flash", "look", "ramp", "hits",
                  "is_drop", "hit_sync", "cx", "cy")
         (wd / "plan.json").write_text(json.dumps([{k: p_.get(k) for k in keys_} for p_ in plan], default=str))
         (wd / "srcs.json").write_text(json.dumps([str(x) for x in srcs]))
@@ -14058,7 +14063,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         [cv2.IMWRITE_JPEG_QUALITY, 85])
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]

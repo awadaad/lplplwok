@@ -605,3 +605,12 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Independent transition direction
+
+Camera transitions now preserve direction separately at each end of a shot;
+a downstream cut cannot overwrite the incoming half of an earlier whip.
+Paired decoded silent masters verified both screen directions and unchanged
+source times, with exact same-direction and hard/flash controls. Existing
+single-direction plans remain compatible. See BENCHMARKS.md for measured
+results and limits.

@@ -1247,3 +1247,33 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Independent whip direction at successive joins (visual-only)
+
+The audited `5263a74` planner stored one mutable `tdir` on both sides of
+adjacent shots. A second join could overwrite the middle shot's incoming
+camera direction, even when it was only a flash. Keep separate incoming and
+outgoing directions; older plans with only `tdir` retain their camera behavior.
+Normal reference-vote and heuristic planners, the forced drop route, and the
+template planner now agree on the per-join assignment. This does not change
+the chosen transition type, strength, length, source or cut timing.
+
+Paired Linux renders used three constructed silent 320×180, 60fps sources with
+a bright vertical landmark moving vertically. The actual frame writer, reader,
+long shutter blur and libx264 encoder ran; the test replaced the audio
+master/mux boundary with video-only output. Both versions decoded 144 frames
+with identical source-time traces (48 per shot, relative 0–0.78333s). Measured
+landmark displacement over the last four frame intervals before and first
+four after each join, in decoded pixels:
+
+| Intended first whip | Legacy outgoing / incoming | Corrected outgoing / incoming |
+|---|---:|---:|
+| Left | -47.47 / +60.60 | -47.51 / -60.45 |
+| Right | +46.53 / -60.48 | +46.48 / +60.60 |
+
+The unintended reversal disappeared in both mirrored cases. The following
+opposite-direction join's measurements were unchanged; same-direction whip
+and hard/flash-only controls were decoded byte-identical across the entire
+master. This is a bounded continuity regression, not evidence that a selected
+whip suits unfamiliar footage or that the edits beat human work. Three
+focused tests passed. Reproduce with `python -m unittest discover -s tests -p test_transition_direction.py -v` on an isolated silent test installation.

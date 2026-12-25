@@ -2833,3 +2833,59 @@ sampling, schema, independent validator, partial-evidence handling and
 downstream scoring are unchanged. No hidden thinking was used as
 evidence. Synthetic visible-subject agreement is not a calibrated
 identity, aesthetic quality or human viewer preference measure.
+
+### Native temporal evidence rejects tile-label placeholders
+
+Using the four actual three-frame windows from the same authorized
+synthetic visual pilot, the existing full-row request returned no final
+JSON after its two attempts (82.61 s). A compact equivalent with a typed
+schema also exhausted both attempts (85.44 s). Splitting two rows did
+not make that packet finish; the first single-row request did finish,
+but its accepted final observation was role=establish, before='1a',
+after='1c'. Those are the visible tile labels, not descriptions of the
+source picture. The independent temporal validator had incorrectly
+admitted that semantic placeholder as evidence. The production guard
+now rejects bare numbered tile/frame/image IDs, directional labels,
+numeric-only and empty/generic placeholders, while preserving literal
+descriptions that contain labels plus real visual content, Unicode
+descriptions, and legitimate unchanged/resting detail observations.
+A second native single-row answer called a payoff with before='3a: red
+square left of blue circle' and after='3c: red square left of blue
+circle'. The measured impulse was real, but the stated descriptions were
+identical except for the tile labels. The guard now also removes a bare
+leading frame-ID prefix when comparing literal content for payoff,
+build and reaction, so an ID change cannot assert a subject action.
+Actual changed descriptions and unchanged establishment/breathe details
+retain their original text and evidence.
+Both exact native responses are covered by offline regressions. No
+source candidate is discarded by this advisory validator, and the
+existing measured-motion requirement for a payoff is unchanged. The
+packet-splitting experiment is not enabled as a production change; its
+native semantic reliability was not demonstrated. This is measured
+false-evidence rejection, not proof of better temporal understanding.
+
+### Native effect direction: image labels are not plan indices
+
+The actual synthetic alternative's effect evidence contained one
+eligible card at plan index 0, displayed as image tile 1, with only
+gentle_push and gentle_pull allowed. The old generic request returned
+parseable but invalid final JSON (14.78 s); a compact request plus an
+exact per-card schema also initially returned invalid output, and its
+retry did not finish. An explicitly clarified compact request on the
+identical image/card/context packet preserves up to three meaningful
+eligible effects, distinguishes card.tile from card.index, requires
+distinct plan indices, and states the existing one-reveal/one-foreground
+limits. The schema bounds each row to its card's exact plan index and
+allowed operations, and the same independent validator remains final
+authority. The first 3000-token attempt exhausted its budget; the
+5800-token retry returned a validated final answer with one allowed
+gentle_push at index 0 (1333 prompt tokens, 2571 completion tokens,
+25.83 s on the successful attempt, 58.31 s total). Input image SHA-256
+of base64 JPEG text was identical:
+71c7f2d9eb89e1fb51727ec85b66341beb55f50a42fadb4aef56c13f9cea16ac.
+This is one real native bounded decision where the prior alternatives
+abstained, not a population-wide reliability/latency claim. An
+intentional empty adjustment list remains valid; no ungrounded effect
+is accepted and no timing/source/shot order is modified by this request.
+The matched decision is not evidence that the effect improves viewer
+preference; actual rendering and independent QC remain required.

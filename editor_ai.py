@@ -13682,7 +13682,10 @@ def direct_plan_effects(plan, ans, srcs, infos, style, opts, progress):
     if not frames:return {"status":"no eligible visual evidence","adjustments":[]}
     progress("AI directing shot-specific visual effects…",stage=True)
     context=dict(style.get("_story_context") or {}, treatment="alternative effect direction", style=style.get("name"))
-    adjustments=director.choose_effects(cards,context,ai_json,grid_jpeg(frames))
+    def effect_ask(prompt, images=None):
+        return ai_json(prompt, images=images, schema=director.effect_schema(cards),
+                       accept=lambda reply: director.validate_effects(reply,cards) is not None)
+    adjustments=director.choose_effects(cards,context,effect_ask,grid_jpeg(frames))
     if adjustments is None:return {"status":"no validated model decisions","adjustments":[]}
     preferred=director.apply_effects(plan,adjustments)
     return dict(status="directed",adjustments=adjustments,reveal=preferred)

@@ -474,6 +474,44 @@ class TemporalEvidenceTests(unittest.TestCase):
         self.assertEqual(director.temporal_reply(dict(observations=[self.reply(),self.reply(role="build")]),
                                                   [self.card()]),[])
 
+    def test_temporal_labels_and_empty_descriptions_are_not_visual_evidence(self):
+        card=self.card(impulse=None)
+        # Exact response accepted by the older native temporal validator.
+        observed=self.reply(role="establish",before="1a",after="1c")
+        self.assertEqual(director.temporal_reply(dict(observations=[observed]),[card]),[])
+        literal=dict(observed,before="Red circle near the left edge",after="Red circle near the right edge")
+        for empty in ("1a","1c","4b","frame 1a","Tile #1c","before","after image","same",
+                      "same as before","unknown","n/a","no visible change","42","object"):
+            for key in ("before","after"):
+                bad=dict(literal,**{key:empty})
+                self.assertEqual(director.temporal_reply(dict(observations=[bad]),[card]),[],empty)
+        for before,after in ((literal["before"],literal["after"]),
+                             ("1a: red circle at left","1c: red circle at right"),
+                             ("红色圆形在左边","红色圆形在右边"),
+                             ("Static red circle","Static red circle")):
+            got=director.temporal_reply(dict(observations=[dict(literal,before=before,after=after)]),[card])
+            self.assertEqual(len(got),1)
+            self.assertEqual((got[0]["before"],got[0]["after"]),(before,after))
+            self.assertEqual(got[0]["status"],"model advisory")
+            self.assertIsNone(got[0]["measured_impulse"])
+
+    def test_changed_frame_labels_are_not_a_subject_action(self):
+        # Actual accepted native single-row payoff, identical contents aside from tile labels.
+        card=dict(n=3,source=0,at=2.125,times=[1.775,2.125,2.475],impulse=1.9917)
+        observed=self.reply(n=3,role="payoff",before="3a: red square left of blue circle",
+                            after="3c: red square left of blue circle")
+        for role in ("payoff","build","reaction"):
+            self.assertEqual(director.temporal_reply(dict(observations=[dict(observed,role=role)]),[card]),[])
+        accepted=director.temporal_reply(dict(observations=[dict(observed,role="establish")]),[card])
+        self.assertEqual(len(accepted),1)  # unchanged literal detail can establish context
+        self.assertEqual(director.temporal_reply(dict(observations=[dict(observed,before="3a: unknown")]),[card]),[])
+        changed=dict(observed,after="3c: red square right of blue circle")
+        accepted=director.temporal_reply(dict(observations=[changed]),[card])
+        self.assertEqual(len(accepted),1)
+        self.assertEqual(accepted[0]["measured_impulse"],1.9917)
+        self.assertEqual(accepted[0]["before"],observed["before"])
+        self.assertEqual(accepted[0]["after"],changed["after"])
+
     def test_build_not_a_payoff_and_no_model_fallback(self):
         c=self.card(impulse=None)
         r=director.observe_actions([c],"image",{},mock.Mock(return_value=dict(observations=[self.reply(role="build")])))

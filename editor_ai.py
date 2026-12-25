@@ -4492,6 +4492,63 @@ def _retained_anchor_repair(p, ans, occupied):
     return None
 
 
+def _retained_neighbor_merge_start(q, filler, an, need, limit, preferred, occupied):
+    """Keep the grounded neighbour's source event when a safe merge fits.
+
+    This is only an extra opportunity for an explicitly unanchored slot
+    that has no independent confirmed replacement. The merged output
+    duration/speed, neighbour choice and all other slots stay unchanged.
+    A nonlinear, timed or unverified source mapping cannot justify a move;
+    if identity/cut/quality/occupancy leave no feasible complete window,
+    the caller retains its existing safety fallback and reports lost story.
+    """
+    if filler.get("story_target") or filler.get("story_phase"):
+        return None
+    if any(p.get("ramp") or p.get("pulse") or p.get("loop_tail") or p.get("ref_still")
+           or p.get("hits") or p.get("beats") or p.get("hit_sync") is not None for p in (q,filler)):
+        return None
+    def numeric(v):
+        return (isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_))
+                and math.isfinite(v))
+    if not all(numeric(v) for v in (q.get("s"),q.get("span"),q.get("speed"),q.get("dur"),
+                                    need,limit,preferred)):
+        return None
+    if (need<=0 or q["dur"]<=0 or q["speed"]<=0 or q["span"]<=0
+            or abs(q["span"]-q["dur"]*q["speed"])>1e-6):
+        return None
+    points=director.retained_story_points(q)
+    if not points or not all(numeric(t) and q["s"]<=t<q["s"]+q["span"] for t in points):
+        return None
+    scope=_source_shot_scope(an,points[0])
+    if scope is None or any(_source_shot_scope(an,t)!=scope for t in points[1:]):
+        return None
+    left,right=scope
+    # The complete enlarged window, including the actual writer's last
+    # sampled frame, must stay inside the same observed source shot.
+    # 40ms before an internal cut also agrees with the existing penalty
+    # guard for a partial final analysis bin.
+    margin=min(.04,need/4)
+    if right<float(an["dur"]):
+        right-=.04
+    lo=max(left,max(points)-need+margin)
+    hi=min(right-need,limit-need,min(points))
+    if hi<lo:
+        return None
+    steps=min(201,max(2,int(math.ceil((hi-lo)/.05))+1))
+    candidates=sorted(set([lo,hi,float(clamp(preferred,lo,hi)),*map(float,np.linspace(lo,hi,steps))]),
+                      key=lambda x:(abs(x-preferred),x))
+    for start in candidates:
+        end=start+need
+        if not all(start<=t<end for t in points):continue
+        if any(other==q["src"] and start<other_end and end>other_start
+               for other,other_start,other_end in occupied):
+            continue
+        if (shot_is_them(an,start,end)[0] and shot_is_clean(an,start,end)
+                and window_penalty(an,start,end,False)<1.5):
+            return start
+    return None
+
+
 def enforce_identity(plan, ans, progress=None, allow_merge=True):
     """Hard final pass (v9.12): every shot of a person edit must show THEM. A shot that fails is moved to a confirmed
     stretch of the same length (another moment, any clip, never a stretch already used); if there is none, the
@@ -4579,7 +4636,16 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
                 need = duration * q["speed"]
                 limit = min(an_q["dur"], an_q.get("dead_from", an_q["dur"])) - 0.05
                 start = q["s"] if nb < i else q["s"] - p["dur"] * q["speed"]
-                for s_q in (max(0., start), max(0., limit - need)):
+                # When an unanchored slot has no safe replacement, do
+                # not move a grounded neighbouring event to another
+                # scene merely to make the enlarged identity window fit.
+                keep_start = _retained_neighbor_merge_start(
+                    q, p, an_q, need, limit, start,
+                    [u for j,u in enumerate(used) if j not in (i,nb)])
+                starts = (max(0., start), max(0., limit - need))
+                if keep_start is not None:
+                    starts = (keep_start,) + starts
+                for s_q in starts:
                     if s_q + need > limit or not shot_is_them(an_q, s_q, s_q + need)[0] or \
                             not shot_is_clean(an_q, s_q, s_q + need):
                         continue
@@ -5524,6 +5590,51 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
         if proof is None:return None
         if proof!=raw:return fail('relative_seek_jpeg_mismatch')
     return base64.b64encode(raw).decode('ascii'),hashlib.sha256(raw).hexdigest()
+
+
+def _factual_anchor_reader_pixels(path, target, width, height):
+    """Independently decode the exact model-observed frame at reader raster.
+
+    This is only a comparison picture; never change the normal reader's
+    sampling, interpolation, effects or audio. A logical CFR sample can
+    drop/replace a VFR source frame. Match actual raw reader pixels before
+    grading to the verified exact source picture, not guessed reader PTS.
+    """
+    from fractions import Fraction
+    try:
+        if (not director.exact_factual_target(target) or type(width) is not int or type(height) is not int
+                or not 1<=width*height<=16*1024*1024):return None
+        sha=target['source_sha256'];image_sha=target['image_sha256']
+        frame=target['source_frame'];tick=target['source_pts'];origin=target['source_origin_pts']
+        tb=Fraction(target['source_time_base']);us=target['source_time_us']
+        if (not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha)
+                or not isinstance(image_sha,str) or not re.fullmatch(r'[0-9a-f]{64}',image_sha)
+                or any(type(x) is not int for x in (frame,tick,origin,us)) or frame<0 or not 0<=origin<=tick
+                or not 0<tb<=1 or round(tb*(tick-origin)*1000000)!=us
+                or round(tb*origin*1000000)!=target.get('source_origin_us')
+                or abs(float(target['at'])-us/1000000)>1e-6
+                or target.get('source_clock_verified')!=('indexed_and_relative_seek' if origin else 'zero_origin_indexed')):return None
+        if _story_file_digest(path)!=sha:return None
+        # First independently re-bind the actual model-visible JPEG (same
+        # source, indexed frame, absolute PTS and verified source epoch).
+        jpeg=_story_exact_jpeg(path,frame,tick,tb,origin)
+        if jpeg is None or jpeg[1]!=image_sha:return None
+        # Then receive the ungraded, noninterpolated native picture resized
+        # by exactly the same bicubic raster/pixel format as ShotReader.
+        vf=f"select=eq(n\\,{frame}),trim=end_frame=1,showinfo,scale={width}:{height}:flags=bicubic"
+        proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
+                 '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
+                 '-fps_mode','passthrough','-threads','1','-f','rawvideo','-pix_fmt','bgr24','-'],timeout=25)
+        if proc.returncode or len(proc.stdout)!=width*height*3:return None
+        log_=proc.stderr.decode('utf-8',errors='replace')
+        bases=re.findall(r'config in time_base:\s*(\d+/\d+)',log_)
+        ticks=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',log_)
+        if len(bases)!=1 or Fraction(bases[0])!=tb or ticks!=[str(tick)] or _story_file_digest(path)!=sha:return None
+        return np.frombuffer(proc.stdout,np.uint8).reshape(height,width,3)
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.SubprocessError):
+        return None
 
 
 def _decode_story_cards(cards, srcs, durations, fits_at, diagnostics=None):
@@ -11093,6 +11204,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     proc.stdin.write(np.ascontiguousarray(fr_).tobytes())
                     done += 1
                 continue
+            # A factual contact card identifies an exact decoded source
+            # picture; logical CFR reader time alone cannot establish that
+            # picture was displayed (VFR resampling can drop it entirely).
+            # Decode one comparison raster only on explicitly factual shots.
+            factual_target=p.get("story_target") or {}
+            factual=director.exact_factual_target(factual_target)
+            target_pixels=_factual_anchor_reader_pixels(srcs[p["src"]],factual_target,dw,dh) if factual and factual_target.get("source")==p["src"] else None
             reader = ShotReader(srcs[p["src"]], dw, dh, p["s"], float(tau[-1]) + 0.2, sfps)
             reader.hq = p.get("speed", 1.0) < 0.8 or bool(p.get("ramp"))
             if reader.hq and p["dur"] >= 0.3 and os.environ.get("EDITOR_RIFE", "").lower() not in ("off", "0"):
@@ -11111,6 +11229,14 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             for i in range(n):
                 step_src = vel[i] * sfps / FPS                 # source frames per output frame
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
+                factual_match=None
+                if factual and reader.sample_time is not None and director.near_anchor_sample(p,float(p["s"])+reader.sample_time,sfps):
+                    # Observe the real reader raster BEFORE visual grading or
+                    # interpolation-independent compositing. A match means
+                    # pixel-equivalent target picture, not independently
+                    # identified ordinal if adjacent source pictures repeat.
+                    factual_match=('unavailable' if target_pixels is None else
+                                   'matched' if np.array_equal(fr,target_pixels) else 'different')
                 if p.get("_audit_progression") and reader.sample_time is not None:
                     director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
@@ -11461,11 +11587,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
                 if p.get("story_target") and reader.sample_time is not None:
                     director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
-                                                       erased_by=erased_anchor_by,erasure_geometry=anchor_erasure)
+                                                       erased_by=erased_anchor_by,erasure_geometry=anchor_erasure,
+                                                       factual_picture=factual_match)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))
             reader.close()
+            target_pixels=None
             if foreground is not None:
                 p["layer_review"]=foreground.report()
         proc.stdin.close()
@@ -15130,11 +15258,11 @@ def song_sections(mus, L, prefer_start=0.0):
         return x[i:max(i + 1, j)]
     song_med = float(np.median(en))
     out = []
-    uniq = []
-    for x in sorted(cands):
-        if not uniq or x - uniq[-1] > 0.1:
-            uniq.append(x)
-    for s in uniq:
+    # `legal_start` already deduplicates identical source sample offsets.
+    # Distinct nearby phrase/lyric/downbeat candidates must each be scored:
+    # a 90 ms shift can clear a sung phrase or align an exact cue, and
+    # earliest-first fuzzy dedup would discard that choice before ranking.
+    for s in sorted(cands):
         e_all = seg(en, s, s + L)
         e_in = seg(en, s, s + 2.0)
         score = 1.2 * float(np.mean(e_all)) + 0.6 * float(np.percentile(e_all, 90) - np.percentile(e_all, 10))
@@ -20702,26 +20830,44 @@ def _remote_clip_unchanged(path,signature):
         return False
 
 
+def _remote_clip_handle_signature(handle):
+    s=os.fstat(handle.fileno())
+    return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+
+def _remote_clip_views_match(path_signature,handle_signature,*,windows=None):
+    """Same native file identity, size and mtime in both stat APIs.
+
+    Windows Python 3.12 can report creation time by name but change time by
+    handle as st_ctime_ns. Never compare those different clocks cross-view;
+    each complete signature (including its own ctime) must be stable instead.
+    Other platforms keep the original strict five-field equality.
+    """
+    windows=os.name=="nt" if windows is None else windows
+    if windows:
+        return all(v>0 for v in path_signature[:4]) and path_signature[:4]==handle_signature[:4]
+    return path_signature==handle_signature
+
+
 def _remote_clip_fingerprint(path):
-    """Hash the actual path and open file under the same observed signature."""
+    """Hash the actual path and open file with both stable signatures."""
     _remote_cancel_check()
     try:
         p=Path(path)
         before=stat_signature(p)
         if before[2]<=0 or not _remote_clip_unchanged(p,before):
             return None
-        def signature(st):
-            return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
         with p.open("rb") as handle:
-            if signature(os.fstat(handle.fileno()))!=before:
+            opened=_remote_clip_handle_signature(handle)
+            if not _remote_clip_views_match(before,opened):
                 return None
             digest=hashlib.file_digest(handle,"sha256").hexdigest()
-            if signature(os.fstat(handle.fileno()))!=before:
+            if _remote_clip_handle_signature(handle)!=opened:
                 return None
         _remote_cancel_check()
         if not _remote_clip_unchanged(p,before):
             return None
-        return digest,before
+        return digest,before,opened
     except (OSError,ValueError,TypeError):
         return None
 
@@ -20738,15 +20884,32 @@ def _remote_clip_proof(path,span=None):
     if after!=before:
         DL_ERRORS.append("Downloaded footage changed during verification; not admitted.")
         return None
-    digest,signature=before
-    return length,digest,signature
+    digest,signature,opened=before
+    return length,digest,signature,opened
+
+
+def _remote_clip_proof_unchanged(path,proof):
+    """Check both complete observed signatures before a cut or promotion."""
+    _remote_cancel_check()
+    try:
+        p=Path(path)
+        _,_,signature,opened=proof
+        if not _remote_clip_unchanged(p,signature):
+            return False
+        with p.open("rb") as handle:
+            actual=_remote_clip_handle_signature(handle)
+            if actual!=opened or not _remote_clip_views_match(signature,actual):
+                return False
+        return _remote_clip_unchanged(p,signature)
+    except (OSError,ValueError,TypeError):
+        return False
 
 
 def _remote_clip_commit(path,dest,ident,a,proof):
     """Promote exact verified bytes; no overwrite of a prior clip."""
     _remote_cancel_check()
-    _,digest,signature=proof
-    if not _remote_clip_unchanged(path,signature):
+    _,digest,signature,opened=proof
+    if not _remote_clip_proof_unchanged(path,proof):
         DL_ERRORS.append("Downloaded footage changed before admission; not admitted.")
         return None
     dst=dest/f"{ident}_{a:.1f}_{secrets.token_hex(8)}.mp4"
@@ -20756,9 +20919,11 @@ def _remote_clip_commit(path,dest,ident,a,proof):
             reserved=True
         os.replace(path,dst)
         actual=_remote_clip_fingerprint(dst)
-        # The same-filesystem move may change ctime, but not the file identity,
-        # size, mtime or content. The final digest is also checked after rename.
-        if actual is None or actual[0]!=digest or actual[1][:4]!=signature[:4]:
+        # The same-filesystem move may change either ctime view, but not
+        # native identity, size, mtime or content. Both complete signatures
+        # must independently remain stable during the final digest.
+        if (actual is None or actual[0]!=digest or actual[1][:4]!=signature[:4]
+                or actual[2][:4]!=opened[:4]):
             DL_ERRORS.append("Downloaded footage changed during admission; not admitted.")
             return None
         committed=True
@@ -20955,7 +21120,7 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                 if full_proof is not None and full_proof[0]<=422:
                     for a,b in requested.items():
                         _remote_cancel_check()
-                        if not _remote_clip_unchanged(full,full_proof[2]):
+                        if not _remote_clip_proof_unchanged(full,full_proof):
                             DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
                             break
                         if b>full_proof[0]+.25:
@@ -20965,7 +21130,7 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                             r=sh([FFMPEG,"-y","-v","error","-ss",f"{a:.1f}","-i",full,
                                   "-t",f"{b-a:.1f}","-map","0:v:0","-c:v","libx264","-preset","veryfast",
                                   "-crf","17","-an","-sn","-dn",clip],timeout=min(120,max(30,int(8*(b-a)))))
-                            if not _remote_clip_unchanged(full,full_proof[2]):
+                            if not _remote_clip_proof_unchanged(full,full_proof):
                                 DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
                                 break
                             proof=_remote_clip_proof(clip,b-a) if not r.returncode else None

@@ -4657,3 +4657,90 @@ passes the identity gate and actual rendered story again honestly
 reports 2/3. Both actual fallback renders remain technically clean.
 No real face recognition, music/model generation, external media,
 new dependency, or human preference comparison was performed.
+
+### Score exact legal context-window starts before selection (numeric evidence)
+
+The automatic and explicitly named **best-part** selectors already normalize
+candidate starts onto legal source sample coordinates. The former additional
+fuzzy deduplication nevertheless kept the earliest candidate within 100 ms,
+*before* assessing that candidate's song/context evidence. Thus an exact
+nearby phrase or lyric boundary could never win, even if measured vocal
+continuity clearly favors it. Retain all distinct legal source sample starts
+through ordinary section ranking and subsequent fitting. The exact sample
+set still collapses identical offsets and excludes out-of-range intervals;
+no new musical metric, extra recording access, fabricated beat/chorus,
+change to a selected start or relocation of a named timestamp is involved.
+
+Numeric control of one 12-second fixture recording, four-second requested
+window: original downbeat 6.000 s, independently supplied phrase/context
+line 6.090 s, equal measured energy 0.65 throughout. The prior candidate
+enumeration retained only 6.000 s and 0, even though its existing scorer marked
+6.000 as `starts mid-vocal`. The same existing scorer, when allowed to
+consider 6.090, yields:
+
+| Legal candidate | Existing vocal-continuity feature around the start | Existing section fit |
+|---|---:|---:|
+| 6.000 s | 0.90 (mid-vocal penalty) | 1.53 |
+| 6.090 s | 0.45 (no mid-vocal penalty) | 1.88 |
+
+Revised production `song_sections` / `track_fit` and automatic `picker.audition`
+select 6.090 s (exact source sample 292320 at 48 kHz) from the same fixture
+recording. The opposite vocal-continuity control still selects the original
+6.000 downbeat, so this is not a later-start preference. The actual ranked
+window application rebuilds relative beats, strengths and phrase at 0.000 and
+keeps the fixed interval through subsequent lead adjustments. Named `best`
+selects that same evidence-backed candidate; explicitly requested start 0.000,
+time 6.000 and fractional time 6.015 remain unchanged, as does a locked
+replay. Existing tail snapping and full-duration legal sample controls pass.
+No waveform or recording was generated, decoded, retrieved or listened to;
+these are numerical analyzer-feature controls, not audible improvement or
+human preference evidence.
+
+
+### Grounded neighbour merge: actual source event preservation
+
+A safety fallback may need to merge an unanchored slot that has no confirmed
+replacement into its preceding or following shot. The previous fallback can
+jump to a completely different scene of that neighbour merely because the
+longer window fits there, discarding an already grounded story event. The
+new initial opportunity selects a feasible enlarged window in the **same
+observed continuous source shot**, preserving every already-retained anchor
+and measured impulse in the linear source span. It refuses overlapping
+source windows, uncertain cut boundaries, poor quality, unconfirmed identity,
+nonlinear or beat/hit-timed slots and a filler with its own story target; the
+existing safe fallback remains available when retention is impossible. It never
+changes merge duration, speed, output clock or other slots to manufacture a
+story success. The rendered reader/visibility and story-order gates still
+apply independently.
+
+`tests/test_grounded_neighbor_merge.py` independently authors silent motion
+sources with a visible synthetic subject marker, a red opening scene, gold
+payoff, blue resolution and a different green scene, plus wrong-identity
+filler. The actual deterministic three-beat card selection is a controlled
+fixture, not a model-quality or real-person identity claim. Actual decoded cut
+observations and independent stamp annotations constrain every source window.
+Both masters use the actual renderer, all-zero audio, and exactly 75 frames
+at 30 fps (2.5 seconds). Only the new preservation opportunity is toggled:
+
+| Actual rendered measure | Former generic merge | Retained neighbour merge |
+|---|---:|---:|
+| Opening source interval (s) | 3.05–3.95 | 0.06–0.96 |
+| Confirmed replacement / merge count | 0 / 1 | 0 / 1 |
+| Retained directed story moments | 2/3 | 3/3 |
+| Visible red opening pixel fraction over merged slot | 0.0000185 | 0.0732793 |
+| Unintended green event pixel fraction | 0.0743503 | 0 |
+| Decoded QC notes | 0 | 0 |
+
+The retained opening target is 0.625 source seconds. Actual reader/display
+receipt reports 0.620 s at output frame 28 (5 ms error); independent decoded
+image matching finds source frame 19 with correlation 0.9136 versus 0.7306
+for the next-best frame. Unchanged payoff and resolution have identical
+source and output frame receipts. Two impossible actual controls shorten the
+first continuous scene to 0.8 seconds (required merged span 0.9), or confirm
+synthetic subject identity only in two of four local sample bins. Neither
+can authorize a merge into the original event, and both honestly use the
+existing confirmed clean late scene, with two retained story moments, no
+red opening falsely claimed, and no decoded QC notes. Additional controls
+abstain for ungrounded/timed/occupied windows and anchored fillers. This is
+specific objective preservation evidence, not proof of model taste or human
+preference. No external media or non-silent generated/protected audio used.

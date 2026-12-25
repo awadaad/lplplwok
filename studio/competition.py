@@ -193,7 +193,7 @@ def inspect_render(result):
                     frames,fps,result["timeline"],Path(path).with_suffix(".sequence.jpg"),display_aspect=aspect)
                 seq=result["_sequence_review"]
                 if seq['complete_shot_coverage']:
-                    colors=decode_review_colors(path,critic.color_sample_plan(seq['sample_frames']),aspect)
+                    colors=decode_review_colors(path,critic.color_review_sample_plan(seq),aspect)
                     result["_color_review_sheet"],result["_color_review"]=critic.compact_color_review(
                         colors,seq,Path(path).with_suffix(".review-color.jpg"))
                     with open(path,'rb') as master:
@@ -1117,7 +1117,7 @@ def comparison_material(candidate):
                 color_record.get('display_aspect')!=record.get('display_aspect') or
                 color_record.get('master_sha256')!=record.get('master_sha256')):
             return None
-        color_frames=critic.color_sample_plan(frames)
+        color_frames=critic.color_review_sample_plan(record)
         lookup=dict(zip(frames,owners))
         if (color_record.get('sample_frames')!=color_frames or color_record.get('sample_shots')!=[lookup[f] for f in color_frames]
                 or color_record.get('sample_times_s')!=[round(f/fps,6) for f in color_frames]):
@@ -1147,9 +1147,13 @@ def comparison_material(candidate):
         # record fields, private paths, diagnostic source labels or raw hashes.
         coverage={k:record[k] for k in ('frames','fps','duration_s','shot_count','shot_frame_counts','sample_frames','sample_shots',
                                        'sample_times_s','max_gap_frames','represented_shots','complete_shot_coverage')}
+        color_shots=set(color_record['sample_shots'])
         coverage.update(sequence_tile_size=record['tile_size'],color_tile_size=color_record['tile_size'],
                         color_sample_frames=color_frames,color_sample_times_s=color_record['sample_times_s'],
-                        color_sample_shots=color_record['sample_shots'],image_pixels=pixels)
+                        color_sample_shots=color_record['sample_shots'],image_pixels=pixels,
+                        color_grid_columns=critic.compact_color_columns(len(color_frames)),
+                        color_added_shot_samples=sorted(set(color_frames)-set(critic.color_sample_plan(frames))),
+                        color_unrepresented_shots=sorted(set(range(shots))-color_shots))
         return (color,sequence,coverage)
     except (OSError,TypeError,ValueError,KeyError,ArithmeticError):
         return None
@@ -1202,7 +1206,9 @@ def compare_material(first,second,brief,ask):
     context['sequence_coverage']=[first[2],second[2]]
     prompt=("Compare two ordered candidates: each first image shows actual decoded color sample frames; second shows chronological grayscale "
             "samples including actual endpoints and every writer shot. Rows run left to right then top to bottom. sequence_coverage gives "
-            "full duration, shot counts/lengths, sample indices/times, exact color subset, max time gap and tile resolutions. Measurement "
+            "full duration, shot counts/lengths, sample indices/times, exact color subset, max time gap and tile resolutions. "
+            "Color samples preserve the time-spanning views and add missing writer-shot views when budget permits; "
+            "color_unrepresented_shots are grayscale-only, so hue or colored details there are unobserved. Measurement "
             "tables give fields and matching rows; absent_field_indices are unavailable, never zero. These are sparse, compact stills, not "
             "continuous video. Do not infer unsampled motion, action, audio, microtext, small identity features or fine effects beyond visible resolution. "
             "Headers, labels, grid and empty slots are diagnostic layout, not on-screen content. Judge observed framing, subject consistency, "

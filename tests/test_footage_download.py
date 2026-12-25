@@ -186,6 +186,77 @@ class SectionDownload(unittest.TestCase):
         broken=self.home/'truncated.mp4';raw=video.read_bytes();broken.write_bytes(raw[:len(raw)//2])
         self.assertIsNone(e._remote_clip_duration(broken,8))
 
+    def test_native_unchanged_clip_has_bound_handle_and_path_and_survives_rename(self):
+        # Actual original transport proof and native FFprobe/first-tail decode;
+        # no mock stat/identity, including when run on Windows Python 3.12.
+        video=self.clip('valid.mp4',8)
+        original=e.stat_signature(video)
+        with video.open('rb') as handle:opened=e._remote_clip_handle_signature(handle)
+        self.assertEqual(opened[:4],original[:4]);self.assertTrue(e._remote_clip_views_match(original,opened))
+        proof=e._remote_clip_proof(video,8.)
+        self.assertIsNotNone(proof);self.assertEqual(proof[0],8.)
+        self.assertEqual(proof[2:],(original,opened))
+        committed=e._remote_clip_commit(video,self.dest,'fixtureID',5.,proof)
+        self.assertIsNotNone(committed)
+        path,digest=committed
+        self.assertEqual(digest,hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        self.assertEqual(e.stat_signature(Path(path))[:4],original[:4])
+        print('Native verified silent footprint: exact identity, size, mtime and digest survived rename;',
+              'path/handle ctime differ',original[4]!=opened[4])
+
+    def test_windows_view_matching_only_normalizes_ctime_not_missing_or_different_identity(self):
+        path=(11,22,33,44,55);handle=(11,22,33,44,66)
+        self.assertTrue(e._remote_clip_views_match(path,handle,windows=True))
+        self.assertFalse(e._remote_clip_views_match(path,handle,windows=False))
+        self.assertTrue(e._remote_clip_views_match(path,path,windows=False))
+        for i in range(4):
+            changed=list(handle);changed[i]+=1
+            self.assertFalse(e._remote_clip_views_match(path,tuple(changed),windows=True))
+            missing=list(path);missing[i]=0
+            self.assertFalse(e._remote_clip_views_match(tuple(missing),tuple(missing),windows=True))
+
+    def test_windows_ctime_views_stable_independently_across_hash_decode_and_rename(self):
+        video=self.clip('valid.mp4',8);real_view_match=e._remote_clip_views_match;real_handle=e._remote_clip_handle_signature
+        def windows_view(p,h):return real_view_match(p,h,windows=True)
+        def split_ctime(handle):
+            view=real_handle(handle);return view[:4]+(view[4]+12345,)
+        with patch.object(e,'_remote_clip_views_match',side_effect=windows_view),patch.object(e,'_remote_clip_handle_signature',side_effect=split_ctime):
+            proof=e._remote_clip_proof(video,8.)
+            self.assertIsNotNone(proof);self.assertEqual(proof[2][:4],proof[3][:4])
+            self.assertNotEqual(proof[2][4],proof[3][4])
+            committed=e._remote_clip_commit(video,self.dest,'fixtureID',5.,proof)
+            self.assertIsNotNone(committed)
+            self.assertEqual(committed[1],hashlib.sha256(Path(committed[0]).read_bytes()).hexdigest())
+
+    def test_changed_handle_ctime_during_decode_even_with_stable_path_and_bytes_is_rejected(self):
+        video=self.clip('valid.mp4',8);real_view_match=e._remote_clip_views_match;real_handle=e._remote_clip_handle_signature
+        real_duration=e._remote_clip_duration;offset=[12345];before=e.stat_signature(video);sha=hashlib.sha256(video.read_bytes()).hexdigest()
+        def split_ctime(handle):
+            view=real_handle(handle);return view[:4]+(view[4]+offset[0],)
+        def decode(path,span):
+            result=real_duration(path,span);self.assertEqual(result,8.);offset[0]+=1;return result
+        with patch.object(e,'_remote_clip_views_match',side_effect=lambda p,h:real_view_match(p,h,windows=True)), \
+             patch.object(e,'_remote_clip_handle_signature',side_effect=split_ctime),patch.object(e,'_remote_clip_duration',side_effect=decode):
+            self.assertIsNone(e._remote_clip_proof(video,8.))
+        self.assertEqual(e.stat_signature(video),before);self.assertEqual(hashlib.sha256(video.read_bytes()).hexdigest(),sha)
+        self.assertIn('changed during verification',e.DL_ERRORS[-1])
+
+    def test_same_bytes_different_native_identity_and_changed_handle_metadata_before_commit_rejected(self):
+        video=self.clip('valid.mp4',8);foreign=self.home/'foreign.mp4';shutil.copyfile(video,foreign)
+        prior=self.dest/'prior.mp4';prior.write_bytes(b'preserved existing clip')
+        real_view_match=e._remote_clip_views_match;real_handle=e._remote_clip_handle_signature;offset=[12345]
+        def split_ctime(handle):
+            view=real_handle(handle);return view[:4]+(view[4]+offset[0],)
+        with patch.object(e,'_remote_clip_views_match',side_effect=lambda p,h:real_view_match(p,h,windows=True)), \
+             patch.object(e,'_remote_clip_handle_signature',side_effect=split_ctime):
+            proof=e._remote_clip_proof(video,8.);self.assertIsNotNone(proof)
+            self.assertEqual(hashlib.sha256(foreign.read_bytes()).hexdigest(),proof[1]);self.assertFalse(foreign.samefile(video))
+            self.assertIsNone(e._remote_clip_commit(foreign,self.dest,'fixtureID',5.,proof))
+            offset[0]+=1
+            self.assertIsNone(e._remote_clip_commit(video,self.dest,'fixtureID',5.,proof))
+        self.assertEqual(list(self.dest.glob('*.mp4')),[prior]);self.assertEqual(prior.read_bytes(),b'preserved existing clip')
+        self.assertTrue(video.is_file());self.assertTrue(foreign.is_file())
+
     def test_changed_bytes_after_actual_decode_do_not_get_verified_receipt(self):
         video=self.clip('valid.mp4',8)
         real_duration=e._remote_clip_duration

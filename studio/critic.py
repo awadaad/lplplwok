@@ -1,5 +1,6 @@
 """Independent output measurements, limited to visible transitions and audible energy."""
 import re
+import math
 import numpy as np
 
 
@@ -577,7 +578,8 @@ def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
 # full-size color diagnostic remains unchanged.
 REVIEW_SEQUENCE_AREA=96*54
 REVIEW_COLOR_AREA=192*108
-REVIEW_MAX_COLOR_SAMPLES=8
+REVIEW_MAX_COLOR_SAMPLES=8     # unchanged time-spanning baseline
+REVIEW_EXTRA_COLOR_SHOTS=4    # only wholly absent writer-shot color representatives
 REVIEW_MAX_CANDIDATE_PIXELS=850_000
 REVIEW_MAX_PAIR_PIXELS=1_700_000
 
@@ -593,9 +595,15 @@ def compact_review_tile(display_aspect,*,color=False):
     return w,h
 
 
+def compact_color_columns(count):
+    # Nine actual tiles fit 3x3 rather than paying for three empty cells.
+    # Preserve the existing layout/bytes for every baseline-size color sheet.
+    return 3 if count==9 else min(4,count)
+
+
 def compact_review_image_size(tile,count,*,color=False):
     w,h=tile
-    cols=min(4,count) if color else 4
+    cols=compact_color_columns(count) if color else 4
     rows=(count+cols-1)//cols
     return cols*max(96,w)+(cols+1)*5, rows*(h+17+5)+5
 
@@ -611,6 +619,46 @@ def color_sample_plan(samples,max_samples=REVIEW_MAX_COLOR_SAMPLES):
     while len(selected)<max_samples:
         selected.add(max((f for f in samples if f not in selected),key=lambda f:min(abs(f-x) for x in selected)))
     return sorted(selected)
+
+
+def color_review_sample_plan(coverage):
+    """Retain every baseline color sample; add only missing writer-shot views.
+
+    Every addition is an actual existing sequence sample from that otherwise
+    grayscale-only shot. Prefer the shortest omitted shot, then writer order,
+    and its nearest actual midpoint. The candidate/pair pixel limits remain
+    unchanged, as do the grayscale inventory and native color tile geometry.
+    """
+    samples=coverage["sample_frames"]
+    owners=coverage["sample_shots"]
+    counts=coverage["shot_frame_counts"]
+    if (not isinstance(counts,list) or not counts or len(counts)>48
+            or any(type(c) is not int or c<1 for c in counts)
+            or not isinstance(samples,list) or not 2<=len(samples)<=48
+            or not all(type(f) is int and 0<=f<sum(counts) for f in samples)
+            or samples[0]!=0 or samples[-1]!=sum(counts)-1
+            or not isinstance(owners,list) or len(owners)!=len(samples)):
+        raise ValueError("Invalid actual color shot inventory")
+    baseline=color_sample_plan(samples)
+    ends=np.cumsum(counts);starts=np.r_[0,ends[:-1]]
+    expected=[int(np.searchsorted(ends,f,side="right")) for f in samples]
+    if owners!=expected or set(owners)!=set(range(len(counts))):
+        raise ValueError("Incomplete actual writer-shot inventory")
+    aspect=coverage["display_aspect"]
+    seq_tile=compact_review_tile(aspect);color_tile=compact_review_tile(aspect,color=True)
+    seq_pixels=math.prod(compact_review_image_size(seq_tile,len(samples)))
+    chosen=set(baseline)
+    lookup=dict(zip(samples,owners))
+    missing=set(range(len(counts)))-{lookup[f] for f in baseline}
+    for shot in sorted(missing,key=lambda k:(counts[k],k)):
+        if len(chosen)>=len(baseline)+REVIEW_EXTRA_COLOR_SHOTS:
+            break
+        if seq_pixels+math.prod(compact_review_image_size(color_tile,len(chosen)+1,color=True))>REVIEW_MAX_CANDIDATE_PIXELS:
+            break
+        mid=(starts[shot]+ends[shot]-1)/2.
+        representative=min((f for f,k in zip(samples,owners) if k==shot),key=lambda f:(abs(f-mid),f))
+        chosen.add(representative)
+    return sorted(chosen)
 
 
 def sequence_sample_plan(counts,fps,max_samples=48):
@@ -696,14 +744,14 @@ def compact_color_review(rgb,coverage,path):
     import hashlib
     from pathlib import Path
     from PIL import Image,ImageDraw
-    indices=color_sample_plan(coverage['sample_frames'])
+    indices=color_review_sample_plan(coverage)
     w,h=compact_review_tile(coverage['display_aspect'],color=True)
     if rgb.shape!=(len(indices),h,w,3) or rgb.dtype!=np.uint8:
         raise ValueError('Incomplete exact decoded color samples')
     fps=coverage['fps']
     owners=dict(zip(coverage['sample_frames'],coverage['sample_shots']))
     gap,label=5,17
-    cell=max(96,w);cols=min(4,len(indices));rows=(len(indices)+cols-1)//cols
+    cell=max(96,w);cols=compact_color_columns(len(indices));rows=(len(indices)+cols-1)//cols
     canvas=Image.new('RGB',compact_review_image_size((w,h),len(indices),color=True),(18,18,18))
     draw=ImageDraw.Draw(canvas)
     for i,frame in enumerate(indices):

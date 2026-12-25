@@ -120,7 +120,7 @@ def measure(path,fps,root):
     master=hashlib.sha256(path.read_bytes()).hexdigest()
     def comparison(timeline,label):
         overview,coverage=critic.sequence_review(decoded,fps,timeline,root/(label+"-sequence.jpg"),display_aspect=aspect)
-        rgb=competition.decode_review_colors(path,critic.color_sample_plan(coverage['sample_frames']),aspect)
+        rgb=competition.decode_review_colors(path,critic.color_review_sample_plan(coverage),aspect)
         color,color_record=critic.compact_color_review(rgb,coverage,root/(label+"-color.jpg"))
         coverage['master_sha256']=color_record['master_sha256']=master
         return dict(_sequence_sheet=overview,_sequence_review=coverage,_color_review_sheet=color,_color_review=color_record)

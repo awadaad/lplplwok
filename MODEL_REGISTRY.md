@@ -36,7 +36,50 @@ unchecked, unavailable, locally loaded, or last feature-batch status without
 printing local paths. Restart after approved provisioning. A local cache
 presence/load is not a verified model checkpoint digest, rights clearance,
 native GPU inference or creative-quality result. Other legacy optional
-library-managed model paths (such as RTMLib if installed) remain separate.
+library-managed model paths remain separate.
+
+Optional RTMLib (not part of managed packages) now admits only the existing
+balanced YOLOX-m and COCO17 RTMPose-m pair after explicit local asset review.
+The [upstream Body implementation](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/solution/body.py)
+selects remote model defaults, and its [base loader](https://github.com/Tau-J/rtmlib/blob/main/rtmlib/tools/base.py)
+can initiate a download. The editor instead uses the low-level local-file
+constructors and the same original input sizes (640x640 detector, 192x256
+pose). No model defaults, remote URLs, archive extraction, or package
+installation are invoked by this path.
+
+| `EDITOR_ASSETS` approval key | Exact existing extracted graph filename |
+|---|---|
+| `pose_yolox_m` | `yolox_m_8xb8-300e_humanart-c2c7a14a.onnx` |
+| `pose_rtmpose_m` | `rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.onnx` |
+
+Each record must have a reviewed direct HTTPS provenance URL, the full
+lowercase SHA-256 of the **extracted single-file ONNX graph**, and
+`license_approved: true` after model/data terms review. The [RTMLib model
+license guidance](https://github.com/Tau-J/rtmlib#license) is distinct from
+permission to use the trained weights commercially. The library author's
+mirrored [detector archive](https://huggingface.co/Tau-J/RTMPose/blob/main/rtmposev1/onnx_sdk/yolox_m_8xb8-300e_humanart-c2c7a14a.zip)
+(SHA-256 `a000224fd8ba283202bc62d4a5fcdfe353adb9f468777dbac1ea2ada2093adde`)
+and [pose archive](https://huggingface.co/Tau-J/RTMPose/blob/main/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip)
+(SHA-256 `f7fbb6c5c11a1bb70f3d445e4ddec5d144ea89ad5649c081ef976f9b24a0b741`)
+provide archive provenance; these are **not** extracted graph digests. No
+extracted pose digest or permission is assumed. The known cache filename
+alone is not verification. Independently validate the extracted graphs and
+explicitly provision them outside rendering as needed. Place them in the
+editor cache or retain the exact RTMLib cache filenames at
+`$TORCH_HOME/hub/checkpoints` (default `$XDG_CACHE_HOME/rtmlib/hub/checkpoints`
+or `~/.cache/rtmlib/hub/checkpoints`). Existing editor-cache files take
+precedence; invalid preferred files abstain. No arbitrary cache search or
+archive processing occurs. Both graphs are copied and hashed in a private
+disposable directory before either constructor runs; these copies are
+removed after initialization. The approved original assets remain untouched.
+Missing or invalid inputs retain ordinary technical scoring; no extra
+gesture bonus is invented. Zero person detections are not passed to RTMPose's
+whole-image fallback, and malformed/nonfinite results abstain. `/diagnostics`
+distinguishes disabled, unchecked, unavailable, pair loaded, no person,
+valid finite observations or failure without printing private paths. Restart
+after separately approved provisioning. Actual native inference, speed,
+accuracy, dataset rights and improved creative performance are not established
+by these offline controls. This does not certify every legacy model path.
 
 
 Check [Qwen model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), [Ollama API](https://docs.ollama.com/api), [OpenCV Zoo](https://github.com/opencv/opencv_zoo) and [InsightFace](https://github.com/deepinsight/insightface) before locking versions. Compare challenger models on the same held-out inputs, recording memory, latency, schema validity, action timing, identity errors and blind ratings.
@@ -304,7 +347,7 @@ installed or executed on the target Windows GPU.
 | FFmpeg/ffprobe, NVENC | Core probe/decode/render; a short actual hardware encode check chooses NVENC/AMF/QSV only on success, otherwise libx264. |
 | OpenCV, PySceneDetect | Core frames, tracking, masks and CPU DIS; optional AdaptiveDetector on longer clips with dense-cut fallback. Import failure does not install packages. |
 | Faster-Whisper | Active speech attempt on audio-bearing input; the isolated Windows worker uses only existing complete local models. The import/VAD smoke does not prove speech model inference. Missing speech evidence is explicit; a requested talk edit is not silently turned into a montage when recognition failure prevented timing. |
-| CLIP/SigLIP | Optional production frame/aesthetic feature paths, now local-cache-only with the paired model and processor from the same existing snapshot. Missing assets abstain; approved explicit provisioning remains separate. Native cached SigLIP availability was observed, not independent retrieval or aesthetic-quality proof. RTMLib, if separately installed, still has a separate library-managed model path; do not claim the entire editor is cache-only. |
+| CLIP/SigLIP | Optional production frame/aesthetic feature paths, now local-cache-only with the paired model and processor from the same existing snapshot. Missing assets abstain; approved explicit provisioning remains separate. Native cached SigLIP availability was observed, not independent retrieval or aesthetic-quality proof. RTMLib is a separate optional local approved-pair path; do not claim the entire editor is cache-only. |
 | RIFE | Optional production shot path, default off; explicit verified local executable/model and actual interpolation checks, DIS fallback. |
 | Librosa, FAISS | Opt-in evaluation code only; no production dependency or automatic adoption. Current soundtrack measurements are numerical; reference retrieval is not a mandatory FAISS stack. |
 | SAM2, Depth Anything | Separate CPU model feasibility experiments; not active production segmentation/depth backends. |

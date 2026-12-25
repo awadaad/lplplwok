@@ -16084,7 +16084,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         fit_retimed=set()
         # Bounded independent repairs: a bad replacement for one shot must
         # not cancel a good replacement for another, nor erase the story.
-        for attempt in range(4):
+        # Eligibility abstentions are not full renders. Keep the existing
+        # hard four-render cap, and separately bound the eligibility checks so
+        # a later viable defect is not starved by four impossible choices.
+        repair_render_limit=4
+        repair_proposal_limit=12
+        repair_renders=0
+        for _proposal in range(repair_proposal_limit):
+            if repair_renders>=repair_render_limit:
+                break
             pending=[k for k in director.repair_targets(qc,plan) if len(rejected.get(k,[]))<2]
             if not pending: break
             k=pending[0]; old=plan[k]
@@ -16159,7 +16167,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             else:
                 if not replace_moment(plan[k],ans,plan,prefer_motion=freeze,avoid_starts=rejected.get(k,())):
                     rejected[k]=[(old["src"],old["s"])]*2
-                    repair_history.append(dict(shot=k,accepted=False,reason="no different eligible window"))
+                    repair_history.append(dict(shot=k,accepted=False,render_attempted=False,
+                                               reason="no different eligible window"))
                     continue
                 kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
@@ -16175,14 +16184,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 before_proof=_source_audio_attestation(original_plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
             if needs_remix and before_proof is None:
                 reason="retained source audio or dialogue would need a new mix/captions"
-                repair_history.append(dict(shot=k,accepted=False,kind=kind,reason=reason))
+                repair_history.append(dict(shot=k,accepted=False,render_attempted=False,kind=kind,reason=reason))
                 plan=original_plan
                 rejected.setdefault(k,[]).append(worked)
                 log("QC repair withheld:",reason)
                 continue
-            progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
+            render_attempted=False
             remix_path=wd/"proposed_source_remix.wav"
             remix_silence=set()
             remix_receipts={}
@@ -16218,6 +16227,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         raise SourceRemixRejected("replacement source mix changes expected signal presence")
                     write_wav(remix_path,remixed)
                     audio_input=remix_path.name
+                # Admission is after all narrative and audio preflight
+                # checks. Even a failed actual render consumes the hard cap.
+                progress(f"🔁 Testing repair render {repair_renders+1}/{repair_render_limit} for shot {k+1} while preserving story evidence…",stage=True)
+                repair_renders+=1
+                render_attempted=True
                 render(plan,srcs,infos,wd,audio_input,"captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
@@ -16261,7 +16275,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 else:
                     source_silence=remix_silence
                     source_audio_receipts=remix_receipts
-            repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
+            repair_history.append(dict(shot=k,accepted=accepted,render_attempted=render_attempted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
                  **({"source_remix":remix_evidence} if accepted and needs_remix else {}),
                  **({"fit_retime":fit_retime[1]} if fit_retime is not None else {})))

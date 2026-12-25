@@ -63,6 +63,50 @@ class ActualShortColorShotTests(unittest.TestCase):
         return dict(path=str(path),ai=True,fps=cls.fps,duration=8.,timeline=timeline,
                     pace=8/len(cls.counts),qc=qc,intentional_silence=True)
 
+    def assert_native_color_only(self,e,paths):
+        """Independently verify the actual lossless masters' native planes.
+
+        Equal native Y does not imply equal post-scale gray bytes on every
+        FFmpeg build. Verify the authored U/V mask exactly, not a tolerance
+        on visual evidence. Stream the pair to keep the check bounded.
+        """
+        w,h,n=self.w,self.h,sum(self.counts)
+        size=w*h*3//2;yp=w*h;cp=yp//4
+        procs=[];changed=0;yhash=hashlib.sha256()
+        try:
+            for path in paths:
+                cmd=[e.FFMPEG,'-nostdin','-v','error','-xerror','-threads','1','-i',str(path),
+                     '-map','0:v:0','-an','-sn','-dn','-fps_mode','passthrough',
+                     '-pix_fmt','yuv420p','-threads','1','-f','rawvideo','-']
+                procs.append(subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+            for i in range(n):
+                raw=[p.stdout.read(size) for p in procs]
+                self.assertEqual([len(x) for x in raw],[size,size],f'native frame {i}')
+                self.assertEqual(raw[0][:yp],raw[1][:yp],f'native luma frame {i}')
+                yhash.update(raw[0][:yp])
+                neutral=np.full((h//2,w//2),128,np.uint8)
+                u=neutral.copy();v=neutral.copy()
+                if 35<=i<50:
+                    # Expected native color-only emblem, independently
+                    # checked against each decoded plane at this frame.
+                    cx=35+((i*3+17)%230);cy=70+int(18*np.sin(i/15.))
+                    cv2.circle(u,(cx//2,cy//2),10,80,-1)
+                    cv2.circle(v,(cx//2,cy//2),10,195,-1)
+                    changed+=int(np.count_nonzero(u!=neutral))
+                self.assertEqual(raw[0][yp:],neutral.tobytes()*2,f'neutral chroma frame {i}')
+                self.assertEqual(raw[1][yp:yp+cp],u.tobytes(),f'actual U plane frame {i}')
+                self.assertEqual(raw[1][yp+cp:],v.tobytes(),f'actual V plane frame {i}')
+            for p in procs:
+                self.assertEqual(p.stdout.read(1),b'', 'extra native frame')
+                err=p.stderr.read()
+                self.assertEqual(p.wait(timeout=30),0,err.decode(errors='replace'))
+            self.assertEqual(changed,4755)
+            return yhash.hexdigest(),changed
+        finally:
+            for p in procs:
+                if p.poll() is None:p.kill();p.wait()
+                p.stdout.close();p.stderr.close()
+
     @staticmethod
     def material_hash(material):
         return hashlib.sha256(material[0]+material[1]+json.dumps(
@@ -72,7 +116,7 @@ class ActualShortColorShotTests(unittest.TestCase):
         import editor_ai as e
         with tempfile.TemporaryDirectory() as d, mock.patch.multiple(e,W=self.w,H=self.h,FPS=self.fps):
             root=Path(d)
-            results=[];metrics=[];legacy=[];original_red=[]
+            results=[];metrics=[];legacy=[];original_red=[];old_rgb=[]
             for color,name in ((False,'neutral-tag'),(True,'color-tag')):
                 path=root/f'{name}.mp4'
                 self.authored_master(e,path,color)
@@ -86,45 +130,76 @@ class ActualShortColorShotTests(unittest.TestCase):
                 # Reproduce the old *actual* eight-frame decoded color sheet,
                 # not an edited JPEG or synthetic model response.
                 rgb=competition.decode_review_colors(path,old,seq['display_aspect'])
+                old_rgb.append(rgb)
+                self.assertEqual(int(red_mask(rgb).sum()),0)
                 with mock.patch.object(critic,'color_review_sample_plan',return_value=old):
                     oldpath,oldrecord=critic.compact_color_review(rgb,seq,root/(name+'-old.jpg'))
                 oldrecord['master_sha256']=seq['master_sha256']
                 legacy.append(dict(r,_color_review_sheet=oldpath,_color_review=oldrecord))
                 actual=competition.decode_review_colors(path,[42],seq['display_aspect'])[0]
                 original_red.append(red_mask(actual))
-            self.assertEqual(competition.decode_video(results[0]['path']),competition.decode_video(results[1]['path']))
+            native_y,native_chroma=self.assert_native_color_only(e,[r['path'] for r in results])
+            decoded_gray=[np.frombuffer(competition.decode_video(r['path']),np.uint8).reshape(240,54,96)
+                          for r in results]
+            # Native luminance equality is exact. A real Windows FFmpeg 9.1
+            # decoder can couple chroma to scaled gray; prove differences are
+            # confined to the authored color-only shot, not unexplained frames.
+            np.testing.assert_array_equal(decoded_gray[0][:35],decoded_gray[1][:35])
+            np.testing.assert_array_equal(decoded_gray[0][50:],decoded_gray[1][50:])
+            gray_delta=decoded_gray[1][35:50].astype(np.int16)-decoded_gray[0][35:50].astype(np.int16)
+            gray_pixels=int(np.count_nonzero(gray_delta));gray_max=int(np.abs(gray_delta).max())
+            gray_changed_frames=(np.flatnonzero(np.any(gray_delta!=0,axis=(1,2)))+35).tolist()
             self.assertEqual(competition.rank(metrics[0]),competition.rank(metrics[1]))
-            self.assertEqual(metrics[0]['watch']['mean_cost'],metrics[1]['watch']['mean_cost'])
+            if not gray_pixels:
+                self.assertEqual(metrics[0]['watch']['mean_cost'],metrics[1]['watch']['mean_cost'])
             self.assertEqual(metrics[0]['audio_hash'],metrics[1]['audio_hash'])
             self.assertTrue(all(m['frames']==240 and m['silent'] and not any(m['faults_s'].values()) for m in metrics))
             self.assertEqual(int(original_red[0].sum()),0)
             self.assertGreater(int(original_red[1].sum()),450)
-            self.assertEqual(Path(legacy[0]['_color_review_sheet']).read_bytes(),Path(legacy[1]['_color_review_sheet']).read_bytes())
+            np.testing.assert_array_equal(old_rgb[0],old_rgb[1])
+            old_color=[Path(r['_color_review_sheet']).read_bytes() for r in legacy]
+            self.assertEqual(*old_color)
             gray=[Path(r['_sequence_sheet']).read_bytes() for r in results]
-            self.assertEqual(gray[0],gray[1])
-            # The exact old sample plan produced identical complete model
-            # input material and could not distinguish the original pictures.
+            if not gray_pixels:
+                self.assertEqual(gray[0],gray[1])
+            # The old color panel is exactly the same and cannot show the
+            # omitted shot's hue. Preserve the stronger original *whole*
+            # model-input indistinguishability proof where actually observed.
             with mock.patch.object(critic,'color_review_sample_plan',return_value=old):
                 old_material=[competition.comparison_material(r) for r in legacy]
-                self.assertIsNotNone(old_material[0]);self.assertEqual(*old_material)
+                self.assertTrue(all(x is not None for x in old_material))
+                self.assertEqual([x[0] for x in old_material],old_color)
+                self.assertEqual([x[1] for x in old_material],gray)
+                self.assertEqual(old_material[0][2],old_material[1][2])
                 # Reproduce the original complete material schema from actual
                 # legacy pixels, without the newly derived coverage fields.
                 new_fields={'color_grid_columns','color_added_shot_samples','color_unrepresented_shots'}
                 old_payloads=[(x[0],x[1],{k:v for k,v in x[2].items() if k not in new_fields})
                               for x in old_material]
                 old_hashes=[self.material_hash(x) for x in old_payloads]
-                self.assertEqual(old_hashes[0],old_hashes[1])
-                unused=mock.Mock()
-                self.assertEqual(competition.review_pair(*legacy,(0,.1),(0,.1),{},unused,True),
-                                 (None,'indistinguishable sampled evidence'))
-                unused.assert_not_called()
+                if gray[0]==gray[1]:
+                    self.assertEqual(*old_material)
+                    self.assertEqual(old_hashes[0],old_hashes[1])
+                    unused=mock.Mock()
+                    self.assertEqual(competition.review_pair(*legacy,(0,.1),(0,.1),{},unused,True),
+                                     (None,'indistinguishable sampled evidence'))
+                    unused.assert_not_called()
+                else:
+                    # A grayscale conversion can leak the shape of the color
+                    # mark. Context and color bytes still match exactly, so
+                    # the whole-material difference is only grayscale; do
+                    # not claim an indistinguishable-evidence abstention.
+                    self.assertGreater(gray_pixels,0)
+                    self.assertNotEqual(*old_material)
+                    self.assertNotEqual(old_hashes[0],old_hashes[1])
             # New independent validator recomputes the plan, rejecting a
             # valid-looking but incomplete old sheet for this actual shot clock.
             self.assertTrue(all(competition.comparison_material(r) is None for r in legacy))
             material=[competition.comparison_material(r) for r in results]
             self.assertTrue(all(x is not None for x in material))
             self.assertNotEqual(material[0][0],material[1][0])
-            self.assertEqual(material[0][1:],material[1][1:])
+            self.assertEqual(material[0][2],material[1][2])
+            self.assertEqual([x[1] for x in material],[x[1] for x in old_material])
             self.assertNotEqual(self.material_hash(material[0]),self.material_hash(material[1]))
             new_red=[]
             for r,mat,mask in zip(results,material,original_red):
@@ -172,8 +247,13 @@ class ActualShortColorShotTests(unittest.TestCase):
             self.assertEqual(seen[0][1],seen[1][1][::-1])
             nil=mock.Mock(return_value=dict(winner=None,reason='no justified preference'))
             self.assertEqual(competition.review_pair(*results,(0,.1),(0,.1),{},nil,True),(None,'model abstained'))
+            print('COLOR SHOT validated native Y sha',native_y,'authored changed samples per chroma plane',native_chroma,
+                  'actual gray diff pixels/max/frames',gray_pixels,gray_max,gray_changed_frames,
+                  'actual join costs',[m['watch']['mean_cost'] for m in metrics],
+                  'old grayscale panels equal',gray[0]==gray[1],'old color panels equal',old_color[0]==old_color[1],
+                  'old complete material equal',old_material[0]==old_material[1],flush=True)
             print('COLOR SHOT real pair',old_pixels,'->',new_pixels,'actual frame42', [int(x.sum()) for x in original_red],
-                  'JPEG frame42',new_red,'old payload hashes',old_hashes,'new payload hashes',[self.material_hash(x) for x in material])
+                  'JPEG frame42',new_red,'old payload hashes',old_hashes,'new payload hashes',[self.material_hash(x) for x in material],flush=True)
 
 
 class ColorCoverageBudgetTests(unittest.TestCase):

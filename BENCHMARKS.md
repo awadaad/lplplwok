@@ -3776,3 +3776,30 @@ do not establish what a person actually watched, independent reviewer
 identity or genuine editorial skill. All ratings were synthetic
 protocol controls; no real reviewers, music or protected media were
 acquired.
+
+### Impossible build and overlapping declared roles cannot enroll
+
+On b02625d, the matched-study intake accepted any 40 lowercase hex
+characters as its exact AI commit, including Git's null object
+(forty zeroes). It also allowed the same exact build identifier
+to be declared as a human editor or a reviewer. In the first role
+collision, both AI and human submission attestations could have the
+same author field. In separate synthetic crossed 12-case panels,
+each invalid declaration independently produced complete 12/12
+case-win arithmetic and a true human-panel threshold despite the
+sealed packet, page and ballot checks. The null object cannot name
+an actual commit; the identical role declarations are ambiguous.
+
+Validation now rejects the null Git object and exact AI-build/editor
+or AI-build/reviewer identifier collisions, in addition to the
+existing editor/reviewer exclusion, before freezing. Tally also
+validates the frozen protocol again: synthetic historically sealed
+keys with these invalid declarations cannot authorize a threshold.
+A consistent non-null build declaration, distinct human editors and
+reviewers, and distinct AI and human attestation author fields
+remain admissible. This does not verify existence of an arbitrary
+non-null Git SHA, that the AI engine actually executed that commit,
+or that different pseudonyms refer to distinct independent people.
+The organizer verifies those facts separately. All comparison votes
+and input identities were synthetic protocol controls; no actual
+human ratings, recordings or media were acquired.

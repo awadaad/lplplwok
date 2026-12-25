@@ -135,6 +135,7 @@ def validate(plan):
         require(plan["study_mode"] in (PANEL, REHEARSAL), "Unknown study mode")
     require(isinstance(plan["build"], str) and COMMIT.fullmatch(plan["build"]),
             "Freeze an exact AI build commit")
+    require(plan["build"] != "0"*40, "Null Git object cannot identify an AI build")
     require(isinstance(plan["cases"], list) and plan["cases"], "At least one case required")
     seen, groups, reviewers, editors = set(), set(), set(), set()
     for c in plan["cases"]:
@@ -160,6 +161,8 @@ def validate(plan):
         groups.add(c["source_group"])
         editors.add(c["human_editor"])
     require(not editors.intersection(reviewers), "Editors cannot be reviewers")
+    require(plan["build"] not in editors and plan["build"] not in reviewers,
+            "AI build identifier cannot also identify a human editor or reviewer")
     return plan
 
 
@@ -812,6 +815,8 @@ def tally(keypath, ballots, recorded_key):
             "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
             "preference_threshold_passed": bool(gate and ballot_bound and retained["verified"] and pages["verified"]) if mode == LEGACY else panel_passed,
             "limitation": "Anonymous packet codes detect misassigned files, not a person's identity. "
+                          "Distinct declared role IDs and a non-null build SHA do not authenticate participants, "
+                          "prove commit existence, or prove that engine was executed. "
                           "Retained-file and presentation-page hashes do not establish what a viewer saw or watched. "
                           "Conditional on organizer-verified independence, expertise, authorization, "
                           "representativeness and matched source use. Not universal human superiority."}

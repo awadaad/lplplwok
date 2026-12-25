@@ -248,6 +248,72 @@ class MatchedStudyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Freeze before"):
             self.frozen()
 
+    def test_null_build_and_exact_role_identifier_collisions_reject_before_freezing(self):
+        plan=self.crossed(m.PANEL)
+        self.assertEqual(m.validate(plan),plan)
+        self.assertTrue(m.panel_design(plan["cases"])["eligible"])
+        for defect,reason in (
+                ("null","Null Git object"),
+                ("ai_human","AI build identifier"),
+                ("ai_viewer","AI build identifier"),
+                ("human_viewer","Editors cannot be reviewers")):
+            with self.subTest(defect=defect):
+                bad=json.loads(json.dumps(plan))
+                if defect=="null":
+                    bad["build"]="0"*40
+                elif defect=="ai_human":
+                    for c in bad["cases"]:
+                        if c["human_editor"]=="editor0":c["human_editor"]=bad["build"]
+                elif defect=="ai_viewer":
+                    bad["cases"][0]["reviewers"][0]=bad["build"]
+                else:
+                    bad["cases"][0]["reviewers"][0]=bad["cases"][0]["human_editor"]
+                (self.study/"protocol.json").write_text(json.dumps(bad),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,reason):
+                    self.frozen()
+                self.assertFalse((self.study/"frozen-study.json").exists())
+        # Exact distinct identifiers remain usable without guessing aliases
+        # or claiming a real Git object or human has been authenticated.
+        (self.study/"protocol.json").write_text(json.dumps(plan),encoding="utf-8")
+        token,frozen=self.frozen();self.masters(frozen)
+        self.assertEqual(token,m.digest(frozen))
+        for c in frozen["protocol"]["cases"]:
+            folder=self.study/"cases"/c["id"]
+            self.assertEqual(m.read(folder/"ai.json")["author"],plan["build"])
+            human=m.read(folder/"human.json")["author"]
+            self.assertEqual(human,c["human_editor"])
+            self.assertNotEqual(human,plan["build"])
+            self.assertNotIn(human,c["reviewers"])
+            self.assertNotIn(plan["build"],c["reviewers"])
+
+    def test_invalid_frozen_role_declarations_cannot_authorize_synthetic_panel(self):
+        # A recorded digest alone cannot turn impossible role declarations
+        # into valid evidence. Simulate historically sealed invalid keys,
+        # not actual revised ballots or an authentic human panel.
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=self.vote("ai")
+        keypath=self.out/"private.json"
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(report["human_panel_preference_threshold_passed"])
+        for defect,reason in (("null","Null Git object"),
+                              ("ai_human","AI build identifier"),
+                              ("ai_viewer","AI build identifier")):
+            with self.subTest(defect=defect):
+                bad=json.loads(json.dumps(key));plan=bad["frozen"]["protocol"]
+                if defect=="null":
+                    plan["build"]="0"*40
+                elif defect=="ai_human":
+                    for c in plan["cases"]:
+                        if c["human_editor"]=="editor0":c["human_editor"]=plan["build"]
+                else:
+                    plan["cases"][0]["reviewers"][0]=plan["build"]
+                bad["preregistered"]=m.digest(bad["frozen"])
+                keypath.write_text(json.dumps(bad),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,reason):
+                    m.tally(keypath,self.ballots,m.digest(bad))
+
     def test_small_pilot_cannot_pass_even_all_ai_votes(self):
         self.prepare()
         token, frozen = self.frozen()

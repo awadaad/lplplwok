@@ -694,6 +694,7 @@ class TemporalEvidenceTests(unittest.TestCase):
                   timeline=[dict(t0=0.,dur=1.)],ai=True)
         with patch.object(competition,'decode_video',return_value=bytes(12*96*54)), \
                 patch.object(subprocess,'check_output',return_value=bytes(48000*2*4)), \
+                patch.object(competition,'stream_clock',return_value=(competition.Fraction(0),competition.Fraction(1),competition.Fraction(1))), \
                 patch.object(competition,'review_display_aspect',side_effect=subprocess.TimeoutExpired('ffprobe',10)):
             metrics=competition.inspect_render(args)
         self.assertEqual(metrics['frames'],12)

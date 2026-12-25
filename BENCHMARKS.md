@@ -5113,3 +5113,38 @@ Exact actual baseline/proposed JSON receipt hashes (reproducible through the
 embedded evaluator):
 * user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
 * user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.
+
+### Future review: independent master container-clock admission
+
+Exact frozen parent `e90f87a4cb1cf602af41906c316dc474f07965e6`; this is
+an isolated review, not part of the frozen release. The old independent
+critic measured decoded frame/sample length and waveform separately from
+container PTS. A matching Telegram copy also compared its stream clocks
+to the master, not the master's actual relative alignment. In a pure
+zero-buffer/mocked-FFprobe counterexample (90 frames at 30 fps, 144000
+stereo samples at 48 kHz), original function bodies accepted both a +125 ms
+and a -125 ms master **and** preview audio start offset, and a 125 ms
+audio container-duration excess, despite an unchanged zero decoded count
+gap. A preview-only shift was already rejected. No real FFmpeg-specific
+failure, actual sound or musical-quality benefit is asserted.
+
+The review checks the independent master clock before waveform or visual
+comparison. Relative stream start/end, and declared duration versus the
+actual decoded frame/sample clock, must each be within the existing coarse
+80 ms A/V tolerance. Missing/ambiguous/malformed clock is explicitly
+unverified, not zero; definite large mismatches fail the candidate.
+Integer PTS is parsed without truncation. Common nonzero stream origin,
+small encoder priming/padding, valid intentional silence and explicit
+soundtrack/interval locks are retained. The copied master is rechecked
+against its exact JSON-safe rational inspection receipt; the original
+one-sample master/preview clock comparison and decoded hash/count checks
+remain. This is a technical container-clock bound, not a proof of
+perceptual sync or exact hardware/codec behavior.
+
+Eight new focused metadata/zero-buffer tests plus the four existing
+mocked visual/preview boundary tests are the review's acceptance checks.
+They create/load no actual audio, run no media decoder or model, and
+avoid a concurrent heavy full suite. Real zero-silent container controls
+on the supported FFmpeg 6.1/7.x and Windows versions, actual AAC clock and
+priming/padding compatibility, and the final full integrated gate remain
+pending. No audio-semantic or human-preference claim.

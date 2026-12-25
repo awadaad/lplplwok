@@ -120,16 +120,71 @@ def stream_clock(path):
     raw = subprocess.check_output(['ffprobe','-v','error','-show_entries',
         'stream=codec_type,start_pts,duration_ts,time_base','-of','json',str(path)], timeout=15)
     rows = json.loads(raw)['streams']
+    def ticks(value):
+        # FFprobe may represent integer ticks as JSON numbers or strings.
+        # Never silently truncate a fractional/boolean value into evidence.
+        if type(value) is int or (type(value) is str and value.lstrip('-').isascii()
+                                  and value.lstrip('-').isdigit()):
+            return int(value)
+        raise ValueError('Invalid stream clock ticks')
     def clock(kind):
         stream, = [s for s in rows if s.get('codec_type') == kind]
+        if type(stream['time_base']) is not str:
+            raise ValueError('Invalid stream timebase')
         base = Fraction(stream['time_base'])
-        start, duration = int(stream['start_pts'])*base, int(stream['duration_ts'])*base
+        start, duration = ticks(stream['start_pts'])*base, ticks(stream['duration_ts'])*base
         if base <= 0 or duration <= 0:
-            raise ValueError('Invalid preview stream clock')
+            raise ValueError('Invalid stream clock')
         return start, duration
     vs, vd = clock('video')
     aus, ad = clock('audio')
     return aus-vs, ad, vd
+
+
+# Same 80 ms allowance already used for A/V length QC. This is a coarse
+# container clock admission bound, not a proof of psychoacoustic beat quality.
+# In particular, do not demand zero AAC priming/padding, or absolute PTS zero.
+MASTER_AV_CLOCK_TOLERANCE = Fraction(2,25)
+
+
+class MasterClockUnverified(ValueError):
+    """Missing/ambiguous container timeline cannot establish A/V alignment."""
+
+
+class MasterClockMismatch(ValueError):
+    """Definite master clock incompatibility, not a candidate taste score."""
+
+
+def master_stream_clock(path, *, frames=None, fps=None, samples=None):
+    """Check relative start/end and, when decoded, actual stream durations.
+
+    Raw PCM and raw picture counts have discarded container timestamps.
+    Equal decoded lengths and even a matching waveform cannot prove that
+    audio and video begin together. Fail closed on missing evidence rather
+    than treating an unverified clock as a zero offset.
+    """
+    try:
+        offset, audio_duration, video_duration = stream_clock(path)
+        if (not all(isinstance(v,Fraction) for v in (offset,audio_duration,video_duration))
+                or min(audio_duration,video_duration)<=0):
+            raise ValueError('Invalid stream clock')
+        gaps=[abs(offset),abs(offset+audio_duration-video_duration)]
+        if any(v is not None for v in (frames,fps,samples)):
+            if (type(frames) is not int or type(samples) is not int or frames<2 or samples<1
+                    or type(fps) not in (int,float) or not math.isfinite(fps) or fps<=0):
+                raise ValueError('Invalid decoded clock')
+            gaps.extend((abs(video_duration-Fraction(frames)/Fraction(str(fps))),
+                         abs(audio_duration-Fraction(samples,48000))))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.SubprocessError):
+        raise MasterClockUnverified('Master audio/picture stream clock unavailable or ambiguous') from None
+    if max(gaps)>MASTER_AV_CLOCK_TOLERANCE:
+        raise MasterClockMismatch('Master audio/picture stream clock incompatible with decoded timing')
+    return offset,audio_duration,video_duration
+
+
+def master_clock_receipt(clock):
+    # JSON-safe exact rationals, with no private paths or media.
+    return dict(zip(('start_offset','audio_duration','video_duration'),map(str,clock)))
 
 
 def verify_preview(master, preview, expected):
@@ -138,7 +193,10 @@ def verify_preview(master, preview, expected):
         raise ValueError('Preview decoded audio differs from the selected master')
     if len(decode_video(str(preview))) != expected['frames']*96*54:
         raise ValueError('Preview frame count differs from the selected master')
-    before, after = stream_clock(master), stream_clock(preview)
+    before, after = master_stream_clock(master), stream_clock(preview)
+    recorded=expected.get('master_stream_clock')
+    if recorded is not None and master_clock_receipt(before)!=recorded:
+        raise MasterClockMismatch('Selected master stream clock changed after inspection')
     if any(abs(a-b) > Fraction(1,48000) for a,b in zip(before,after)):
         raise ValueError('Preview stream clock differs from the selected master')
 
@@ -175,6 +233,10 @@ def inspect_render(result):
     fps = result['fps']
     duration = len(frames)/fps
     delta = abs(duration - samples.size/96000)
+    # Inspect the actual master before considering waveform verification,
+    # visual comparisons, revisions, replay locks or matching preview clocks.
+    stream_receipt=master_clock_receipt(master_stream_clock(
+        path,frames=len(frames),fps=fps,samples=samples.size//2))
     still = np.abs(np.diff(frames.astype(np.int16), axis=0)).mean((1,2)) < .35
     edges = np.flatnonzero(np.diff(np.r_[False,still,False]))
     holds = [[a/fps,b/fps] for a,b in edges.reshape(-1,2) if b-a >= .25*fps]
@@ -216,6 +278,7 @@ def inspect_render(result):
                 soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2),
                     exact=(result.get('sound') or {}).get('section_reason')=='requested timestamp'),
                 audio_hash=hashlib.sha256(audio).hexdigest(),
+                master_stream_clock=stream_receipt,
                 decoded_picture_sha256=hashlib.sha256(data).hexdigest(),
                 source_audio_proof=result.get("_source_audio_proof"),
                 frames=len(frames), av_length_gap_s=round(delta,5),

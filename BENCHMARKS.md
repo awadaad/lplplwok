@@ -1032,3 +1032,62 @@ separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
 
 Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.
+
+### Opt-in Librosa beat analysis feasibility, December 25
+
+The isolated cloud Linux CPython 3.12.16 environment installed Librosa
+1.0.1, NumPy 2.2.6, SciPy 1.16.3 and Numba 0.61.2 from the official package
+index. Both this dependency set and the current speech.txt resolved as
+binary Windows CPython 3.12 x64 wheels without installation. This is resolver
+evidence, not a native Windows import or GPU test.
+
+A genuine Librosa 1.0.1 beat tracker was run offline on a 1,000-element
+numeric feature array. It estimated 119.681 BPM and reported 21 supported
+events and 21 predicted grid points. Cold package/feature evaluation took
+3.95 s, process peak RSS 235 MiB (single-thread limits). A forced silent
+240 s stereo feature extraction from an all-zero buffer took 0.77 s warm
+and returned no measured onset; process peak RSS across the sequential
+probe was 570 MiB. The usual comparator avoids even importing Librosa on
+silence. These are CPU stress and API tests, not musical accuracy or
+subjective listening. No authorized music library was available in this
+cloud environment and no media, non-silent sound, or weights were produced
+or retrieved.
+
+`evaluation/audio_models.py` is a private local, explicitly invoked
+analysis comparison, NOT wired into normal editing jobs. It requires an
+authorized local music library, exact SHA256 of a recording, bounded
+48 kHz sample window and whitelist-only local FFmpeg input. It reports
+only metadata/measurements, including the sample offset and excerpt hash.
+It checks both the incumbent and challenger on the same decoded window,
+distinguishes estimated grid points from observed onset evidence, requires
+local level for an accent, and optionally evaluates manually annotated
+beat times relative to the excerpt using one-to-one matching (50 ms
+tolerance). No sound outputs, production timing changes, model downloads,
+external samples or automatic promotion. Unknown/failed measurements never
+count as a good score. It does not annotate phrases, judge musical taste,
+or prove that a delivered mix preserves the exact recording.
+
+When a permissible recording and independent beat annotations are available,
+use a disposable Python 3.12 evaluation environment with the existing
+CPU editor dependencies, and add the reviewed optional pins (do not
+change a working Windows runtime):
+
+```
+python -m pip install --only-binary=:all: librosa==1.0.1 numpy==2.2.6 numba==0.61.2 scipy==1.16.3
+python evaluation/audio_models.py "existing-local-recording.wav" --sha256 <verified-file-digest> --start-sample 0 --samples 576000 --annotations <relative-beats-json>
+```
+
+Set EDITOR_MUSIC_LIBRARY to the expressly authorized folder first.
+The optional test uses actual Librosa only if the reviewed version is
+already present. Evaluate held-out licensed or owner-authorized recordings
+of different structures, accents, silence, vocal passages, and tempo changes.
+Compare annotation error, missing and false accents, retained story payoffs
+and blind matched edits. Do not automatically install or substitute any
+additional audio model or use a package demo recording as a benchmark.
+
+Recovery note: the earlier package installation/real Librosa numerical
+probe above was performed before the cloud workspace reset. The comparator
+and its tests were reconstructed from that agent's prior code and retested
+against published base 93d91f1. The recovered environment has no Librosa:
+eight focused tests passed, with the actual Librosa test deliberately
+skipped. No package, model or media was downloaded during recovery.

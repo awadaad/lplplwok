@@ -17,8 +17,8 @@ package must be installed regardless of quality, security, or hardware costs.
 | PySceneDetect | Windows dependency, existing scene cut function | Measure cut/frame error and false splits on held-out footage |
 | OpenCLIP / CLIP / SigLIP | Existing optional SigLIP and aesthetic model path, not separately benchmarked OpenCLIP | Compare held-out semantic retrieval and missed payoff moments; avoid unnecessary duplicate embedders |
 | Faster-Whisper Small | Split speech runtime and model integration | Native Windows CUDA/CPU, word timing, actual authorized dialogue and caption readability |
-| Librosa | Custom NumPy/SciPy audio analysis, no Librosa dependency | Compare a local licensed/owner-authorized recording benchmark to existing beat/phrase detector; adopt only measured gain |
-| Demucs | Not integrated | Compare local authorized stem separation and dialogue/ducking against unseparated playback; measure intelligibility, artifacts and true peak |
+| Librosa | Existing custom production analyzer; optional 1.0.1 local beat/onset comparator passes numeric and silence tests, Windows wheels resolve | Compare a local licensed/owner-authorized recording benchmark to existing beat/phrase detector; adopt only measured gain |
+| Demucs | Not integrated; upstream weights research-only, archived Windows compatibility gap | Compare local authorized stem separation and dialogue/ducking against unseparated playback; measure intelligibility, artifacts and true peak |
 | SAM 2 Tiny | Not integrated; optional existing MediaPipe, PP-HumanSeg, RVM | Trial annotated occlusion/edge stability/identity, temporal flicker, sequential VRAM use; choose best feasible mask model |
 | Depth Anything-class model | Not integrated | Compare genuine depth-aware transition/compositing against non-depth controls; measure occlusion and false depth, avoid hallucination |
 | RIFE | Optional trusted local executable + startup interpolation check; CPU DIS fallback | Real decimated-frame holdout, warped subject/text artifacts and GPU latency vs DIS |

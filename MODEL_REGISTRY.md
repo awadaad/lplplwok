@@ -66,3 +66,58 @@ just successful import. No candidate becomes a mandatory dependency on this
 evidence. Measure peak host RAM/VRAM, runtime, model provenance and native
 Windows compatibility separately. Missing audio, stems or model availability
 must never trigger invented music or claims of listening.
+
+### December 25 audio feasibility (opt-in evaluation only)
+
+* Librosa 1.0.1 is ISC-licensed and supports Python 3.12. The current 1.1.0
+  release requires Python 3.13 or newer. The reviewed optional comparator
+  accepts only 1.0.1. Its binary-only Windows x64 CPython 3.12 resolution
+  succeeded with NumPy 2.2.6, Numba 0.61.2, llvmlite 0.44.0, and SciPy
+  1.16.3; its separate Linux package installation and real numerical
+  beat tracker worked offline. None of these optional packages has been
+  added to the editor installation. [Package metadata](https://pypi.org/project/librosa/1.0.1/),
+  [current version metadata](https://pypi.org/project/librosa/),
+  [Numba compatibility](https://numba.readthedocs.io/en/0.61.2/release/0.61.2-notes.html).
+* Demucs source is MIT, but its original maintainer states that the
+  pretrained weights are for scientific/research use; this is not a
+  commercial model license. The archived upstream Windows guide also
+  warns against TorchAudio versions newer than 2.1, and its serialized model
+  loader expects a Python class and invokes torch.load. Torch 2.6 defaults
+  to weights-only loading. Do not disable the safety default to make this
+  work. The exact TorchAudio 2.6.0+cu124 Windows cp312 wheel exists, but this
+  does not establish Demucs compatibility. The 2.6 TorchAudio Hybrid
+  Demucs pipeline is a separate potential implementation, also awaiting
+  independently verified model rights and digests. No separation package,
+  weights or audio were fetched. Keep current unseparated ducking.
+  [Code license](https://github.com/facebookresearch/demucs/blob/main/LICENSE),
+  [weight terms](https://github.com/facebookresearch/demucs/issues/327),
+  [v4 clarification](https://github.com/facebookresearch/demucs/issues/508),
+  [Windows guide](https://github.com/facebookresearch/demucs/blob/main/docs/windows.md),
+  [loader](https://github.com/facebookresearch/demucs/blob/main/demucs/states.py),
+  [Torch serialization](https://docs.pytorch.org/docs/stable/notes/serialization.html),
+  [TorchAudio pipeline](https://docs.pytorch.org/audio/2.6.0/pipelines.html).
+* Faster-Whisper 1.2.1/CTranslate2 4.6.0 pinned speech wheels resolve for
+  Windows x64 cp312. The official Small conversion is MIT, approximately
+  486 MB (model repository revision 536b0662742c02347bc0e980a01041f333bce120).
+  Before a real pilot, independently pin and verify all model-file digests
+  and terms; existing model-name loading can automatically download
+  weights and is not a verified offline provenance gate. Existing code
+  separates this runtime and defaults to Small INT8 on CPU and Large-v3
+  FP16 on GPU; it decodes via FFmpeg sample buffers, avoiding PyAV file
+  decoding. The resolver currently chooses PyAV 19, so direct decoder
+  compatibility remains a separate test. Native GPU needs CUDA 12 cuBLAS and
+  cuDNN 9, not merely a successful CTranslate2 import.
+  [Small model card](https://huggingface.co/Systran/faster-whisper-small),
+  [pinned revision](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120),
+  [runtime requirements](https://github.com/SYSTRAN/faster-whisper#requirements).
+
+The published Demucs documentation reports approximately 7 GB of GPU memory
+by default (3 GB minimum with compromises) and upstream Faster-Whisper reports
+1,477 MB host RAM for CPU Small INT8, 4,525 MB GPU memory for a different
+Large-v2 FP16 setup (not measurements of our target). On the 12 GB GPU /
+16 GB host RAM workstation, schedule speech, any eventually approved
+separation, vision reasoning and render sequentially in bounded workers;
+exit each heavy worker and observe actual free VRAM and peak process-tree
+RSS before starting the next. Do not reserve only a nominal model-size
+estimate. Current measurements below are CPU analyses, not evidence that
+the complete editor fits on the owner's GPU or that the music is better.

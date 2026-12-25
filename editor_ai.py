@@ -10923,7 +10923,12 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         res["pacing"] = {"shots": len(durs_), "median": round(float(np.median(durs_)), 2),
                          "shortest": round(float(min(durs_)), 2), "longest": round(float(max(durs_)), 2)}
     try:                                                 # audio: true peak, loudness, music dropouts
-        r = subprocess.run([FFMPEG, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        # The null muxer otherwise selects and decodes the whole video too.
+        # Measure only the same first audio stream used by competition and
+        # preview verification. Picture QC above remains independent/full.
+        audio_stream = ["-map", "0:a:0", "-vn", "-sn", "-dn"]
+        r = subprocess.run([FFMPEG, "-nostats", "-i", str(path)] + audio_stream +
+                           ["-af", "ebur128=peak=true", "-f", "null", "-"],
                            capture_output=True, text=True, creationflags=NO_WIN, timeout=300)
         I_ = re.findall(r"I:\s*(-?[\d.]+) LUFS", r.stderr)
         P_ = re.findall(r"Peak:\s*(-?[\d.]+|-inf) dBFS", r.stderr)
@@ -10933,7 +10938,8 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
             res["tp"] = float(P_[-1])
             if res["tp"] > -0.5:
                 res["notes"].append(f"audio peak too high: {res['tp']} dBTP")
-        a = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+        a = subprocess.run([FFMPEG, "-v", "error", "-i", str(path)] + audio_stream +
+                           ["-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
                            capture_output=True, creationflags=NO_WIN, timeout=300).stdout
         x = np.frombuffer(a, np.float32)
         win = 800

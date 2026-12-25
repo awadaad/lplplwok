@@ -6694,9 +6694,41 @@ _DIS = None
 _GRID = {}
 
 
+def _same_temporal_scene(a, b):
+    """Conservative decoded-frame continuity check, not a complete cut detector."""
+    if (not isinstance(a, np.ndarray) or not isinstance(b, np.ndarray) or
+            a.shape != b.shape or a.dtype != np.uint8 or b.dtype != np.uint8 or
+            a.ndim != 3 or a.shape[2] != 3 or min(a.shape[:2]) < 8):
+        return False
+    try:
+        aa, bb = (cv2.resize(f, (64, 64), interpolation=cv2.INTER_AREA) for f in (a, b))
+        delta = cv2.absdiff(aa, bb).astype(np.float32)
+        avg = float(delta.mean())
+        if avg > 35 or float((delta.max(axis=2) > 48).mean()) > 0.60:
+            return False
+        if avg > 14:
+            hist_delta = []
+            for k in range(3):
+                ha, hb = (np.histogram(f[:, :, k], 16, (0, 256))[0] for f in (aa, bb))
+                hist_delta.append(float(np.abs(ha - hb).sum()) / aa.shape[0] / aa.shape[1])
+            if np.mean(hist_delta) > 0.55:
+                return False
+        return True
+    except (ValueError, TypeError, cv2.error):
+        return False
+
+
+def _temporal_pair_allowed(a, b, holder):
+    if "same_scene" not in holder:
+        holder["same_scene"] = _same_temporal_scene(a, b)
+    return holder["same_scene"]
+
+
 def flow_interp(a, b, alpha, holder):
     """Optical-flow frame interpolation (like After Effects 'pixel motion') between frames a and b."""
     global _DIS
+    if not _temporal_pair_allowed(a, b, holder):
+        return a if alpha < 0.5 else b
     h, w = a.shape[:2]
     if holder.get("flow") is None:
         if _DIS is None:
@@ -6724,87 +6756,200 @@ def flow_interp(a, b, alpha, holder):
 
 _DIS2 = None
 _DIS_TRK = None
-_RIFE = {"exe": None, "checked": False, "ok": False, "model": None}
-def rife_setup():
-    """Self-test a locally installed RIFE executable before GPU interpolation."""
-    if _RIFE["checked"]:
-        return _RIFE["ok"]
-    _RIFE["checked"] = True
-    env = os.environ.get("EDITOR_RIFE", "").strip()
-    if env.lower() in ("off", "0", "no"):
-        return False
-    exe = Path(env) if env and Path(env).exists() else None
-    root = CACHE / "rife"
-    if exe is None:
-        found = list(root.glob("**/rife-ncnn-vulkan*")) if root.exists() else []
-        found = [f for f in found if f.is_file() and f.suffix.lower() in (".exe", "")]
-        exe = found[0] if found else None
-    if exe is None:
-        return False
-    models = sorted([d for d in exe.parent.iterdir() if d.is_dir() and d.name.startswith("rife-v4")],
-                    key=lambda d: [int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", d.name)])
-    model = models[-1] if models else None
-    # self-test: interpolate between two different frames, the middle frame must exist and differ from both
+# RIFE is explicitly opt-in: no cache discovery, runtime/weight installation,
+# network access or implicit use of an unreviewed executable.
+_RIFE = {"exe": None, "checked": False, "ok": False, "model": None,
+         "assets": None, "selection": None, "device": ""}
+_RIFE_IMAGE_BUDGET = 512 * 1024 * 1024
+_RIFE_OUTPUT_LIMIT = 2048
+
+
+def _rife_asset_identity(path, expected=""):
+    """Bind an owner-approved local regular file and optional known SHA256."""
+    path = Path(path).resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("RIFE asset is not a regular file")
+    st = path.stat()
+    stamp = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    if expected:
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+            raise ValueError("Invalid RIFE asset digest")
+        expected = expected.lower()
+        with path.open("rb") as f:
+            actual = hashlib.file_digest(f, "sha256").hexdigest()
+        after = path.stat()
+        if actual != expected or stamp != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
+            raise ValueError("RIFE asset verification failed")
+    if st.st_size <= 0:
+        raise ValueError("RIFE asset is empty")
+    return path, stamp, expected
+
+
+def _rife_assets_unchanged(assets):
     try:
-        tdir = CACHE / "rife_test"
-        shutil.rmtree(tdir, ignore_errors=True)
-        (tdir / "in").mkdir(parents=True)
-        (tdir / "out").mkdir()
-        a = np.zeros((128, 128, 3), np.uint8)
-        cv2.rectangle(a, (20, 40), (60, 80), (255, 255, 255), -1)
-        b = np.zeros_like(a)
-        cv2.rectangle(b, (60, 40), (100, 80), (255, 255, 255), -1)
-        cv2.imwrite(str(tdir / "in" / "00000001.png"), a)
-        cv2.imwrite(str(tdir / "in" / "00000002.png"), b)
-        cmd = [str(exe), "-i", str(tdir / "in"), "-o", str(tdir / "out"), "-n", "3"]
-        if model is not None:
-            cmd += ["-m", str(model)]
-        r = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=NO_WIN, cwd=str(exe.parent))
-        outs = sorted((tdir / "out").glob("*.png"))
-        mid = cv2.imread(str(outs[1])) if len(outs) == 3 else None
-        ok = mid is not None and np.abs(mid.astype(int) - a).mean() > 1 and np.abs(mid.astype(int) - b).mean() > 1
-        if not ok:
-            log("RIFE self-test failed:", (r.stderr or b"").decode("utf-8", "replace")[-300:])
-            return False
-    except Exception as e:
-        log("RIFE self-test failed:", e)
+        return bool(assets) and all(_rife_asset_identity(p, digest) == (p, stamp, digest)
+                                    for p, stamp, digest in assets)
+    except (OSError, ValueError, RuntimeError):
         return False
-    _RIFE.update(exe=exe, ok=True, model=model)
-    log(f"RIFE ready ({model.name if model else 'default model'}): GPU slow motion")
+
+
+def _rife_test_triplet():
+    """Three known native positions; only the endpoints enter interpolation."""
+    background = np.full((128, 128, 3), 24, np.uint8)
+    for i in range(8, 128, 16):
+        cv2.line(background, (0, i), (127, i), (38, 42, 48), 1)
+    triplet = []
+    for x in (24, 38, 52):
+        f = background.copy()
+        cv2.rectangle(f, (x, 40), (x + 39, 79), (222, 216, 205), -1)
+        cv2.rectangle(f, (x + 11, 48), (x + 28, 62), (34, 96, 162), -1)
+        triplet.append(f)
+    return triplet
+
+
+def _rife_test_pass(a, truth, b, mid):
+    if mid is None or mid.shape != truth.shape or mid.dtype != np.uint8:
+        return False
+    mask = np.max(np.maximum(cv2.absdiff(a, truth), cv2.absdiff(b, truth)), axis=2) > 8
+    if not mask.any():
+        return False
+    def error(candidate):
+        return float(cv2.absdiff(candidate, truth)[mask].mean())
+    baseline = min(error(a), error(b), error(cv2.addWeighted(a, 0.5, b, 0.5, 0)))
+    return baseline > 0 and error(mid) <= 0.9 * baseline
+
+
+def _rife_read_png(path, shape):
+    """Reject wrong dimensions before decoding; bound size, no symlinks."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * math.prod(shape) + 65536:
+        return None
+    with path.open("rb") as f:
+        header = f.read(24)
+    if (len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or
+            header[12:16] != b"IHDR" or int.from_bytes(header[16:20], "big") != shape[1] or
+            int.from_bytes(header[20:24], "big") != shape[0]):
+        return None
+    out = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    return out if isinstance(out, np.ndarray) and out.shape == shape and out.dtype == np.uint8 else None
+
+
+def _rife_run_images(exe, model, frames, factor, wd, timeout, device=""):
+    """One contiguous verified sequence, exact native anchors and intermediate count."""
+    if (len(frames) < 2 or not isinstance(factor, int) or not 2 <= factor <= 8 or
+            (device and not re.fullmatch(r"(?:-1|[0-9]|1[0-5])", device))):
+        return None
+    n_out = len(frames) * factor
+    if n_out > _RIFE_OUTPUT_LIMIT or not all(_same_temporal_scene(a, b) for a,b in zip(frames,frames[1:])):
+        return None
+    shape = frames[0].shape
+    if (n_out + len(frames)) * math.prod(shape) > _RIFE_IMAGE_BUDGET:
+        return None
+    # ncnn 20221029 directory mode uses k / output_count, not (k-1)/(n-1).
+    # k*factor gives exact native anchors and factor-1 terminal repeats.
+    with tempfile.TemporaryDirectory(prefix="rife-", dir=str(Path(wd).resolve())) as folder:
+        root = Path(folder)
+        idir, odir = root / "in", root / "out"
+        idir.mkdir(); odir.mkdir()
+        for k, image in enumerate(frames, 1):
+            if not cv2.imwrite(str(idir / f"{k:08d}.png"), image):
+                return None
+        cmd = [str(exe), "-i", str(idir), "-o", str(odir), "-n", str(n_out),
+               "-m", str(model), "-f", "%08d.png"]
+        if device:
+            cmd += ["-g", device]
+        result = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WIN,
+                                cwd=str(exe.parent))
+        if result.returncode != 0:
+            return None
+        outs = sorted(odir.iterdir())
+        if len(outs) != n_out or not all(re.fullmatch(r"[0-9]{8}\.png", o.name) for o in outs):
+            return None
+        first = int(outs[0].stem)
+        if first not in (0, 1) or [int(o.stem) for o in outs] != list(range(first, first+n_out)):
+            return None
+        decoded = []
+        for k, o in enumerate(outs):
+            f = _rife_read_png(o, shape)
+            if f is None:
+                return None
+            if k >= (len(frames)-1)*factor:
+                if not np.array_equal(f, frames[-1]): return None
+            elif k % factor == 0 and not np.array_equal(f, frames[k//factor]):
+                return None
+            decoded.append(f)
+        return decoded[:(len(frames)-1)*factor+1]
+
+
+def rife_setup():
+    """Owner-supplied local RIFE v4 bundle only. Reject weak/failing self-test."""
+    env = os.environ.get("EDITOR_RIFE", "").strip()
+    if not env or env.lower() in ("off", "0", "no"):
+        return False
+    selection = (env, *(os.environ.get(k, "").strip() for k in (
+        "EDITOR_RIFE_MODEL", "EDITOR_RIFE_SHA256", "EDITOR_RIFE_MODEL_BIN_SHA256",
+        "EDITOR_RIFE_MODEL_PARAM_SHA256", "EDITOR_RIFE_DEVICE")))
+    if _RIFE["checked"]:
+        return bool(_RIFE["ok"] and _RIFE.get("selection") == selection and
+                    _rife_assets_unchanged(_RIFE.get("assets")))
+    _RIFE.update(checked=True, selection=selection, ok=False)
+    try:
+        if selection[5] and not re.fullmatch(r"(?:-1|[0-9]|1[0-5])", selection[5]):
+            return False
+        binary = _rife_asset_identity(env, selection[2]); exe = binary[0]
+        if selection[1]:
+            model = Path(selection[1]).resolve(strict=True)
+        else:
+            models = [d for d in exe.parent.iterdir() if d.is_dir() and not d.is_symlink()
+                      and re.fullmatch(r"rife-v4(?:\.[0-9]+)*", d.name)]
+            if not models: return False
+            model = max(models, key=lambda d: tuple(int(x) for x in d.name[6:].split(".")))
+        if not model.is_dir() or not re.fullmatch(r"rife-v4(?:\.[0-9]+)*", model.name):
+            return False
+        assets = [binary, _rife_asset_identity(model / "flownet.bin", selection[3]),
+                  _rife_asset_identity(model / "flownet.param", selection[4])]
+        if any(f.parent != model for f, _, _ in assets[1:]):
+            return False
+        a, truth, b = _rife_test_triplet()
+        sequence = _rife_run_images(exe, model, [a, b], 2, CACHE, 120, selection[5])
+        if sequence is None or not _rife_test_pass(a, truth, b, sequence[1]) or not _rife_assets_unchanged(assets):
+            log("RIFE interpolation self-test failed; using DIS")
+            return False
+    except (OSError, ValueError, TypeError, cv2.error, subprocess.SubprocessError, RuntimeError):
+        log("RIFE local validation failed; using DIS")
+        return False
+    _RIFE.update(exe=exe, ok=True, model=model, assets=assets, device=selection[5])
+    log("RIFE verified local interpolation ready; hardware path not established by self-test")
     return True
 
 
 def rife_dense(path, start, span, dw, dh, fps, factor, wd):
-    """Source frames of one shot, then `factor` x as many frames by RIFE (real in-betweens). Returns (frames, fps)
-    or None. Used for slow-motion / ramp shots only."""
-    if not rife_setup():
+    """RIFE in-betweens for one shot, or None for streaming DIS fallback."""
+    if not rife_setup(): return None
+    if (not isinstance(factor, int) or not 2 <= factor <= 8 or dw < 8 or dh < 8 or
+            not math.isfinite(fps) or fps <= 0 or not math.isfinite(span) or span <= 0):
         return None
-    d = Path(wd) / "rife"
-    shutil.rmtree(d, ignore_errors=True)
-    (d / "in").mkdir(parents=True)
-    (d / "out").mkdir()
-    k = 0
-    for k, f in enumerate(ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.3, pre_vf="setpts=PTS-STARTPTS",
-                                        fps=fps), start=1):
-        cv2.imwrite(str(d / "in" / f"{k:08d}.png"), f)
-    if k < 2:
-        return None
-    n_out = (k - 1) * factor + 1
-    cmd = [str(_RIFE["exe"]), "-i", str(d / "in"), "-o", str(d / "out"), "-n", str(n_out)]
-    if _RIFE["model"] is not None:
-        cmd += ["-m", str(_RIFE["model"])]
+    frames = []
     try:
-        subprocess.run(cmd, capture_output=True, timeout=600, creationflags=NO_WIN, cwd=str(_RIFE["exe"].parent))
-    except Exception as e:
-        log("RIFE failed on a shot:", e)
-        return None
-    outs = sorted((d / "out").glob("*.png"))
-    if len(outs) < n_out * 0.9:
-        log(f"RIFE gave {len(outs)}/{n_out} frames: CPU interpolation for this shot")
-        return None
-    frames = [cv2.imread(str(o)) for o in outs]
-    shutil.rmtree(d, ignore_errors=True)
-    return frames, fps * (len(frames) - 1) / max(1, k - 1)
+        source = ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.3,
+                               pre_vf="setpts=PTS-STARTPTS", fps=fps)
+        try:
+            for f in source:
+                k = len(frames) + 1
+                if (not isinstance(f,np.ndarray) or f.shape != (dh,dw,3) or f.dtype != np.uint8 or
+                        k*factor > _RIFE_OUTPUT_LIMIT or (k*factor+k)*f.nbytes > _RIFE_IMAGE_BUDGET or
+                        (frames and not _same_temporal_scene(frames[-1],f))):
+                    return None
+                frames.append(f)
+        finally:
+            source.close()
+        if len(frames)<2 or len(frames)/fps+1e-6<span or not _rife_assets_unchanged(_RIFE["assets"]):
+            return None
+        dense = _rife_run_images(_RIFE["exe"],_RIFE["model"],frames,factor,wd,600,_RIFE["device"])
+        if dense is not None and _rife_assets_unchanged(_RIFE["assets"]):
+            return dense, fps * factor
+    except (OSError, ValueError, TypeError, cv2.error, subprocess.SubprocessError, RuntimeError):
+        log("RIFE shot failed validation; using DIS")
+    return None
 
 
 def visual_impulses(path, a, b, fps_=30.0):
@@ -7125,6 +7270,8 @@ def flow_interp2(a, b, alpha, holder):
     (Super SloMo approximation), forward-backward consistency -> per-pixel visibility, occlusion-aware blend.
     Pixels that are hidden in one frame come from the other one instead of ghosting."""
     global _DIS2
+    if not _temporal_pair_allowed(a, b, holder):
+        return a if alpha < 0.5 else b
     h, w = a.shape[:2]
     if holder.get("flow2") is None:
         if _DIS2 is None:
@@ -7259,6 +7406,9 @@ class ShotReader:
         if self.flow_key != k0:
             self.hold = {}
             self.flow_key = k0
+        if not _temporal_pair_allowed(f0, f1, self.hold):
+            self.sample_time = (k_actual if a < 0.5 else self.last_frame_index) / self.fps
+            return f0 if a < 0.5 else f1
         if self.hq:                                      # slow motion: occlusion-aware in-betweens (+0.5 dB)
             return flow_interp2(f0, f1, a, self.hold)
         return flow_interp(f0, f1, a, self.hold)

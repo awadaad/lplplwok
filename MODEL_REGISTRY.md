@@ -9,7 +9,7 @@ These are inherited candidates. No model weights ship with this build. The offic
 | SigLIP, CLIP and aesthetic head | Semantic and framing features | Optional. Benchmark retrieval and bias separately. |
 | YuNet, SFace, buffalo_l | Face detection and recognition | Optional controlled assets. Check identity consent, terms and commercial restrictions before deployment. |
 | MediaPipe, PP-HumanSeg, RVM | Subject masks | Optional. Verify temporal stability and redistribution terms. |
-| OpenCV DIS and RIFE | Motion estimation and interpolation | DIS available on CPU. RIFE requires a trusted local executable supplied via EDITOR_RIFE and passes a startup interpolation check before use. |
+| OpenCV DIS and RIFE | Motion estimation and interpolation | DIS available on CPU. RIFE is default-off, requires an explicitly approved local v4 executable/model, exact-frame validation and a known-middle interpolation gate; no runtime or weights bundled. See [RIFE validation](RIFE_VALIDATION.md). |
 
 Ollama must run locally on 127.0.0.1 port 11434. Set EDITOR_AI_MODEL to a local library name with an explicit tag. The editor pulls missing tags, verifies the manifest against the local API and hashes referenced blobs under OLLAMA_MODELS or the default user store. Set EDITOR_MODEL_SHA256 to an independently verified digest for stronger provenance. Otherwise the first locally reported digest is trusted and cached. The check runs on initialization, not every request. Use a separate data directory for model experiments. Custom stores and Ollama versions require compatibility checks.
 

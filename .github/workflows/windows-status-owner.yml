@@ -1,0 +1,76 @@
+name: Windows status owner and process locking (review-only)
+on:
+  push:
+    branches:
+      - review/windows-status-owner-d42caa65
+    paths:
+      - .github/workflows/windows-status-owner.yml
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact public review source ZIP
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'status-review.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI launcher status review'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/2936dd658745eb70db401fd2e888fd11c619152f.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected public source archive structure' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('REVIEW_SOURCE=' + $folders[0].FullName) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host 'Exact source: 2936dd658745eb70db401fd2e888fd11c619152f'
+      - name: Verify source hashes and Python
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          @'
+          from pathlib import Path
+          import hashlib, struct, sys
+          assert sys.platform == 'win32' and sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8, sys.version
+          print("Python:", sys.version)
+          for line in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+              expected, name = line.split("  ", 1)
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == expected, name
+          print("Exact archive SHA256 manifest verified.")
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE
+      - name: Install only public test import wheel
+        run: |
+          py -3.12 -m pip install --only-binary=:all: --disable-pip-version-check numpy==2.2.6
+          exit $LASTEXITCODE
+      - name: Verify actual Windows process locks, progress and genuine startup errors
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          $env:EDITOR_AI = 'off'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'Disposable EditorAI status data'
+          $env:PYTHONPATH = 'tests;.'
+          $env:OPENBLAS_NUM_THREADS = '1'
+          $env:OMP_NUM_THREADS = '1'
+          @'
+          import sys, unittest
+          def offline(event, args):
+              if event in {"socket.connect", "socket.connect_ex", "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.sendto"}:
+                  raise RuntimeError("Network forbidden during launcher status fixtures")
+          sys.addaudithook(offline)
+          names = [
+              'test_install.StatusWindowTests',
+              'test_install.WindowsElevation',
+              'test_install.BackgroundTests',
+              'test_install.Installation.test_quiet_child_heartbeat_before_completion',
+              'test_install.Installation.test_noisy_failure_and_quiet_timeout',
+              'test_install.Installation.test_cancel_stops_pulse',
+          ]
+          print("Targeted Windows real status/lock and process controls. No model, media, live Telegram or full production gate.")
+          suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+          assert suite.countTestCases() == 29, suite.countTestCases()
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful() or bool(result.skipped))
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE

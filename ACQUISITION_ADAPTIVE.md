@@ -166,3 +166,32 @@ file digests, not original remote timeline coordinates. It suppresses
 only the fully proven shorter window for coverage; the entire longer
 anchor and all candidate clips remain. No indirect chain can remove
 a window without its own direct retained anchor.
+
+### Future review: incomplete requested-window portfolios
+
+A pure exact-source audit of e90f87a4 found that a single engagement peak or
+storyboard hint ended the interval plan prematurely. For a 120-second source
+and three requested eight-second sections, one heatmap peak at 45 or preview
+at 90 produced only one section; an interview's existing extra two requested
+slots were also left empty. Nearby popularity could displace an approximate
+visually matched storyboard position. These were requested-time scheduling
+failures, not measured visual-quality failures.
+
+Nine controls were preregistered (test blob cd18e74a17c90ce3982866e8fdb68d52ab94363a);
+baseline 1 passed / 8 failed; corrected exact-source and actual imported tests
+9 passed, network disabled. A further fixed-seed 2,500 numerical cases checked
+nonoverlap, exact capacity, one-decimal source bounds, requested length and
+repeatability. The corrected planner prioritizes approximate storyboard
+positions, then distinct engagement hints, and fills remaining feasible slots
+from dispersed source regions. It preserves the legacy no-hint positions
+where possible (60 seconds: 5–13, 26–34, 47–55), never requests overlapping
+sections, and preserves full requested length where feasible. On tight sources,
+adjusts approximate hint placement minimally to retain full-window capacity;
+a genuinely shorter source yields at most its feasible single window. Invalid
+or out-of-source metadata is ignored. Extra interview/official limits remain
+the existing bounded request budget, not evidence that the extra clips are
+useful. Explicit source downloads are separate and unchanged. Actual remote
+time mapping, visual usefulness, independence, identity, relevance, rights,
+and successful decoding still need their existing verification gates; title,
+engagement and preview remain advisory. No footage or audio was obtained,
+decoded or generated; no full/render/Windows test or release claim.

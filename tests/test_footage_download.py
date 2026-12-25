@@ -13,6 +13,92 @@ from unittest.mock import patch
 import editor_ai as e
 
 
+class RequestedMomentCoverage(unittest.TestCase):
+    """Pure requested-time controls; no source, network, decoder or audio."""
+
+    def plan(self, duration=120., count=3, length=8., previews=(), heat=(), **evidence):
+        return e._requested_moments(dict(preview_match_t=previews, **evidence),
+                                    dict(heatmap=heat), duration, count, length)
+
+    def verify(self, rows, duration, count, length):
+        self.assertEqual(len(rows),count)
+        prior=0.
+        for start,end in rows.items():
+            self.assertGreaterEqual(start,prior)
+            self.assertGreaterEqual(start,0.)
+            self.assertLessEqual(end,duration)
+            self.assertGreaterEqual(end-start,.5)
+            self.assertAlmostEqual(end-start,length,places=7)
+            prior=end
+
+    @staticmethod
+    def hp(center, value=1.):
+        return dict(start_time=center-1.,end_time=center+1.,value=value)
+
+    def test_sparse_heatmap_fills_remaining_distinct_source_regions(self):
+        rows=self.plan(heat=[self.hp(45.)])
+        self.verify(rows,120.,3,8.)
+        self.assertEqual(rows[41.],49.)
+        self.assertLess(min(rows),24.)
+        self.assertGreater(max(rows),90.)
+
+    def test_sparse_preview_fills_remaining_regions_without_claiming_identity(self):
+        evidence={'official':False}
+        rows=self.plan(previews=[90.],**evidence)
+        self.verify(rows,120.,3,8.)
+        self.assertEqual(rows[86.],94.)
+        self.assertLess(min(rows),24.)
+        self.assertEqual(evidence,{'official':False})
+
+    def test_nearby_engagement_cannot_displace_storyboard_hint(self):
+        rows=self.plan(previews=[49.],heat=[self.hp(45.,100.),self.hp(90.,2.)])
+        self.verify(rows,120.,3,8.)
+        self.assertEqual(rows[45.],53.)
+        self.assertNotIn(41.,rows)
+        self.assertEqual(rows[86.],94.)
+
+    def test_interview_surplus_is_filled_but_remains_bounded(self):
+        rows=self.plan(heat=[self.hp(60.)],q='artist interview footage')
+        self.verify(rows,120.,5,8.)
+        self.assertEqual(rows[56.],64.)
+        self.assertLess(min(rows),24.)
+        self.assertGreater(max(rows),90.)
+
+    def test_legacy_no_hints_portfolio_preserved(self):
+        self.assertEqual(self.plan(duration=60.),{5.:13.,26.:34.,47.:55.})
+        self.assertEqual(self.plan(duration=60.,count=1),{5.:13.})
+
+    def test_tight_source_capacity_and_short_tail_no_overlap_or_overrun(self):
+        rows=self.plan(duration=25.,previews=[8.1])
+        self.verify(rows,25.,3,8.)
+        self.assertTrue(any(start<=8.1<end for start,end in rows.items()))
+        self.verify(self.plan(duration=6.05,previews=[2.5]),
+                    6.05,1,6.)
+        self.assertEqual(self.plan(duration=.49),{})
+
+    def test_duplicate_near_hints_do_not_create_redundant_windows(self):
+        rows=self.plan(previews=[42.,42.,42.1,80.],heat=[self.hp(41.),self.hp(79.)])
+        self.verify(rows,120.,3,8.)
+        self.assertEqual(rows[38.],46.)
+        self.assertEqual(rows[76.],84.)
+
+    def test_malformed_and_out_of_source_hints_never_poison_portfolio(self):
+        malformed=[None, {'start_time':-3.,'end_time':40.,'value':99.},
+                   {'start_time':30.,'end_time':999.,'value':99.},
+                   {'start_time':40.,'end_time':39.,'value':99.},self.hp(float('nan'))]
+        self.assertEqual(self.plan(duration=60.,previews=[None,float('inf'),-1,60.,100,{}],
+                                   heat=malformed), self.plan(duration=60.))
+        self.assertEqual(self.plan(duration=60.,previews=42,heat=77),self.plan(duration=60.))
+
+    def test_exact_source_end_and_repeatability(self):
+        args=dict(duration=26.09,count=3,previews=[.2,25.9],heat=[self.hp(13.)])
+        rows=self.plan(**args)
+        self.verify(rows,26.09,3,8.)
+        self.assertEqual(rows,self.plan(**args))
+        self.assertTrue(any(start<=.2<end for start,end in rows.items()))
+        self.assertTrue(any(start<=25.9<end for start,end in rows.items()))
+
+
 class SectionDownload(unittest.TestCase):
     def setUp(self):
         self.home=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

@@ -21071,36 +21071,124 @@ def _remote_video_attempt(stage,url,requested,timeout,*,deadline=None):
 
 
 def _requested_moments(e,m,dur,per_video,clip_len):
-    heat=[]
-    for hp in m.get("heatmap") or []:
-        try:
-            a,b,v=float(hp["start_time"]),float(hp["end_time"]),float(hp.get("value") or 0)
-            if all(math.isfinite(x) for x in (a,b,v)) and b>=a:
-                heat.append((v,(a+b)/2))
-        except (TypeError,ValueError,KeyError,OverflowError,AttributeError):
-            continue
-    secs=[]
-    for _,c in sorted(heat,key=lambda item:-item[0]):
-        if 3<c<dur-3 and all(abs(c-x)>clip_len*1.5 for x in secs):
-            secs.append(c)
-        if len(secs)>=per_video+3:
-            break
-    for hint in e.get("preview_match_t") or []:
-        try: t=float(hint)
-        except (TypeError,ValueError,OverflowError): continue
-        # Preview evidence is only a hint for choosing an interval.
-        if math.isfinite(t) and 3<t<dur-3 and all(abs(t-x)>clip_len for x in secs):
-            secs.insert(0,t)
-    if not secs:
-        secs=[dur*f for f in np.linspace(.15,.85,per_video)]
+    """Plan distinct requested intervals; hints are not content or clock proof."""
+    if (type(per_video) is not int or per_video<1 or
+            not all(math.isfinite(x*10) and x>0 for x in (dur,clip_len))):
+        return {}
+    # The downloader/receipt protocol has tenth-of-second precision. Never
+    # round a requested end beyond the declared source or exceed clip_len.
+    def ticks(value):
+        rounded=math.floor(math.nextafter(value*10,math.inf))
+        return rounded-int(rounded/10>value)
+    total=ticks(dur)
+    span=min(total,ticks(clip_len))
+    if span<5:
+        return {}
     limit=per_video+(1 if e.get("official") else 0)+(2 if "interview" in (e.get("q") or "") else 0)
-    requested={}
-    for c in sorted(secs[:limit]):
-        a=round(max(0.,c-clip_len/2),1)
-        b=round(min(dur,a+clip_len),1)
-        if b-a>=.5:
-            requested.setdefault(a,b)
-    return requested
+    target=min(limit,total//span)
+    gaps=[(0,total)]
+    chosen=[]
+
+    def finite_number(x):
+        try:
+            if isinstance(x,bool):
+                return None
+            v=float(x)
+            return v if math.isfinite(v) else None
+        except (TypeError,ValueError,OverflowError):
+            return None
+
+    def records(x):
+        return x if isinstance(x,(list,tuple)) else ()
+
+    def nearest(center,contains=False):
+        # Choose the nearest full-length unoccupied interval without reducing
+        # the capacity needed for later distinct requests. On a tight source,
+        # move an approximate hint minimally within a legal packing slot.
+        desired=round(center-span/2)
+        spare=sum((hi-lo)//span for lo,hi in gaps)-(target-len(chosen))
+        best=None
+        for i,(lo,hi) in enumerate(gaps):
+            k,slack=divmod(hi-lo,span)
+            if not k:
+                continue
+            left,right=lo,hi-span
+            if contains:
+                left=max(left,math.floor(center-span)+1)
+                right=min(right,math.floor(center))
+            if left>right:
+                continue
+            x=min(right,max(left,desired))
+            if spare:
+                starts=(x,)
+            else:
+                j=(x-lo)//span
+                starts=[]
+                for slot in (j-1,j,j+1):
+                    if 0<=slot<k:
+                        first=max(left,lo+slot*span)
+                        last=min(right,lo+slot*span+slack)
+                        if first<=last:
+                            starts.append(min(last,max(first,desired)))
+            for start in starts:
+                candidate=(abs(start+span/2-center),start,i)
+                if best is None or candidate<best:
+                    best=candidate
+        return best
+
+    def accept(best):
+        _,start,i=best
+        lo,hi=gaps.pop(i)
+        end=start+span
+        gaps[i:i]=[(a,b) for a,b in ((lo,start),(end,hi)) if b-a>=span]
+        chosen.append(start)
+
+    # Approximate visually matched storyboard positions have priority over
+    # popularity/engagement peaks. Neither proves identities or relevance.
+    anchors=[]
+    for hint in records(e.get("preview_match_t")):
+        t=finite_number(hint)
+        if t is None or not 0<=t<dur or any(abs(t*10-x)<=span for x in anchors):
+            continue
+        best=nearest(t*10,contains=True)
+        if best is not None:
+            accept(best);anchors.append(t*10)
+        if len(chosen)>=target:
+            break
+    heat=[]
+    for hp in records(m.get("heatmap")):
+        if not isinstance(hp,dict):
+            continue
+        a,b,v=map(finite_number,(hp.get("start_time"),hp.get("end_time"),hp.get("value",0)))
+        if None not in (a,b,v) and 0<=a<=b<=dur:
+            heat.append((v,a+(b-a)/2))
+    for _,c in sorted(heat,key=lambda item:-item[0]):
+        if len(chosen)>=target:
+            break
+        if not 0<=c<dur or any(abs(c*10-x)<=span*1.5 for x in anchors):
+            continue
+        best=nearest(c*10,contains=True)
+        if best is not None:
+            accept(best);anchors.append(c*10)
+
+    ideals=[total*f for f in np.linspace(.15,.85,target)]
+    if not chosen:
+        # Keep the existing evenly spaced no-hint positions whenever feasible.
+        for center in ideals:
+            best=nearest(center)
+            if best is not None:
+                accept(best)
+    else:
+        # A partial hint list is not a finished portfolio. Fill unused slots
+        # from dispersed source regions, never duplicate or overlap a request.
+        while len(chosen)<target:
+            candidates=[nearest(center) for center in ideals]
+            candidates=[x for x in candidates if x is not None]
+            if not candidates:
+                break
+            best=min(candidates,key=lambda x:(-min(abs(x[1]-p) for p in chosen),x))
+            accept(best)
+    return {start/10:(start+span)/10 for start in sorted(chosen)}
 
 
 def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids, *, deadline=None):

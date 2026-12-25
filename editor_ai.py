@@ -14283,7 +14283,8 @@ def parse_opts(text):
         o["hook"] = m.group(1).strip()
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
-    low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    low = re.sub(r"\b(?:no|without|zonder)\s+(?:captions?|caps|subs|subtitles|ondertitels?)\b",
+                 "nocaptions", t, flags=re.I)
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -17443,6 +17444,7 @@ def person_from_text(text):
     if literal and len(literal[1].strip()) >= 2:
         return literal[1].strip(), t[literal.end():].strip()
     # Only remove filler after a request verb. Names can start with A, Of or Van.
+    dutch_request = bool(re.match(r"(?i)^(?:(?:please|pls)\s+)?maak\b", t))
     if re.match(r"(?i)^(make|maak|create|do|edit|please|pls)\b", t):
         t = re.sub(r"(?i)^(?:(?:make|maak|create|do|edit|an?|een|please|pls|me)\b[\s:,]*)+", "", t)
         t = re.sub(r"(?i)^(of|van|about|over|for|on|op)\b[\s:,]*", "", t)
@@ -17451,8 +17453,22 @@ def person_from_text(text):
     rest = t
     if name:
         rest = t.replace(o["topic"], " ", 1).strip()
-        if o.get("intent") and re.match(r"(?i)^.+?\bedit\s+(?:of|for|about)\s+", t):
-            name = re.sub(r"(?i)^(?:of|for|about)\s+", "", name)
+        # A leading connector after a recognized style-before-subject clause
+        # is grammar, not a subject name. Dutch connectors are accepted only
+        # in an explicit Dutch request and lowercase, so a bare Van Gogh or
+        # "cinematic edit Van Gogh" remains the actual name.
+        prefix = re.match(r"(?i)^(.+?\bedit)\s+(\w+)\s+", t)
+        if prefix:
+            remaining, style = momentum.parse_brief(prefix[1])
+            connector = prefix[2]
+            english = connector.casefold() in ("of", "for", "about")
+            dutch = dutch_request and connector in ("van", "over", "voor", "op")
+            if (english or dutch) and style and not remaining.strip():
+                name = re.sub(r"(?i)^" + re.escape(connector) + r"\s+", "", name, count=1)
+            elif english and o.get("intent"):
+                # Preserve the existing English behavior for a less regular
+                # style clause when a known intent was still recognized.
+                name = re.sub(r"(?i)^(?:of|for|about)\s+", "", name, count=1)
     if not name or len(name) < 2 or name.lower() in {"hi", "hello", "hey", "hallo", "yo", "thanks", "thank you", "ok",
                                                       "oke", "merci", "dank je", "bedankt", "help", "test", "go"}:
         return None, ""

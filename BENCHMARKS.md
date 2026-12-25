@@ -1605,3 +1605,44 @@ job admission, authorized collection resolution and planner-option checks
 with a controlled stop before rendering, not evidence that a produced edit
 is preferred by viewers. General multilingual free-form understanding and
 ambiguous trailing bare numbers are not claimed solved.
+
+### Known style-before-subject grammar and explicit negation
+
+On exact numeric-identifier review `e5c9e7ab96f0b8c9d1b2f65700159f26e4f1c4f7`,
+recognized Dutch style-before-subject instructions still included the
+connector in the subject name, and supported captions/effects could be
+silently enabled by unrecognized negative wording. Ten matched English and
+Dutch Telegram briefs were routed through actual job admission and authorized
+local collection selection using distinguishable silent procedural clips and
+polluted-name decoys. Nine of ten baseline briefs selected a decoy. For
+example, `Maak een hard edit voor 21 Savage 20s no flashes` selected **voor
+21 Savage**, `Maak een cinematic edit van Tupac zonder captions 15s`
+selected **van Tupac zonder** and enabled captions, and `Make a cinematic
+edit of Tupac without captions 15s` selected **Tupac without** and enabled
+captions. `zonder aura` was interpreted positively, enabling aura. The
+ordinary no-flash setting and a Van Gogh control were already correct where
+applicable.
+
+Recognize the existing known style clause and explicit Dutch request's
+lowercase `van`, `over`, `voor` or `op` connector, including known excluded
+styles. Preserve genuine name particles, bare names, ambiguous uppercase
+connectors and literal subject syntax. Normalize explicit `no`, `without`
+and `zonder` caption variants to the existing negative option rather than
+leaving them in subject text. Recognize `zonder` for existing supported
+negative styles/effects; no generalized "no effects" semantics or new
+translations of arbitrary style adjectives are invented. The English
+style-before-subject behavior, numeric identifiers, explicit durations,
+quoted hooks and isolated song names remain supported.
+
+Corrected job admission selected all ten exact authorized subjects, confirmed
+by independently decoded marker colors. The affected caption negatives were
+false, Dutch negative aura was disabled with the existing no-glow/exclusion,
+no-flash stayed true, excluded cinematic remained excluded and selected a
+non-cinematic style, all requested durations remained exact, and the same
+Van Gogh control still selected Van Gogh. Existing downstream effect
+constraints consumed the parsed negative aura/flash settings; the song title
+`Artist - Without Captions` remained a recording name, not an instruction.
+These are actual parser, authorized source resolution and planner-option
+checks with controlled stop before rendering; no protected media, model
+calls or music were used. General multilingual understanding, ambiguous
+unmarked names and a global no-effects instruction are not claimed solved.

@@ -125,7 +125,7 @@ def parse_brief(text):
     blocked = set()
     word = r"(?:dark|cinematic|aura|hard|smooth|sad|emotional|velocity)"
     phrase = rf"{word}(?:\s+(?:and\s+)?{word})*"
-    negative = r"(?:no|without|not)"
+    negative = r"(?:no|without|not|zonder)"
 
     def style(m):
         words = [w for w in m[2].lower().split() if w != 'and']

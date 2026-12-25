@@ -3360,3 +3360,82 @@ fail-closed safety gate, not a reconstruction of source-dependent
 repairs or evidence of improved artistic quality for the unresolved
 shot. All actual test audio is silence; no protected track, recording
 or model was retrieved or generated.
+
+### Transactional remix of a verified source-only replacement
+
+The fail-closed 7dd2d57 repair guard preserved original audio but left an
+otherwise fixable frozen picture whenever changing the selected original
+source would require a new mix. A narrow repair can now rebuild both
+picture and retained source audio together. It is intentionally limited
+to source-only montages with no independent soundtrack, SFX, dialogue,
+actual captions/title, template or music breaks and supported source
+clocks. Every chosen source must have its admitted identity and complete
+selected-window receipt; absence of audio must be confirmed. Speech,
+unsupported temporal effects, one-frame audio windows, and incomplete
+source or clock proof remain outside the remix path.
+
+The proposed source mix is written to a separate WAV, with exactly the
+original requested sample count and a shared picture-source time map
+for eligible linear and ramp windows. The actual source identity,
+selected window, output placement, source-time curve and decoded input
+receipt are rechecked after rendering. Both original and proposed
+masters are independently decoded: the frame count and decoded audio
+sample count must match, allowing at most one AAC frame of codec padding
+relative to the exact WAV duration. The expected signal-versus-silence
+state must stay the same and agree with both delivered outputs, with no
+full-scale overshoot, new reported audio dropout, missing audio check or
+unsupported true peak. The existing picture and story quality gates
+still must accept the same proposed render. Only then does the exact
+new WAV replace the original mix and its newly verified receipt become
+active. On failure, the old WAV, original rendered master, original
+selected window and unresolved quality evidence remain available; later
+visual revisions use the active verified mix only.
+
+Actual controlled evidence: a source-only three-second edit with a
+fractional 1.47-second static first shot and its genuine 1.47-second
+freeze can now accept a replacement from the moving second source at
+.2 s, after actually decoding that new window and rebuilding both
+selected inputs. The previous render and replacement contain 90 frames
+and the committed WAV exactly 144,000 stereo samples, all zero.
+The source-window attestation changes to the replacement, the real
+freeze clears, and a subsequent actual visual-only revision retains the
+new attestation and identical decoded-audio hash. A truncated
+replacement input decode, a mocked decoded sample-count mismatch,
+an actual non-improving visual replacement, and a mocked final WAV
+promotion failure each retain the same independently decoded original
+picture and audio and unresolved freeze. The no-audio-stream visual
+repair remains unaffected. Numeric controls verify signal-presence,
+exact frame/sample count, peak and dropout gates and the shared linear
+source-read positions at overlapping picture-frame/sample instants.
+Actual input and output PCM in these tests is silence, and signal
+presence/peak rejection fixtures are numeric metadata only. This
+demonstrates transactional source selection, visual QC and timing, not
+audible preference or perceived pitch quality on real source sound.
+
+
+### Confirmed contiguous source crop continuity across a plain join
+
+Two adjacent 1.2s windows of the exact same source, actual source and writer
+clocks contiguous, with matching static camera program and no transition,
+need not visually jump merely because independent trackers reset. On a
+silent authored 640×360 moving rectangle, actual 180×320/30fps portrait
+writer output (72 frames) showed a marker-center discontinuity 97.5→86.5px
+at the plain join, despite source motion continuing normally. A bounded
+whole-run observation (the actual two windows, not the entire source),
+validated for full decoded thumbnail coverage, consecutive visual
+continuity and the existing unique moving-region tracker, produces
+90→90px and retains the visible rectangle. With a real authored nine-frame
+occlusion straddling this same join, the old crop showed only189 bright
+marker pixels at the last visible frame, then reappeared at83.5px. The
+shared track retains3339 marker pixels before and after the gap, at90px;
+exactly the same nine source frames remain occluded (nothing synthesized).
+Source frame traces, timing, crop geometry, camera programs and source
+selection remain unchanged. Actual slower ambiguous tracking, known source
+cut, unexpected decoded hard scene change despite empty cut inventory, and
+an explicitly placed zoom transition all retain byte-identical decoded
+fallback output. Different source/moments, nonintegral writer windows,
+face/anchor, intentional transition/treatment/retime, mismatched camera
+settings or unverified continuity are ineligible. Existing known-scene
+tracking stays unchanged. This demonstrates measured cross-shot crop
+continuity at the supported plain joins, not identity inference, reliable
+detection of every unsampled cut or human preference.

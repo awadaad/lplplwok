@@ -3384,6 +3384,16 @@ def _original_ramp_eligible(p,info):
             and not any(h[1] in ("stutter","rewind") for h in (p.get("hits") or ())))
 
 
+def _source_linear_clock_eligible(p,info):
+    sound=info.get("audio_kind") or {}
+    speech=sound.get("kind")=="speech" or (sound.get("parts") or {}).get("speech",0.)>=.3
+    return (not p.get("ramp") and not speech and not p.get("dialogue") and not p.get("card")
+            and not p.get("_pairs") and not p.get("pulse")
+            and not any(h[1] in ("stutter","rewind") for h in (p.get("hits") or ()))
+            and float(p.get("speed",1.))>0 and float(p.get("span",0.))>2/SR
+            and abs(float(p["span"])-float(p["dur"])*float(p.get("speed",1.)))<=1/SR)
+
+
 def align_render_curve(p, tau, speed):
     """Apply the anchor after source-end protection, before decoding."""
     if p.get("_pairs"):
@@ -6453,6 +6463,8 @@ def _source_window_key(p):
     key=tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
     if p.get("_source_ramp_clock") is not None:
         key += (tuple(p["_source_ramp_clock"]),bool(p.get("ramp")),float(p.get("ramp_peak",.45)),float(p["speed"]))
+    if p.get("_source_linear_clock") is not None:
+        key += ("linear",tuple(p["_source_linear_clock"]),float(p["speed"]))
     return key
 
 
@@ -6543,18 +6555,98 @@ def _prepared_source_audio_preserved(before,after,infos,music,mode,bed):
                for a,b in zip(before,after))
 
 
+class SourceRemixRejected(ValueError):
+    """The optional source-window remix cannot be safely committed."""
+
+
+def _source_remix_clock_supported(plan,infos,total):
+    if not plan:
+        return False
+    try:
+        expected=round(total*SR)
+        counts=timing.frame_counts([p["dur"] for p in plan],FPS)
+        cursor=0.
+        for p,count in zip(plan,counts):
+            if (p.get("dialogue") or p.get("card") or p.get("pulse") or p.get("_pairs")
+                    or any(h[1] in ("stutter","rewind") for h in (p.get("hits") or ()))
+                    or abs(float(p["t0"])-cursor)>1/SR):
+                return False
+            info=infos[p["src"]]
+            if info.get("has_audio") is not False and (count<2 or not (
+                    _original_ramp_eligible(p,info) or _source_linear_clock_eligible(p,info))):
+                return False
+            cursor+=float(p["dur"])
+        return round(cursor*SR)==expected
+    except (ValueError,TypeError,KeyError,IndexError,OverflowError):
+        return False
+
+
+def _source_remix_decode(path):
+    """Independent decoded frame/audio counts and output peak, no audio retained."""
+    try:
+        video=competition.decode_video(str(path))
+        audio=competition.decode_audio(str(path))
+    except (OSError,ValueError,subprocess.SubprocessError) as error:
+        raise SourceRemixRejected("could not independently decode source remix master") from error
+    if not video or len(video)%(96*54) or not audio or len(audio)%8:
+        raise SourceRemixRejected("incomplete decoded remix master")
+    pcm=np.frombuffer(audio,"<f4")
+    if not np.isfinite(pcm).all():
+        raise SourceRemixRejected("nonfinite decoded remix audio")
+    return dict(frames=len(video)//(96*54),samples=len(audio)//8,
+                silent=bool(np.abs(pcm).max()<1e-5),
+                over_full_scale=int((np.abs(pcm)>1.).sum()),audio_hash=hashlib.sha256(audio).hexdigest())
+
+
+def _source_remix_output_safe(before,after,before_proof,after_proof,frames,samples,qc,prior_qc=None):
+    # The complete input receipts certify which source was decoded, not its
+    # actual delivered audibility. Check both finished masters independently.
+    if not (before_proof and after_proof and before_proof.get("verified") is True
+            and after_proof.get("verified") is True
+            and type(before_proof.get("has_signal")) is bool
+            and type(after_proof.get("has_signal")) is bool
+            and before_proof["has_signal"]==after_proof["has_signal"]):
+        return False
+    if not (before["frames"]==after["frames"]==frames
+            and before["samples"]==after["samples"]>0
+            and abs(after["samples"]-samples)<=1024
+            and before["silent"] is (not before_proof["has_signal"])
+            and after["silent"] is (not after_proof["has_signal"])
+            and after["over_full_scale"]==0):
+        return False
+    notes=qc.get("notes") or []
+    if any(str(n).startswith("audio check failed") for n in notes):
+        return False
+    if prior_qc is not None:
+        previous={str(n) for n in (prior_qc.get("notes") or []) if str(n).startswith("audio dropout")}
+        if any(str(n).startswith("audio dropout") and str(n) not in previous for n in notes):
+            return False
+    tp=qc.get("tp")
+    if tp is None:
+        return not after_proof["has_signal"]  # silence needs no finite true peak
+    return isinstance(tp,(int,float)) and math.isfinite(tp) and tp<=-.5
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
-                *, source_silence=None, source_audio_receipts=None):
+                *, source_silence=None, source_audio_receipts=None, source_exact_clock=False):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
     speech_windows = [] if music is None and mode != "talk" else None
+    def source_clock(p):
+        info=infos[p["src"]]
+        if _original_ramp_eligible(p,info):
+            return "_source_ramp_clock"
+        if source_exact_clock and _source_linear_clock_eligible(p,info):
+            return "_source_linear_clock"
+        return None
     ramp_counts=(timing.frame_counts([p["dur"] for p in plan],FPS)
-                 if music is None and mode=="montage" and any(_original_ramp_eligible(p,infos[p["src"]]) for p in plan) else None)
+                 if music is None and mode=="montage" and any(source_clock(p) for p in plan) else None)
     first_frames=np.r_[0,np.cumsum(ramp_counts)] if ramp_counts is not None else None
     for pi,p in enumerate(plan):
         p.pop("_source_ramp_clock",None)
+        p.pop("_source_linear_clock",None)
         if _source_bed_eligible(p,infos[p["src"]],music,mode):
             a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02)
             if len(a) >= 10:
@@ -6568,8 +6660,9 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
-        if ramp_counts is not None and _original_ramp_eligible(p,infos[p["src"]]) and n_out>1 and ramp_counts[pi]>1:
-            p["_source_ramp_clock"]=(int(first_frames[pi]),int(ramp_counts[pi]))
+        clock=source_clock(p) if ramp_counts is not None else None
+        if clock and n_out>1 and ramp_counts[pi]>1:
+            p[clock]=(int(first_frames[pi]),int(ramp_counts[pi]))
         decoded = {} if source_silence is not None or source_audio_receipts is not None else None
         a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
                        **({"decode_status": decoded} if decoded is not None else {}))
@@ -6586,7 +6679,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
                     source_audio_receipts[key]=(want_src,hashlib.sha256(a[:want_src].tobytes()).hexdigest(),peak>=1e-5)
         a = a[:want_src] if len(a) >= want_src else a
         o = int(round(p["t0"] * SR))
-        ramp_clock=p.get("_source_ramp_clock")
+        ramp_clock=p.get("_source_ramp_clock") or p.get("_source_linear_clock")
         if ramp_clock is not None:
             a = _resample_original_ramp(a,p,infos[p["src"]],n_out,o,*ramp_clock)
         else:
@@ -9904,11 +9997,14 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             p.pop("_story_sample",None)
             p.pop("_progression_trace",None)
             p.pop("_qc_detail_sample",None)  # never carry a stale render observation into a rerender
-            ramp_clock=p.get("_source_ramp_clock")
-            if ramp_clock is not None and tuple(ramp_clock)==(done,n) and _original_ramp_eligible(p,info):
+            ramp_clock=p.get("_source_ramp_clock") or p.get("_source_linear_clock")
+            if (ramp_clock is not None and tuple(ramp_clock)==(done,n)
+                    and (_original_ramp_eligible(p,info) if p.get("_source_ramp_clock") is not None
+                         else _source_linear_clock_eligible(p,info))):
                 tau, vel, _ = _original_ramp_time_map(p,n,info)
             else:
                 p.pop("_source_ramp_clock",None)
+                p.pop("_source_linear_clock",None)
                 tau, vel = time_map(p,n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -10017,17 +10113,29 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                             geometry=dict(source_width=source_width,crop_left=crop_left,crop_width=fw)
                             window = None if pending or p.get("face") else tracking.scene_window(
                                 info, p["s"], p["span"])
+                            shared=False
+                            if window is None and not pending and not p.get("face"):
+                                window=tracking.contiguous_window(plan,pi,info,counts,FPS)
+                                shared=window is not None
                             if window:
-                                key = (p["src"], window)
+                                key = (p["src"], window, shared)
                                 if key not in scene_paths:
                                     try:
-                                        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in
-                                                  ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
-                                                                dur=window[1],fps=composition.TRACK_FPS)]
+                                        pictures=ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
+                                                                  dur=window[1],fps=composition.TRACK_FPS)
+                                        if shared:
+                                            # Do not interpret an empty cut inventory as a scene.
+                                            # Require actual complete sampled continuity and the
+                                            # same unique foreground tracker as established scenes.
+                                            pictures=list(pictures)
+                                            if (abs(len(pictures)-window[1]*composition.TRACK_FPS)>1 or
+                                                    not all(_same_temporal_scene(a,b) for a,b in zip(pictures,pictures[1:]))):
+                                                pictures=()
+                                        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in pictures]
                                         scene_paths[key] = tracking.foreground_path(
                                             frames, composition.TRACK_FPS, raw_ratio)
-                                        del frames
-                                    except (cv2.error, OSError):
+                                        del frames,pictures
+                                    except (cv2.error, OSError, ValueError):
                                         scene_paths[key] = None
                                 if scene_paths[key]:
                                     centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]),**geometry)
@@ -15253,7 +15361,17 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     continue
                 kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
-            if not _prepared_source_audio_preserved(original_plan,plan,infos,music,mode,AUDIO_EXTRAS.get("bed")):
+            needs_remix=not _prepared_source_audio_preserved(original_plan,plan,infos,music,mode,AUDIO_EXTRAS.get("bed"))
+            # Only a source-only edit without actual caption/title/dialogue,
+            # effects, template or independent soundtrack has an unambiguous
+            # bounded remix here. All other source-dependent repairs keep
+            # the previously verified render and their unresolved QC.
+            before_proof=None
+            if (needs_remix and source_only and mode=="montage" and source_audio_receipts is not None
+                    and not has_ass and not caps_on and tfx is None and not dialogue
+                    and not breaks and not tm_ and _source_remix_clock_supported(plan,infos,total)):
+                before_proof=_source_audio_attestation(original_plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
+            if needs_remix and before_proof is None:
                 reason="retained source audio or dialogue would need a new mix/captions"
                 repair_history.append(dict(shot=k,accepted=False,kind=kind,reason=reason))
                 plan=original_plan
@@ -15263,6 +15381,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
+            remix_path=wd/"proposed_source_remix.wav"
+            remix_silence=set()
+            remix_receipts={}
+            remix_evidence=None
             try:
                 if not tm_ and fit_retime is None:
                     timing.align(plan,srcs,infos,music,FPS,visual_impulses)
@@ -15274,13 +15396,49 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     raise ValueError("Narrative anchor would be lost")
                 if not director.preserves_progression(prior_order,director.source_progression(plan,style.get("_story"))):
                     raise ValueError("Source progression would regress")
-                render(plan,srcs,infos,wd,"audio.wav","captions.ass" if has_ass else None,tmp_out,
+                audio_input="audio.wav"
+                if needs_remix:
+                    if not _source_remix_clock_supported(plan,infos,total):
+                        raise SourceRemixRejected("proposed source clock is unsupported")
+                    prior_decode=_source_remix_decode(original_render)
+                    prior_frames=sum(timing.frame_counts([p["dur"] for p in original_plan],FPS))
+                    if not _source_remix_output_safe(prior_decode,prior_decode,before_proof,before_proof,
+                                                     prior_frames,round(total*SR),qc):
+                        raise SourceRemixRejected("original source master audio/duration is unverified")
+                    remixed=build_audio(plan,srcs,infos,None,mode,total,nrng,breaks,
+                        loop=bool(style.get("loop")),source_silence=remix_silence,
+                        source_audio_receipts=remix_receipts,source_exact_clock=True)
+                    after_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,remix_receipts)
+                    if (after_proof is None or remixed.shape!=(round(total*SR),2)
+                            or not np.isfinite(remixed).all()):
+                        raise SourceRemixRejected("replacement source mix is missing complete verified windows")
+                    if after_proof["has_signal"] != before_proof["has_signal"]:
+                        raise SourceRemixRejected("replacement source mix changes expected signal presence")
+                    write_wav(remix_path,remixed)
+                    audio_input=remix_path.name
+                render(plan,srcs,infos,wd,audio_input,"captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
                               (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
                 log("QC after the fix:",qc2["notes"])
+                if needs_remix:
+                    final_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,remix_receipts)
+                    if final_proof!=after_proof:
+                        raise SourceRemixRejected("source identity or clock changed during remix rendering")
+                    fresh_decode=_source_remix_decode(tmp_out)
+                    frames=sum(timing.frame_counts([p["dur"] for p in plan],FPS))
+                    if not _source_remix_output_safe(prior_decode,fresh_decode,before_proof,final_proof,
+                                                     frames,round(total*SR),qc2,prior_qc=qc):
+                        raise SourceRemixRejected("decoded replacement audio/duration did not preserve source intent")
+                    remix_evidence=dict(before=before_proof,after=final_proof,decoded=fresh_decode)
             except Cancelled:
+                if needs_remix:
+                    shutil.copyfile(original_render,tmp_out)
+                    remix_path.unlink(missing_ok=True)
                 raise
+            except SourceRemixRejected as error:
+                repair_error=str(error)
+                log("Optional source remix withheld:",repair_error)
             except Exception as error:
                 repair_error=type(error).__name__
                 log("Optional shot repair failed:",repair_error)
@@ -15288,8 +15446,21 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                       and (fit_retime is None or k not in qc2.get("frozen",()))
                       and director.preserves_progression(prior_order,director.source_progression(plan,style.get("_story"),rendered=True))
                       and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"),rendered=True)))
+            if accepted and needs_remix:
+                # Promote the WAV and its in-memory proof only after both
+                # independently decoded master checks and all picture/story
+                # quality gates have accepted the same proposed render.
+                try:
+                    os.replace(remix_path,wd/"audio.wav")
+                except OSError:
+                    accepted=False
+                    repair_error="could not commit verified replacement source mix"
+                else:
+                    source_silence=remix_silence
+                    source_audio_receipts=remix_receipts
             repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
+                 **({"source_remix":remix_evidence} if accepted and needs_remix else {}),
                  **({"fit_retime":fit_retime[1]} if fit_retime is not None else {})))
             if accepted:
                 qc=qc2
@@ -15306,6 +15477,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
+            remix_path.unlink(missing_ok=True)
     source_audio_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
     def revise(index, prior=()):
         import copy
@@ -17313,6 +17485,11 @@ class Bot:
                     self._job_finalizing = None
                     self.cancel_flag.clear()
                     CANCEL.clear()
+                # Never discard durable resume evidence until the journal's
+                # completion transaction has returned successfully. A crash
+                # before DELETE commits leaves the verified workspace intact.
+                if checkpoints.valid_id(job_id):
+                    shutil.rmtree(WORK/("job_"+job_id),ignore_errors=True)
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -17939,7 +18116,10 @@ class Bot:
                 pass
         finally:
             stop.set()
-            shutil.rmtree(wd, ignore_errors=True)
+            # The worker owns durable workspace disposal after journal.finish.
+            # A local/non-journal replay still owns its temporary workspace.
+            if not checkpoints.valid_id(durable_id):
+                shutil.rmtree(wd, ignore_errors=True)
 
 
 def _norm(t):

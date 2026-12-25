@@ -154,3 +154,63 @@ def scene_window(info, start, span):
             break
         left = right
     return None
+
+def contiguous_window(plan, index, info, counts, fps):
+    """Consider a bounded run of exact source-contiguous, plain camera cuts.
+
+    This is only an eligibility proposal, not proof of a continuous scene.
+    The renderer must independently decode the complete run, verify visual
+    continuity and the existing unique moving-region track; otherwise it
+    retains ordinary per-shot tracking. Hard cuts to different moments,
+    face/anchor decisions, explicit treatments and retiming stay untouched.
+    """
+    special=("card","dialogue","face","no_track","ramp","pulse","impact","hits","beats","tin","tout",
+             "flash","rgb","flicker","dutch","echo","fx3d","aura","eyes","pop","doodle","censor",
+             "layered_treatment","story_target","_pairs","_anchor","reveal_s","_reveal","tmpl","ref_still",
+             "ref_dark","directed_effect","ab","loop_tail","is_drop","sfx","_strong_hit","grade")
+    eps=1e-6
+    try:
+        if not (0<=index<len(plan)==len(counts) and np.isfinite(fps) and fps>0):
+            return None
+        def camera(p):
+            return (float(p.get("base",1.)),float(p.get("zi",1.)),float(p.get("cy",.5)),p.get("look"))
+        def plain(i):
+            p=plan[i]; dur=float(p["dur"]); span=float(p["span"]);start=float(p["s"])
+            if (not all(np.isfinite(v) for v in (dur,span,start,float(p["t0"]),*camera(p)[:3]))
+                    or start<0 or not .4<=dur<1.5 or abs(dur-span)>eps or abs(dur-counts[i]/fps)>eps
+                    or p["zoom"]!="static" or float(p["speed"])!=1. or p.get("hit_sync") is not None
+                    or any(p.get(k) for k in special)):
+                return False
+            return True
+        def linked(i,j):
+            a,b=plan[i],plan[j]
+            return (plain(i) and plain(j) and a["src"]==b["src"] and camera(a)==camera(b)
+                    and abs(float(a["s"])+counts[i]/fps-float(b["s"]))<=eps
+                    and abs(float(a["t0"])+counts[i]/fps-float(b["t0"]))<=eps)
+        if not plain(index):
+            return None
+        left=right=index
+        frames=counts[index]
+        while left>0 and linked(left-1,left):
+            left-=1;frames+=counts[left]
+            if frames/fps>4.+eps:return None
+        while right+1<len(plan) and linked(right,right+1):
+            right+=1;frames+=counts[right]
+            if frames/fps>4.+eps:return None
+        span=frames/fps;start=float(plan[left]["s"]);end=start+span
+        duration=float(info["duration"]);native=float(info.get("fps",30.))
+        if (right==left or not 1.5-eps<=span<=4.+eps or not np.isfinite(duration) or
+                not np.isfinite(native) or native<=0 or end>duration-1.5/max(1.,native)+eps):
+            return None
+        # A known source cut inside the proposed shared run is decisive. An
+        # empty/unknown inventory is never treated as proof; that requires
+        # decoded continuity + a confirmed unique path at the next stage.
+        cuts=info.get("cut_times")
+        if cuts is not None:
+            if not isinstance(cuts,(list,tuple)) or any(not np.isfinite(float(c)) for c in cuts):
+                return None
+            if any(start+eps<float(c)<end-eps for c in cuts):
+                return None
+        return start,span
+    except (TypeError,ValueError,KeyError,IndexError,ArithmeticError):
+        return None

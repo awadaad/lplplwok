@@ -35,6 +35,26 @@ class TrackingTests(unittest.TestCase):
         self.assertIsNone(scene_window(info,2.8,.6))
         self.assertIsNone(scene_window(info,3.,2.))
 
+    def test_exact_contiguous_proposal_never_crosses_intended_or_known_cut(self):
+        import copy
+        from editor_ai import shot
+        from studio.tracking import contiguous_window
+        plan=[shot(0,.1,1.2,t0=0.,zoom="static",zi=0.),
+              shot(0,1.3,1.2,t0=1.2,zoom="static",zi=0.)]
+        info=dict(duration=3.,fps=30.,cut_times=[])
+        for i in (0,1):self.assertEqual(contiguous_window(plan,i,info,[36,36],30),(.1,2.4))
+        self.assertIsNone(contiguous_window(plan,0,dict(info,cut_times=[1.3]),[36,36],30))
+        self.assertIsNone(contiguous_window(plan,0,dict(info,duration=2.5),[36,36],30))
+        self.assertIsNone(contiguous_window(plan,0,info,[35,37],30))
+        for differences in (dict(src=1),dict(s=1.4),dict(t0=1.3),dict(zoom="push"),dict(zi=.1),
+                            dict(face=True),dict(speed=.9,span=1.08),dict(tin="whip"),dict(tin="hard"),
+                            dict(story_target=dict(source=0,at=1.5)),dict(hit_sync=0.),dict(no_track=True),
+                            dict(hits=[(.1,"strobe",3,None)])):
+            with self.subTest(differences=differences):
+                revised=copy.deepcopy(plan);revised[1].update(differences)
+                self.assertIsNone(contiguous_window(revised,0,info,[36,36],30))
+                self.assertIsNone(contiguous_window(revised,1,info,[36,36],30))
+
     def test_short_face_track(self):
         from editor_ai import pick_subject
         track = dict(e=np.ones(6),x=np.full(6,.4),sh=np.ones(6),px=.4)

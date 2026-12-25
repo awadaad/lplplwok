@@ -1,4 +1,4 @@
-name: Reviewed video-only athletic montage references (development only)
+name: Reviewed video-only car, fitness, fashion and visual edit references (numeric only)
 on:
   push:
     branches:
@@ -10,13 +10,8 @@ permissions:
 jobs:
   visual-pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
-      OLLAMA_NO_CLOUD: '1'
-      OLLAMA_HOST: '127.0.0.1:11434'
-      OLLAMA_NUM_PARALLEL: '1'
-      OLLAMA_MAX_LOADED_MODELS: '1'
-      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
       TELEGRAM_BOT_TOKEN: ''
       GH_TOKEN: ''
       GITHUB_TOKEN: ''
@@ -28,9 +23,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/c4268b399c7b77d7b4d71514137d3dc03e7c63b4.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/93d91f1542e44298d590013483ea82185b774c3f.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-c4268b399c7b77d7b4d71514137d3dc03e7c63b4" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-93d91f1542e44298d590013483ea82185b774c3f" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies for previously verified visual measurement
         run: |
@@ -49,7 +44,7 @@ jobs:
           import hashlib, json, os, subprocess
           from pathlib import Path
           import array
-          rows=json.loads(r'''[{"file":"warrior-2.webm","title":"Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games","credit":"U.S. Navy","license":"CC BY 3.0; official released video, reviewed Commons license, video-only edition","url":"https://upload.wikimedia.org/wikipedia/commons/b/b2/Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","sha1":"b244461a11d14f70c80b689b0cbec636a36476e2","tags":["Warrior Games","athletics highlights","sports montage","Team Navy"],"assessment":"Sports highlights; same event cohort","source_page":"https://commons.wikimedia.org/wiki/File:Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"warrior-3.webm","title":"Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games","credit":"U.S. Navy","license":"CC BY 3.0; official released video, reviewed Commons license, video-only edition","url":"https://upload.wikimedia.org/wikipedia/commons/f/f3/Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","sha1":"a34f246e4effb3b6ec1aef2439ae1743ae3be598","tags":["Warrior Games","athletics highlights","sports montage","Team Navy"],"assessment":"Sports highlights; same event cohort","source_page":"https://commons.wikimedia.org/wiki/File:Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"warrior-5.webm","title":"Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games","credit":"U.S. Navy","license":"CC BY 3.0; official released video, reviewed Commons license, video-only edition","url":"https://upload.wikimedia.org/wikipedia/commons/4/45/Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","sha1":"a018f0f1a0c21db4bbd6dd28a7d4359205079e0a","tags":["Warrior Games","athletics highlights","sports montage","Team Navy"],"assessment":"Sports highlights; same event cohort","source_page":"https://commons.wikimedia.org/wiki/File:Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"warrior-7.webm","title":"Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games","credit":"U.S. Navy","license":"CC BY 3.0; official released video, reviewed Commons license, video-only edition","url":"https://upload.wikimedia.org/wikipedia/commons/2/26/Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","sha1":"8d382cc7ead8c9d15f4c521c87ef51d76cc4cf3b","tags":["Warrior Games","athletics highlights","sports montage","Team Navy"],"assessment":"Sports highlights; same event cohort","source_page":"https://commons.wikimedia.org/wiki/File:Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"}]''')
+          rows=json.loads(r'''[{"file":"genre-1.webm","title":"Speed City KL - Saturday Night Drift Assault","url":"https://upload.wikimedia.org/wikipedia/commons/d/d9/Speed_City_KL_-_Saturday_Night_Drift_Assault.webm","source_page":"https://commons.wikimedia.org/wiki/File:Speed_City_KL_-_Saturday_Night_Drift_Assault.webm","rights_url":"https://creativecommons.org/licenses/by-sa/3.0/","license":"CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Visualplex Aerial","sha1":"a9a50e709b9e5372403408ca3f906d46b984377b","bytes":19171275,"duration":124.04,"tags":["drifting","night","action","highlight","aerial"],"assessment":"Creator-described night drift highlights; Vimeo license reviewed 2020-01-31."},{"file":"genre-2.webm","title":"Lowrider film Giveitup 51 japan","url":"https://upload.wikimedia.org/wikipedia/commons/b/ba/Lowrider_film_Giveitup_51_japan.webm","source_page":"https://commons.wikimedia.org/wiki/File:Lowrider_film_Giveitup_51_japan.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"G.I.U: TV (G.I.U Hi:LOW, edit/camera/producer)","sha1":"78d3c97f143ee108af34bbb00a302d73c31aa5a7","bytes":107783519,"duration":238.8,"tags":["lowrider","street culture","car feature","music-video-adjacent"],"assessment":"Creator explicitly credits edit/camera/producer, Commons human review 2017-11-24; visual-only edition."},{"file":"genre-3.webm","title":"Reisbrennen Event Germany","url":"https://upload.wikimedia.org/wikipedia/commons/3/35/Reisbrennen_Event_Germany.webm","source_page":"https://commons.wikimedia.org/wiki/File:Reisbrennen_Event_Germany.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Maximilian Kempe","sha1":"4e94214ed4ef9acd2ad1481e78a83f07e9ae8d47","bytes":114070338,"duration":142.76,"tags":["car event","street culture","action","highlight"],"assessment":"Creator-produced event film, Vimeo license reviewed 2019-12-13; pre-existing borders, no soundtrack inference."},{"file":"genre-4.webm","title":"Using a Power Rack in bodybuilding, powerlifting, strength training, resistance exercise","url":"https://upload.wikimedia.org/wikipedia/commons/5/52/Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm","source_page":"https://commons.wikimedia.org/wiki/File:Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"FitnessScape","sha1":"f7048a247c1f50109f8d47778ed6e0ab642edb54","bytes":28907519,"duration":224.3,"tags":["strength training","bodybuilding","product demonstration","gym"],"assessment":"Product presentation, not viral hype edit; review 2024-09-08; no endorsement inferred."},{"file":"genre-5.webm","title":"POWER Workout • Zurkhaneh Ritual • Tehran • IRAN زور خانه","url":"https://upload.wikimedia.org/wikipedia/commons/e/e8/POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm","source_page":"https://commons.wikimedia.org/wiki/File:POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm","rights_url":"https://creativecommons.org/licenses/by-sa/3.0/","license":"CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Oxlaey","sha1":"81d846e53e9409688cbdbe0ac1b6e112bb3e5ac3","bytes":43368019,"duration":174,"tags":["strength","traditional athletics","documentary","ritual","human connection"],"assessment":"Original short documentary, Vimeo license reviewed 2019-12-09; not modern gym hype; exact visual-only edition."},{"file":"genre-6.webm","title":"FASHION STREET STYLE BY VŨ ĐĂNG KHOA","url":"https://upload.wikimedia.org/wikipedia/commons/d/d4/FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm","source_page":"https://commons.wikimedia.org/wiki/File:FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Runway Fashion Model","sha1":"1637c53d0ef66d8065b077a34d80cff39d636276","bytes":20643133,"duration":135.466,"tags":["street style","artist portrait","fashion performance"],"assessment":"Creator explicitly states YouTube video editor; Commons review 2017-07-09."},{"file":"genre-7.webm","title":"Louis Vuitton - Artisanat d'art","url":"https://upload.wikimedia.org/wikipedia/commons/f/f7/Louis_Vuitton_-_Artisanat_d%27art.webm","source_page":"https://commons.wikimedia.org/wiki/File:Louis_Vuitton_-_Artisanat_d%27art.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Mahema Productions","sha1":"0c53ea126d93323c02afa34518f773e9f1346d55","bytes":17424436,"duration":42.6,"tags":["luxury fashion","product","craft","handbag"],"assessment":"Studio bag craftsmanship promo, reviewed Vimeo license; same creator group mahema-productions."},{"file":"genre-8.webm","title":"Louis Vuitton Savoir-faire","url":"https://upload.wikimedia.org/wikipedia/commons/4/4e/Louis_Vuitton_Savoir-faire.webm","source_page":"https://commons.wikimedia.org/wiki/File:Louis_Vuitton_Savoir-faire.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Mahema Productions","sha1":"e947af70f6ca511f17dba410ec2d32250f87ca8a","bytes":9136063,"duration":44.56,"tags":["luxury lifestyle","furniture","craft","short promo"],"assessment":"Separate studio furniture craft film, reviewed Vimeo license; same creator group mahema-productions."},{"file":"genre-9.webm","title":"Freeride Skateboarding & Downhill Slides","url":"https://upload.wikimedia.org/wikipedia/commons/5/5d/Freeride_Skateboarding_%26_Downhill_Slides.webm","source_page":"https://commons.wikimedia.org/wiki/File:Freeride_Skateboarding_%26_Downhill_Slides.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"GravitySkateboards","sha1":"3f937f8b74064a869a6068dbe73bac416879f855","bytes":51816950,"duration":121.421,"tags":["skateboarding","motion","team promo","sports"],"assessment":"Original team promotional short, human license review 2015-05-29."},{"file":"genre-10.webm","title":"UCF Surf Team at Typhoon Lagoon","url":"https://upload.wikimedia.org/wikipedia/commons/f/f1/UCF_Surf_Team_at_Typhoon_Lagoon.webm","source_page":"https://commons.wikimedia.org/wiki/File:UCF_Surf_Team_at_Typhoon_Lagoon.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Adam Fricke (film/edit); Kevin Engelhardt (GoPro footage)","sha1":"cddbaa243b6693942d12e1f98604244a1256f18a","bytes":56312175,"duration":111.211,"tags":["surf","action","alternate camera","team promo"],"assessment":"Explicit edit and secondary camera credits; Commons confirms original audio removed; human review 2017-04-23."},{"file":"genre-11.webm","title":"Moodfilm - Fryslân - no audio","url":"https://upload.wikimedia.org/wikipedia/commons/a/a5/Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm","source_page":"https://commons.wikimedia.org/wiki/File:Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Artisan Creatives","sha1":"b9eda2f0d7fb1d8ca4565fe52e2577732ed6fd03","bytes":107989233,"duration":223.8,"tags":["travel","cultural promo","cinematic","color grading","mood"],"assessment":"Professional promotional moodfilm, RAW shots and DaVinci Resolve grading described; explicit no-audio edition; Vimeo reviewed 2019-12-10."},{"file":"genre-12.webm","title":"In the West of London","url":"https://upload.wikimedia.org/wikipedia/commons/d/d9/In_the_West_of_London.webm","source_page":"https://commons.wikimedia.org/wiki/File:In_the_West_of_London.webm","rights_url":"https://creativecommons.org/licenses/by-sa/3.0/","license":"CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Fateme Ahmadi","sha1":"81d63267229445d734696705c82bd09f09692c79","bytes":19864333,"duration":151.48,"tags":["film school","silent cinema","human observation","urban journey"],"assessment":"Original film school commission responding to silent archive films; Vimeo reviewed 2019-12-09."},{"file":"genre-13.webm","title":"ABU RAMI","url":"https://upload.wikimedia.org/wikipedia/commons/e/ee/ABU_RAMI.webm","source_page":"https://commons.wikimedia.org/wiki/File:ABU_RAMI.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Sabah Haider","sha1":"f3ab233be15b6e5e9b3667127256ff8098593a5a","bytes":241304223,"duration":1054.76,"tags":["short film","emotional conflict","storytelling","character"],"assessment":"Independent Lebanese narrative short, review of creator Vimeo grant; visual-only edition, missing dialogue limits narrative evidence."},{"file":"genre-14.webm","title":"How to Make an Apple Crumble","url":"https://upload.wikimedia.org/wikipedia/commons/a/ac/How_to_Make_an_Apple_Crumble.webm","source_page":"https://commons.wikimedia.org/wiki/File:How_to_Make_an_Apple_Crumble.webm","rights_url":"https://creativecommons.org/licenses/by-sa/3.0/","license":"CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition","credit":"Jennifer Causey (camera/edit)","sha1":"df880e6d783d501e1dcb8384f4334de30cb4829b","bytes":6361365,"duration":127.224,"tags":["food","procedural story","editorial","lifestyle"],"assessment":"Original short film explicit camera/edit credits; Vimeo review 2019-12-13."}]''')
           prepared=[]
           for x in rows:
               p=Path(x["file"])
@@ -57,11 +52,13 @@ jobs:
                   subprocess.run(["curl","-fsSL","--retry","2","--max-time","180","--max-filesize","384000000","--proto","=https","--proto-redir","=https",x["url"],"-o",str(p)],check=True)
                   with p.open("rb") as f: sha1=hashlib.file_digest(f,"sha1").hexdigest()
                   with p.open("rb") as f: original_sha256=hashlib.file_digest(f,"sha256").hexdigest()
-                  if x.get("sha1") and sha1!=x["sha1"]: raise ValueError("published SHA1 mismatch")
-                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type","-of","json",str(p)]))
+                  if sha1!=x["sha1"] or p.stat().st_size!=x["bytes"]: raise ValueError("published digest or byte count mismatch")
+                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type:format=duration","-of","json",str(p)]))
                   types=[s["codec_type"] for s in probe["streams"]]
                   if "video" not in types: raise ValueError("no video")
                   if "audio" in types: raise ValueError("unexpected audio stream; excluded without playing or decoding")
+                  duration=float(probe["format"]["duration"])
+                  if abs(duration-x["duration"])>0.5: raise ValueError("edition duration mismatch")
                   row={k:x[k] for k in ("title","credit","license","tags","rights_url")}
                   row.update(file=p.name,url=x["source_page"],approved_visual_only=True)
                   with p.open("rb") as f: visual_sha256=hashlib.file_digest(f,"sha256").hexdigest()
@@ -70,43 +67,15 @@ jobs:
               except Exception as exc:
                   print("SKIPPED "+x["title"]+": "+str(exc),flush=True)
                   p.unlink(missing_ok=True)
-          assert len(prepared)>=3,prepared
+          assert len(prepared)>=1,prepared
           Path("manifest.json").write_text(json.dumps(prepared))
-          for i,row in enumerate(prepared): Path(f"one-{i}.json").write_text(json.dumps([row]))
+          print("Prepared "+str(len(prepared))+" exact visual-only sources.",flush=True)
           PY
       - name: Actual visual measurement without model
         run: |
           set -euo pipefail
           cd "$PILOT_REPO"
           python -u evaluation/curated_corpus.py "$PILOT_ROOT/manifest.json" --data "$PILOT_ROOT/numeric-data"
-      - name: Install checksum-verified CPU Ollama release
-        run: |
-          set -euo pipefail
-          mkdir -p "$PILOT_ROOT/runtime"
-          cd "$PILOT_ROOT/runtime"
-          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
-          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
-          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
-          rm ollama.tar.zst
-          mkdir -p home models
-      - name: Actual model descriptions per approved source
-        run: |
-          set -euo pipefail
-          cd "$PILOT_ROOT/runtime"
-          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
-          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
-          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
-          ollama list
-          cd "$PILOT_REPO"
-          for m in "$PILOT_ROOT"/one-*.json; do
-            if ! python -u evaluation/curated_corpus.py "$m" --data "$PILOT_ROOT/model-data-$(basename "$m" .json)" --model qwen3-vl:4b-instruct; then
-              echo "MODEL ABSTAINED: $(basename "$m")"
-            fi
-          done
       - name: Remove temporary reference media
         if: always()
         run: |

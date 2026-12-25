@@ -5113,3 +5113,68 @@ Exact actual baseline/proposed JSON receipt hashes (reproducible through the
 embedded evaluator):
 * user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
 * user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.
+
+
+### Grounded neighbour: actual fractional-picture proof, not raw-still equivalence
+
+The existing 75-frame silent authored neighbour-merge regression genuinely
+retains its selected red source moment. Its independent single-native-still
+correlation is nevertheless an inappropriate absolute pixel-equivalence
+proxy for an explicitly interpolated 0.6× shot. Unchanged frozen e90f87a4
+hosted offline run 51779946778 failed the old 0.90 singleton assertion
+(0.831364989) despite real red recovery, correct nearby native locator,
+clean QC and retained required story. Diagnostic-only hosted run
+51781863549/job 160082924923 on Ubuntu24.04, FFmpeg 6.1.1, OpenCV4.12.0,
+NumPy2.2.6 reproduced the unchanged legacy failure (0.838375807 versus
+0.646159768 next-best; margin 0.192216). The prior local FFmpeg7.1.6 result
+was 0.913632333 versus 0.730632901. Neither correctly equates an interpolated
+image to one raw native still. Both actual diagnostic platforms used the
+same independently full CFR-resampled reader-sized input pictures, unique
+ordinals 18/19, flow weight 0.8, and identical actual returned raster SHA
+`fb9b86ec5575a44c1560c40a3ed996301950b247f367416cf7e8c5f3ddb7953d`.
+Their actual preencoder raster SHA was also identical:
+`84fb0dc0859ee203c0fd9cf3ba84c490326f49f04b1251644c81a386d04f3977`.
+Hosted output-to-exact-preencoder correlation 0.963076, local 0.993162;
+actual red marker remained visible and wrong old green scene rejected.
+The diagnostic never converted the legacy failing assertion into a release
+pass. Resolution and grading/codec/interpolation raster differences are a
+measurement issue here, not evidence that a different native moment was used.
+
+This test-only correction retains the old singleton nearest ordinal and
+>0.10 uniqueness check and logs its original absolute 0.90 pass/fail.
+It requires **actual native PTS and direct passthrough full decoding (no FPS
+filter)** independently, at the observed 448×252 reader geometry, and unique
+exact hashes of both pictures consumed by the real optical-flow call,
+with the independently weighted physical target time within half a native
+frame interval. The actual returned interpolation, observed camera/LUT/film transform and
+captured preencoder raster must agree exactly. Independently decode and
+verify the final master's actual 75 CFR PTS and exact target displayed
+frame bytes (same as the original frame-index decode), and require >0.90
+correlation with the exact intended preencoder raster and >0.10 uniqueness
+margin against its captured neighbouring writer rasters. The existing
+red/green visible marker (both the merged region and the exact displayed
+anchor frame versus the wrong-old frame), incorrect-scene negative,
+2/3→3/3 actual story, source logical receipt, unchanged other anchors and clean hard QC remain.
+No weaker threshold is substituted; exact native picture identity is not
+claimed for a fractional blend.
+
+Actual short local corrected target on exact frozen runtime (FFmpeg7.1.6):
+source SHA `4988cd2653cd90759f829e24e5cbc9df8eee5c65e3324c38b67cdc777ba72c8d`,
+actual independently indexed zero-origin 120 native CFR frames, bracket
+ordinals 18/19 at actual 0.600000/0.633333333 s uniquely match the real
+interpolator inputs:
+
+- `54a7400494e76bf9618a840dd909d85f817aeb98b9a7ab93691b7e0fd2402264`
+- `f88046af27c0ec66f7a87bc6e131093c80ac806483156c32123ee004f358107d`
+
+Real 0.8 interpolation means independently weighted physical source time
+0.626666667 s (1.667 ms error from target 0.625 s), distinct from the
+logical displayed reader receipt 0.620 s. Writer frame 28 (actual PTS
+28/30), output matched correlation 0.993162, next-neighbour 0.735975,
+margin 0.257187; legacy singleton 0.913632 and margin 0.182999. The 1-test
+actual local run completed in 6.350s, zero network attempts. Those measured
+values also clear the final explicit writer uniqueness threshold (>0.10).
+The new exact corrected hosted targeted gate remains required; no production
+reader/render code has changed and no human-preference claim is made. All
+sources are procedural video-only and audio all-zero; no external media,
+model or generated non-silent/protected music.

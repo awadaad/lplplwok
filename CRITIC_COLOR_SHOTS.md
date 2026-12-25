@@ -3,9 +3,9 @@
 Previously the chronological grayscale sheet included a real frame from
 every writer-allocated shot (when feasible), but the eight-frame color
 subset was selected only by temporal spacing. On a short inserted shot it
-could show **none of the actual colors**. Exact equal-luminance alternatives
-could therefore have identical complete model input despite an observable
-difference in the original encoded edit.
+could show **none of the actual colors**. The sampled color panels could therefore be identical despite an observable
+chroma difference in the original encoded edit. A complete-material equality
+claim also depends on the actual grayscale decoder.
 
 Keep every original baseline color frame and every grayscale frame,
 including actual first and last frames. Add up to four color representatives
@@ -25,13 +25,13 @@ the exact permitted frame plan, owners, times, dimensions and image-byte
 hash. Neither missing color evidence nor a valid answer changes technical
 rank or the swapped-vote requirement.
 
-## Actual encoded paired visual control
+## Actual encoded paired visual control (original Linux FFmpeg 7.1.6 measurement)
 
 Independently authored silent 320×180 H.264 at 30 fps, 8 seconds, writer
 shot counts [35,15,50,80,60]. A foreground emblem in the half-second second
 shot (frames 35–49) is neutral in A and colored in B. Input and output use
-the same matrix metadata, decoded grayscale bytes are **identical**, and
-actual QC flags are all empty. Both masters have exactly 240 frames and
+the same matrix metadata; on the original Linux run, decoded grayscale bytes
+are **identical**, and actual QC flags are all empty. Both masters have exactly 240 frames and
 identical decoded silent audio and technical rank; measured mean join cost
 is .114 for both. The authored visual is a control for what is visible,
 not a rating or proof that either color is the better creative choice.
@@ -75,3 +75,46 @@ music or taste. No model was downloaded or invoked. There is no native
 model-context, human preference or superior creative-quality claim. Actual
 blind same-input human comparison and a genuine local model inspection
 remain necessary.
+
+## Native Windows 9.1 diagnostic and exact cross-platform test contract
+
+The unchanged authored source fixture was independently decoded on the
+release's actual hosted Windows FFmpeg 9.1 (run 51782861093, job
+160086113473, exact e90f87a4 source). Native Y planes were bit-identical
+in the two actual H.264 masters; the U and V planes each had 4,755 actual
+changed samples, exactly the intended −48/+67 changes within frames 35–49.
+Unlike the earlier Linux result, production 96×54 gray decodes differed in
+2,284 values (maximum absolute difference 15), all within those same fifteen
+frames. Explicit BT.709/range flags reproduced the production conversion;
+extracting Y directly changed the baseline gray raster and is not a runtime
+fix. The original eight-sampled color JPEGs and comparison contexts were
+still byte-identical; the actual gray JPEGs and **complete** old comparison
+materials were not. We do not claim indistinguishable model inputs on this
+Windows build. Actual technical ranks remained equal; join costs were
+.1147 and .1155, both masters 240 frames, identical decoded digital silence,
+and no technical faults.
+
+The actual added frame42 had zero vs 472 red pixels independent of the
+review sheet, and zero vs 500 in the actual JPEG tile (centroid error
+.282 px). All old raw color views were retained, actual sample hashes
+matched and five writer shots were represented in color. This establishes
+the correct invariant: the old **color** evidence omitted the mark's hue;
+the new color tile exposes it. It does not prove that the old grayscale
+sheet conveyed no information about the object. The test now independently
+checks exact decoded native Y and authored U/V masks, no gray differences
+outside the intentionally modified shot, exact old raw color/JPEG equality,
+unchanged per-candidate grayscale and prior color views, identical actual
+contexts, budgets and prior technical/marker thresholds. Where the actual
+whole old materials are equal it still requires the original no-model-call
+abstention and exact equality. Where gray conversion supplies different
+values it records that measured difference instead of claiming equality.
+No color or grayscale decoding runtime, scoring, model protocol or artistic
+quality threshold is changed; no new model or human preference claim.
+
+The amended actual test and existing sampling-budget control passed locally
+on Linux FFmpeg 7.1.6 (2 tests, 3.066s). The native Y hash and exact 4,755
+U/V-mask changes per plane, zero scaled-gray differences, actual raw/JPEG
+red counts 0/486 and 0/501, all historical hashes and budgets, and the
+original no-model-call equality branch were retained. Native Windows
+acceptance of the amended test remains pending; the prior targeted Windows
+measurement was diagnostic evidence, not a passed amended test.

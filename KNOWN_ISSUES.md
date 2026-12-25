@@ -327,3 +327,15 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+### Sparse reference observation scope
+
+Reference still selection now covers the measured window, but sampled stills
+cannot establish continuous motion, audio, transition intensity, exact
+source-frame PTS, or overall editing quality. Content descriptions, static
+text/colour and perceived visible strengths remain advisory observations;
+legacy search terms can misclassify content and are not identity validation.
+Time coordinates identify the selected decoder-grid samples. The original
+seed and existing indexed observations remain for audit/retrieval, while
+unobservable motion/effect guesses are excluded from director advice. No
+actual model quality gain or human preference has been demonstrated.

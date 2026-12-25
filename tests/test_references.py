@@ -140,6 +140,107 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertNotIn("popular short-form edit",prompt)
         self.assertIn("visible strengths or weaknesses",prompt)
 
+    def test_reference_observation_covers_late_pixels_and_blinds_metadata(self):
+        import numpy as np
+        import subprocess
+        import editor_ai as e
+        path=self.home/"silent coverage control.mp4"
+        frames=np.empty((200,90,160,3),np.uint8)
+        for i in range(len(frames)):
+            # Rapid monochrome cuts occupy the first two seconds. Green middle
+            # and blue ending are held deliberately, not more detected cuts.
+            frames[i]=([(30,30,30),(245,245,245)][(i//2)%2] if i<20 else
+                       (0,255,0) if i<100 else (255,0,0))
+        subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24",
+                        "-s","160x90","-r","10","-i","-","-an","-c:v","libx264",
+                        "-pix_fmt","yuv420p",str(path)],input=frames.tobytes(),check=True)
+        st=e.measure_clip(path,visual_only=True,thumbs=True)
+        # Reproduce the prior selector on exactly the same decoded evidence.
+        n=len(st["_thumbs"])
+        before=sorted({min(n-1,max(0,int((cut+.15)*4))) for cut in st["_cuts"][:7]})[:9]
+        self.assertGreaterEqual(len(st["_cuts"]),9)
+        self.assertLess(max(before)/4,2.)
+        reply=dict(content="three changing colors",color="green and blue",why_good="color contrast",
+                   zoom=.9,flash=1.,speedramps=.8,transitions=["whip"],structure="dramatic sequence",sample_times=[999.])
+        with mock.patch.object(e,"grid_jpeg",wraps=e.grid_jpeg) as grid, \
+             mock.patch.object(e,"ai_json",return_value=reply) as ask:
+            a=e.ai_look_at_edit(st,dict(title="FAMOUS WORLD CHAMPION",views=100000000))
+            args_a=ask.call_args.args
+            tiles=grid.call_args.args[0]
+            b=e.ai_look_at_edit(st,dict(title="unknown test footage",views=0))
+            args_b=ask.call_args.args
+        self.assertEqual(args_a,args_b)
+        self.assertEqual(a,b)
+        self.assertNotIn("WORLD CHAMPION",args_a[0])
+        self.assertNotIn("reported_views",args_a[0])
+        self.assertEqual(len(tiles),9)
+        means=[f.mean((0,1)) for f in tiles]
+        self.assertTrue(any(g>180 and r<20 and b<20 for b,g,r in means))
+        self.assertTrue(any(b>180 and r<20 and g<20 for b,g,r in means))
+        self.assertEqual(a["sample_times"][0],0.)
+        self.assertGreaterEqual(a["sample_times"][-1],19.5)
+        self.assertEqual(len(a["sample_times"]),len(tiles))
+        self.assertEqual(set(a),{"content","color","why_good","sample_times"})
+        # Independent numerical measurements and matched style retrieval survive.
+        self.assertTrue(self.index.register_local(path,dict(st,ai=a)))
+        profile=self.index.retrieve("changing colors",measured=True)[0]["profile"]
+        self.assertEqual(profile["ai"]["sample_times"],a["sample_times"])
+        self.assertAlmostEqual(profile["shot"],st["shot"],places=5)
+        self.assertNotIn("_thumbs",profile)
+        self.assertNotIn("_sample_start",profile)
+
+    def test_sparse_observation_abstains_on_malformed_coordinates(self):
+        import numpy as np
+        import editor_ai as e
+        frames=np.zeros((3,8,8,3),np.uint8)
+        for invalid in ([1.,2.],[1.,1.,2.],[1.,float("nan"),2.],[-1.,1.,2.],[1.,2.,86401.],None):
+            st=dict(_thumbs=frames,_sample_times=invalid,shot=.8,bw=0.)
+            with mock.patch.object(e,"ai_json",side_effect=AssertionError("ambiguous sample")):
+                self.assertIsNone(e.ai_look_at_edit(st,{}))
+        with mock.patch.object(e,"ai_json",side_effect=AssertionError("empty sample")):
+            self.assertIsNone(e.ai_look_at_edit(dict(_thumbs=[],shot=.8,bw=0.),{}))
+        st=dict(_thumbs=frames,_sample_times=[1.,51.25,99.5],shot=.8,bw=0.)
+        with mock.patch.object(e,"ai_json",return_value=dict(speedramps=1.,transitions=["whip"])):
+            self.assertIsNone(e.ai_look_at_edit(st,{}))
+        compact=references.compact_profile(dict(shot=.8,ai=dict(content="uncertain",sample_times=[1.,1.])))
+        self.assertEqual(compact,dict(shot=.8))
+        self.assertEqual(references.valid_sample_times([1.,1.0001]),None)
+        p=self.home/"curated.webm";p.write_bytes(b"curated visual fixture")
+        source=dict(approved_visual_only=True,url="https://example.org/ref",rights_url="https://example.org/rights",
+                    title="curated",credit="editor",license="CC0",source_duration=100.,sample_windows=[[0.,12.],[88.,100.]])
+        style=dict(dur=24.,shot=.8,ai=dict(content="invalid gap observation",sample_times=[1.,51.25,99.5]))
+        self.assertTrue(self.index.register_curated_visual(p,source,style))
+        stored=self.index.retrieve("curated",measured=True)[0]["profile"]
+        self.assertNotIn("ai",stored)
+        self.assertEqual(stored["dur"],24.)
+
+    def test_still_advice_does_not_present_legacy_motion_guesses_as_measurements(self):
+        import editor_ai as e
+        p=self.home/"legacy.mp4";p.write_bytes(b"fixture")
+        legacy=dict(content="dancer",color="gold",text="none",why_good="visible contrast",
+                    structure="contact sheet grid",sample_progression=["entry","pose","exit"],
+                    zoom=.9,shake=.7,flash=.8,glow=.6,transitions=["whip"],effects=["speed ramp"])
+        self.assertTrue(self.index.register_local(p,dict(shot=.6,hits=.2,palette="film",ai=legacy)))
+        original=self.index.retrieve("dancer",measured=True)[0]["profile"]
+        projected=references.still_advice_profile(original)
+        self.assertEqual(projected["shot"],original["shot"])
+        self.assertEqual(projected["hits"],original["hits"])
+        self.assertEqual(projected["ai"]["content"],"dancer")
+        self.assertEqual(projected["ai"]["sample_progression"],legacy["sample_progression"])
+        self.assertTrue(set(projected["ai"]).isdisjoint({"zoom","shake","flash","glow","transitions","effects","structure"}))
+        # The old indexed record is unchanged, and the actual director advice
+        # receives a machine-readable distinction between metrics and stills.
+        self.assertEqual(self.index.retrieve("dancer",measured=True)[0]["profile"],original)
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"_search",return_value=[]), \
+             mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(self.home/"empty")}):
+            # find_inspiration expects the database under its normal name.
+            with references.Index(self.home/"reference_index.sqlite3") as index:
+                index.register_local(p,dict(shot=.6,hits=.2,palette="film",ai=legacy))
+            data=e.find_inspiration("dancer",self.home,None,topic="dancer",deep=0)
+        self.assertEqual(data["reference_profiles"][0]["techniques"],projected)
+        self.assertIn("not verified identity",data["reference_profiles"][0]["observation_scope"])
+        self.assertEqual(data["watched"],1)
+
     def test_paused_model_does_not_repeat_existing_reference_decodes(self):
         import time
         import editor_ai as e

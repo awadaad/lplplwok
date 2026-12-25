@@ -1247,3 +1247,30 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Reference still observation coverage and evidence boundaries
+
+A matched 20-second silent visual control has ten rapid source color changes
+in its first two seconds, then a held green middle and blue ending. The
+actual baseline decoder at the verified runtime produced 11 histogram change
+events, but the original reference selector showed only six monochrome
+frames from 0.25–1.5 s. It omitted both later colors. The revised selector
+reserves five timeline coverage anchors and fills up to four additional
+cut-adjacent positions, or the largest remaining gaps. The same decoded
+control now supplies nine stills spanning 0–19.75 s, including the green and
+blue regions. Existing curated window samples retain their supplied offsets.
+Invalid timestamp coordinates or ambiguous model results abstain; the
+numeric visual profile survives.
+
+The identical visual/numeric input with conflicting title and view metadata
+produces byte-identical model request data. Model-generated coordinates,
+transition and effect intensity numbers cannot enter new observations; the
+selected decoder-grid timestamps are retained as bounded source-second
+coordinates, not claims about exact original PTS. Historical indexed/seed
+observations remain intact; the director's reference advice receives measured
+metrics and advisory still descriptions without guessed motion/transition
+values or fabricated zeroes. This does not change numeric style priors or
+reference retrieval. Three focused regression tests exercise real silent
+pixels, metadata independence, scope validation and legacy advice projection.
+No model inference, media acquisition, new dependencies or human-preference
+result; independent real-model validation and matching remain necessary.

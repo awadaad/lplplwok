@@ -280,5 +280,218 @@ class OptionalLyricOccupancyTests(unittest.TestCase):
             self.assertEqual(e._lyric_reserved_end(full,.44,1.0154),1.0154)
 
 
+class ContinuingTitleJoinTests(unittest.TestCase):
+    """Actual silent portrait writer with a continuing explicit intro word."""
+
+    W,H,FPS=480,854,30
+
+    @classmethod
+    def source(cls,e,path,y,background=24,ambiguous=False):
+        import cv2
+        w,h,fps=cls.W,cls.H,cls.FPS
+        frames=[]
+        for i in range(35):
+            fr=np.full((h,w,3),background,np.uint8)
+            centers=(90+i%13-6,390+i%13-6) if ambiguous else (240+i%13-6,)
+            radius=40 if ambiguous else 90
+            for x in centers:
+                cv2.rectangle(fr,(x-radius,y-55),(x+radius,y+55),(30,214,44),-1)
+                cv2.circle(fr,(x-30,y-12),7,(20,25,20),-1)
+                cv2.circle(fr,(x+30,y-12),7,(20,25,20),-1)
+                cv2.rectangle(fr,(x-35,y+21),(x+35,y+26),(20,25,20),-1)
+            frames.append(fr)
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+                        "-s",f"{w}x{h}","-r",str(fps),"-i","pipe:0","-an","-threads","1",
+                        "-c:v","ffv1","-pix_fmt","bgr0",str(path)],input=np.stack(frames).tobytes(),
+                       check=True,stderr=subprocess.PIPE,timeout=60)
+        return str(path)
+
+    @staticmethod
+    def green(fr):
+        q=fr.astype(np.int16)
+        return (q[...,1]>100)&(q[...,1]>q[...,0]+45)&(q[...,1]>q[...,2]+45)
+
+    @staticmethod
+    def white(fr):
+        return fr.min(-1)>145
+
+    @classmethod
+    def actual_render(cls,e,root,srcs,label,*,prior=False,title=True,transition=False,
+                      detector=None,reuse=None):
+        import copy
+        w,h,fps=cls.W,cls.H,cls.FPS
+        plan=[e.shot(si,0.,.7,t0=j*.7,zoom="static",base=1.,zi=0.,no_track=True)
+              for j,si in enumerate((0,1))]
+        if transition:
+            plan[1].update(tin="zoom",tr_in=.20)
+        infos=[e.media_info(p) for p in srcs]
+        assert not any(info["has_audio"] for info in infos)
+        style=dict(contrast=1.,sat=1.,looks=True,grade=False,sharpen=0.,
+                   vignette=False,grain=0.,loop=True,glow=0.)
+        popen,reader=e.subprocess.Popen,e.ShotReader
+        times,muxes,positions,shifts,detector_calls=[],[],[],[],[]
+        class Reader(reader):
+            def get(self,*a,**kw):
+                fr=super().get(*a,**kw)
+                times.append(self.sample_time)
+                return fr
+        def mux(cmd,*args,**kwargs):
+            cmd=list(cmd)
+            if "-map" in cmd and "1:a" in cmd:
+                pos=cmd.index("-i",cmd.index("-i")+1)
+                del cmd[pos:pos+2]
+                for flag,val in (("-map","1:a"),("-c:a","copy")):
+                    i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,val])
+                    del cmd[i:i+2]
+                cmd.insert(-1,"-an")
+                assert "unused-no-audio" not in cmd
+                muxes.append(True)
+            return popen(cmd,*args,**kwargs)
+        def local_detector(*args,**kwargs):
+            detector_calls.append(kwargs.get("download",True))
+            return detector
+        out=root/(label+".mp4")
+        with patch.object(e,"master_audio",return_value="unused-no-audio"), \
+             patch.object(e,"pick_encoder",return_value="libx264"),patch.object(e,"ShotReader",Reader), \
+             patch.object(e.subprocess,"Popen",side_effect=mux), \
+             patch.object(e,"face_detector",side_effect=local_detector), \
+             patch.object(e,"find_font_file",return_value=str(root/"fixture.ttf")), \
+             patch.object(e,"ensure_pkg",return_value=True),patch.dict(e.os.environ,EDITOR_RIFE="off",EDITOR_TITLE_INFRONT="0"):
+            tfx=(reuse or e.TitleFX([(0.,1.4,"ARRIVAL")],None)) if title else None
+            if tfx is not None:
+                assert tfx.ok
+                raw_apply,join=tfx.apply,tfx._join_shift
+                def traced_apply(img,gt,**kwargs):
+                    fr=raw_apply(img,gt,**kwargs)
+                    positions.append(tfx.place_for[(0.,"ARRIVAL")])
+                    return fr
+                def traced_join(*args,**kwargs):
+                    dy=0 if prior else join(*args,**kwargs)
+                    shifts.append(dy)
+                    return dy
+                with patch.object(tfx,"apply",side_effect=traced_apply),patch.object(tfx,"_join_shift",side_effect=traced_join):
+                    e.render(copy.deepcopy(plan),srcs,infos,root,None,None,out,dict(style),"crop",None,None,titles=tfx)
+            else:
+                e.render(copy.deepcopy(plan),srcs,infos,root,None,None,out,dict(style),"crop",None,None)
+        assert muxes==[True]
+        assert not subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a",
+            "-show_entries","stream=index","-of","csv=p=0",str(out)]).strip()
+        data=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(out),"-an","-f","rawvideo",
+                                      "-pix_fmt","bgr24","pipe:1"],timeout=60)
+        frames=np.frombuffer(data,np.uint8).reshape(-1,h,w,3)
+        assert len(frames)==len(times)==42 and all(t is not None for t in times)
+        return dict(frames=frames,times=times,positions=positions,shifts=shifts,
+                    detector_calls=detector_calls,title=tfx)
+
+    def test_decoded_continuing_word_avoids_unique_subject_at_plain_join(self):
+        import hashlib
+        from PIL import ImageFont
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=self.W,H=self.H,FPS=self.FPS):
+            root=Path(td)
+            (root/"fixture.ttf").write_bytes(ImageFont.load_default(size=24).font_bytes)
+            srcs=[self.source(e,root/"low.mkv",560,background=34),
+                  self.source(e,root/"high.mkv",307)]
+            hashes=[hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in srcs]
+            clean=self.actual_render(e,root,srcs,"clean",title=False)
+            old=self.actual_render(e,root,srcs,"before",prior=True)
+            new=self.actual_render(e,root,srcs,"after")
+            self.assertEqual(clean["times"],old["times"])
+            self.assertEqual(old["times"],new["times"])
+            self.assertEqual(hashes,[hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in srcs])
+            self.assertEqual(old["positions"],[.36]*42)
+            self.assertEqual(new["positions"][:21],[.36]*21)
+            self.assertEqual(len(set(new["positions"][21:])),1)  # stability, not frame-by-frame movement
+            self.assertAlmostEqual(new["positions"][21],.24,delta=.002)
+            self.assertEqual(new["shifts"],[-102])
+            self.assertEqual(new["detector_calls"],[True,False])  # no new model fetch
+            old_ret,new_ret,old_core,new_core,old_overlap,new_overlap=[],[],[],[],[],[]
+            for i in range(21,39):
+                target=self.green(clean["frames"][i])
+                self.assertGreater(int(target.sum()),19000)
+                old_mask=self.green(old["frames"][i]);new_mask=self.green(new["frames"][i])
+                old_white=self.white(old["frames"][i]);new_white=self.white(new["frames"][i])
+                old_ret.append(float((old_mask&target).sum()/target.sum()))
+                new_ret.append(float((new_mask&target).sum()/target.sum()))
+                old_core.append(int(old_white.sum()));new_core.append(int(new_white.sum()))
+                old_overlap.append(int((old_white&target).sum()))
+                new_overlap.append(int((new_white&target).sum()))
+                self.assertGreater(old_overlap[-1],3000)
+                self.assertLessEqual(new_overlap[-1],max(3,int(.0002*target.sum())))  # codec edge rounding
+            self.assertLess(max(old_ret),.85)
+            self.assertGreater(min(new_ret),.995)
+            self.assertGreater(min(np.asarray(new_core)/old_core),.985)
+            self.assertLess(float(np.abs(old["frames"][:21].astype(np.int16)-new["frames"][:21]).mean()),.2)
+            # A second render on the same title object must start from the
+            # first shot's geometry, not inherit the moved band from the prior pass.
+            again=self.actual_render(e,root,srcs,"after-repeat",reuse=new["title"])
+            self.assertEqual(again["positions"],new["positions"])
+            self.assertEqual(again["shifts"],new["shifts"])
+            np.testing.assert_array_equal(again["frames"],new["frames"])
+            print(json.dumps(dict(old_subject_retention=min(old_ret),new_subject_retention=min(new_ret),
+                     min_glyph_retention=float(min(np.asarray(new_core)/old_core)),
+                     max_old_core_overlap=max(old_overlap),max_new_core_overlap=max(new_overlap),
+                     frame_count=len(new["times"]),position=new["positions"][21],rerender_identical=True)))
+
+    def test_actual_safe_ambiguous_intentional_join_and_annotated_local_face_controls(self):
+        from PIL import ImageFont
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=self.W,H=self.H,FPS=self.FPS):
+            root=Path(td)
+            (root/"fixture.ttf").write_bytes(ImageFont.load_default(size=24).font_bytes)
+            low=self.source(e,root/"low.mkv",560,background=34)
+            safe=self.source(e,root/"safe.mkv",600)
+            ambiguous=self.source(e,root/"ambiguous.mkv",307,ambiguous=True)
+            high=self.source(e,root/"high.mkv",307)
+            for name,src,transition,expected in (("safe",safe,False,[0]),
+                                                ("ambiguous",ambiguous,False,[0]),
+                                                ("intentional-zoom",high,True,[])):
+                with self.subTest(case=name):
+                    before=self.actual_render(e,root,[low,src],name+"-before",prior=True,transition=transition)
+                    after=self.actual_render(e,root,[low,src],name+"-after",transition=transition)
+                    self.assertEqual(after["shifts"],expected)
+                    self.assertEqual(before["positions"],after["positions"])
+                    self.assertEqual(before["times"],after["times"])
+                    np.testing.assert_array_equal(before["frames"],after["frames"])
+            # Mid-gray surroundings deliberately make the sparse-scene
+            # detector abstain. Only an injected local detector's precise
+            # annotated target geometry is supplied, no inference claim.
+            class Annotated:
+                def detect(self,im):
+                    mask=ContinuingTitleJoinTests.green(im)
+                    yy,xx=np.where(mask)
+                    if not len(xx):
+                        return None,None
+                    row=np.zeros(15,np.float32)
+                    row[:4]=(xx.min(),yy.min(),xx.max()-xx.min()+1,yy.max()-yy.min()+1)
+                    row[-1]=.95
+                    return None,row[None]
+            midlow=self.source(e,root/"midlow.mkv",560,background=120)
+            midhigh=self.source(e,root/"midhigh.mkv",307,background=120)
+            paths=[midlow,midhigh]
+            no_detector=self.actual_render(e,root,paths,"face-no-detector")
+            self.assertEqual(no_detector["shifts"],[0])
+            old=self.actual_render(e,root,paths,"face-before",prior=True,detector=Annotated())
+            new=self.actual_render(e,root,paths,"face-after",detector=Annotated())
+            clean=self.actual_render(e,root,paths,"face-clean",title=False)
+            self.assertEqual(new["detector_calls"],[True,False])
+            self.assertEqual(new["times"],old["times"])
+            self.assertGreater(new["shifts"][0],0)  # conservative expanded face geometry leaves the lower band
+            for i in (21,24,30,36):
+                m=self.green(clean["frames"][i])
+                self.assertGreater(int((self.white(old["frames"][i])&m).sum()),3000)
+                self.assertEqual(int((self.white(new["frames"][i])&m).sum()),0)
+                self.assertGreater(float((self.green(new["frames"][i])&m).sum()/m.sum()),.99)
+                self.assertGreater(float(self.white(new["frames"][i]).sum()/self.white(old["frames"][i]).sum()),.98)
+            # An explicitly requested in-front matte retains its own
+            # compositing semantics, not an automatic position rewrite.
+            with patch.object(e,"find_font_file",return_value=str(root/"fixture.ttf")), \
+                 patch.object(e,"ensure_pkg",return_value=True),patch.dict(e.os.environ,EDITOR_TITLE_INFRONT="0"):
+                tfx=e.TitleFX([(0.,1.4,"ARRIVAL")],None)
+                tfx.seg=lambda _:None
+                self.assertEqual(tfx._join_shift(clean["frames"][21],np.ones((self.H,self.W),np.float32),.36),0)
+            print("Actual no-overlap, ambiguous region, intentional zoom unchanged; annotated-face overlap restored.")
+
+
 if __name__=='__main__':
     unittest.main()

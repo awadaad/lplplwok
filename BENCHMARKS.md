@@ -3583,3 +3583,47 @@ No audio or music was generated or accessed; the controls use only
 analyzer feature arrays and inert authorized-library identity bytes.
 This verifies legal excerpt candidate coverage and honest timing
 claims, not the artistic value of a real recording.
+
+### Continuing explicit title across a source-discontinuous join
+
+On fcae663f (replayed with the admitted-picture color correction), a
+continuing intro word cached the first shot's vertical band until its end,
+even if the next plain source join introduced a salient region underneath
+the actual glyphs. An authored silent 480×854/30 fps, two-source, 42-frame
+portrait control moved one isolated green region from the lower picture
+to the title band on writer frame 21. The explicit ARRIVAL word held its
+original .36-height placement. On post-join frames 21–38, decoded white
+core overlapped 3,373–3,549 target pixels, and minimum green-region
+retention was 82.505%.
+
+The correction inspects the actual emitted core alpha only at the first
+writer frame of a plain source-discontinuous join while the same word
+continues. A locally available face detector (no model acquisition) or the
+existing unambiguous isolated-region geometry can justify a move only
+when material overlap is present and an existing normal title band
+clears all protected rectangles while the full core stays inside the
+picture. It translates all alpha layers together, keeps reveal timing,
+word, font, glow/shadow and scale, and then holds the band until another
+eligible join. No new placement is inferred on ambiguous/no-overlap
+evidence, intentional transitions or foreground-matte requests.
+Placement state resets at each actual render so repair attempts cannot
+inherit a prior moved band.
+
+The actual decoded control moves to .240562-height at frame 21. Minimum
+green-region retention is 99.589%, maximum white-core overlap is one
+codec-edge pixel (down from 3,549) and minimum white-core pixel count
+retention is 99.526%. Pre-join decoded mean absolute pixel difference is
+under .2 levels (encoding context); all 42 logical source-time samples,
+source byte fingerprints and title timing remain unchanged. A second
+actual render with the same title object is decoded pixel-identical.
+Actual safe non-overlap, two-component ambiguity and intentional zoom
+controls remain decoded pixel-identical to their original placement.
+A separate mid-gray fixture with explicitly injected annotated local
+face bounds (not a learned face-detection result) also restores the
+subject under the same geometry gate, with no inference/download call
+added except the bounded local-only check.
+
+This is evidence for avoiding the supported known collision at plain
+joins, not tracking every moving subject within a shot, face model
+accuracy, complete social-platform UI safe zones or human preference.
+No external media, music or learned model was acquired.

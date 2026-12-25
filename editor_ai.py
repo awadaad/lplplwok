@@ -9385,7 +9385,64 @@ class TitleFX:
                 best = (sc_, yc)
         return best[1]
 
-    def apply(self, img, gt):
+    def _join_shift(self, img, core, yc):
+        """Move a continuing title only on proved overlap at a plain join.
+
+        Use the emitted glyph core, not a guessed title rectangle. Local
+        face detections or an independently isolated visual component give
+        protected geometry, not identity. No model acquisition, no move on
+        ambiguity/no material overlap, and only existing normal title bands.
+        """
+        if self.seg is not None:                         # requested in-front matte
+            return 0
+        rects = []
+        try:
+            fw,fh=320,int(320*H/W)
+            det=face_detector(fw,fh,download=False)
+            if det is not None:
+                _,faces=det.detect(cv2.resize(img,(fw,fh)))
+                for face in faces if faces is not None else ():
+                    x,y,w,h=map(float,face[:4])
+                    if (not all(math.isfinite(v) for v in (x,y,w,h)) or w<=0 or h<=0
+                            or len(face)<15 or not math.isfinite(float(face[-1])) or face[-1]<.7):
+                        continue
+                    rects.append((math.floor((x-.15*w)*W/fw),math.floor((y-.6*h)*H/fh),
+                                  math.ceil((x+1.15*w)*W/fw),math.ceil((y+1.5*h)*H/fh)))
+        except Exception:
+            rects=[]   # optional local detector failure cannot prevent a title
+        if not rects:
+            gray=cv2.cvtColor(cv2.resize(img,(160,int(160*H/W))),cv2.COLOR_BGR2GRAY)
+            region=isolated_region(gray)
+            if region is not None and region[1] is not None:
+                x,y,w,h=region[1]
+                gh,gw=gray.shape
+                rects=[(math.floor((x-2)*W/gw),math.floor((y-2)*H/gh),
+                        math.ceil((x+w+2)*W/gw),math.ceil((y+h+2)*H/gh))]
+        rects=[(max(0,x0),max(0,y0),min(W,x1),min(H,y1)) for x0,y0,x1,y1 in rects
+               if min(W,x1)>max(0,x0) and min(H,y1)>max(0,y0)]
+        visible=core>.45
+        n=int(np.count_nonzero(visible))
+        if not rects or n<max(16,int(W*H*.00005)):
+            return 0
+        if not any(np.count_nonzero(visible[y0:y1,x0:x1])>=
+                   max(16,.06*min(n,(x1-x0)*(y1-y0))) for x0,y0,x1,y1 in rects):
+            return 0
+        yy,xx=np.where(core>.001)
+        xmin,xmax=int(xx.min()),int(xx.max())+1
+        ymin,ymax=int(yy.min()),int(yy.max())+1
+        pad=max(4,math.ceil(H*.025))
+        candidates=(.42,.27,.66) if W>H else (.36,.24,.64)
+        for pos in sorted(candidates,key=lambda v:abs(v-yc)):
+            dy=int(round((pos-yc)*H))
+            if not dy or ymin+dy<pad or ymax+dy>H-pad:
+                continue
+            if any(xmin<x1 and xmax>x0 and ymin+dy<y1 and ymax+dy>y0
+                   for x0,y0,x1,y1 in rects):
+                continue
+            return dy
+        return 0
+
+    def apply(self, img, gt, *, plain_join=False):
         """Kinetic title: letters reveal one after another (staggered, each rising into place with an eased
         overshoot), letter spacing tightens over the word's life, a small scale bump on every beat, placed in the
         calmest band of the frame; glow + soft shadow; the person stays in front of the text."""
@@ -9398,9 +9455,11 @@ class TitleFX:
         info = self.letters(word)
         t = gt - a0
         dur = a1 - a0
-        if self.place_for.get((a0, word)) is None:
-            self.place_for[(a0, word)] = self.place(img, word, info)
-        yc = self.place_for[(a0, word)]
+        key=(a0,word)
+        continuing=self.place_for.get(key) is not None
+        if not continuing:
+            self.place_for[key] = self.place(img, word, info)
+        yc = self.place_for[key]
         out_f = bezier_ease(min(1.0, max(0.0, (a1 - gt) / 0.12)), 0.4, 0.0, 0.6, 1.0)
         if self.strobe and t < 0.2:
             out_f *= 1.0 if int(t * FPS / 2) % 2 == 0 else 0.15
@@ -9439,6 +9498,20 @@ class TitleFX:
                 np.maximum(dst[ya:yb, xa:xb], r_[ya - Y0:yb - Y0, xa - X0:xb - X0] * op, out=dst[ya:yb, xa:xb])
         if core_L.max() <= 0.001:
             return img
+        if plain_join and continuing:
+            dy=self._join_shift(img,core_L,yc)
+            if dy:
+                # Translate every alpha plane by the same integer amount;
+                # no re-animation, scaling, word omission or in-shot jitter.
+                def shift(plane):
+                    shifted=np.zeros_like(plane)
+                    if dy>0:
+                        shifted[dy:]=plane[:-dy]
+                    else:
+                        shifted[:dy]=plane[-dy:]
+                    return shifted
+                core_L,glow_L,shad_L=map(shift,(core_L,glow_L,shad_L))
+                self.place_for[key]=yc+dy/H
         gc = np.array(self.glow_col[::-1], np.float32)
         f = img.astype(np.float32)
         base = f.copy()
@@ -10019,6 +10092,8 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
     total_frames = sum(counts)
     glow_base = style.get("glow", 0.2)
     tfx = titles if isinstance(titles, TitleFX) else None
+    if tfx is not None and tfx.ok:
+        tfx.place_for.clear()                      # independent actual render/repair pass
     color_luts = shot_color_luts(plan, srcs, infos)
     pfx = PersonFX() if any(p.get("aura") or p.get("pop") or p.get("eyes") or p.get("doodle") or p.get("fx3d") == "wire" or p.get("layered_treatment")
                             for p in plan) else None
@@ -10461,7 +10536,17 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 if i == n - 1:
                     last_frame = out.copy()
                 if tfx is not None:
-                    out = tfx.apply(out, gt)
+                    # Only inspect a continuing word at the first actual writer
+                    # frame of a plain source-discontinuous join, never an
+                    # intentional transition/flash or continuous camera move.
+                    prev=plan[pi-1] if i==0 and pi else None
+                    plain_join=bool(prev is not None and not prev.get("card") and
+                                    not prev.get("tout") and not active and
+                                    not any(p.get(k) for k in ("tin","flash","rgb","fx3d","echo","aura",
+                                                               "pop","eyes","doodle","censor","layered_treatment"))
+                                    and (p["src"]!=prev["src"] or
+                                         abs(p["s"]-(prev["s"]+prev["span"]))>max(.08,1.5/sfps)))
+                    out = tfx.apply(out, gt, plain_join=plain_join)
                 if style.get("_typo") is not None:
                     out = style["_typo"].apply(out, gt)
                 if dust:

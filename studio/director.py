@@ -1,6 +1,7 @@
 """Bounded creative direction from the brief and measured footage."""
 import json
 import math
+import numbers
 import re
 
 from .speech import Cancelled
@@ -732,6 +733,129 @@ def repair_targets(qc, plan):
     return sorted(chosen)
 
 
+def _linear_accent_clock(shot):
+    # A pulse, ramp, stutter or rewind can move the selected source event off
+    # its measured local output offset. Retain those intentional effects, but
+    # do not nominate an additional action-locked camera punch on their clock.
+    return (not shot.get("ramp") and not (shot.get("pulse") and shot.get("beats"))
+            and not any(h[1] in ("stutter","rewind") for h in shot.get("hits",())))
+
+
+def accent_punch_target(shot):
+    """Bind the existing measured action nomination to its original window."""
+    try:
+        source=shot["src"]
+        fields=[shot["s"],shot["span"],shot["dur"],shot.get("speed",1.),shot["hit_sync"]]
+        if (not isinstance(source,numbers.Integral) or isinstance(source,bool) or source<0
+                or not all(isinstance(v,numbers.Real) and not isinstance(v,bool) and math.isfinite(float(v)) for v in fields)
+                or not shot.get("_strong_hit") or not _linear_accent_clock(shot)
+                or shot.get("zc") is not None or shot.get("zoom") not in ("push","pull","static")):
+            return None
+        start,span,duration,speed,offset=map(float,fields)
+        previous=shot.get("zi",1.)
+        if (not isinstance(previous,numbers.Real) or isinstance(previous,bool) or not math.isfinite(float(previous))
+                or start<0 or span<=0 or duration<.35 or speed<=0 or not 0<=offset<=.15
+                or offset>=duration or offset*speed>=span):
+            return None
+        return dict(source=int(source),start=start,span=span,speed=speed,offset=offset,
+                    source_time=start+offset*speed,previous_zoom=shot["zoom"],
+                    previous_zi=float(previous),had_zi="zi" in shot)
+    except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
+        return None
+
+
+def _restore_accent_camera(shot,reason,clear_sync=True):
+    target=shot.pop("_directed_punch",None)
+    shot.pop("_directed_punch_peak",None)
+    shot.pop("_directed_punch_frame",None)
+    if target is not None:
+        shot["zoom"]=target["previous_zoom"]
+        if target["had_zi"]:shot["zi"]=target["previous_zi"]
+        else:shot.pop("zi",None)
+    if shot.get("directed_effect")=="accent_punch":
+        shot.pop("directed_effect",None)
+    if clear_sync:
+        shot["hit_sync"]=None
+    shot["effect_review"]=dict(operation="accent_punch",decision="clean fallback",reason=reason)
+
+
+def prepare_directed_punch(shot,tau,fps,source_fps,first_frame):
+    """Before reading pixels, revalidate the exact source and actual writer clock."""
+    shot.pop("_directed_punch_peak",None)
+    shot.pop("_directed_punch_frame",None)
+    target=shot.get("_directed_punch")
+    if target is None:return
+    try:
+        current=(shot["src"],float(shot["s"]),float(shot["span"]),float(shot.get("speed",1.)),float(shot["hit_sync"]))
+        original=(target["source"],target["start"],target["span"],target["speed"],target["offset"])
+        if current!=original:
+            _restore_accent_camera(shot,"selected action source window changed")
+            return
+        if (not _linear_accent_clock(shot) or shot.get("zoom")!="punch"
+                or any(shot.get(k) for k in ("card","dialogue","tmpl"))):
+            _restore_accent_camera(shot,"selected action clock or camera changed")
+            return
+        k=round(target["offset"]*fps)
+        if (not math.isfinite(fps) or fps<=0 or not math.isfinite(source_fps) or source_fps<=0
+                or not 0<=k<len(tau) or not math.isfinite(float(tau[k]))
+                or abs(float(tau[k])-k*target["speed"]/fps)>1e-6
+                or abs(float(tau[k])-target["offset"]*target["speed"])>target["speed"]/(2*fps)+1e-6):
+            _restore_accent_camera(shot,"selected action no longer maps to the writer frame")
+            return
+        shot["_directed_punch_peak"]=k/fps
+        shot["_directed_punch_frame"]=first_frame+k
+        shot["effect_review"]=dict(operation="accent_punch",decision="pending reader observation",
+                                  target_source_s=target["source_time"],output_frame=first_frame+k,
+                                  output_time_s=(first_frame+k)/fps,local_peak_s=k/fps)
+    except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
+        _restore_accent_camera(shot,"selected action clock could not be verified")
+
+
+def resolve_directed_punch_camera(shot):
+    # A *retained* independent framing reveal owns the camera. Do not
+    # interfere with its existing eligibility or coverage review, and do
+    # not suppress the punch merely because a tentative reveal was rejected.
+    if shot.get("_directed_punch") and shot.get("_reveal"):
+        _restore_accent_camera(shot,"reviewed reveal owns camera",clear_sync=False)
+
+
+def observe_directed_punch(shot,source_time,frame,source_fps,erased_by=None):
+    """Record the logical source reader observation at this actual camera peak.
+
+    As with story reader evidence, this is not independent semantic identity
+    or exact VFR image/PTS provenance. Known full-picture erasure never
+    certifies an action-visible effect.
+    """
+    if frame!=shot.get("_directed_punch_frame"):return
+    target=shot.get("_directed_punch")
+    if target is None:return
+    review=shot["effect_review"]
+    if erased_by:
+        review.update(decision="clean fallback",reason="target picture erased by "+str(erased_by))
+        return
+    try:
+        error=abs(float(source_time)-target["source_time"])
+        if math.isfinite(error) and error<=1/source_fps+.001:
+            review.update(decision="applied",evidence="logical source reader time",
+                          source_sample_s=float(source_time),source_error_s=error)
+            return
+    except (TypeError,ValueError,ArithmeticError):
+        pass
+    review.update(decision="clean fallback",reason="target logical source reader sample unavailable")
+
+
+def rejected_directed_punches(plan):
+    """Never retain pixels painted by an unobserved directed action punch."""
+    rejected=False
+    for shot in plan:
+        if shot.get("_directed_punch") and (shot.get("effect_review") or {}).get("decision")!="applied":
+            reason=(shot.get("effect_review") or {}).get("reason") or "target reader frame not observed"
+            _restore_accent_camera(shot,reason)
+            shot["effect_review"]["rerendered"]=True
+            rejected=True
+    return rejected
+
+
 def effect_options(plan,reveals,intent,opts):
     """Offer bounded, motivated techniques rather than unlimited effect names."""
     reveal_slots={x[2] for x in reveals}
@@ -744,8 +868,7 @@ def effect_options(plan,reveals,intent,opts):
             choices.append("clean_join")
         if not p.get("ramp") and p.get("zoom") in ("shake","crash","slam","punch") and p.get("zc") is None:
             choices += ["gentle_push","gentle_pull"]
-        if (intent in ("hard","aura") and p.get("_strong_hit") and p.get("hit_sync") is not None
-                and 0<=p["hit_sync"]<=.15 and p.get("dur",0)>=.35 and not p.get("ramp") and p.get("zoom") in ("push","pull","static")):
+        if intent in ("hard","aura") and accent_punch_target(p) is not None:
             choices.append("accent_punch")
         if not opts.get("flicker") and (p.get("flash") or p.get("rgb") or
                 any(h[1] in ("strobe","exposure","glitch") for h in p.get("hits",()))):
@@ -829,6 +952,11 @@ def apply_effects(plan,adjustments):
             p["zoom"]="push" if op=="gentle_push" else "pull"
             p["zi"]=min(float(p.get("zi",1.)),.55)
         elif op=="accent_punch":
+            target=accent_punch_target(p)
+            if target is None:
+                p["effect_review"]=dict(operation=op,decision="clean fallback",reason="selected action clock no longer eligible")
+                continue
+            p["_directed_punch"]=target
             p["zoom"]="punch"
             p["zi"]=min(.65,max(.3,float(p.get("zi",.4))))
         elif op=="restrain_flash":

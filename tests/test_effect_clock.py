@@ -135,5 +135,139 @@ class GlobalEffectClockTests(unittest.TestCase):
                                           bit_identical=bool(np.array_equal(old,new)))))
 
 
+class DirectedAccentRenderTests(unittest.TestCase):
+    """Actual authored source stop and decoded camera markers, no music/model."""
+    w,h,fps=640,360,60
+
+    @classmethod
+    def source(cls,e,path):
+        w,h,fps=cls.w,cls.h,cls.fps
+        yy,xx=np.indices((h,w))
+        base=(45+((xx//27+yy//23)%2)*23).astype(np.uint8)
+        cmd=[e.FFMPEG,'-v','error','-nostdin','-f','rawvideo','-pix_fmt','bgr24',
+             '-s',f'{w}x{h}','-r',str(fps),'-i','pipe:0','-an','-c:v','ffv1',
+             '-pix_fmt','bgr0','-threads','1',str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE) as proc:
+            for i in range(180):
+                frame=np.repeat(base[:,:,None],3,axis=2)
+                # Independent fixed-spaced green camera rulers outside the
+                # moving action marker; their separation measures true zoom.
+                cv2.rectangle(frame,(137,42),(163,78),(5,245,8),-1)
+                cv2.rectangle(frame,(477,42),(503,78),(5,245,8),-1)
+                x=105+max(0,min(i-32,72-32))*5
+                cv2.rectangle(frame,(x,190),(x+78,266),(12,18,240),-1)
+                cv2.rectangle(frame,(x+8,203),(x+30,253),(18,25,95),-1)
+                cv2.circle(frame,(x+55,218),10,(32,35,170),-1)
+                cv2.rectangle(frame,(5+i%160,310),(17+i%160,326),(140,85,35),-1)
+                proc.stdin.write(frame.tobytes())
+            proc.stdin.close();err=proc.stderr.read()
+            if proc.wait(timeout=90)!=0:
+                raise subprocess.CalledProcessError(proc.returncode,cmd,stderr=err)
+
+    @classmethod
+    def measure(cls,e,path):
+        import hashlib
+        from studio import competition
+        raw=subprocess.check_output([e.FFMPEG,'-v','error','-i',str(path),'-an','-f','rawvideo','-pix_fmt','bgr24','-'],timeout=60)
+        frames=np.frombuffer(raw,np.uint8).reshape(-1,cls.h,cls.w,3)
+        gaps=[];marker=[]
+        for frame in frames:
+            c=frame.astype(np.int16)
+            green=(c[...,1]>c[...,0]+80)&(c[...,1]>c[...,2]+80)
+            left=np.where(green[:,:cls.w//2])[1].mean()
+            right=np.where(green[:,cls.w//2:])[1].mean()+cls.w//2
+            red=(c[...,2]>c[...,1]+80)&(c[...,2]>c[...,0]+80)
+            xpos=np.where(red)[1].mean()
+            gaps.append(float(right-left));marker.append(float((xpos-left)/(right-left)))
+        audio=competition.decode_audio(str(path))
+        return dict(gaps=np.asarray(gaps),marker=np.asarray(marker),hash=hashlib.sha256(raw).hexdigest(),
+                    audio_hash=hashlib.sha256(audio).hexdigest(),silent=not any(audio),frames=len(frames),
+                    pts=timestamp_evidence(path))
+
+    def test_actual_directed_punch_follows_independently_visible_action_not_generic_clock(self):
+        import copy
+        import os
+        import editor_ai as e
+        from studio import director
+        with tempfile.TemporaryDirectory() as d,patch.multiple(e,W=self.w,H=self.h,FPS=self.fps,_ENC='libx264',_DIS_TRK=None), \
+             patch.dict(os.environ,EDITOR_AI='off',EDITOR_RIFE='off'):
+            root=Path(d);source=root/'motion-source.mkv';self.source(e,source)
+            info=e.media_info(str(source));self.assertFalse(info['has_audio'])
+            self.assertEqual(info['fps'],60.)
+            # Measure the actual source's local visual impulse; the authored
+            # rigid subject visibly stops at 72/60. No music is synthesized:
+            # strong-hit metadata is a fixed admitted effect-proposal input.
+            events=e.visual_impulses(str(source),.5,1.75,fps_=60.)
+            self.assertTrue(events)
+            event=min(events,key=lambda v:abs(v[0]-72/60))[0]
+            self.assertLess(abs(event-72/60),.04)
+            target=.1
+            base=e.shot(0,event-target,1.,t0=0.,speed=1.,zoom='push',zi=.65,no_track=True,
+                        hit_sync=target,_strong_hit=True)
+            selected=copy.deepcopy(base)
+            allowed=director.effect_options([selected],[],'hard',{})
+            self.assertIn('accent_punch',allowed[0])
+            adjustments=director.validate_effects(dict(adjustments=[
+                dict(index=0,operation='accent_punch',reason='Accentuate the measured visible stop')]),
+                [dict(index=0,options=allowed[0])])
+            self.assertIsNotNone(adjustments)
+            director.apply_effects([selected],adjustments)
+            # Exact original accepted operation: same camera style/intensity,
+            # but before the binding fix it only carried generic punch.
+            old=copy.deepcopy(selected);old.pop('_directed_punch')
+            generic=copy.deepcopy(old);generic.pop('directed_effect')
+            moved=copy.deepcopy(selected);moved['s']+=.25
+            replacement=copy.deepcopy(base);replacement['s']+=.25;replacement['hit_sync']=None
+            subprocess.run([e.FFMPEG,'-v','error','-nostdin','-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                            '-t','1','-c:a','aac',str(root/'audio_master.m4a')],check=True)
+            style=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,
+                       vignette=False,grain=0.,loop=True,glow=0.)
+            results={};traces={};reviews={}
+            real=e.ShotReader
+            for name,p in (('old',old),('bound',selected),('generic',generic),
+                           ('stale',moved),('replacement',replacement)):
+                trace=[]
+                class Reader(real):
+                    def get(self,*a,**k):
+                        result=super().get(*a,**k);trace.append(self.sample_time);return result
+                out=root/(name+'.mp4')
+                with patch.object(e,'master_audio',return_value='audio_master.m4a'),patch.object(e,'ShotReader',Reader):
+                    e.render([p],[str(source)],[info],root,'silent.wav',None,out,dict(style),'crop',None,None)
+                results[name]=self.measure(e,out);traces[name]=trace;reviews[name]=p.get('effect_review')
+            a,b=results['old'],results['bound']
+            self.assertEqual(traces['old'],traces['bound'])
+            np.testing.assert_allclose(traces['bound'],np.arange(60)/60,atol=1e-8)
+            self.assertEqual(a['pts'],b['pts'])
+            np.testing.assert_allclose(b['pts'],np.arange(60)/60,atol=1e-6)
+            self.assertTrue(all(v['frames']==60 and v['silent'] for v in results.values()))
+            self.assertEqual(len({v['audio_hash'] for v in results.values()}),1)
+            old_peak=int(np.argmax(a['gaps']));new_peak=int(np.argmax(b['gaps']))
+            self.assertGreaterEqual(old_peak-round(target*60),4)
+            self.assertLessEqual(abs(new_peak-round(target*60)),1)
+            self.assertLess(abs(float(a['gaps'].max())-float(b['gaps'].max())),3.)
+            # The stop is present on the real decoded action clock independent
+            # of camera enlargement: normalize its red centroid by the two
+            # fixed green rulers. Its velocity drops at the known target.
+            for measured in (a,b):
+                velocity=np.abs(np.diff(measured['marker']))
+                self.assertGreater(float(velocity[:6].mean()),.009)
+                self.assertLess(float(velocity[7:16].mean()),.007)
+            self.assertLess(float(np.max(np.abs(a['marker']-b['marker']))),.015)
+            self.assertEqual(reviews['bound']['decision'],'applied')
+            self.assertEqual(reviews['bound']['evidence'],'logical source reader time')
+            self.assertEqual(reviews['bound']['output_frame'],6)
+            self.assertEqual(reviews['bound']['local_peak_s'],.1)
+            self.assertLess(reviews['bound']['source_error_s'],1/60+.001)
+            self.assertEqual(a['hash'],results['generic']['hash'])  # ordinary punches unchanged
+            self.assertEqual(results['stale']['hash'],results['replacement']['hash'])
+            self.assertEqual(traces['stale'],traces['replacement'])
+            self.assertEqual(reviews['stale']['reason'],'selected action source window changed')
+            self.assertNotIn('directed_effect',moved)
+            self.assertIsNone(moved['hit_sync'])
+            print('DIRECTED ACTUAL PUNCH target',round(event,6), 'output frame',6,'old peak',old_peak,'new peak',new_peak,
+                  'max gaps',float(a['gaps'].max()),float(b['gaps'].max()),'source unchanged',traces['old']==traces['bound'],
+                  'generic identical',a['hash']==results['generic']['hash'],'stale clean identical',results['stale']['hash']==results['replacement']['hash'])
+
+
 if __name__=='__main__':
     unittest.main()

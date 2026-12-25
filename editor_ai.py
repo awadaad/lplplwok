@@ -8550,10 +8550,21 @@ def zoom_at(p, t, T):
         return max(1.0, b * math.exp(v - min(zc)))
     if k == "punch":                                     # anticipation (tiny pull back) -> punch in -> overshoot -> settle
         pre = 0.06
-        if t < pre:
-            z = b + 0.012 - 0.012 * I * math.sin(math.pi * t / pre)
+        punch_t=t
+        directed_peak=p.get("_directed_punch_peak")
+        if directed_peak is not None:
+            # Keep the original curve/intensity and post-peak settle, but
+            # compress its lead-in so the maximum of this *directed* camera
+            # pulse lands on the verified actual writer/action frame.
+            original_peak=pre+.22*(1-2*1.6/(3*(1+1.6)))
+            if t<=directed_peak:
+                punch_t=original_peak*clamp(t/directed_peak,0.,1.) if directed_peak>0 else original_peak
+            else:
+                punch_t=original_peak+t-directed_peak
+        if punch_t < pre:
+            z = b + 0.012 - 0.012 * I * math.sin(math.pi * punch_t / pre)
         else:
-            z = b + 0.012 + 0.16 * I * back_out(min(1.0, (t - pre) / 0.22), 1.6)
+            z = b + 0.012 + 0.16 * I * back_out(min(1.0, (punch_t - pre) / 0.22), 1.6)
     elif k == "slam":                                    # hits zoomed in on the cut, springs back (damped)
         z = b + 0.03 + 0.26 * I * math.exp(-t * 6.5) * math.cos(t * 9.0)
     elif k == "push":                                    # slow creep, strong ease in/out (80 % influence)
@@ -10943,10 +10954,18 @@ def render(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout,
     """Never deliver a partially failed foreground treatment."""
     args=(plan,srcs,infos,wd,audio_name,ass_name,out_path,style,layout,progress,fontsdir,breaks)
     _render_once(*args,titles=titles)
-    if composition.rejected_foregrounds(plan):
+    failed_foreground=composition.rejected_foregrounds(plan)
+    failed_punch=director.rejected_directed_punches(plan)
+    if failed_foreground or failed_punch:
         if progress:
-            progress("Re-rendering clean: unstable foreground matte…",stage=True)
+            reason=("unverified directed action" if failed_punch else "unstable foreground matte")
+            progress(f"Re-rendering clean: {reason}…",stage=True)
         _render_once(*args,titles=titles)
+        # A second reader failure must not silently deliver a partial
+        # action-locked effect. The existing candidate recovery can retain
+        # another verified master instead of endlessly restarting renders.
+        if director.rejected_directed_punches(plan):
+            raise UserError("Directed action reader evidence changed during clean re-render.")
 
 
 def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, layout, progress, fontsdir, breaks=(),
@@ -11062,6 +11081,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             tau, vel = align_render_curve(p, tau, vel)
             box = tuple(info.get("box", (0.0, 0.0, 1.0, 1.0)))
             sfps = int(round(clamp(info.get("fps", 30), 15, 60)))
+            director.prepare_directed_punch(p,tau,FPS,sfps,done)
             if p.get("card"):
                 # a text card: the shot's own footage keeps playing underneath, dark and soft (a pure black card
                 # with a word on it reads as the video freezing)
@@ -11198,6 +11218,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         if not p["_reveal"]:
                             p.pop("reveal_s")
                         log(f"shot {pi}: {review['decision']} framing ({review['reason']})")
+                    director.resolve_directed_punch_camera(p)
                 if centers is not None:
                     cx = float(centers[i]) * fw
 
@@ -11459,6 +11480,11 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
+                if done==p.get("_directed_punch_frame"):
+                    source_sample=(float(p["s"])+reader.sample_time if reader.sample_time is not None
+                                   and not (reader.ended and float(tau[i])*sfps>reader.idx+1) else None)
+                    obscured=erased_anchor_by or ("blackout" if fade<.1 or any(h[1]=="black" for h in active) else None)
+                    director.observe_directed_punch(p,source_sample,done,sfps,obscured)
                 if p.get("story_target") and reader.sample_time is not None:
                     director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
                                                        erased_by=erased_anchor_by,erasure_geometry=anchor_erasure)
@@ -16769,7 +16795,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             sheet_=competition.critic.color_midpoint_sheet(out,entries,wd/"shots.jpg",FPS)
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","effect_review","layered_treatment","layer_review")} for p in plan]
     for i,(entry,shot) in enumerate(zip(timeline,plan)):
         if chosen_identity is not None:entry["selected_identity_check"]=identity_rows[i]
         if not shot.get("card") and 0 <= shot["src"] < len(ans):

@@ -4657,3 +4657,52 @@ passes the identity gate and actual rendered story again honestly
 reports 2/3. Both actual fallback renders remain technically clean.
 No real face recognition, music/model generation, external media,
 new dependency, or human preference comparison was performed.
+
+## Directed visual action punch uses the actual writer target
+
+`accent_punch` previously nominated a shot only when it had a measured
+visual action offset in the first 0.15 seconds, but applied the generic
+camera punch whose intensity maximum was independent of that offset.
+The directed operation now retains its original source index, selected
+start/span/speed and measured event time, checks the actual writer time
+map and places the maximum of the existing punch curve at the nearest
+actual target frame. The lead-in is retimed; the curve's intensity and
+post-peak settle, other beat bumps and ordinary generic punches are
+unchanged. No source frames, cut durations or audio are retimed.
+
+Only supported action source clocks are nominated. Nonlinear pulses,
+ramps, explicit rewind/stutter clocks or stale/replaced source windows
+cannot claim the original action target. A source change restores the prior
+camera before rendering; a missing logical reader observation or known
+full-picture erasure at the target requires clean fallback rather than
+retaining partial wrong effect pixels. A genuinely retained, separately
+reviewed reveal still owns its camera: record the directed punch withheld
+rather than invent a second applied effect. A rejected reveal nomination
+does not withhold the valid punch. Existing reveal eligibility and other
+intentional effects remain unchanged. The effect review records the actual
+logical source reader time and output frame, not exact VFR image/PTS or
+semantic identity proof.
+
+Actual paired authored silent 640×360/60fps control: measured local motion
+impulse at source **1.191667s**, authored visual stop at 1.2s. Independent
+decoded foreground/red-marker trajectory normalized between two green
+camera rulers shows the stop at output frame **6** (.100s). Before, accepted
+directed punch was generic and the actual decoded camera maximum was frame
+11 (frames 11–12 near peak) — 83–100ms after the visual event. After, maximum
+is frame **6**, with essentially identical decoded maximum ruler separation
+382.9436→382.9552px. The actual logical source reader sample sequence, 60
+encoded frame timestamps and exact silent decoded audio hash are unchanged.
+The generic (not nominated) actual punch remains **bit-identical** to its
+old decoded picture. A moved-source stale nomination produces a decoded
+picture bit-identical to independently rendered clean original camera on
+that replacement window, with the old directed effect and stale hit-sync
+claim removed. Controls use real optical-flow detection and actual picture
+render/decoder; the strong-hit metadata is a fixed admitted proposal input,
+not measured music, and the model reply is only a validation fixture.
+
+Focused tests: 4/4 static eligibility, generic curve, stale source/clock,
+reader/erasure and reviewed-camera disposition; 1/1 actual five-master
+silent control (4.846s). The complete integrated suite is a separate
+resource-controlled acceptance gate; this is one measured execution defect,
+not an assertion of aesthetic quality, model judgment, or expert-human
+superiority. No owner PC, model/media download or music used.

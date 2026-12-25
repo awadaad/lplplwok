@@ -448,6 +448,89 @@ class MotivatedEffectTests(unittest.TestCase):
             self.assertIsNone(director.validate_effects(dict(adjustments=bad),cards))
 
 
+class DirectedAccentClockTests(unittest.TestCase):
+    def shot(self):
+        return dict(src=0,s=1.1,span=1.,dur=1.,speed=1.,t0=0.,zoom="push",zi=.65,
+                    hit_sync=.1,_strong_hit=True,beats=[.1,.6])
+
+    def direct(self,p):
+        choices=director.effect_options([p],[],"hard",{})
+        self.assertIn("accent_punch",choices[0])
+        reply=dict(adjustments=[dict(index=0,operation="accent_punch",reason="Accent observed action")])
+        got=director.validate_effects(reply,[dict(index=0,options=choices[0])])
+        self.assertIsNotNone(got)
+        director.apply_effects([p],got)
+
+    def test_exact_target_clock_generic_curve_and_stale_fallback(self):
+        import copy
+        import numpy as np
+        import editor_ai as e
+        fps=60; tau=np.arange(fps)/fps
+        p=self.shot()
+        self.direct(p)
+        original_clock=(p["src"],p["s"],p["span"],p["speed"],p["dur"],p["t0"],p["beats"])
+        director.prepare_directed_punch(p,tau,fps,fps,120)
+        self.assertEqual(p["_directed_punch_frame"],126)
+        self.assertEqual(p["_directed_punch_peak"],.1)
+        with mock.patch.object(e,"FPS",fps):
+            peak=max(range(25),key=lambda i:e.zoom_at(p,i/fps,1.))
+            # The selected shot's existing beat bump stays in the camera;
+            # directed punch aligns with the measured visible action.
+            self.assertEqual(peak,6)
+            generic=dict(p);generic.pop("_directed_punch_peak");generic.pop("_directed_punch")
+            self.assertGreater(max(range(25),key=lambda i:e.zoom_at(generic,i/fps,1.)),6)
+        director.observe_directed_punch(p,1.2,126,60)
+        self.assertEqual(p["effect_review"]["decision"],"applied")
+        self.assertEqual(p["effect_review"]["evidence"],"logical source reader time")
+        self.assertFalse(director.rejected_directed_punches([p]))
+        self.assertEqual(original_clock,(p["src"],p["s"],p["span"],p["speed"],p["dur"],p["t0"],p["beats"]))
+        # A QC replacement may leave the old hit_sync and directed_effect.
+        # Binding to the actual original window defeats this stale target.
+        moved=copy.deepcopy(p);moved["s"]+=.25
+        director.prepare_directed_punch(moved,tau,fps,fps,120)
+        self.assertEqual(moved["zoom"],"push")
+        self.assertEqual(moved["zi"],.65)
+        self.assertEqual(moved["beats"],[.1,.6])
+        self.assertIsNone(moved["hit_sync"])
+        self.assertNotIn("directed_effect",moved)
+        self.assertEqual(moved["effect_review"]["reason"],"selected action source window changed")
+        # No claim for an actual source-end stretch that moves the event.
+        shifted=copy.deepcopy(p)
+        director.prepare_directed_punch(shifted,tau*.8,fps,fps,120)
+        self.assertEqual(shifted["effect_review"]["decision"],"clean fallback")
+        self.assertNotIn("_directed_punch_peak",shifted)
+        blacked=copy.deepcopy(p)
+        director.prepare_directed_punch(blacked,tau,fps,fps,120)
+        director.observe_directed_punch(blacked,1.2,126,60,erased_by="strobe")
+        self.assertTrue(director.rejected_directed_punches([blacked]))
+        self.assertEqual(blacked["zoom"],"push")
+        self.assertTrue(blacked["effect_review"]["rerendered"])
+        self.assertNotIn("directed_effect",blacked)
+
+    def test_nonlinear_clock_not_offered_and_retained_reveal_not_falsely_credited(self):
+        from studio import composition
+        import numpy as np
+        for changes in (dict(pulse=True),dict(ramp=True),dict(hits=[(.05,"rewind",3,None)]),
+                        dict(hits=[(.05,"stutter",3,None)]),dict(hit_sync=float("nan"))):
+            self.assertNotIn("accent_punch",director.effect_options([dict(self.shot(),**changes)],[],"hard",{}).get(0,[]))
+        p=self.shot();self.direct(p)
+        director.prepare_directed_punch(p,np.arange(60)/60,60,60,0)
+        # A proposed but rejected reveal does not suppress a valid punch.
+        p["reveal_s"]=.4;p["_reveal"]=None
+        director.resolve_directed_punch_camera(p)
+        self.assertEqual(p["directed_effect"],"accent_punch")
+        # A genuinely retained reveal takes ownership under the existing
+        # camera arbitration; accurately report withholding, not application.
+        layer=composition.Reveal.at(.4,.99)
+        p["_reveal"]=layer
+        director.resolve_directed_punch_camera(p)
+        self.assertIs(p["_reveal"],layer)
+        self.assertNotIn("directed_effect",p)
+        self.assertEqual(p["effect_review"]["reason"],"reviewed reveal owns camera")
+        self.assertEqual(p["hit_sync"],.1)
+        self.assertEqual(p["beats"],[.1,.6])
+
+
 class TemporalEvidenceTests(unittest.TestCase):
     def card(self,n=1,impulse=4.02):
         return dict(n=n,source=n-1,at=4.,times=[3.65,4.,4.35],impulse=impulse)

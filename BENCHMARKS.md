@@ -4657,3 +4657,88 @@ passes the identity gate and actual rendered story again honestly
 reports 2/3. Both actual fallback renders remain technically clean.
 No real face recognition, music/model generation, external media,
 new dependency, or human preference comparison was performed.
+
+
+## Rapid visual event rate is not verified effect identity or interior beat evidence
+
+Two independently frozen silent-control audits, no music, audio array,
+protected media, external models or network. First uses the exact production
+10Hz histogram feature and authored 60fps picture-only sources. Calibration
+and separate held-out semantically distinct controls use known native frame
+schedules; all 12 decoded files verified exactly one video stream, zero audio
+and removed after measurement. Frozen source/control bytes SHA256
+`5fc2db0c177abeab4bdd32215ba9812be7586d7735d9362c971a8f81a8c00c08`
+embedded verbatim in `tests/test_transition_direction.py`.
+
+| Actual control | Observed histogram event rate/s | Legacy pressure `clip(rate/2,.1,.9)` |
+|---|---:|---:|
+| cal-full-flash | 0.333333 | 0.166667 |
+| cal-hard-insert | 0.333333 | 0.166667 |
+| cal-occluder | 0.333333 | 0.166667 |
+| cal-hold | 0.000000 | 0.100000 |
+| other-full-flash | 0.500000 | 0.250000 |
+| other-hard-insert | 0.500000 | 0.250000 |
+| other-occluder | 0.500000 | 0.250000 |
+| long-normal-insert | 0.000000 | 0.100000 |
+| single-native-frame-aligned | 0.000000 | 0.100000 |
+| single-native-frame-shifted | 0.333333 | 0.166667 |
+| local-subject-flash | 0.000000 | 0.100000 |
+| different-continuous-hold | 0.000000 | 0.100000 |
+
+The deliberate flash, hard cutaway, and continuous occluder share *identical*
+candidate boundaries/rates in both sets. One-native-frame flashes at
+60/180 entirely missed; the same flashes shifted by two native frames yielded
+0.33333/s on this decoder's sampling phase. Localized subject flash missed.
+No authored effect identity, flash absence, or percussive synchronization can
+be inferred from that heuristic. 60 of actual 68 measured visually licensed
+references have zero such measured events in their sampled scope, 8 positive,
+max 0.37037/s; the legacy rate maps to .1–.185185. Do not equate 0 with absence
+throughout a source, or .185185 with fraction of beats that deserve an effect.
+The numeric mapping is retained solely as a low-rate restraint heuristic
+rather than abruptly removing it and changing .1 to generic .55. No change to
+seed, permission, style selection, prior strength or explicit user intent.
+
+The second independent actual planner test uses exact durable source
+`8c6f56a811ab0d96629fac811b42407a49cf899b` before this patch, three decoded
+authored silent visual clips, identical fixed shot boundaries, ten frozen
+synthetic *numeric* event metadata conditions (not actual audio or rendered
+sound), real source analysis and ordinary plan_montage. Frozen exact controls
+SHA256 `c9c1278fb68036d3833feaa5e50e7436feac07ade37b536dc70d8d24f34eec8c`,
+also embedded verbatim. Source times, cut durations, joins, roles and energy
+were identical across every baseline/candidate pair. Per-case selected
+interior effect time in seconds / independent event strength:
+
+| Case | Baseline | Narrow gate |
+|---|---|---|
+| join-only-max-real68 | 1.80 look / 0.02 | none |
+| later-supported-max-real68 | 1.80 look / 0.02 | 2.16 look / 0.95 |
+| first-supported-max-real68 | 1.80 look / 0.75 | 1.80 look / 0.75 |
+| no-interior-higher-visual-control | 1.80 look / 0.02 | none |
+| later-supported-higher-visual-control | 1.80 look / 0.02 | 2.16 look / 0.95 |
+| later-stronger-than-first | 1.80 look / 0.75 | 2.16 look / 0.95 |
+| weak-joins-no-admit | none | none |
+| explicit-flicker-retain | 1.80 look / 0.02 | 1.80 look / 0.02 |
+| quiet-metadata-abstain | none | none |
+| low-prior-no-new-hit | none | none |
+
+The baseline treated strong join strength as sufficient for a weak interior
+beat and selected earliest available grid entries even if later genuinely
+supported. The narrow candidate keeps the existing count/intensity budget and
+strong join requirement, but only allows an automatic non-flicker interior
+decoration on a separately supported frame (same existing >=.55 floor and
+source-clock matcher as joins), favoring stronger then earlier. Explicit
+flicker is untouched, low propensity still cannot invent another decoration,
+weak and quiet joins abstain, all 10 actual counts never increased. This does
+not change intentional drop/intro effects, existing user exclusion controls,
+style selection, actual audio/recording selection, or any other shot/effect.
+
+Exact actual raw receipt SHA256s (reproducible from embedded controls/helper
+functions in existing transition tests; encoder digests can be platform
+specific, no raw source media retained):
+* histogram_hits_results: `c67f4a7fca013a1d93c674061d9c3359c21bba4cc61db26bef2de49fcd160122`.
+* interior_baseline: `54deb6f270e9d16fa5160eb795e30b43a7063a23bd89263cbe6a72b9bc76c72e`.
+* interior_proposed: `fe2303a541c3a380dfa267330aa747a670935a111524669de56e34ba45f55262`.
+
+No perceptual or audible preference or human-level editor result is inferred
+from these synthetic numeric timing fixtures. Model/content truth and final
+visual effect quality remain distinct production gates.

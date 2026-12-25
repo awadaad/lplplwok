@@ -308,3 +308,205 @@ class MeasuredAccentTransitionTests(unittest.TestCase):
                         self.assertTrue(target['flash'])
                         self.assertEqual(target['tin'],'whip')
                     self.assertAlmostEqual(sum(p['dur'] for p in plan),4.8)
+
+
+# Frozen authored visual-only controls. Histograms are observations, not
+# verified flashes, effects or musical alignment. Numeric timing fixtures
+# contain no PCM, recording or music; only exact source-clock event metadata.
+REFERENCE_HISTOGRAM_CONTROLS_JSON = '''{
+  "schema":1,
+  "protocol":"Actual authored silent visual-only 60fps controls; the legacy reference hit rate is an observed short histogram-event density, not a supervised flash, audio or beat effect label. Different semantic events may share it. No thresholds tuned after observing output. Use exact full stream ffprobe, source-frame event schedule, 10fps production measure_clip. No music, protected content or model. The two palettes/scenes leave distinct held-out events; this establishes feature ambiguity, not effect quality.",
+  "duration":6.0,
+  "fps":60,
+  "calibration":[
+    {"id":"cal-full-flash","palette":0,"mode":"flash","events":[[60,6],[180,6]],"label":"deliberately inserted full-frame flash"},
+    {"id":"cal-hard-insert","palette":0,"mode":"insert","events":[[60,6],[180,6]],"label":"ordinary brief cutaway to distinct scene; no flash effect"},
+    {"id":"cal-occluder","palette":0,"mode":"occlusion","events":[[60,6],[180,6]],"label":"one continuous authored camera view temporarily occluded by an object; no edit effect"},
+    {"id":"cal-hold","palette":0,"mode":"none","events":[],"label":"ordinary continuous view, no flash"}
+  ],
+  "holdout":[
+    {"id":"other-full-flash","palette":1,"mode":"flash","events":[[66,6],[162,6],[258,6]],"label":"three deliberately inserted full-frame flashes"},
+    {"id":"other-hard-insert","palette":1,"mode":"insert","events":[[66,6],[162,6],[258,6]],"label":"three ordinary brief cutaways to distinct scene; no flash effect"},
+    {"id":"other-occluder","palette":1,"mode":"occlusion","events":[[66,6],[162,6],[258,6]],"label":"three brief occlusions in one continuous view; no flash effect"},
+    {"id":"long-normal-insert","palette":1,"mode":"insert","events":[[66,24],[162,24],[258,24]],"label":"ordinary longer cutaways; no flash effect"},
+    {"id":"single-native-frame-aligned","palette":2,"mode":"flash","events":[[60,1],[180,1]],"label":"two one-native-frame flashes at exact frame indices"},
+    {"id":"single-native-frame-shifted","palette":2,"mode":"flash","events":[[62,1],[182,1]],"label":"same two one-native-frame flashes shifted only 2 frames"},
+    {"id":"local-subject-flash","palette":2,"mode":"localized","events":[[60,6],[180,6]],"label":"two localized visual flashes on the subject, no whole-field flash"},
+    {"id":"different-continuous-hold","palette":2,"mode":"none","events":[],"label":"ordinary continuous view, no flash"}
+  ]
+}
+'''
+
+INTERIOR_REFERENCE_CONTROLS_JSON = '''{
+  "schema":1,
+  "source_commit":"8c6f56a811ab0d96629fac811b42407a49cf899b",
+  "protocol":"Freeze before any planning comparison. Use actual decoded authored silent visual clips, identical fixed picture cut schedule and synthetic numeric timing-evidence fixtures (not audio, no music creation or render). Inspect plan_montage decorative hits at targeted second shot, same face/subject, source, join and duration. All strong-cut and interior accent strengths are control metadata, not claims about any actual recording. Candidate may only restrict automatic non-flicker interior decorations to independently supported exact interior frames at >= existing strong threshold .55, strongest then earliest; never increase prior n_h, retain explicit flicker route, preserve all other source/cut decisions. No claim aesthetic superiority.",
+  "duration":8.64,
+  "step":0.36,
+  "cut_step":1.44,
+  "target_shot":1,
+  "cases":[
+    {"id":"join-only-max-real68","hits":0.185185,"join":0.95,"interior":[],"flicker":false,"quiet":false},
+    {"id":"later-supported-max-real68","hits":0.185185,"join":0.95,"interior":[6],"flicker":false,"quiet":false},
+    {"id":"first-supported-max-real68","hits":0.185185,"join":0.95,"interior":[5],"flicker":false,"quiet":false},
+    {"id":"no-interior-higher-visual-control","hits":0.25,"join":0.95,"interior":[],"flicker":false,"quiet":false},
+    {"id":"later-supported-higher-visual-control","hits":0.25,"join":0.95,"interior":[6],"flicker":false,"quiet":false},
+    {"id":"later-stronger-than-first","hits":0.25,"join":0.95,"interior":[5,6],"flicker":false,"quiet":false},
+    {"id":"weak-joins-no-admit","hits":0.25,"join":0.02,"interior":[6],"flicker":false,"quiet":false},
+    {"id":"explicit-flicker-retain","hits":0.25,"join":0.95,"interior":[],"flicker":true,"quiet":false},
+    {"id":"quiet-metadata-abstain","hits":0.25,"join":0.95,"interior":[6],"flicker":false,"quiet":true},
+    {"id":"low-prior-no-new-hit","hits":0.1,"join":0.95,"interior":[6],"flicker":false,"quiet":false}
+  ]
+}
+'''
+
+
+def evaluate_reference_histogram_controls():
+    import hashlib
+    import editor_ai as e
+    raw=REFERENCE_HISTOGRAM_CONTROLS_JSON.encode();controls=json.loads(raw);h=hashlib.sha256(raw).hexdigest()
+    assert h=="5fc2db0c177abeab4bdd32215ba9812be7586d7735d9362c971a8f81a8c00c08"  # pragma: allowlist secret
+    assert controls['fps']==60 and controls['duration']==6
+    w,ht=160,90;fps=60;frames=360
+    base_colors=[(25,60,185),(185,45,20),(25,160,110)]
+    insert_colors=[(165,20,25),(20,165,25),(155,25,155)]
+
+    def encode(case,path):
+     idx=case['palette'];shape=np.empty((frames,ht,w,3),np.uint8)
+     for i in range(frames):
+      fr=shape[i];fr[:]=base_colors[idx]
+      # Stable visible detail, small continuous motion. It must not be a
+      # uniformly colored control that lacks a discernible subject entirely.
+      x=12+int(35*(np.sin(i*.027+idx)+1)/2)
+      cv2.rectangle(fr,(x,30),(x+31,62),(42+idx*15,42,42),-1)
+      cv2.circle(fr,(118,30+int(5*np.sin(i*.018))),12,(90,110,110),-1)
+      mode=case['mode']
+      for start,length in case['events']:
+       if mode=='occlusion' and start-2<=i<start+length+2:
+        # A continuous opaque foreground panel sweeps over the unchanged view.
+        coverage=min(1.,(i-(start-2)+1)/2,((start+length+2)-i)/2)
+        cv2.rectangle(fr,(0,0),(round((w-1)*coverage),ht-1),insert_colors[idx],-1)
+       if not start<=i<start+length:continue
+       if mode=='flash':fr[:]=(247,247,247)
+       elif mode=='insert':
+        fr[:]=insert_colors[idx];cv2.rectangle(fr,(67,18),(130,70),(12,12,12),-1);cv2.circle(fr,(29,30),18,(92,80,40),-1)
+       elif mode=='localized':cv2.rectangle(fr,(x,30),(x+31,62),(247,247,247),-1)
+     out=subprocess.run(['ffmpeg','-nostdin','-v','error','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{ht}','-r',str(fps),'-i','-','-an','-c:v','libx264','-threads','1','-preset','ultrafast','-crf','15','-pix_fmt','yuv420p','-y',str(path)],input=shape.tobytes(),capture_output=True,timeout=60)
+     assert out.returncode==0,out.stderr.decode('utf-8','replace')[-200:]
+     del shape
+     probe=subprocess.run(['ffprobe','-v','error','-show_streams','-of','json',str(path)],capture_output=True,check=True,timeout=15)
+     stream=json.loads(probe.stdout)['streams'];assert len(stream)==1 and stream[0]['codec_type']=='video' and stream[0]['nb_frames']=='360'
+     assert float(stream[0]['duration'])==6 and stream[0]['r_frame_rate']=='60/1'
+     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    output={}
+    for section in ('calibration','holdout'):
+     rows=[]
+     for case in controls[section]:
+      with tempfile.TemporaryDirectory(prefix='authored-hits-') as td:
+       path=Path(td)/'source.mp4';sha=encode(case,path)
+       st=e.measure_clip(path,visual_only=True,max_sec=6.,thumbs=False)
+       assert st and abs(st['dur']-6)<.01
+       rows.append(dict(id=case['id'],label=case['label'],source_frames=case['events'],digest=sha,
+          dur=st['dur'],histogram_boundaries=st['_cuts'],hits_rate=st['hits'],
+          mapped_legacy_snare_propensity=e.clamp(st['hits']/2,.1,.9)))
+     output[section]=rows
+    seed=json.loads((Path(e.__file__).parent/'studio/reference_seed.json').read_text())['records']
+    assert len(seed)==68
+    rates=[x['profile']['hits'] for x in seed]
+    result=dict(frozen_controls_sha256=h,scope='synthetic authored silent 60fps exact controls and frozen actual seed metadata; no effect-quality verdict',
+                no_network=True,audio_streams=0,model_calls=0,media_retained=False,
+                seed_summary=dict(count=68,zero_hits=sum(x==0 for x in rates),positive_hits=sum(x>0 for x in rates),max_hits=max(rates),
+                  legacy_hit_min=min(e.clamp(x/2,.1,.9) for x in rates),legacy_hit_max=max(e.clamp(x/2,.1,.9) for x in rates)),**output)
+    return result
+
+
+def evaluate_interior_reference_controls():
+    import copy,hashlib
+    from contextlib import ExitStack
+    from unittest import mock
+    import editor_ai as e
+    from studio import timing
+    raw=INTERIOR_REFERENCE_CONTROLS_JSON.encode();c=json.loads(raw);digest=hashlib.sha256(raw).hexdigest()
+    assert digest=="c9c1278fb68036d3833feaa5e50e7436feac07ade37b536dc70d8d24f34eec8c"  # pragma: allowlist secret
+    L=c['duration'];period=c['step'];cuts=np.arange(7,dtype=float)*c['cut_step'];assert abs(cuts[-1]-L)<1e-8
+
+    def make_source(path,j):
+     w,h,fps,n=160,90,30,180
+     frames=[]
+     for i in range(n):
+      im=np.full((h,w,3),(30+28*j,55+8*j,85+9*j),np.uint8)
+      x=10+int(30*(1+np.sin(i*.085+j)))
+      cv2.rectangle(im,(x,20),(x+18,69),(170,180,185),-1)
+      cv2.rectangle(im,(117-5*j,12),(140-5*j,30),(45,60,130),-1)
+      frames.append(im)
+     subprocess.run(['ffmpeg','-nostdin','-v','error','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(fps),'-i','-','-an','-threads','1','-c:v','libx264','-preset','ultrafast','-crf','15','-pix_fmt','yuv420p','-y',str(path)],
+       input=np.stack(frames).tobytes(),capture_output=True,check=True,timeout=60)
+     p=subprocess.run(['ffprobe','-v','error','-show_streams','-of','json',str(path)],capture_output=True,check=True,timeout=15)
+     s=json.loads(p.stdout)['streams'];assert len(s)==1 and s[0]['codec_type']=='video' and int(s[0]['nb_frames'])==n
+     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    with tempfile.TemporaryDirectory(prefix='silent-interior-reference-') as td, ExitStack() as stack:
+     root=Path(td);analyses=[];sources=[]
+     for fn in ('face_detector','person_segmenter','person_size','vision_describe','aesthetic_scores'):
+      stack.enter_context(mock.patch.object(e,fn,return_value=None))
+     stack.enter_context(mock.patch.dict(e.AI,{'ok':False}))
+     stack.enter_context(mock.patch.object(e,'load_ref_db',return_value=mock.Mock(ok=False)))
+     stack.enter_context(mock.patch.object(e,'feedback_weights',return_value={}))
+     stack.enter_context(mock.patch.object(e,'montage_cuts',return_value=(cuts.tolist(),[.95]*len(cuts))))
+     for j in range(3):
+      p=root/f'authored{j}.mp4';sources.append(make_source(p,j));inf=e.media_info(str(p));assert not inf['has_audio'];analyses.append(e.analyze(str(p),inf,None));assert len(analyses[-1]['motion'])>5
+     rows=[]
+     for case in c['cases']:
+      beat=np.arange(25)*period;start=0.;strength=np.full(len(beat),.02);strength[::4]=case['join']
+      for i in case['interior']:strength[i]=.75 if i==5 else .95
+      rms=np.full(24,-66. if case['quiet'] else -42.);rms[3:6]=-65. if case['quiet'] else -4.
+      music=dict(L=L,drop=None,fixed=True,start=start,period=period,bpm=60/period,rms=rms,beats=beat,strength=strength,
+          beats_abs=beat+start,strength_abs=strength,sections=[(0.,L,'high')],kinds=['snare']*len(beat),
+          acc=dict(events=[(float(beat[i]+start),'snare',float(strength[i])) for i in case['interior']],energy=np.full(900,.8)))
+      style=e.make_style('montage','normal',None,rng=random.Random(3));style.update(zoom=0.,cards=0,repeat=0,end_card=False,doodle=0,fx3d=0,slowmo=False,ramps=0,slow_pace=False,fast_flow=False,teaser=False,
+          flicker=case['flicker'],hits=case['hits'],glow=0.,shake=0.,trans=0.,flash=.0,lead=None,name='montage')
+      plan,_=e.plan_montage(copy.deepcopy(analyses),style,L,music,random.Random(3));assert len(plan)==6 and abs(sum(p['dur'] for p in plan)-L)<.001
+      p=plan[c['target_shot']];assert abs(p['t0']-cuts[1])<.001;hs=p.get('hits') or []
+      out=dict(id=case['id'],roles=style['_roles'],energies=[round(float(p.get('energy',0)),6) for p in plan],
+          timeline=[(int(q['src']),round(float(q['s']),6),round(float(q['dur']),6),q.get('tin'),q.get('tout')) for q in plan],
+          target_join_strength=float(timing.cut_accent_strengths(music,[p['t0']],e.FPS)[0]),
+          target_hits=[dict(time=round(float(p['t0']+h[0]),6),kind=h[1],strength=float(timing.cut_accent_strengths(music,[p['t0']+h[0]],e.FPS)[0])) for h in hs],
+          all_interior_hits=int(sum(sum(h[0]>0 for h in q.get('hits',[])) for q in plan)))
+      rows.append(out)
+    result=dict(frozen_controls_sha256=digest,source_digests=sources,source_audio_streams=0,numeric_timing_fixture_only=True,no_audio_render=True,results=rows)
+    return result
+
+
+class ReferenceInteriorEffectsTests(unittest.TestCase):
+    def test_histogram_short_intervals_do_not_identify_authored_flash(self):
+        proof=evaluate_reference_histogram_controls()
+        for section in ('calibration','holdout'):
+            rows=proof[section];self.assertEqual(rows[0]['histogram_boundaries'],rows[1]['histogram_boundaries'])
+            self.assertEqual(rows[0]['histogram_boundaries'],rows[2]['histogram_boundaries'])
+            self.assertGreater(rows[0]['hits_rate'],0)
+            self.assertEqual(rows[0]['hits_rate'],rows[1]['hits_rate'])
+            self.assertEqual(rows[0]['hits_rate'],rows[2]['hits_rate'])
+        rows={r['id']:r for r in proof['holdout']}
+        # A true native one-frame or localized flash may not be observed
+        # at the legacy 10Hz sampling clock; phase is not authored quality.
+        self.assertTrue(any(rows[k]['hits_rate']==0 for k in ('single-native-frame-aligned','single-native-frame-shifted')))
+        self.assertEqual(rows['local-subject-flash']['hits_rate'],0)
+        self.assertEqual(rows['long-normal-insert']['hits_rate'],0)
+        self.assertEqual(proof['seed_summary'],dict(count=68,zero_hits=60,positive_hits=8,max_hits=.37037,legacy_hit_min=.1,legacy_hit_max=.185185))
+        self.assertEqual(proof['audio_streams'],0)
+
+    def test_actual_plan_automatic_interior_decorations_require_their_own_accent(self):
+        proof=evaluate_interior_reference_controls();rows={r['id']:r for r in proof['results']}
+        expected={'join-only-max-real68':[],'later-supported-max-real68':[(2.16,.95)],
+            'first-supported-max-real68':[(1.8,.75)],'no-interior-higher-visual-control':[],
+            'later-supported-higher-visual-control':[(2.16,.95)],'later-stronger-than-first':[(2.16,.95)],
+            'weak-joins-no-admit':[],'explicit-flicker-retain':[(1.8,.02)],'quiet-metadata-abstain':[],
+            'low-prior-no-new-hit':[]}
+        for name,events in expected.items():
+            with self.subTest(name=name):
+                got=rows[name];self.assertEqual([(h['time'],h['strength']) for h in got['target_hits']],events)
+                self.assertEqual(got['roles'][1],'high')
+                self.assertEqual(got['all_interior_hits'],len(events))
+        self.assertEqual(proof['source_audio_streams'],0)
+        self.assertTrue(proof['numeric_timing_fixture_only'] and proof['no_audio_render'])

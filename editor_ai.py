@@ -2455,7 +2455,7 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
             hue_w.append(float(mask.mean()))
     dur = n / 10
     iv = np.diff([0.0] + cuts + [dur])
-    hits = int((iv < 0.2).sum())                           # flicker / strobe / flash frames
+    hits = int((iv < 0.2).sum())                           # rapid histogram intervals; not verified flash/effect or beat evidence
     content = []
     acc = 0.0
     for x in iv:                                           # merge flicker into real shots
@@ -2942,6 +2942,9 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             vals=[x[k] for x in profiles if type(x.get(k)) in (float,int)]
             if vals: prof[k]=float(np.median(vals))
         if "shot" in prof: prof["shot"]=clamp(prof["shot"],.3,2.5)
+        # Legacy low-rate restraint heuristic only. Visual histogram intervals
+        # do not verify authored effects or percussive alignment; actual
+        # automatic decorations still require supported interior timing.
         if "hits" in prof: prof["hits"]=clamp(prof["hits"]/2,.1,.9)
         for k in ("palette","format"):
             vals=[x[k] for x in profiles if isinstance(x.get(k),str)]
@@ -6840,8 +6843,20 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             snares = [b for b, bk in zip(bts, bkind) if not has_kinds or bk != "kick"]
             inten = clamp(0.5 + 0.35 * (slot_e[i] if i < len(slot_e) else 0), 0.1, 1.2) * (0.5 if role == "mid" else 1.0)
             n_h = int(round(len(snares) * st.get("hits", 0.5) * inten))
-            if not fl_:                       # calm, consistent picture: at most one hit, on a strong beat only
+            if not fl_:                       # calm, consistent picture: at most one independently supported interior hit
                 n_h = min(n_h, 1 if strong_b else 0)
+                if n_h and snares:
+                    # A strong join does not establish an interior snare or
+                    # accented beat. Legacy visual-reference short histogram
+                    # intervals are at most a decoration-rate heuristic, not
+                    # audio evidence. Preserve the existing rate/budget and
+                    # explicit flicker route, but choose only an independently
+                    # supported actual interior frame in automatic treatment.
+                    interior=timing.cut_accent_strengths(music,[tt+b for b in snares],FPS,
+                        st.get("_attacks") or st.get("_reveal_events") or ())
+                    snares=[b for b,_ in sorted(((b,g) for b,g in zip(snares,interior) if g>=.55),
+                            key=lambda pair:(-pair[1],pair[0]))]
+                    n_h=min(n_h,len(snares))
             menu = st.get("hit_menu") or HIT_BY_WORLD.get(world, HIT_BY_WORLD["hype"])
             if content == "closeup":
                 menu = ["look"] + [m_ for m_ in menu if m_ not in ("look", "stutter")]   # faces: no stutter

@@ -1339,7 +1339,9 @@ def analyze_video(path, info, progress=None):
     lit_acc = []
     lums, details = [], []
     fobs = []                                            # every face: (step, fingerprint, (cx, cy, w, h), score)
-    q_ratio, q_lap, q_mf, q_lum, q_p95, q_small, q_dark_texture = [], [], [], [], [], [], []
+    q_ratio, q_lap, q_mf, q_lum, q_p95, q_dark_texture = [], [], [], [], [], []
+    q_small=None
+    q_small_count=0
     expected = max(1, int(info["duration"] * 4))
     for i, fr in enumerate(ffmpeg_frames(path, aw, ah, fps=4)):
         g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), (aw // 4, ah // 4), interpolation=cv2.INTER_AREA)
@@ -1406,8 +1408,21 @@ def analyze_video(path, info, progress=None):
             q_dark_texture.append(cv2.resize(dark_texture,(8,8),interpolation=cv2.INTER_AREA))
         else:
             q_dark_texture.append(np.zeros((8,8),np.float32))
-        if i % 2 == 0 and len(q_small) < 240:
-            q_small.append(cv2.resize(gq, (192, even(192 * ah / aw)), interpolation=cv2.INTER_AREA))
+        if i % 2 == 0 and q_small_count < 240:
+            small=cv2.resize(gq,(192,even(192*ah/aw)),interpolation=cv2.INTER_AREA)
+            # Store the same sampled frames directly in their eventual
+            # stack. Metadata is only an allocation hint: if the decoder
+            # produces more frames, grow to the same original 240 limit.
+            if q_small is None:
+                q_small=np.empty((min(240,max(1,(expected+1)//2)),*small.shape),dtype=small.dtype)
+            elif q_small_count>=len(q_small):
+                grown=np.empty((min(240,max(q_small_count+1,2*len(q_small))),*small.shape),dtype=small.dtype)
+                grown[:q_small_count]=q_small[:q_small_count]
+                q_small=grown
+                del grown
+            q_small[q_small_count]=small
+            q_small_count+=1
+            del small
         motion.append(m)
         mx.append(cx)
         faces.append(f)
@@ -1417,6 +1432,7 @@ def analyze_video(path, info, progress=None):
     box = (0.0, 0.0, 1.0, 1.0)
     if lit_acc:
         stk = np.stack(lit_acc).astype(np.float32)
+        lit_acc.clear()
         lit = np.percentile(stk, 90, axis=0) > 28
         # a real bar is dark AND featureless (no texture, nothing changes); dark clothes, night scenes and shadows
         # have detail and change over time -> they are picture, not a bar
@@ -1453,6 +1469,7 @@ def analyze_video(path, info, progress=None):
         box = (x0 / ww, y0 / hh, x1 / ww, y1 / hh)
         if (x1 - x0) * (y1 - y0) > 0.97 * ww * hh:
             box = (0.0, 0.0, 1.0, 1.0)
+        del stk,tex,var,lit
     # per frame quality inside the picture area (grid cells within the letterbox crop)
     gx0, gy0 = int(box[0] * 8), int(box[1] * 8)
     gx1, gy1 = max(gx0 + 1, int(math.ceil(box[2] * 8))), max(gy0 + 1, int(math.ceil(box[3] * 8)))
@@ -1473,8 +1490,9 @@ def analyze_video(path, info, progress=None):
     q_mf, q_lap, q_lum = mf_, lap_, lum_
     dark_texture_ = [float(c[gy0:gy1, gx0:gx1].mean()) for c in q_dark_texture]
     q_content, q_wm, q_border_ui = 1.0, 0.0, 0.0
-    if len(q_small) >= 6:
-        S = np.stack(q_small)
+    if q_small_count >= 6:
+        S=q_small[:q_small_count]
+        del q_small
         hh, ww = S.shape[1:]
         bx = (int(box[0] * ww), int(box[1] * hh), max(int(box[0] * ww) + 2, int(box[2] * ww)),
               max(int(box[1] * hh) + 2, int(box[3] * hh)))
@@ -1488,8 +1506,18 @@ def analyze_video(path, info, progress=None):
         std = S.std(0)
         if np.percentile(std, 90) > 6:                   # the picture moves: static parts can be judged
             q_content = float((std > 4.0).mean())        # proportion showing measured motion, not content area
-            E = np.stack([np.hypot(cv2.Sobel(x_, cv2.CV_32F, 1, 0), cv2.Sobel(x_, cv2.CV_32F, 0, 1)) for x_ in S])
-            persist = np.percentile(E, 15, axis=0)       # edges that are there in (almost) every frame
+            # Same Sobel/hypot values and full sequence, without a second
+            # list of all edge frames before allocating their stack.
+            E = np.empty(S.shape,dtype=np.float32)
+            for i_,x_ in enumerate(S):
+                E[i_] = np.hypot(cv2.Sobel(x_,cv2.CV_32F,1,0),cv2.Sobel(x_,cv2.CV_32F,0,1))
+            # The percentile no longer needs the source stack. Release its
+            # final row view too, before allocating percentile workspace.
+            del x_,S
+            # E is no longer needed afterwards; the same percentile can
+            # partition its own storage rather than allocate a full copy.
+            persist = np.percentile(E,15,axis=0,overwrite_input=True)
+            del E
             q_wm = float(((persist > 40) & (std > 8)).mean())   # persistent edges amid change; cause unknown
     return {"motion": np.array(motion), "mx": np.array(mx), "faces": faces, "scene": np.array(scene), "box": box,
             "card": np.array(card_),

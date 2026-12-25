@@ -167,6 +167,25 @@ quality. Public availability and source-reported license metadata are not reuse
 permission; the source license claim is recorded as unverified. Only use media
 you have rights to use.
 
+A genuine Windows 2025/Python 3.12.10 run exposed a cross-API timestamp
+mismatch: the unchanged local silent staged file had exactly matching volume,
+file ID, size and modification time in both path and open-handle stat calls
+(and independently verified native FileIdInfo), but path `st_ctime_ns` was
+creation time while handle `st_ctime_ns` was change time. The previous all-five
+cross-view comparison rejected the file before actual decoding, even though its
+receipt, FFprobe, first/tail decode and duration (8.0 seconds) all passed.
+See exact-source diagnostic run 51774500322/job 160059425528 following the
+failed broader Windows run 51771946694/job 160051159641. The corrected Windows
+proof requires positive and exactly matching file identity, size and mtime
+across both views, and independent stability of **all five** fields of each view
+through hashing and decode, including each view's own ctime. Before a local cut
+or promotion the verified open-handle signature is checked again; after a
+same-filesystem rename both full signatures remain independently stable during
+re-hashing, and identity, size, mtime and digest must match the admitted file.
+Rename alone may change either ctime view. Linux/non-Windows retains strict
+five-field cross-view matching. The fix does not bypass receipt, video-only,
+actual decode, digest, path identity or changed-byte checks.
+
 Verified moments survive a partial or timed-out group; only missing moments are
 retried once, without alternate-client or credential workarounds. The stage shows
 verified counts, not a guessed download percentage. Authentication, private

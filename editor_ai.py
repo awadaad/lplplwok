@@ -20636,26 +20636,44 @@ def _remote_clip_unchanged(path,signature):
         return False
 
 
+def _remote_clip_handle_signature(handle):
+    s=os.fstat(handle.fileno())
+    return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+
+
+def _remote_clip_views_match(path_signature,handle_signature,*,windows=None):
+    """Same native file identity, size and mtime in both stat APIs.
+
+    Windows Python 3.12 can report creation time by name but change time by
+    handle as st_ctime_ns. Never compare those different clocks cross-view;
+    each complete signature (including its own ctime) must be stable instead.
+    Other platforms keep the original strict five-field equality.
+    """
+    windows=os.name=="nt" if windows is None else windows
+    if windows:
+        return all(v>0 for v in path_signature[:4]) and path_signature[:4]==handle_signature[:4]
+    return path_signature==handle_signature
+
+
 def _remote_clip_fingerprint(path):
-    """Hash the actual path and open file under the same observed signature."""
+    """Hash the actual path and open file with both stable signatures."""
     _remote_cancel_check()
     try:
         p=Path(path)
         before=stat_signature(p)
         if before[2]<=0 or not _remote_clip_unchanged(p,before):
             return None
-        def signature(st):
-            return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
         with p.open("rb") as handle:
-            if signature(os.fstat(handle.fileno()))!=before:
+            opened=_remote_clip_handle_signature(handle)
+            if not _remote_clip_views_match(before,opened):
                 return None
             digest=hashlib.file_digest(handle,"sha256").hexdigest()
-            if signature(os.fstat(handle.fileno()))!=before:
+            if _remote_clip_handle_signature(handle)!=opened:
                 return None
         _remote_cancel_check()
         if not _remote_clip_unchanged(p,before):
             return None
-        return digest,before
+        return digest,before,opened
     except (OSError,ValueError,TypeError):
         return None
 
@@ -20672,15 +20690,32 @@ def _remote_clip_proof(path,span=None):
     if after!=before:
         DL_ERRORS.append("Downloaded footage changed during verification; not admitted.")
         return None
-    digest,signature=before
-    return length,digest,signature
+    digest,signature,opened=before
+    return length,digest,signature,opened
+
+
+def _remote_clip_proof_unchanged(path,proof):
+    """Check both complete observed signatures before a cut or promotion."""
+    _remote_cancel_check()
+    try:
+        p=Path(path)
+        _,_,signature,opened=proof
+        if not _remote_clip_unchanged(p,signature):
+            return False
+        with p.open("rb") as handle:
+            actual=_remote_clip_handle_signature(handle)
+            if actual!=opened or not _remote_clip_views_match(signature,actual):
+                return False
+        return _remote_clip_unchanged(p,signature)
+    except (OSError,ValueError,TypeError):
+        return False
 
 
 def _remote_clip_commit(path,dest,ident,a,proof):
     """Promote exact verified bytes; no overwrite of a prior clip."""
     _remote_cancel_check()
-    _,digest,signature=proof
-    if not _remote_clip_unchanged(path,signature):
+    _,digest,signature,opened=proof
+    if not _remote_clip_proof_unchanged(path,proof):
         DL_ERRORS.append("Downloaded footage changed before admission; not admitted.")
         return None
     dst=dest/f"{ident}_{a:.1f}_{secrets.token_hex(8)}.mp4"
@@ -20690,9 +20725,11 @@ def _remote_clip_commit(path,dest,ident,a,proof):
             reserved=True
         os.replace(path,dst)
         actual=_remote_clip_fingerprint(dst)
-        # The same-filesystem move may change ctime, but not the file identity,
-        # size, mtime or content. The final digest is also checked after rename.
-        if actual is None or actual[0]!=digest or actual[1][:4]!=signature[:4]:
+        # The same-filesystem move may change either ctime view, but not
+        # native identity, size, mtime or content. Both complete signatures
+        # must independently remain stable during the final digest.
+        if (actual is None or actual[0]!=digest or actual[1][:4]!=signature[:4]
+                or actual[2][:4]!=opened[:4]):
             DL_ERRORS.append("Downloaded footage changed during admission; not admitted.")
             return None
         committed=True
@@ -20889,7 +20926,7 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                 if full_proof is not None and full_proof[0]<=422:
                     for a,b in requested.items():
                         _remote_cancel_check()
-                        if not _remote_clip_unchanged(full,full_proof[2]):
+                        if not _remote_clip_proof_unchanged(full,full_proof):
                             DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
                             break
                         if b>full_proof[0]+.25:
@@ -20899,7 +20936,7 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                             r=sh([FFMPEG,"-y","-v","error","-ss",f"{a:.1f}","-i",full,
                                   "-t",f"{b-a:.1f}","-map","0:v:0","-c:v","libx264","-preset","veryfast",
                                   "-crf","17","-an","-sn","-dn",clip],timeout=min(120,max(30,int(8*(b-a)))))
-                            if not _remote_clip_unchanged(full,full_proof[2]):
+                            if not _remote_clip_proof_unchanged(full,full_proof):
                                 DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
                                 break
                             proof=_remote_clip_proof(clip,b-a) if not r.returncode else None

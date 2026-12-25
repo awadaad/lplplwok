@@ -7364,7 +7364,8 @@ def fx_card(img, t, T, seed=0):
     card = cv2.warpPerspective(img, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
     mask = cv2.warpPerspective(np.full((H, W), 255, np.uint8), M, (W, H))
     m3 = (mask.astype(np.float32) / 255)[..., None]
-    out = (out * (1 - m3) + card * m3).astype(np.uint8)
+    # The zero-border color warp already carries fractional edge coverage.
+    out = np.clip(out * (1 - m3) + card, 0, 255).astype(np.uint8)
     cv2.polylines(out, [dst.astype(np.int32)], True, (235, 235, 235), max(2, W // 640), cv2.LINE_AA)  # white border
     return out
 
@@ -7413,7 +7414,8 @@ def fx_eyestrip(img, palette_col=(255, 255, 255), t=0.0):
         if shadow.ndim == 2:
             shadow = shadow[..., None]
         out = (out * (1 - 0.25 * shadow)).astype(np.float32)
-        out = (out * (1 - msk) + warped * msk).astype(np.uint8)
+        # Do not multiply the already-premultiplied edge color by coverage again.
+        out = np.clip(out * (1 - msk) + warped, 0, 255).astype(np.uint8)
     return out
 
 

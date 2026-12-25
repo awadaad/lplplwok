@@ -1032,3 +1032,33 @@ separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
 
 Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.
+
+## CPU edge compositing correction (isolated review)
+
+Run `python tests/test_alpha_fringe.py --probe` and
+`python tests/test_alpha_fringe.py`. These execute the exact production
+`fx_eyestrip` and `fx_card` function bodies against constructed BGR
+pictures and a deterministic landmark geometry fixture, with no model or
+audio. An independent double-precision four-source-pixel sampler computes
+the expected color and coverage at the same transforms, including the
+existing shadow and card border. The BGR math stays in the current encoded
+sample space, not linear-light or HDR.
+
+On Linux OpenCV 4.12.0 / NumPy 2.2.6, compare exact 93d91f1 before this
+two-line correction against this review:
+
+| Format | Fractional eye-strip edge pixels | Legacy edge MAE / maximum | Corrected edge MAE / maximum |
+| --- | ---: | ---: | ---: |
+| 192×320 portrait | 842 | 22.95012 / 73 | 0.19200 / 3 |
+| 240×240 square | 1038 | 19.51670 / 82 | 0.17309 / 2 |
+| 320×192 landscape | 1415 | 18.97385 / 80 | 0.18068 / 2 |
+
+The former second coverage multiplication darkened an already-premultiplied
+zero-border warped color. Adding that color directly removes the double
+attenuation without changing transform, blur, shadow, composition order or
+canvas. The completed card edge is concealed by its white border on these
+small controls, with zero measured edge error both before and after;
+the test does not claim that completed-card appearance improved. The eye
+strip controls show the visible unbordered edge correction. This is actual
+effect-function replay, not an end-to-end video, real face detector, human
+preference result, or GPU/Windows test. No optional GL dependency is added.

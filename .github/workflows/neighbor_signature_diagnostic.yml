@@ -1,0 +1,44 @@
+name: Neighbor signature diagnostic only
+on:
+  push:
+    branches: [review/v10-neighbor-signature-hosted-audit]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.16'
+      - name: Verify unchanged frozen source and pinned diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = 'e90f87a4cb1cf602af41906c316dc474f07965e6'
+          test "$(git rev-parse HEAD^1^{tree})" = 'fa551075b97c0a249f7e3d960b4c75a0cb359406'
+          test "$(git diff --name-only HEAD^1 HEAD | sort)" = $'.github/workflows/neighbor_signature_diagnostic.yml\nneighbor_signature_diagnostic.py'
+          sha256sum --quiet -c SHA256SUMS
+          printf '%s  neighbor_signature_diagnostic.py\n' '53657f5626ba36844ebb9267d0c5521573ac76b0ad94b7877243e6c6f05453ba' | sha256sum --check
+      - name: Match original hosted diagnostic prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1-3ubuntu5'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1-3ubuntu5'
+          python -m pip install -q -r requirements.txt
+          python -c 'import sys, cv2, numpy; print(sys.version); print("OpenCV",cv2.__version__,"NumPy",numpy.__version__)'
+      - name: Actual silent neighbour diagnostic (not a release gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export EDITOR_DATA="$RUNNER_TEMP/neighbor-diagnostic-data" EDITOR_AI=off EDITOR_RIFE=off PYTHONDONTWRITEBYTECODE=1
+          python neighbor_signature_diagnostic.py

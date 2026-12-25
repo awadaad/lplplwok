@@ -186,21 +186,44 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
         text=' '.join(map(str,(row['title'],row['artist'],row['tags']))).casefold()
         return sum(1/(i+1) for i,g in enumerate(profile['genres']) if g in text)+trend_fit(text,trends)
     ranked=sorted(rows,key=relevance,reverse=True)
-    # Explore beyond tags (which may be missing or wrong). Reserve eight
-    # auditions for diverse/unrated recordings rather than only popular tracks.
-    rng=random.Random(seed)
-    top=ranked[:12]
-    rest=ranked[12:]
-    rng.shuffle(rest)
-    shortlist=top+rest[:8]
+    # Audition budgets count distinct recording bytes, not filenames.
+    # Otherwise duplicate aliases of one recent/unusable recording can
+    # occupy all twelve relevant and eight exploratory *file* slots.
+    # Full content fingerprints preserve exact recording identity. Keep
+    # scanning bounded (96 ranked + 64 exploratory file probes, at most
+    # twenty actual decodes) so alias-heavy libraries cannot stall a job.
+    progress(f"Finding distinct authorized recordings in {len(rows)} indexed files.")
     seen=set()
-    def clips():
-        for path,row in shortlist:
+    checked=0
+    def collect(entries,target,scan_limit):
+        nonlocal checked
+        result=[]
+        for _ in range(scan_limit):
+            if len(result)>=target:
+                break
+            try:
+                path,row=next(entries)
+            except StopIteration:
+                break
+            checked+=1
+            if checked%24==0:
+                progress(f"Checked {checked} local files; {len(seen)} distinct recording candidates found.")
             try: digest=fingerprint(path)
             except OSError: continue
             if digest in seen: continue
             seen.add(digest)
-            yield path,dict(row,id=digest)
-    progress(f"Auditioning up to {len(shortlist)} authorized tracks from {len(rows)} indexed recordings.")
+            result.append((path,dict(row,id=digest)))
+        return result
+
+    # Keep the existing relevant-path order and seeded diverse sampling.
+    # If aliases fill the ranked scan, let distinct exploratory recordings
+    # use the otherwise empty slots, still bounded by the same 20 decodes.
+    remaining=iter(ranked)
+    top=collect(remaining,12,96)
+    rest=list(remaining)
+    random.Random(seed).shuffle(rest)
+    shortlist=top+collect(iter(rest),20-len(top),64)
+    cap_note="; scan bound reached with other files not checked" if len(shortlist)<20 and checked<len(rows) else ""
+    progress(f"Auditioning {len(shortlist)} distinct authorized recordings ({checked} indexed files checked{cap_note}).")
     style=dict(style or {},target_energy=profile['energy'])
-    return audition(clips(),profile,trends,seconds,avoid,prepare,fit,style)
+    return audition(shortlist,profile,trends,seconds,avoid,prepare,fit,style)

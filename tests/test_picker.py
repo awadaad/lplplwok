@@ -94,6 +94,119 @@ class Picker(unittest.TestCase):
                            direction('smooth edit',.9,None,[])['energy'])
         self.assertIn('hip hop', direction('unknown rap',.3,None,[])['genres'])
 
+    def test_automatic_music_distinct_recordings_not_duplicate_file_slots(self):
+        # Actual authorized-library indexing, byte fingerprints, direction,
+        # excerpt scoring and committed source clock. Analyzer evidence is
+        # numeric metadata for inert file placeholders, not audio.
+        import numpy as np
+        import editor_ai as e
+        library=self.home/"music-library";library.mkdir()
+        duplicate=b"one locally available recording identity"
+        alternate=b"different locally available recording identity"
+        for i in range(64):
+            (library/f"phonk-copy-{i:03}.wav").write_bytes(duplicate)
+        alternative=library/"zz-phonk-alternate.wav";alternative.write_bytes(alternate)
+        old_id=hashlib.sha256(duplicate).hexdigest()
+        new_id=hashlib.sha256(alternate).hexdigest()
+        for case in ("unusable duplicate","recent duplicate"):
+            with self.subTest(case=case):
+                audited=[];audited_paths=[]
+                def prepare(path,length,max_seconds=240):
+                    path=Path(path);digest=hashlib.sha256(path.read_bytes()).hexdigest()
+                    audited.append(digest);audited_paths.append(path)
+                    dur=16.
+                    t=np.arange(round(dur*e.AM_HZ))/e.AM_HZ
+                    energy=np.where((t>=4.)&(t<12.),.9,.18)
+                    rms=np.full(round(dur*2),-99.)
+                    if digest==new_id or case=="recent duplicate":
+                        rms[8:24]=-18.
+                    beats=np.arange(0.,dur,.5)
+                    return dict(path=str(path),dur=dur,bpm=120.,period=.5,
+                        beats_abs=beats,strength_abs=np.full(len(beats),.9),
+                        phrases_abs=np.array([0.,4.]),downbeats_abs=beats[::4],
+                        drop_abs=6.,rms=rms,
+                        acc=dict(energy=energy,vocal=energy*0,pause=(energy<.3).astype(float)))
+                options=dict(inspire=False,pace='fast',
+                             avoid_sounds=[old_id] if case=="recent duplicate" else [])
+                with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)), \
+                     patch.object(e,'research_tracks',return_value=dict(candidates=[])), \
+                     patch.object(e,'prepare_music',side_effect=prepare), \
+                     patch.object(e,'CACHE',self.home):
+                    mus,sound=e.automatic_music(options,'football',dict(_category='football',shot=.4),
+                        [dict(motion=np.full(10,4.8))],None,6.,self.home,1,lambda *a,**kw:None)
+                self.assertIsNotNone(sound,"Alias slots hid a distinct local recording")
+                self.assertEqual(sound['id'],new_id)
+                self.assertEqual(Path(mus['path']),alternative)
+                self.assertEqual(audited,[old_id,new_id])
+                self.assertEqual(audited_paths,[library/"phonk-copy-000.wav",alternative])
+                self.assertEqual(len(sound['auditions']),2)
+                self.assertEqual(sum(r.get('selected',False) for r in sound['auditions']),1)
+                self.assertEqual((sound['section'],mus['start'],mus['L'],mus['drop']),(4.,4.,6.,2.))
+                self.assertTrue(mus['fixed'])
+                np.testing.assert_array_equal(mus['beats'],np.arange(0.,6.,.5))
+                self.assertTrue(picker.audible_excerpt(mus,sound['section'],6.))
+                e.set_music_window(mus,6.,3.)
+                self.assertEqual((mus['start'],mus['drop']),(4.,2.))
+                if case=="unusable duplicate":
+                    self.assertIn('no audible excerpt',sound['auditions'][0]['status'])
+                else:
+                    self.assertGreater(sound['auditions'][1]['score'],sound['auditions'][0]['score'])
+
+    def test_distinct_budget_keeps_normal_order_and_backfills_fingerprint_failures(self):
+        import random
+        library=self.home/"music-library";library.mkdir()
+        files=[]
+        for i in range(30):
+            p=library/f"track-{i:03}.wav";p.write_bytes(f"placeholder identity {i}".encode())
+            files.append(p)
+        real=picker.fingerprint
+        for fail_first in (False,True):
+            with self.subTest(fail_first=fail_first):
+                calls=[]
+                def fingerprint(path):
+                    if fail_first and Path(path)==files[0]:
+                        raise OSError("controlled unreadable file")
+                    return real(path)
+                def prepare(path,seconds):
+                    calls.append(Path(path))
+                    return dict(dur=12.,bpm=110.,rms=[-20.]*24)
+                with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)), \
+                     patch.object(picker,'fingerprint',side_effect=fingerprint):
+                    _,sound=picker.pick(self.home,self.home,'neutral',.5,None,[],4.,[],False,
+                        prepare,lambda *a:(1.,dict(start=3.,why='phrase')),None,lambda _:None,7)
+                start=1 if fail_first else 0
+                expected=files[start:start+12]
+                rest=files[start+12:]
+                random.Random(7).shuffle(rest)
+                expected+=rest[:8]
+                self.assertEqual(calls,expected)
+                self.assertEqual(len(sound['auditions']),20)
+                self.assertEqual([r['id'] for r in sound['auditions']],[real(p) for p in expected])
+                self.assertEqual(sum(r.get('selected',False) for r in sound['auditions']),1)
+
+    def test_alias_heavy_scan_is_bounded_and_no_fallback_is_fabricated(self):
+        # Mock inventory/fingerprint model exact aliases at library scale;
+        # no local track access or synthetic audio.
+        rows=[(self.home/f"phonk-alias-{i}.wav",dict(title='phonk',tags=[],artist='')) for i in range(1000)]
+        digest='a'*64;messages=[]
+        with patch.object(picker,'inventory',return_value=rows), \
+             patch.object(picker,'fingerprint',return_value=digest) as identify:
+            def prepare(*args):
+                return dict(dur=12.,bpm=110.,rms=[-99.]*24)
+            from unittest.mock import Mock
+            analyzed=Mock(side_effect=prepare)
+            result=picker.pick(self.home,self.home,'football',.8,None,[],4.,[],False,
+                analyzed,lambda *a:(1.,dict(start=3.,why='phrase')),None,messages.append,7)
+            self.assertEqual(result,(None,None))
+            self.assertEqual(identify.call_count,160)
+            self.assertEqual(analyzed.call_count,1)
+            self.assertTrue(any('scan bound reached' in msg for msg in messages))
+        with patch.object(picker,'inventory',return_value=[]), \
+             patch.object(picker,'fingerprint',side_effect=AssertionError('no authorized recordings')) as identify:
+            self.assertEqual(picker.pick(self.home,self.home,'football',.8,None,[],4.,[],False,
+                Mock(side_effect=AssertionError('no soundtrack')),lambda *a:None,None,lambda _:None,7),(None,None))
+            identify.assert_not_called()
+
     def test_local_recording_selection_and_no_fabricated_fallback(self):
         import editor_ai as editor
         library=self.home/"music-library";library.mkdir()

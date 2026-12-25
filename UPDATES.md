@@ -305,6 +305,35 @@ The regression uses a real SQLite DELETE failure and reopened journal with
 mock transport. This does not claim that Telegram supports exactly-once
 external delivery if the process dies before recording a server response.
 
+### Verified preview receipt across a new engine or lost workspace
+
+New verified preview handoffs store compact private delivery evidence in the
+existing durable job payload before any upload. This binds the exact bot,
+authorized private recipient, immutable queued job, selected trial, master
+SHA-256 and preview SHA-256. A **prepared** binding can safely be reused or
+replaced after a restart without an upload attempt. An **attempted** binding
+is committed immediately before transport, only after the actual preview
+and HQ bytes are verified against that preparation. Invalid or uncommitted
+preparation/attempt transitions do not send a preview. A crash between marking
+attempted and sending the API request is conservatively uncertain, not proof
+the request reached Telegram. Ordinary source updates cannot replace or
+regress this binding, and a new editing job cannot inherit it.
+
+A restart checks the binding against the real, positive Telegram receipt
+including the exact full evidence and acknowledged message/chat. Only this
+matching receipt confirms delivery, independent of engine build or surviving
+workspace. A separate exact, byte-verified pending retry remains queued
+without claiming delivery or rendering a replacement. If an attempted
+upload has neither, report the unknown outcome and retain HQ rather than
+start a potentially duplicate or different preview. Existing explicit HQ
+re-delivery controls are unchanged. Jobs without the new exact preparation
+retain legacy same-engine recovery; older pinned engines cannot acquire
+this newer guard retroactively. A durable receipt is not evidence that the
+owner watched or preferred the edit. The Bot API does not provide an
+exactly-once guarantee for a response lost before local commitment; existing
+transport/outbox retries can still encounter this gap. Tests use actual
+SQLite fault/restart boundaries and mocked acknowledgements, no live bot.
+
 ## Development admission snapshots
 
 Each newly accepted editing job freezes the saved creative defaults, AI

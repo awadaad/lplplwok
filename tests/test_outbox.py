@@ -372,7 +372,17 @@ class VerifiedReviewTests(unittest.TestCase):
         source=inbox/"source.mp4";source.write_bytes(b"not-media")
         job=bot.journal.add(dict(chat=1,text="6s",items=[dict(kind="local",path=str(source))],seed=2))
         wd=work/("job_"+job["_queue_id"])
-        bot.jobs.put(job);bot.jobs.put(None);bot.call.return_value=self.ack(77)
+        bot.jobs.put(job);bot.jobs.put(None)
+        at_transport=[]
+        def transport(method,**kw):
+            if method=="sendVideo":
+                binding=JobJournal(journal_path).preview_state(job["_queue_id"],1)
+                self.assertEqual(binding["phase"],"attempted")
+                self.assertEqual(binding["review"]["preview_sha"],hashlib.sha256(kw["files"]["video"][1].read()).hexdigest())
+                kw["files"]["video"][1].seek(0)
+                at_transport.append(binding)
+                return self.ack(77)
+        bot.call.side_effect=transport
         def render(paths,*a,**kw):
             res=self.result("a",wd);master=out/"master.mp4"
             Path(res["path"]).rename(master);res["path"]=str(master)
@@ -387,6 +397,8 @@ class VerifiedReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.IntegrityError,"interrupted finish"):
                 bot.worker()
         make.assert_called_once()
+        self.assertEqual(len(at_transport),1)
+        self.assertEqual(bot.journal.preview_state(job["_queue_id"],1),at_transport[0])
         self.assertTrue(bot.journal.contains(job["_queue_id"]))
         self.assertEqual(bot.outbox.latest_receipt(1,bot.bot_key)["message"],77)
         self.assertTrue((wd/"checkpoints"/"rendered.json").exists(),"resume evidence was deleted before the durable job commit")
@@ -397,7 +409,7 @@ class VerifiedReviewTests(unittest.TestCase):
         restored.journal=JobJournal(journal_path);restored.jobs=queue.Queue()
         restored.restore_jobs();restored.jobs.put(None)
         with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
-                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json"), \
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json",VERSION="new-engine-fixture"), \
              mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")) as make, \
              mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
             restored.worker()
@@ -406,6 +418,198 @@ class VerifiedReviewTests(unittest.TestCase):
         self.assertEqual(restored.outbox.latest_receipt(1,restored.bot_key)["message"],77)
         self.assertFalse(wd.exists())
         self.assertTrue((out/"master.mp4").is_file());self.assertEqual(source.read_bytes(),b"not-media")
+
+
+    def test_exact_journal_bound_ack_survives_engine_change_and_missing_work(self):
+        import queue
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        journal_path=self.root/"jobs.sqlite3"
+        journal=JobJournal(journal_path)
+        job=journal.add(dict(chat=1,text="6s",items=[],seed=2))
+        self.assertTrue(journal.claim(job["_queue_id"]))
+        res=self.result("a",out)
+        review=self.evidence(res,job["_queue_id"])
+        journal.prepare_preview(job["_queue_id"],1,self.bot.bot_key,review)
+        journal.attempt_preview(job["_queue_id"],1,self.bot.bot_key,review)
+        self.bot.call.return_value=self.ack(78)
+        self.assertTrue(self.send(res,review))
+        Path(res["preview"]).unlink()
+        self.assertFalse((work/("job_"+job["_queue_id"])).exists())
+        restored=self.new_bot();restored.hq=None;restored.cancel_flag=threading.Event();restored.mark_running=mock.Mock()
+        restored.journal=JobJournal(journal_path);restored.jobs=queue.Queue()
+        restored.restore_jobs();restored.jobs.put(None)
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json",
+                                 VERSION="new-engine-fixture"), \
+             mock.patch.object(e,"make_edit",side_effect=e.UserError("unexpected rerender")) as make, \
+             mock.patch.object(e,"save_cfg"):
+            restored.worker()
+        make.assert_not_called();restored.call.assert_not_called()
+        self.assertFalse(restored.journal.contains(job["_queue_id"]))
+        self.assertEqual(restored.outbox.latest_receipt(1,restored.bot_key)["message"],78)
+        self.assertEqual(Path(res["path"]).read_bytes(),b"master-a")
+
+
+    def test_preview_binding_transitions_cannot_be_forged_by_generic_update_or_new_job(self):
+        from studio.jobs import JobJournal
+        journal=JobJournal(self.root/"jobs.sqlite3")
+        job=journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"]
+        review=self.evidence(self.result("a"),job_id)
+        changed=self.evidence(self.result("b"),job_id)
+        self.assertTrue(journal.update(dict(job,preview_delivery=dict(v=1,phase="attempted",review=review))))
+        self.assertIsNone(journal.preview_state(job_id,1))
+        with self.assertRaises(ValueError):journal.attempt_preview(job_id,1,self.bot.bot_key,review)
+        for bad in (dict(review,chat=2),dict(review,job="c"*32),dict(review,bot="999")):
+            with self.assertRaises(ValueError):journal.prepare_preview(job_id,1,self.bot.bot_key,bad)
+        first=journal.prepare_preview(job_id,1,self.bot.bot_key,review)
+        self.assertEqual(first["phase"],"prepared")
+        with self.assertRaises(ValueError):journal.attempt_preview(job_id,1,self.bot.bot_key,changed)
+        self.assertEqual(journal.preview_state(job_id,1),first)
+        self.assertEqual(journal.prepare_preview(job_id,1,self.bot.bot_key,changed)["phase"],"prepared")
+        attempted=journal.attempt_preview(job_id,1,self.bot.bot_key,changed)
+        self.assertEqual(attempted["phase"],"attempted")
+        self.assertTrue(journal.update(dict(job,text="new stage",preview_delivery=first)))
+        self.assertEqual(JobJournal(journal.path).preview_state(job_id,1),attempted)
+        with self.assertRaises(ValueError):journal.prepare_preview(job_id,1,self.bot.bot_key,review)
+        with self.assertRaises(ValueError):journal.attempt_preview(job_id,1,self.bot.bot_key,changed)
+        with self.assertRaises(ValueError):journal.preview_state(job_id,2)
+        new=journal.add(dict(job,preview_delivery=attempted))
+        self.assertIsNone(journal.preview_state(new["_queue_id"],1))
+
+    def test_prepared_without_attempt_can_recover_new_engine_and_rebind_exact_new_render(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        journal=JobJournal(self.root/"jobs.sqlite3")
+        job=journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"]
+        prior=self.evidence(self.result("a",out),job_id)
+        journal.prepare_preview(job_id,1,self.bot.bot_key,prior)
+        restored=self.new_bot();restored.hq=None;restored.cancel_flag=threading.Event();restored.mark_running=mock.Mock()
+        restored.journal=JobJournal(journal.path)
+        saved=restored.journal.recover()[0]
+        wd=work/("job_"+job_id)
+        def render(paths,*a,**kw):
+            res=self.result("b",wd);master=out/"new-master.mp4"
+            Path(res["path"]).rename(master);res["path"]=str(master)
+            return res
+        at_send=[]
+        def transport(method,**kw):
+            if method=="sendVideo":
+                state=journal.preview_state(job_id,1)
+                self.assertEqual(state["phase"],"attempted")
+                self.assertNotEqual(state["review"],prior)
+                self.assertEqual(state["review"]["master_sha"],hashlib.sha256(b"master-b").hexdigest())
+                self.assertEqual(state["review"]["preview_sha"],hashlib.sha256(b"preview-b").hexdigest())
+                at_send.append(state)
+                return self.ack(79)
+        restored.call.side_effect=transport
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",VERSION="new-engine-fixture"), \
+             mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            restored.run_job(saved)
+        make.assert_called_once();self.assertEqual(len(at_send),1)
+        self.assertEqual(restored.outbox.latest_receipt(1,restored.bot_key)["review"],at_send[0]["review"])
+        self.assertNotIn("previous preview upload was attempted",str(restored.send.call_args_list))
+
+    def test_matching_pending_retry_is_preserved_and_corrupt_pending_never_claims_delivery(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        journal=JobJournal(self.root/"jobs.sqlite3")
+        job=journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"]
+        res=self.result("a");review=self.evidence(res,job_id)
+        journal.prepare_preview(job_id,1,self.bot.bot_key,review);journal.attempt_preview(job_id,1,self.bot.bot_key,review)
+        self.assertFalse(self.send(res,review))
+        item,=self.bot.outbox.due(now=2*10**9)
+        for corrupt in (False,True):
+            with self.subTest(corrupt=corrupt):
+                restored=self.new_bot();restored.journal=JobJournal(journal.path)
+                if corrupt:restored.outbox.path(item["id"]).write_bytes(b"corrupt-private-marker")
+                with mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")) as make:
+                    restored.run_job(restored.journal.recover()[0])
+                make.assert_not_called();restored.call.assert_not_called();self.assertEqual(restored.outbox.count(),1)
+                self.assertIsNone(restored.outbox.latest_receipt(1,restored.bot_key))
+                text=restored.send.call_args.args[1]
+                self.assertIn("won't automatically resend" if corrupt else "delivery is not yet confirmed",text)
+
+    def test_unrelated_or_mismatched_asset_receipt_never_confirms_attempted_job(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        journal=JobJournal(self.root/"jobs.sqlite3")
+        job=journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"]
+        expected=self.evidence(self.result("a"),job_id)
+        journal.prepare_preview(job_id,1,self.bot.bot_key,expected);journal.attempt_preview(job_id,1,self.bot.bot_key,expected)
+        wrong=self.evidence(self.result("b"),job_id)
+        for message,bad in enumerate((wrong,dict(expected,chat=2),dict(expected,job="c"*32),dict(expected,bot="999")),80):
+            self.bot.outbox.record_delivery(bad["chat"],bad,self.ack(message,bad["chat"]))
+        self.assertFalse(self.bot.outbox.has_receipt(1,expected))
+        restored=self.new_bot();restored.journal=JobJournal(journal.path)
+        with mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")) as make:
+            restored.run_job(restored.journal.recover()[0])
+        make.assert_not_called();restored.call.assert_not_called()
+        self.assertIn("no matching verified acknowledgement",restored.send.call_args.args[1])
+        self.assertIn("won't automatically resend",restored.send.call_args.args[1])
+        # The exact review JSON alone is not receipt proof if persisted positive
+        # Telegram acknowledgement fields have become invalid.
+        self.bot.outbox.record_delivery(1,expected,self.ack(99))
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("UPDATE deliveries SET accepted=0 WHERE message=99")
+        self.assertFalse(self.bot.outbox.has_receipt(1,expected))
+
+    def test_failed_attempt_commit_remains_prepared_and_never_opens_transport(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        bot=self.bot;bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+        bot.journal=JobJournal(self.root/"jobs.sqlite3")
+        job=bot.journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"];wd=work/("job_"+job_id)
+        def render(paths,*a,**kw):
+            res=self.result("a",wd);master=out/"master.mp4"
+            Path(res["path"]).rename(master);res["path"]=str(master)
+            return res
+        with closing(sqlite3.connect(bot.journal.path)) as db,db:
+            db.execute("CREATE TRIGGER fail_attempt BEFORE UPDATE ON jobs WHEN json_extract(NEW.payload,'$.preview_delivery.phase')='attempted' BEGIN SELECT RAISE(ABORT,'test attempted fault'); END")
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off"), \
+             mock.patch.object(e,"make_edit",side_effect=render),mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            bot.run_job(job)
+        bot.call.assert_not_called();self.assertEqual(bot.outbox.count(),0)
+        self.assertEqual(bot.journal.preview_state(job_id,1)["phase"],"prepared")
+        self.assertIn("No preview was sent",bot.send.call_args.args[1])
+        self.assertTrue((out/"master.mp4").is_file())
+
+
+    def test_preview_or_master_mutation_after_preparation_does_not_mark_attempted(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        for mutate in ("master","preview"):
+            with self.subTest(mutate=mutate):
+                bot=self.new_bot();bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+                bot.journal=JobJournal(self.root/"jobs.sqlite3")
+                job=bot.journal.add(dict(chat=1,text="6s",items=[],seed=2));job_id=job["_queue_id"];wd=work/("job_"+job_id)
+                def render(paths,*a,**kw):
+                    res=self.result("a",wd);master=out/(job_id+".mp4")
+                    Path(res["path"]).rename(master);res["path"]=str(master)
+                    return res
+                real_send=bot.send_preview
+                def change_before_transport(chat,source,caption,width,height,duration,markup,master,**kw):
+                    self.assertEqual(bot.journal.preview_state(job_id,1)["phase"],"prepared")
+                    Path(master if mutate=="master" else source).write_bytes(b"changed fixture")
+                    return real_send(chat,source,caption,width,height,duration,markup,master,**kw)
+                bot.send_preview=change_before_transport
+                with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                         LIBRARY_DIR=self.root/"library",AI_MODE="off"), \
+                     mock.patch.object(e,"make_edit",side_effect=render),mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+                    bot.run_job(job)
+                bot.call.assert_not_called();self.assertEqual(bot.outbox.count(),0)
+                self.assertEqual(bot.journal.preview_state(job_id,1)["phase"],"prepared")
+                self.assertNotIn("previous preview upload was attempted",str(bot.send.call_args_list))
 
 
 if __name__ == "__main__":

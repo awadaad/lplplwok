@@ -50,6 +50,7 @@ class JobJournal:
         if event is not None:
             self.validate_event(event)
         item = dict(job, _queue_id=uuid.uuid4().hex)
+        item.pop("preview_delivery",None)  # a new request has not attempted its own upload
         payload = json.dumps(item, ensure_ascii=True)
         with closing(self.connect()) as db, db:
             if event is not None:
@@ -146,8 +147,76 @@ class JobJournal:
     def update(self, job):
         payload = json.dumps(job, ensure_ascii=True)
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT id,payload FROM jobs WHERE id=?",(job["_queue_id"],)).fetchone()
+            if row is None:return False
+            saved,=self._decode([row])
+            if "preview_delivery" in saved or "preview_delivery" in job:
+                # Generic source/progress updates cannot overwrite or invent
+                # the durable transport transition, even with stale payloads.
+                current=json.loads(payload)
+                current.pop("preview_delivery",None)
+                if "preview_delivery" in saved:current["preview_delivery"]=saved["preview_delivery"]
+                payload=json.dumps(current,ensure_ascii=True)
             return db.execute("UPDATE jobs SET payload=? WHERE id=?",
                               (payload, job["_queue_id"])).rowcount == 1
+
+    def _preview_job(self, db, job_id, chat):
+        from studio.checkpoints import valid_id
+        if not valid_id(job_id) or type(chat) is not int or chat<=0:
+            raise ValueError("Invalid preview job identity")
+        row=db.execute("SELECT id,payload FROM jobs WHERE id=?",(job_id,)).fetchone()
+        if row is None:
+            raise ValueError("Preview job no longer pending")
+        item,=self._decode([row])
+        if type(item.get("chat")) is not int or item["chat"]!=chat:
+            raise ValueError("Preview job recipient mismatch")
+        return item
+
+    @staticmethod
+    def _preview_state(item):
+        from studio.outbox import valid_review
+        if "preview_delivery" not in item:
+            return None
+        binding=item["preview_delivery"]
+        if (not isinstance(binding,dict) or set(binding)!={"v","phase","review"} or
+                type(binding["v"]) is not int or binding["v"]!=1 or
+                binding["phase"] not in ("prepared","attempted") or
+                not valid_review(binding["review"]) or
+                (binding["review"]["job"],binding["review"]["chat"])!=(item["_queue_id"],item["chat"])):
+            raise ValueError("Invalid durable preview binding")
+        return binding
+
+    def preview_state(self, job_id, chat):
+        with closing(self.connect()) as db:
+            return self._preview_state(self._preview_job(db,job_id,chat))
+
+    def _bind_preview(self, job_id, chat, bot, review, phase):
+        from studio.outbox import valid_review
+        if not valid_review(review) or (review["job"],review["chat"],review["bot"])!=(job_id,chat,bot):
+            raise ValueError("Preview binding identity mismatch")
+        with closing(self.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            item=self._preview_job(db,job_id,chat)
+            before=self._preview_state(item)
+            if phase=="prepared":
+                # A prepared render can be replaced after a no-attempt restart.
+                # An attempted upload can never be silently rebound/resent.
+                if before and before["phase"]!="prepared":
+                    raise ValueError("Preview already attempted")
+            elif before!={"v":1,"phase":"prepared","review":review}:
+                raise ValueError("Preview was not prepared with these exact bytes")
+            binding={"v":1,"phase":phase,"review":review}
+            item["preview_delivery"]=binding
+            if db.execute("UPDATE jobs SET payload=? WHERE id=?",(json.dumps(item,ensure_ascii=True),job_id)).rowcount!=1:
+                raise ValueError("Preview binding not committed")
+        return binding
+
+    def prepare_preview(self, job_id, chat, bot, review):
+        return self._bind_preview(job_id,chat,bot,review,"prepared")
+
+    def attempt_preview(self, job_id, chat, bot, review):
+        return self._bind_preview(job_id,chat,bot,review,"attempted")
 
     def finish(self, job_id):
         with closing(self.connect()) as db, db:

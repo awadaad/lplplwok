@@ -1247,3 +1247,19 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Cut-accent corroboration regression
+
+A feature-only four-second cut planner fixture at source offset 10 s
+contains four measured kick/snare attacks (excerpt times 0.50, 1.00,
+1.50 and 2.00 s) and uncorroborated vocal/bass cues at 0.63 and 1.13 s.
+On runtime 5263a74, those inferred cues certified themselves as strong
+hits. Two cuts moved 130 ms from the measured attacks; the reported 4/7
+hit count actually included only 2/7 cuts within one 60 fps frame of a
+measured percussion hit. The correction retains all four measured
+attack timestamps and reports 4/7. The remaining grid-based cuts are
+not counted as measured hits. Within-60-ms cues still reinforce existing
+strong percussion; weak, absent or hi-hat-only percussion cannot be
+promoted by an inferred cue. The regression uses only numeric analyzer
+features, no waveform, music, generated sound or audio decoding. It does
+not establish musical taste, detector accuracy or perceptual quality.

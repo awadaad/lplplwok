@@ -3121,25 +3121,19 @@ def montage_cuts(L, st, music, rng, t_from=0.0, slow_until=0.0):
         try:
             ev_ = [(float(e_[0]) - st0, float(e_[2])) for e_ in ((music.get("acc") or {}).get("events") or [])
                    if e_[1] in ("kick", "snare") and t_from + 0.25 < float(e_[0]) - st0 < L - 0.25]
-            mm_ = music.get("moments") or {}
-            ev_ += [(float(x) - st0, 1.0) for x in mm_.get("vocal_entries", ()) if t_from + 0.25 < float(x) - st0 < L - 0.25]
-            ev_ += [(float(x) - st0, 0.95) for x in mm_.get("bass_hits", ()) if t_from + 0.25 < float(x) - st0 < L - 0.25]
-            # only moments ON the musical grid (a beat or the half beat between two): a cut 100-200 ms off the beat
-            # reads as "the cuts don't match the beat", even when something happens there in the song (v9.18)
-            # v9.19, measured on 42 reference edits: their cuts land on REAL sounds (strong onsets: 49 % vs 36 % by
-            # chance) and only at chance level on a tracked beat grid (40 % vs 38 %) - a tracked grid can be off in
-            # phase, a drum hit cannot. So: kick / snare hits as they are; the voice coming in / a bass note only
-            # when a strong hit is right there (snapped onto it).
+            # The structural labels below are inferred cues, not measured
+            # percussion. Build the support list FIRST so they cannot confirm
+            # themselves, each other, or a fallback beat grid as strong hits.
             hits_ = np.array([t_ for t_, g_ in ev_ if g_ >= 0.5])
-            ev2 = []
-            n_ks = len([e_ for e_ in ((music.get("acc") or {}).get("events") or []) if e_[1] in ("kick", "snare")
-                        and t_from + 0.25 < float(e_[0]) - st0 < L - 0.25])
-            for q_, (t_, g_) in enumerate(ev_):
-                if q_ < n_ks:
-                    ev2.append((t_, g_))
-                elif len(hits_) and float(np.min(np.abs(hits_ - t_))) <= 0.06:
-                    ev2.append((float(hits_[int(np.argmin(np.abs(hits_ - t_)))]), g_))
-            ev_ = ev2
+            mm_ = music.get("moments") or {}
+            cues = [(float(x) - st0, 1.0) for x in mm_.get("vocal_entries", ()) if t_from + 0.25 < float(x) - st0 < L - 0.25]
+            cues += [(float(x) - st0, 0.95) for x in mm_.get("bass_hits", ()) if t_from + 0.25 < float(x) - st0 < L - 0.25]
+            # Retain measured off-grid percussion. Boost a musical moment
+            # only when a strong existing hit corroborates it within 60 ms,
+            # snapping the emphasis to that hit's actual excerpt timestamp.
+            for t_, g_ in cues:
+                if len(hits_) and float(np.min(np.abs(hits_ - t_))) <= 0.06:
+                    ev_.append((float(hits_[int(np.argmin(np.abs(hits_ - t_)))]), g_))
             if ev_:
                 acc_t, acc_g = np.array([e_[0] for e_ in ev_]), np.array([e_[1] for e_ in ev_])
         except Exception:

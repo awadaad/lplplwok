@@ -1,0 +1,3804 @@
+{
+  "schema": 2,
+  "records": [
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-5-planetary-fantasia/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 5 Planetary Fantasia",
+        "credit": "James Tralie / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 756.202,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            372.101,
+            384.101
+          ],
+          [
+            744.202,
+            756.202
+          ]
+        ],
+        "tags": [
+          "planetary",
+          "Mars",
+          "Jupiter",
+          "Saturn",
+          "solar system"
+        ],
+        "sha256": "58cf17def62c488cecb4ae35d7e63a2f438a26f67f86cf974b0152910267ca66", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.71667,
+        "lum": 26.00188,
+        "sat": 41.48682,
+        "hue": 29.86197,
+        "aspect": 1.77778,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "structure": "grid of planetary and rover shots",
+          "why_good": "clear visual contrast between scenes",
+          "text": "none",
+          "text_style": "",
+          "color": "high contrast",
+          "content": "planetary views and rover terrain",
+          "zoom": 0,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51641779304,
+        "source_commit": "0e8876558373d29cb64ef7cbb571dbea38b38d12", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows; model observations not verified quality scores"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-7-echoes-of-the-big-bang/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 7 Echoes of the Big Bang",
+        "credit": "Scott Wiessinger / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 947.012,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            467.506,
+            479.506
+          ],
+          [
+            935.012,
+            947.012
+          ]
+        ],
+        "tags": [
+          "cosmology",
+          "galaxies",
+          "stars",
+          "universe",
+          "nebula"
+        ],
+        "sha256": "9b7b51aa1443107b31aa8b8a0ffe660530d32e8afabf52480925a7ade6d16b0c", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.14167,
+        "lum": 69.05209,
+        "sat": 94.28445,
+        "hue": 98.42097,
+        "aspect": 1.77778,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "structure": "static shots of Earth and nebula",
+          "why_good": "visual contrast, cosmic scale",
+          "text": "none",
+          "text_style": "",
+          "color": "vibrant nebula, deep space",
+          "content": "Earth and colorful nebula in space",
+          "zoom": 0.5,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0.7,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51641779304,
+        "source_commit": "0e8876558373d29cb64ef7cbb571dbea38b38d12", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows; model observations not verified quality scores"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Le_Fort_Delgr%C3%A8s.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "title": "Guadeloupe fortress architecture montage",
+        "credit": "Filo g\u00e8n'",
+        "license": "CC BY-SA 4.0; original creation by uploader; video-only",
+        "site": "curated",
+        "source_duration": 52.5,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            20.25,
+            32.25
+          ],
+          [
+            40.5,
+            52.5
+          ]
+        ],
+        "tags": [
+          "fortress",
+          "architecture",
+          "Guadeloupe",
+          "travel",
+          "heritage"
+        ],
+        "sha256": "b4ee9b8c6b66dc3f8f02236017b3f8c5872b0edbc6bf74f260b601739bd7c6f5", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0,
+        "lum": 104.13908,
+        "sat": 64.88376,
+        "hue": 30.91798,
+        "aspect": 1,
+        "palette": "film",
+        "format": "vertical",
+        "ai": {
+          "structure": "grid of 3x3 static shots",
+          "why_good": "clear architectural details and natural setting",
+          "text": "none",
+          "color": "natural",
+          "content": "fortress architecture and surrounding landscape",
+          "zoom": 0,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51641779304,
+        "source_commit": "0e8876558373d29cb64ef7cbb571dbea38b38d12", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows; model observations not verified quality scores"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://science.nasa.gov/svs/cosmic-cycles-2-earth-our-home/",
+        "rights_url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "title": "Cosmic Cycles 2 Earth Our Home",
+        "credit": "Lauren Ward / NASA Scientific Visualization Studio",
+        "license": "NASA published silent concert copy explicitly offered for reuse; analysis only",
+        "site": "curated",
+        "source_duration": 723.98,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            355.99,
+            367.99
+          ],
+          [
+            711.98,
+            723.98
+          ]
+        ],
+        "tags": [
+          "Earth",
+          "oceans",
+          "climate",
+          "clouds",
+          "planet"
+        ],
+        "sha256": "f7a71cfd772951ef21f103d07e34264751a016fa98198f9381ec53ca517800c9", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 12,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.11667,
+        "lum": 7.22879,
+        "sat": 89.7027,
+        "hue": 145.74443,
+        "aspect": 1.77778,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "structure": "three Earth shots, no transitions",
+          "why_good": "clear visual data, labeled",
+          "text": "captions",
+          "text_style": "white, bottom right",
+          "color": "dark, contrasted",
+          "content": "Earth with animal migration overlays",
+          "zoom": 0.5,
+          "flash": 0,
+          "shake": 0,
+          "rgb": 0.5,
+          "transitions_amount": 0,
+          "speedramps": 0,
+          "glow": 0,
+          "effects": [],
+          "transitions": []
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51641779304,
+        "source_commit": "0e8876558373d29cb64ef7cbb571dbea38b38d12", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows; model observations not verified quality scores"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Nature_montage_around_Aberfeldy.webm",
+        "rights_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "title": "Nature montage around Aberfeldy",
+        "credit": "Rose Abrams",
+        "license": "CC0; creator-published muted montage; Commons 360p video-only transcode",
+        "site": "curated",
+        "source_duration": 35.915,
+        "sample_windows": [
+          [
+            0,
+            35.9
+          ]
+        ],
+        "tags": [
+          "Aberfeldy",
+          "sheep",
+          "countryside",
+          "river",
+          "nature montage"
+        ],
+        "sha256": "03074a5062a6076f2069b973404688060928ded12123d6ebe43d9f1d22e4a0bd", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 35.9,
+        "shot": 4,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0,
+        "lum": 145.25787,
+        "sat": 89.90065,
+        "hue": 40.82218,
+        "aspect": 1.77778,
+        "pace_shots": 5,
+        "pace_coverage": 0.66295,
+        "observed_hold_max": 8.5,
+        "cut_density": 0.16713,
+        "motion_arc": [
+          12.872,
+          3.904,
+          12.277,
+          15.214
+        ],
+        "cut_arc": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "palette": "film",
+        "format": "landscape",
+        "fade_out": false,
+        "ai": {
+          "why_good": "natural composition, varied landscapes, clear details",
+          "text": "none",
+          "text_style": "unknown",
+          "color": "bright greens, blues, browns, whites",
+          "content": "green fields, trees, river, sheep, hills",
+          "sample_progression": [
+            "green fields, trees, river, sheep, hills",
+            "green fields, river, trees, hills, sheep",
+            "green fields, sheep, trees, hills, river"
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51653499841,
+        "source_commit": "94efd100b068cc85696e848072891a38af5edc37", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; separate verified description",
+        "observation_run": 51651038301,
+        "observation_commit": "91bcad493e49b96656268078cc458382bc9ce73a", "observation_commit_note": "public Git commit; pragma: allowlist secret"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Makeup_demonstration_-_Time_Lapse.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Makeup demonstration - Time Lapse",
+        "credit": "Ksenia Pechinina",
+        "license": "CC BY 3.0; Commons license verification 13 February 2020; video-only analysis",
+        "site": "curated",
+        "source_duration": 180.012,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            84.006,
+            96.006
+          ],
+          [
+            168.012,
+            180.012
+          ]
+        ],
+        "tags": [
+          "makeup",
+          "cosmetics",
+          "fashion",
+          "transformation",
+          "timelapse"
+        ],
+        "sha256": "14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.25,
+        "lum": 79.77994,
+        "sat": 45.13799,
+        "hue": 131.9906,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51653499841,
+        "source_commit": "94efd100b068cc85696e848072891a38af5edc37", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null,
+        "observation_commit_note": "public Git commit; pragma: allowlist secret"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Time Lapse Pregnancy - 6800 pictures in 37 seconds",
+        "credit": "Daniel Murillo",
+        "license": "CC BY 3.0; Commons reviewed 3 August 2023; video-only",
+        "site": "curated",
+        "source_duration": 36.903,
+        "sample_windows": [
+          [
+            0,
+            36.9
+          ]
+        ],
+        "tags": [
+          "pregnancy",
+          "stop motion",
+          "timelapse",
+          "visual storytelling"
+        ],
+        "sha256": "5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36.9,
+        "hits": 0,
+        "cuts": 1,
+        "bw": 0.06504,
+        "lum": 86.21455,
+        "sat": 109.48593,
+        "hue": 14.88862,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 32.8,
+        "cut_density": 0.0271,
+        "motion_arc": [
+          4.48,
+          4.74,
+          6.157,
+          5.83
+        ],
+        "cut_arc": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "palette": "gold",
+        "format": "landscape",
+        "fade_out": true,
+        "ai": {
+          "why_good": "Clear subjects, consistent setting, warm lighting",
+          "text": "none",
+          "text_style": "unknown",
+          "color": "Warm indoor lighting, beige walls, red balloon",
+          "content": "Pregnant woman and man in room with bookshelves",
+          "sample_progression": [
+            "Pregnant woman and man in room with bookshelves",
+            "Pregnant woman and man in room with bookshelves",
+            "Pregnant woman and man in room with bookshelves"
+          ]
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51653499841,
+        "source_commit": "94efd100b068cc85696e848072891a38af5edc37", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; separate verified description",
+        "observation_run": 51651038301,
+        "observation_commit": "91bcad493e49b96656268078cc458382bc9ce73a", "observation_commit_note": "public Git commit; pragma: allowlist secret"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Port_of_Amsterdam_-_SAIL_2015_(no_audio).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Port of Amsterdam - SAIL 2015 (no audio)",
+        "credit": "Drone Addicts",
+        "license": "CC BY 3.0; Commons reviewed 23 June 2016; silent edition",
+        "site": "curated",
+        "source_duration": 90.44,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            39.22,
+            51.22
+          ],
+          [
+            78.44,
+            90.44
+          ]
+        ],
+        "tags": [
+          "Amsterdam",
+          "sail",
+          "port",
+          "boats",
+          "aerial timelapse"
+        ],
+        "sha256": "da9c1a0c354e2cfc7c6bdd679bf2370457eec1fe8dc8249e7973a326b6e01586", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0,
+        "lum": 121.77946,
+        "sat": 39.89147,
+        "hue": 41.18248,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51653499841,
+        "source_commit": "94efd100b068cc85696e848072891a38af5edc37", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null,
+        "observation_commit_note": "public Git commit; pragma: allowlist secret"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Colin_Wierenga_-_Steun_(2018)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Colin Wierenga - Steun (2018)",
+        "credit": "Colin Wierenga",
+        "license": "CC BY 3.0; Commons review; published audio-removed visual edition",
+        "site": "curated",
+        "source_duration": 197.084,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            92.542,
+            104.542
+          ],
+          [
+            185.084,
+            197.084
+          ]
+        ],
+        "tags": [
+          "Steun",
+          "magicians",
+          "fantasy",
+          "animated short",
+          "narrative"
+        ],
+        "sha256": "2ff80298a0b2cd9f30bbd021dbbf5b020806cd45ecec4639110d300c864984a3",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.75,
+        "lum": 9.69267,
+        "sat": 15.24235,
+        "hue": 41.30312,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.125,
+        "observed_hold_max": 12,
+        "cut_density": 0.19444,
+        "palette": "mono",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Crunnchy_-_Lovey_Dovey_Witches_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Crunnchy - Lovey Dovey Witches (2020)",
+        "credit": "Crunnchy",
+        "license": "CC BY 3.0; Commons review 7 March 2024; audio removed visual edition",
+        "site": "curated",
+        "source_duration": 44.173,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            16.087,
+            28.087
+          ],
+          [
+            32.173,
+            44.173
+          ]
+        ],
+        "tags": [
+          "witches",
+          "animation",
+          "music-video visual styling",
+          "2D",
+          "romance"
+        ],
+        "sha256": "31e204bf3e7efe4570b402f6f8de6bfa902a4b4cd91e3e4fbd9553624ac6b60f",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0,
+        "lum": 170.37772,
+        "sat": 63.15449,
+        "hue": 132.37309,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.41944,
+        "observed_hold_max": 8.3,
+        "cut_density": 0.19444,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Millie_Alexandra_-_Sign_Me_Up!.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Millie Alexandra - Sign Me Up!",
+        "credit": "Millie Alexandra; silent version edited by Jayvee Enaguas",
+        "license": "CC BY 3.0; Commons review 22 January 2019; silent edition",
+        "site": "curated",
+        "source_duration": 123.959,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            55.98,
+            67.98
+          ],
+          [
+            111.959,
+            123.959
+          ]
+        ],
+        "tags": [
+          "sign language",
+          "friendship",
+          "2D animation",
+          "visual story"
+        ],
+        "sha256": "82f832a0411896e8bce53183fb5a0e0f0d24cd3c664304a9d378feaa9bf69031",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.175,
+        "lum": 55.65244,
+        "sat": 91.9608,
+        "hue": 95.67238,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.31111,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Oksval_Nesodden_(2018-05-26)_(no_audio).webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "title": "Oksval Nesodden (2018-05-26)",
+        "credit": "Hogne / Wikimedia Norway drone project",
+        "license": "CC BY-SA 4.0; audio-removed published edition",
+        "site": "curated",
+        "source_duration": 64.097,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            26.048,
+            38.048
+          ],
+          [
+            52.097,
+            64.097
+          ]
+        ],
+        "tags": [
+          "Oksval",
+          "Nesodden",
+          "Norway",
+          "coastal drone montage",
+          "travel"
+        ],
+        "sha256": "98bf5515190b66d4a439dca821818b2cf05964d3bbfb7c4d207867866a34697d",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.10833,
+        "lum": 120.00127,
+        "sat": 37.92624,
+        "hue": 37.77391,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Koral_Valladolid_-_Flying_the_Coop_(2021)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Koral Valladolid - Flying the Coop (2021)",
+        "credit": "Koral Valladolid; silent version edited by Jayvee Enaguas",
+        "license": "CC BY 3.0; Commons review 29 July 2022; silent visual edition",
+        "site": "curated",
+        "source_duration": 90,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            39,
+            51
+          ],
+          [
+            78,
+            90
+          ]
+        ],
+        "tags": [
+          "Flying the Coop",
+          "animation",
+          "2D",
+          "narrative short"
+        ],
+        "sha256": "b7e8a402d1b86fffcfc903149455ff16ce424d090678d9978533c5e483ac10db",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.15,
+        "lum": 101.86803,
+        "sat": 113.6933,
+        "hue": 88.65134,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.075,
+        "observed_hold_max": 12,
+        "cut_density": 0.25,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Kenta_Hiraku_-_Elegy_(2012)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Kenta Hiraku - Elegy (2012)",
+        "credit": "Kenta Hiraku",
+        "license": "CC BY 3.0; Commons review 13 June 2022; audio removed visual edition",
+        "site": "curated",
+        "source_duration": 313.012,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            150.506,
+            162.506
+          ],
+          [
+            301.012,
+            313.012
+          ]
+        ],
+        "tags": [
+          "Elegy",
+          "stop motion",
+          "Japan",
+          "animated short",
+          "cinematic storytelling"
+        ],
+        "sha256": "ce4044498f9504cbf24b81d6d1aa3b43c0cd7fab46277ea1ebde6b0fc2ac1941",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.425,
+        "lum": 14.77503,
+        "sat": 46.76529,
+        "hue": 35.08395,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Mirra_Tubiolo_-_Your_Precious_Moon_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Mirra Tubiolo - Your Precious Moon (2020)",
+        "credit": "Mirra Tubiolo (MF99K)",
+        "license": "CC BY 3.0; Commons review 21 August 2023; copyrighted audio removed in published visual-only edition",
+        "site": "curated",
+        "source_duration": 38.007,
+        "sample_windows": [
+          [
+            0,
+            38
+          ]
+        ],
+        "tags": [
+          "Your Precious Moon",
+          "animation meme",
+          "flashback",
+          "emotional portrait",
+          "visual storyline"
+        ],
+        "sha256": "d0f5ca5f90706460e0f51035f53f727fe2b7d1b147581232042ca98c4fc6a607",
+        "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 38,
+        "shot": 2.35,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.02895,
+        "lum": 93.128,
+        "sat": 106.96266,
+        "hue": 144.48424,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.53684,
+        "observed_hold_max": 10.9,
+        "cut_density": 0.18421,
+        "motion_arc": [
+          6.031,
+          10.549,
+          9.854,
+          2.404
+        ],
+        "cut_arc": [
+          2,
+          2,
+          3,
+          0
+        ],
+        "palette": "violet",
+        "format": "landscape",
+        "fade_out": true
+      },
+      "origin": {
+        "measured_on": "2026-12-24",
+        "model": null,
+        "validation_run": 51669582166,
+        "source_commit": "4c6722c7d64eae4765161a70669d3aa89772b1d2",
+        "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; measured pixels only, no verified model description",
+        "observation_run": null,
+        "observation_commit": null
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "A 4K Video Reel by Bright Side Network Inc.",
+        "credit": "Bright Side Network Inc.; producer Hrvoje Simic; camera Goran Legovic",
+        "license": "CC BY 3.0; Commons review 3 February 2013; published video-only edition",
+        "site": "curated",
+        "source_duration": 96.84,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            42.42,
+            54.42
+          ],
+          [
+            84.84,
+            96.84
+          ]
+        ],
+        "tags": [
+          "commercial showreel",
+          "demo reel",
+          "technology",
+          "smartphones",
+          "visual production"
+        ],
+        "sha256": "334dbe8c28d8a609ef89bcdc2db5601d6095031e84170b812de7b5394554b9a4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.01667,
+        "lum": 67.09895,
+        "sat": 84.02404,
+        "hue": 79.794,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.15,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "tech, nature, architecture, luxury scenes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/b9/A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm",
+        "source_sha1": "525658ddc06593659a28a5ae908b8b8324ea1ecf", "source_sha256": "334dbe8c28d8a609ef89bcdc2db5601d6095031e84170b812de7b5394554b9a4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "authored production showreel"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse",
+        "credit": "Amit Haware",
+        "license": "CC BY 3.0; Commons license verification 10 December 2019; published video-only edition",
+        "site": "curated",
+        "source_duration": 237.542,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            112.771,
+            124.771
+          ],
+          [
+            225.542,
+            237.542
+          ]
+        ],
+        "tags": [
+          "Himalayan",
+          "Mount Everest",
+          "mountain trekking",
+          "time lapse documentary",
+          "nature cinematography"
+        ],
+        "sha256": "45a0a8953d97552b126113aa9d388538bd26820a89a47a831b823d0688667841", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0.8,
+        "lum": 23.85792,
+        "sat": 46.57995,
+        "hue": 100.9953,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.13889,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "mountain landscapes and quote"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/c/cc/The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm",
+        "source_sha1": "7e185eb6660370e01449e9b3675845aa451565bd", "source_sha256": "45a0a8953d97552b126113aa9d388538bd26820a89a47a831b823d0688667841", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons featured media and Media of the Day 17 January 2020; not preference of short edits"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm",
+        "rights_url": "https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm",
+        "title": "Biking the Great Wall (no audio)",
+        "credit": "Lucas Brunelle",
+        "license": "Public domain dedication by copyright holder; published no-audio edition",
+        "site": "curated",
+        "source_duration": 70.039,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            29.02,
+            41.02
+          ],
+          [
+            58.039,
+            70.039
+          ]
+        ],
+        "tags": [
+          "Lucas Brunelle",
+          "Great Wall of China",
+          "mountain biking",
+          "cycling action",
+          "sports adventure"
+        ],
+        "sha256": "507ab05c98763e5ea3f0ca701e6a04529149bee59ce8f16eeeba31636050302f", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0.04167,
+        "lum": 130.92618,
+        "sat": 38.14426,
+        "hue": 43.16389,
+        "aspect": 1.33333,
+        "pace_shots": 2,
+        "pace_coverage": 0.35,
+        "observed_hold_max": 6.2,
+        "cut_density": 0.13889,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "Biking through city and Great Wall"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d0/Biking_the_Great_Wall_%28no_audio%29.webm",
+        "source_sha1": "7afcbb3d9749115ea92efbee68db2c0d8a3129a7", "source_sha256": "545c766cb4a6bcd2b6b2633e1fe44bdbcf0488b2064e484407fb62deee1ae644", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 2 February 2017"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:After_Storm_(4K_Resolution).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "After Storm (4K Resolution)",
+        "credit": "Dhilung Kirat",
+        "license": "CC BY 3.0; Commons review 3 February 2013; published video-only edition",
+        "site": "curated",
+        "source_duration": 54,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21,
+            33
+          ],
+          [
+            42,
+            54
+          ]
+        ],
+        "tags": [
+          "After Storm",
+          "Santa Barbara",
+          "coastal scenery",
+          "time lapse",
+          "weather montage"
+        ],
+        "sha256": "a3bc8ee0f3f50ff2c41ff2fd450c401a3e70d066bb0b683c58bda68e83af39a4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0.08333,
+        "cuts": 20,
+        "bw": 0,
+        "lum": 136.91737,
+        "sat": 133.92591,
+        "hue": 94.32068,
+        "aspect": 1.77778,
+        "pace_shots": 8,
+        "pace_coverage": 0.48611,
+        "observed_hold_max": 11.9,
+        "cut_density": 0.55556,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "ocean, sky, storm, rainbow, sunset"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/3/3c/After_Storm_%284K_Resolution%29.webm",
+        "source_sha1": "7d00c197adebd3331627fb763fe6cd2bce6c9e64", "source_sha256": "a3bc8ee0f3f50ff2c41ff2fd450c401a3e70d066bb0b683c58bda68e83af39a4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 13 July 2018"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Yellow-eyed_Penguins_(no_audio).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Yellow-eyed Penguins (no audio)",
+        "credit": "RoutineRebel",
+        "license": "CC BY 3.0; Commons review 9 January 2015; published audio-removed edition",
+        "site": "curated",
+        "source_duration": 52.805,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            20.402,
+            32.403
+          ],
+          [
+            40.805,
+            52.805
+          ]
+        ],
+        "tags": [
+          "yellow eyed penguins",
+          "wildlife",
+          "Curio Bay",
+          "New Zealand",
+          "animal documentary"
+        ],
+        "sha256": "bae3d63d409e61f3d80399983e6b7a6f926542c7aa47ac360038bbc400b9ff0e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0,
+        "lum": 81.80153,
+        "sat": 54.97478,
+        "hue": 38.29202,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "Yellow-eyed penguins in forest and rocky areas"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/9/96/Yellow-eyed_Penguins_%28no_audio%29.webm",
+        "source_sha1": "a449522a3c4e3066b33ef923554a5bc51b34c5c5", "source_sha256": "960de4f445825a2b691da01d1baa03d8f5c309b65a22c6bc6303a75811570d95", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 28 January 2015"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "2 Weeks In Italy - A Cinematic Travel Film",
+        "credit": "DreamDuo Films",
+        "license": "CC BY 3.0; Commons review 10 August 2021; audiovisual edition replaced by mute edition; Commons 720p VP9 visual-only transcode",
+        "site": "curated",
+        "source_duration": 270.4,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            129.2,
+            141.2
+          ],
+          [
+            258.4,
+            270.4
+          ]
+        ],
+        "tags": [
+          "Italy",
+          "cinematic travel",
+          "urban architecture",
+          "mountain landscapes",
+          "travel compilation"
+        ],
+        "sha256": "c9e9c8fcecea1411c4f4178c88cb900d947bd5071bbbc610c5667e2f4d83cd13", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.05,
+        "lum": 92.83331,
+        "sat": 104.73234,
+        "hue": 91.40803,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.10278,
+        "observed_hold_max": 12,
+        "cut_density": 0.16667,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "mountains, tunnel, cathedral, stars, lake, town"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm.720p.vp9.webm",
+        "source_sha1": "42b7493a53999872feabb8c85d706b575f05f7e2", "source_sha256": "c9e9c8fcecea1411c4f4178c88cb900d947bd5071bbbc610c5667e2f4d83cd13", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 7 July 2021; not a human preference score"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "10 Things to Eat at Rot Fai Night Market in Bangkok",
+        "credit": "SETHLUI.com",
+        "license": "CC BY 3.0; Commons license verification 12 February 2020; video-only edition",
+        "site": "curated",
+        "source_duration": 134.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            61.4,
+            73.4
+          ],
+          [
+            122.8,
+            134.8
+          ]
+        ],
+        "tags": [
+          "Bangkok",
+          "street food",
+          "night market",
+          "food compilation",
+          "food cinematography"
+        ],
+        "sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0,
+        "lum": 146.19951,
+        "sat": 109.12866,
+        "hue": 24.86396,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.36944,
+        "observed_hold_max": 9.4,
+        "cut_density": 0.25,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Rot Fai night market food samples"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/0/0c/10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm",
+        "source_sha1": "794aa29c0691f17bf1a9eaca798362c87102ab32", "source_sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "authored food/travel compilation"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:NACHO_STOP_MOTION.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "NACHO STOP MOTION",
+        "credit": "Jesse Nakano",
+        "license": "CC BY 3.0; Author Vimeo source; Commons automated reviewer confirmed 2021-06-07; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 5.881,
+        "sample_windows": [
+          [
+            0,
+            5.881
+          ]
+        ],
+        "tags": [
+          "food",
+          "product",
+          "advertising",
+          "stop motion",
+          "short form"
+        ],
+        "sha256": "235b382d5168cf44e9d76cbae8b4a5ee3f22c730f3ff632847e707b2487ad8b3", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 5.9,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0,
+        "lum": 146.0046,
+        "sat": 133.49077,
+        "hue": 16.46122,
+        "aspect": 1,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 5.9,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "vertical",
+        "ai": {
+          "content": "nacho chips with various toppings"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d8/NACHO_STOP_MOTION.webm",
+        "source_sha1": "caf60861387c34af906f3c8f8f14560ba3d768e6", "source_sha256": "235b382d5168cf44e9d76cbae8b4a5ee3f22c730f3ff632847e707b2487ad8b3", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Rapid product motion/form transformation; verify multi-pose movement instead of counting stills"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Harir%2C_a_modern_Arabic_typeface.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Harir, a modern Arabic typeface",
+        "credit": "Typotheque; typeface Bahman Eslami",
+        "license": "CC BY 3.0; Creator/publisher Vimeo source; review 2019-12-10; sound composition referenced in description but exact Commons file lacks any audio stream; never fetch audiovisual original.; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 70,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            29,
+            41
+          ],
+          [
+            58,
+            70
+          ]
+        ],
+        "tags": [
+          "typography",
+          "motion design",
+          "product",
+          "arabic",
+          "animation"
+        ],
+        "sha256": "8643927bc30028089fe0a3f61a488eb2b96587733113a1dd75056f49ee274f1f", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.1,
+        "lum": 166.48666,
+        "sat": 134.48639,
+        "hue": 13.45632,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Arabic typeface samples, logo, text"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/6/67/Harir%2C_a_modern_Arabic_typeface.webm",
+        "source_sha1": "972eb9baff00c8681ac6de29536e2ff7cf39c7ff", "source_sha256": "8643927bc30028089fe0a3f61a488eb2b96587733113a1dd75056f49ee274f1f", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Professional animated typeface presentation: calligraphic reveal, layout, visual hierarchy"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "credit": "Ryan Van Duzer",
+        "license": "CC BY 3.0; Commons review 17 July 2024; original video-only edition, 360p VP9 visual-only transcode",
+        "site": "curated",
+        "source_duration": 950.533,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            469.267,
+            481.267
+          ],
+          [
+            938.533,
+            950.533
+          ]
+        ],
+        "tags": [
+          "cross country bicycle tour",
+          "cycling",
+          "sports adventure",
+          "travel montage"
+        ],
+        "sha256": "af40dc8e0ed31d7b9d08d839d5d6addb9c2a0ef460d46ada7718b93b6d8968fa", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.6,
+        "lum": 130.80239,
+        "sat": 29.94948,
+        "hue": 33.68511,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.31667,
+        "observed_hold_max": 12,
+        "cut_density": 0.16667,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "beach, field, forest, cycling scenes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/36/The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm/The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm.360p.vp9.webm",
+        "source_sha1": "5903ccbd51cf80bc55733b3cb5027e23e09b0a48", "source_sha256": "af40dc8e0ed31d7b9d08d839d5d6addb9c2a0ef460d46ada7718b93b6d8968fa", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Authored cycling travel montage; sample transcode, original publisher SHA1 65c80a80b79116ceb2a74aa541e8e1785033db31"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Abstract_Motion_graphics.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Abstract Motion graphics",
+        "credit": "I-Cheng Lee",
+        "license": "CC BY 3.0; Creator Vimeo license independently reviewed by Commons 2021-08-06; original description mentions music but exact Commons file has video stream only. Never fetch original audiovisual version.; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 31.031,
+        "sample_windows": [
+          [
+            0,
+            31
+          ]
+        ],
+        "tags": [
+          "motion graphics",
+          "abstract",
+          "geometry",
+          "experimental",
+          "effects"
+        ],
+        "sha256": "b8da62bfc3b586c5e2da910cbf172bc09e72887f8114ae28d2babf70000505c1", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 31,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.48065,
+        "lum": 186.90278,
+        "sat": 50.22935,
+        "hue": 143.52578,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.34516,
+        "observed_hold_max": 17.8,
+        "cut_density": 0.09677,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "abstract geometric shapes and patterns"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Abstract_Motion_graphics.webm",
+        "source_sha1": "5ce1f3c18ae6c8d4bdfd1d8a5049046c41419929", "source_sha256": "b8da62bfc3b586c5e2da910cbf172bc09e72887f8114ae28d2babf70000505c1", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Modern kinetic transitions and spatial combination grammar"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:LONCO_LECHE.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "LONCO LECHE",
+        "credit": "Maureen Mc Donald",
+        "license": "CC BY 3.0; Creator Vimeo; Commons reviewer confirmed 2021-06-04; analyze without reproduction of product branding; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 9.25,
+        "sample_windows": [
+          [
+            0,
+            9.2
+          ]
+        ],
+        "tags": [
+          "stop motion",
+          "product",
+          "advertising",
+          "short form"
+        ],
+        "sha256": "bd3b0a2cc4d5bce90d1a8f2c93e56beb2cbd24e61f49516156a5adb96d70181e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 9.2,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.05435,
+        "lum": 84.81717,
+        "sat": 41.84241,
+        "hue": 23.68796,
+        "aspect": 1.5,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 9.2,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "hand mixing yogurt, adding nuts"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/aa/LONCO_LECHE.webm",
+        "source_sha1": "28617e011ff510b5c2c75a2b628157048b499a57", "source_sha256": "bd3b0a2cc4d5bce90d1a8f2c93e56beb2cbd24e61f49516156a5adb96d70181e", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Compact product motion design"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:-stopmotion.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/2.0/",
+        "title": "-stopmotion",
+        "credit": "Andreas Kopp",
+        "license": "CC BY 2.0; Creator Flickr source; Commons reviewed license; described as created for client trade fair; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 14.447,
+        "sample_windows": [
+          [
+            0,
+            14.4
+          ]
+        ],
+        "tags": [
+          "product",
+          "advertising",
+          "stop motion",
+          "presentation"
+        ],
+        "sha256": "c9ea96821fd633bf17f69edf10d370ababfde7631f6232baeab34efafc2bb4bd", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 14.4,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0,
+        "lum": 119.15748,
+        "sat": 59.30993,
+        "hue": 31.11612,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 14.4,
+        "cut_density": 0,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "people placing sticky notes on portrait"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/dd/-stopmotion.webm",
+        "source_sha1": "91b1e6c2f0804324c6031bd643524d034783e77c", "source_sha256": "c9ea96821fd633bf17f69edf10d370ababfde7631f6232baeab34efafc2bb4bd", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Short promotional animation; retain attribution and avoid trademark/brand copying"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Yumna_Taqiyyah_-_Hangudeg_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)",
+        "credit": "Yumna Taqiyyah (taqibun); silent edition Jayvee Enaguas (The Harvett Vault)",
+        "license": "CC BY 3.0; Creator-published source; Commons reviewed license 2022-05-02 and archived metadata 2023-10-24; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 227.6,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            107.8,
+            119.8
+          ],
+          [
+            215.6,
+            227.6
+          ]
+        ],
+        "tags": [
+          "animation",
+          "food",
+          "cultural heritage",
+          "family",
+          "emotional storytelling"
+        ],
+        "sha256": "f003948eac6457cc567f087d0137c351f5bed937888191a09f3b48354e52a93a", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.08333,
+        "lum": 85.25768,
+        "sat": 133.99182,
+        "hue": 14.25823,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.29444,
+        "observed_hold_max": 12,
+        "cut_density": 0.08333,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "food prep, characters, shop exterior"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Yumna_Taqiyyah_-_Hangudeg_%282020%29_%28without_audio_variant%29.webm",
+        "source_sha1": "8f31ece1999c7edaed0df441833a8e8fe75bca92", "source_sha256": "f003948eac6457cc567f087d0137c351f5bed937888191a09f3b48354e52a93a", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Intergenerational culture/history story with an ambition and obstacle"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 55.188,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21.594,
+            33.594
+          ],
+          [
+            43.188,
+            55.188
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.06667,
+        "lum": 135.04296,
+        "sat": 65.74862,
+        "hue": 10.3034,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.26944,
+        "observed_hold_max": 8.1,
+        "cut_density": 0.16667,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy and sitting volleyball"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/26/Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "8d382cc7ead8c9d15f4c521c87ef51d76cc4cf3b", "source_sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 67.367,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            27.684,
+            39.684
+          ],
+          [
+            55.367,
+            67.367
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "6089cf713a6dd53df2e79ef512fc11c6365531ef43b249003633f8173df00e39",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0,
+        "lum": 106.33568,
+        "sat": 96.73119,
+        "hue": 5.81256,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy athletes in various sports events"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "b244461a11d14f70c80b689b0cbec636a36476e2", "source_sha256": "6089cf713a6dd53df2e79ef512fc11c6365531ef43b249003633f8173df00e39", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 59.726,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            23.863,
+            35.863
+          ],
+          [
+            47.726,
+            59.726
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "8e12a9167417ea3c4ca3c84860650bbde9f20baf19f13867e5d08e3b94cf7eae",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 8,
+        "bw": 0,
+        "lum": 109.23298,
+        "sat": 67.81297,
+        "hue": 88.74386,
+        "aspect": 1.77778,
+        "pace_shots": 5,
+        "pace_coverage": 0.49722,
+        "observed_hold_max": 7,
+        "cut_density": 0.22222,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy athletes in track and field events"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "a34f246e4effb3b6ec1aef2439ae1743ae3be598", "source_sha256": "8e12a9167417ea3c4ca3c84860650bbde9f20baf19f13867e5d08e3b94cf7eae", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 54.087,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21.044,
+            33.044
+          ],
+          [
+            42.087,
+            54.087
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "eb1d0bb6964b9b415d366c6dcabd52add610329987e09bbcd6390e1b22302fdb",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.075,
+        "lum": 126.13809,
+        "sat": 78.36963,
+        "hue": 53.18169,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.34167,
+        "observed_hold_max": 8.1,
+        "cut_density": 0.25,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": null,
+        "observation_commit": null, "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/45/Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "a018f0f1a0c21db4bbd6dd28a7d4359205079e0a", "source_sha256": "eb1d0bb6964b9b415d366c6dcabd52add610329987e09bbcd6390e1b22302fdb", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Melissa_Flores_-_Indigo_(2016)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Melissa Flores - Indigo (2016) (without audio variant)",
+        "credit": "Melissa Flores (Raptorraz)",
+        "license": "CC BY 3.0; Original creator Vimeo; Commons reviewer confirmed license 2024-10-04; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 206.923,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            97.462,
+            109.462
+          ],
+          [
+            194.923,
+            206.923
+          ]
+        ],
+        "tags": [
+          "animation",
+          "emotion",
+          "coming of age",
+          "fantasy"
+        ],
+        "sha256": "064d48eb83b2b14a61090c72756ac0b9574f162fd5000f58a130c20583dafca8", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 10,
+        "bw": 0.46667,
+        "lum": 66.75178,
+        "sat": 48.80719,
+        "hue": 96.00161,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.19444,
+        "observed_hold_max": 8.1,
+        "cut_density": 0.27778,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "animated characters and abstract visuals"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/2d/Melissa_Flores_-_Indigo_%282016%29_%28without_audio_variant%29.webm",
+        "source_sha1": "f3384c0243e4f02b8f62e218c1274915966c6862", "source_sha256": "064d48eb83b2b14a61090c72756ac0b9574f162fd5000f58a130c20583dafca8", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Emotional threshold/reveal and visual storytelling"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:UVM_and_Tufts_Team_Builds_First_Living_Robots.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "UVM and Tufts Team Builds First Living Robots",
+        "credit": "University of Vermont",
+        "license": "CC BY 3.0; Commons review 9 November 2024; published video-only edition",
+        "site": "curated",
+        "source_duration": 56.133,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            22.067,
+            34.067
+          ],
+          [
+            44.133,
+            56.133
+          ]
+        ],
+        "tags": [
+          "living robots",
+          "University of Vermont",
+          "science education",
+          "documentary montage"
+        ],
+        "sha256": "0c5ece8237df3d6bedfa5f6339c09ff18ae9a75342e13fb129bc41d64e1ca601", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.14167,
+        "lum": 135.76769,
+        "sat": 45.20848,
+        "hue": 73.45636,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.48611,
+        "observed_hold_max": 6.3,
+        "cut_density": 0.19444,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "living cells assembled into new life-forms"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/b3/UVM_and_Tufts_Team_Builds_First_Living_Robots.webm",
+        "source_sha1": "be17a0917bff0fda620a1566557d97ffbbf9ded9", "source_sha256": "0c5ece8237df3d6bedfa5f6339c09ff18ae9a75342e13fb129bc41d64e1ca601", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Authored educational edit"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Montserrat_Diaz_and_Millaray_Robles_-_Bateria_baja_(2023)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Montserrat Diaz and Millaray Robles - Bateria baja (2023) (without audio variant)",
+        "credit": "Montserrat Diaz (Fae!) and Millaray Robles",
+        "license": "CC BY 3.0; Creator-published source; Commons review 2024-01-22; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 114.042,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            51.021,
+            63.021
+          ],
+          [
+            102.042,
+            114.042
+          ]
+        ],
+        "tags": [
+          "animation",
+          "fantasy",
+          "metaphor",
+          "emotion"
+        ],
+        "sha256": "0fc6aa7bc952ffea6318c9d0d5da4aef7fdedd9a8e598a1f25b175df319c75a1", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 1,
+        "bw": 0.34167,
+        "lum": 32.18061,
+        "sat": 62.37682,
+        "hue": 141.84671,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.02778,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "characters, battery warnings, neon signs"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/56/Montserrat_Diaz_and_Millaray_Robles_-_Bateria_baja_%282023%29_%28without_audio_variant%29.webm",
+        "source_sha1": "1c709b86be94e621af6feb54c03276eec8cdfd16", "source_sha256": "0fc6aa7bc952ffea6318c9d0d5da4aef7fdedd9a8e598a1f25b175df319c75a1", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Visual metaphor for social overload"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Timelapse_and_Aerial_of_Canton_2014.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "Timelapse and Aerial of Canton 2014",
+        "credit": "Johnkks / FTY Aerial / EDGE Studio",
+        "license": "CC BY-SA 3.0; Commons silent video-only edition",
+        "site": "curated",
+        "source_duration": 162,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            75,
+            87
+          ],
+          [
+            150,
+            162
+          ]
+        ],
+        "tags": [
+          "Canton",
+          "urban architecture",
+          "aerial timelapse montage"
+        ],
+        "sha256": "2c8f8606befee338e66e3e5c2332ca8301db2f67788f3782ddf1907aeed6871f", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0,
+        "lum": 49.49137,
+        "sat": 77.21488,
+        "hue": 98.78201,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.05278,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "urban scenes, aerial views, people, cityscape"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/1/1f/Timelapse_and_Aerial_of_Canton_2014.webm",
+        "source_sha1": "5adcc8141272879faddc5e5879d16fc756001f3c", "source_sha256": "2c8f8606befee338e66e3e5c2332ca8301db2f67788f3782ddf1907aeed6871f", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Directed/edited urban montage"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Coastal_montage.webm",
+        "rights_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "title": "Coastal montage",
+        "credit": "XP100",
+        "license": "CC0; Own work CC0, exact no-audio media metadata; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 17.617,
+        "sample_windows": [
+          [
+            0,
+            17.6
+          ]
+        ],
+        "tags": [
+          "travel",
+          "landscape",
+          "short montage"
+        ],
+        "sha256": "44810c5a75c96996aadc0345f8e4a52ad8fa0f98ef801773e8920ee85f12cca0", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 17.6,
+        "shot": 1.9,
+        "hits": 0,
+        "cuts": 8,
+        "bw": 0,
+        "lum": 119.32716,
+        "sat": 86.43851,
+        "hue": 96.12417,
+        "aspect": 2.57028,
+        "pace_shots": 7,
+        "pace_coverage": 0.78977,
+        "observed_hold_max": 2.1,
+        "cut_density": 0.45455,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "boats, cliffs, ocean, aerial views"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Coastal_montage.webm",
+        "source_sha1": "557b558c6ec8d8065f3d54a57161f16aa98ae79c", "source_sha256": "44810c5a75c96996aadc0345f8e4a52ad8fa0f98ef801773e8920ee85f12cca0", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Concise location montage over changing activity/roads"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Black_Rock_City_2013_Hyperlapse.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Black Rock City 2013 Hyperlapse",
+        "credit": "Dillon Morris",
+        "license": "CC BY 3.0; Commons silent video-only edition",
+        "site": "curated",
+        "source_duration": 53.887,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            20.944,
+            32.944
+          ],
+          [
+            41.887,
+            53.887
+          ]
+        ],
+        "tags": [
+          "Black Rock City",
+          "hyperlapse",
+          "motion tracking",
+          "festival travel"
+        ],
+        "sha256": "581a51467645c18361fb88eb2a1123797d768ead6a8c5d7415ebba33938dc121", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0.16667,
+        "cuts": 26,
+        "bw": 0.06667,
+        "lum": 130.92573,
+        "sat": 58.00105,
+        "hue": 13.92208,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.15833,
+        "observed_hold_max": 7.1,
+        "cut_density": 0.72222,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "desert landscape with people and bikes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Black_Rock_City_2013_Hyperlapse.webm",
+        "source_sha1": "c0961c7e30403dbe3e930cb138e40e4d82c88cca", "source_sha256": "581a51467645c18361fb88eb2a1123797d768ead6a8c5d7415ebba33938dc121", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Authored motion tracking and hyperlapse"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Olsenfilms-_Drone_Reel_-_2018.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Olsenfilms- Drone Reel - 2018",
+        "credit": "Erik Olsen",
+        "license": "CC BY 3.0; Creator Vimeo license reviewed; explicitly no-audio edition; Wikimedia selected Media of the Day 2025-05-24; within 384-MiB limit; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 190.933,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            89.466,
+            101.466
+          ],
+          [
+            178.933,
+            190.933
+          ]
+        ],
+        "tags": [
+          "travel",
+          "showreel",
+          "nature",
+          "documentary",
+          "cinematic"
+        ],
+        "sha256": "66f254f48eca43f69f2a63d09f4bed51df547809c327a0e2f8c92eb26f4befeb", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0,
+        "lum": 120.21987,
+        "sat": 56.99618,
+        "hue": 45.38423,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.225,
+        "observed_hold_max": 12,
+        "cut_density": 0.16667,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "nature, ocean, city, urban scenes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Olsenfilms-_Drone_Reel_-_2018.webm",
+        "source_sha1": "307b83d6cbc8e8572c873fe032e4436657740fc1", "source_sha256": "66f254f48eca43f69f2a63d09f4bed51df547809c327a0e2f8c92eb26f4befeb", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Editorially recognized montage across locations, shot scale, visual motion; recognition does not mean viral"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:NASA_Johnson_Style_(audio_muted).webm",
+        "rights_url": "https://commons.wikimedia.org/wiki/File:NASA_Johnson_Style_(audio_muted).webm",
+        "title": "NASA Johnson Style (audio muted)",
+        "credit": "NASA",
+        "license": "Public domain NASA visual material; published audio-muted edition",
+        "site": "curated",
+        "source_duration": 227.127,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            107.564,
+            119.564
+          ],
+          [
+            215.127,
+            227.127
+          ]
+        ],
+        "tags": [
+          "NASA",
+          "visual performance montage",
+          "parody",
+          "dance"
+        ],
+        "sha256": "6b86d0f70442f646ec02018a1c8dcd7ab99e5b59d3cfd3ecf76369e9772e3ff9", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 7,
+        "bw": 0.1,
+        "lum": 129.55446,
+        "sat": 78.37402,
+        "hue": 19.52913,
+        "aspect": 1.77778,
+        "pace_shots": 5,
+        "pace_coverage": 0.14167,
+        "observed_hold_max": 12,
+        "cut_density": 0.19444,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "NASA-themed scenes with people and logos"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/6/63/NASA_Johnson_Style_%28audio_muted%29.webm",
+        "source_sha1": "a295dcc6e1b98a0c918e5c4253153af755e4a594", "source_sha256": "6b86d0f70442f646ec02018a1c8dcd7ab99e5b59d3cfd3ecf76369e9772e3ff9", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Edited visual performance, no audio inference"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Toffee_the_Alien_-_Banana%27s_Theif_(2023)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Toffee the Alien - Banana's Theif (2023) (without audio variant)",
+        "credit": "Toffee the Alien (Zimm)",
+        "license": "CC BY 3.0; Creator-published source; Commons review 2023-07-16; soundtrack removed; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 23.933,
+        "sample_windows": [
+          [
+            0,
+            23.9
+          ]
+        ],
+        "tags": [
+          "animation",
+          "cutout",
+          "comedy",
+          "short narrative"
+        ],
+        "sha256": "6ce39f804021a0aa75c90f75b93442a456eaa199219ea8321fa5f833015bcdc4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 23.9,
+        "hits": 0.04184,
+        "cuts": 5,
+        "bw": 0.30544,
+        "lum": 91.94491,
+        "sat": 28.8422,
+        "hue": 3.86356,
+        "aspect": 1.78108,
+        "pace_shots": 2,
+        "pace_coverage": 0.53556,
+        "observed_hold_max": 5.3,
+        "cut_density": 0.20921,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "cartoon raccoons and mice with bananas"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/e/e7/Toffee_the_Alien_-_Banana%27s_Theif_%282023%29_%28without_audio_variant%29.webm",
+        "source_sha1": "43bb55740b03371b7f8086c92794c17efe2a74b4", "source_sha256": "6ce39f804021a0aa75c90f75b93442a456eaa199219ea8321fa5f833015bcdc4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Very short setup/conflict/resolution"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Montage_galette_des_rois.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Montage galette des rois",
+        "credit": "Lycée Georges Baptiste",
+        "license": "CC BY 3.0; Creator school source; Commons YouTubeReviewBot confirmed CC attribution; public silent edition; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 146.772,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            67.386,
+            79.386
+          ],
+          [
+            134.772,
+            146.772
+          ]
+        ],
+        "tags": [
+          "food",
+          "transformation",
+          "process",
+          "product"
+        ],
+        "sha256": "79449692d26fbfc0db1d47f72f4b713271c41762c7e6d3f84f090c48a9d14f9c", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 1,
+        "bw": 0,
+        "lum": 121.85423,
+        "sat": 41.57536,
+        "hue": 15.77951,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.02778,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "baker making galette des rois"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/20/Montage_galette_des_rois.webm",
+        "source_sha1": "ec4458187a9bd37fc231d2cd02ee3a2afb5c13b4", "source_sha256": "79449692d26fbfc0db1d47f72f4b713271c41762c7e6d3f84f090c48a9d14f9c", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Ingredient preparation, transformation, sequential reveal"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:NotSoProish_-_Casino_Royale_(2023)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "NotSoProish - Casino Royale (2023) (without audio variant)",
+        "credit": "NotSoProish",
+        "license": "CC BY 3.0; Creator-published YouTube originally; Commons license review 2023-10-04; soundtrack-free Commons edition; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 81.59,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            34.795,
+            46.795
+          ],
+          [
+            69.59,
+            81.59
+          ]
+        ],
+        "tags": [
+          "animation",
+          "action",
+          "stylized"
+        ],
+        "sha256": "85cded23d5b3782f39063b38246b82799f2352a5a0e3ccbe204baa5a0b94aab9", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 11,
+        "bw": 0,
+        "lum": 127.58659,
+        "sat": 178.7902,
+        "hue": 6.93133,
+        "aspect": 1.77778,
+        "pace_shots": 5,
+        "pace_coverage": 0.45833,
+        "observed_hold_max": 11.5,
+        "cut_density": 0.30556,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "eyes, red character, cards, blue object"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/43/NotSoProish_-_Casino_Royale_%282023%29_%28without_audio_variant%29.webm",
+        "source_sha1": "5ba358e7538d2be7bdce9c15b6b15de9711684ab", "source_sha256": "85cded23d5b3782f39063b38246b82799f2352a5a0e3ccbe204baa5a0b94aab9", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Dynamic action showcase"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:%C3%87izgili_Adam_-_Benjamin_the_Dog_(2019)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Çizgili Adam - Benjamin the Dog (2019) (without audio variant)",
+        "credit": "Çizgili Adam",
+        "license": "CC BY 3.0; Creator-published source; Commons license-reviewed; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 71.76,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            29.88,
+            41.88
+          ],
+          [
+            59.76,
+            71.76
+          ]
+        ],
+        "tags": [
+          "animation",
+          "cutout",
+          "comedy"
+        ],
+        "sha256": "b0a6b6f76a909669183177678d82e955790032de7acfd7db6530453f55b1b0cc", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0.25,
+        "cuts": 15,
+        "bw": 0.45833,
+        "lum": 98.08833,
+        "sat": 44.71973,
+        "hue": 15.59279,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.36111,
+        "observed_hold_max": 12,
+        "cut_density": 0.41667,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "cartoon dog, text, abstract shapes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/2b/%C3%87izgili_Adam_-_Benjamin_the_Dog_%282019%29_%28without_audio_variant%29.webm",
+        "source_sha1": "de56b7b4eabc5c3dd6cdb30f6a9b4808923e1b2a", "source_sha256": "b0a6b6f76a909669183177678d82e955790032de7acfd7db6530453f55b1b0cc", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Stop-motion comic character storytelling"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Colin_Wierenga_-_Berry_and_the_Office_Monster_(2017)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)",
+        "credit": "Colin Wierenga; silent/redacted edition Jayvee Enaguas (The Harvett Vault)",
+        "license": "CC BY 3.0; Author says original characters/concepts; Commons review 2024-01-03; audio removed and screen clip redacted; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 116.459,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            52.23,
+            64.23
+          ],
+          [
+            104.459,
+            116.459
+          ]
+        ],
+        "tags": [
+          "animation",
+          "comedy",
+          "character narrative"
+        ],
+        "sha256": "b10464f66fa8aa90155c42a29829400c4a699fae5fa9fca4b7528c9be54253d6", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 1,
+        "lum": 6.93219,
+        "sat": 1.61189,
+        "hue": 65.86024,
+        "aspect": 1.79104,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.08333,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "animated short, office monster, character"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/51/Colin_Wierenga_-_Berry_and_the_Office_Monster_%282017%29_%28without_audio_variant%29.webm",
+        "source_sha1": "68883feadb9a2a8a579ab0280de4691ad9e56b19", "source_sha256": "b10464f66fa8aa90155c42a29829400c4a699fae5fa9fca4b7528c9be54253d6", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Modern visual plot; distinct work but same creator as existing Steun"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Matthew_Yang_-_Duck_Duck_(2013)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Matthew Yang - Duck Duck (2013) (without audio variant)",
+        "credit": "Matthew Yang",
+        "license": "CC BY 3.0; Original creator Vimeo; Commons reviewer confirmed license 2022-06-13; entire soundtrack removed; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 80.372,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            34.186,
+            46.186
+          ],
+          [
+            68.372,
+            80.372
+          ]
+        ],
+        "tags": [
+          "animation",
+          "action",
+          "character narrative"
+        ],
+        "sha256": "b2f31d1a9ca4ea50012f9dd6aff88ae9d79aef731113d04fc75a3c60e1b808e3", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.36667,
+        "lum": 149.46256,
+        "sat": 21.70705,
+        "hue": 28.4636,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "abstract scenes, characters, title card"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Matthew_Yang_-_Duck_Duck_%282013%29_%28without_audio_variant%29.webm",
+        "source_sha1": "162a0216a66a7c35ff2cbee5ee8c9034d14cf530", "source_sha256": "b2f31d1a9ca4ea50012f9dd6aff88ae9d79aef731113d04fc75a3c60e1b808e3", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Action beat sequencing and character arc"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Hiwa_Kouta_-_O_N%C4%93san_ni_Matta_Mimi-chan_(2019)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Hiwa Kouta - O Nēsan ni Matta Mimi-chan (2019) (without audio variant)",
+        "credit": "Hiwa Kouta (比和コウタ)",
+        "license": "CC BY 3.0; Creator-published source; reviewed Commons license, archived source metadata 2023-12-11; entire audio removed; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 210.44,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            99.22,
+            111.22
+          ],
+          [
+            198.44,
+            210.44
+          ]
+        ],
+        "tags": [
+          "anime",
+          "animation",
+          "emotion",
+          "coming of age"
+        ],
+        "sha256": "d1f584c45e8a2bcc96d65d148ae384e05df106917928f20525532969bd2955f4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 1,
+        "lum": 245.18386,
+        "sat": 8.29034,
+        "hue": 3.89177,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "dog, girl, flowers, sleeping"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/8/84/Hiwa_Kouta_-_O_N%C4%93san_ni_Matta_Mimi-chan_%282019%29_%28without_audio_variant%29.webm",
+        "source_sha1": "3cca2803282fcf6fad13bc5e59d04b2e9ad51f6d", "source_sha256": "d1f584c45e8a2bcc96d65d148ae384e05df106917928f20525532969bd2955f4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Intimate everyday-life and family arc"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Lucia_Barrett_-_Wendy_the_Witch_(2016)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Lucia Barrett - Wendy the Witch (2016) (without audio variant)",
+        "credit": "Lucia Barrett (Lava Salmon)",
+        "license": "CC BY 3.0; Original creator Vimeo; Commons reviewer confirmed license 2024-03-24; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 145.292,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            66.646,
+            78.646
+          ],
+          [
+            133.292,
+            145.292
+          ]
+        ],
+        "tags": [
+          "animation",
+          "emotional storytelling",
+          "friendship",
+          "comedy"
+        ],
+        "sha256": "d369716caba2b76e143195ac141f792205af3c527b93b69d286ae94622227317", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0,
+        "lum": 132.14511,
+        "sat": 105.09527,
+        "hue": 49.10136,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 10.3,
+        "cut_density": 0.08333,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "witch, forest, cave, red creature"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722581531,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722581531,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/6/68/Lucia_Barrett_-_Wendy_the_Witch_%282016%29_%28without_audio_variant%29.webm",
+        "source_sha1": "7906bbd21d3a2e0363434f3f9dfd24810c136d1a", "source_sha256": "d369716caba2b76e143195ac141f792205af3c527b93b69d286ae94622227317", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Narrative stakes and character empathy"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Lowrider_film_Giveitup_51_japan.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Lowrider film Giveitup 51 japan",
+        "credit": "G.I.U: TV (G.I.U Hi:LOW, edit/camera/producer)",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 238.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            113.4,
+            125.4
+          ],
+          [
+            226.8,
+            238.8
+          ]
+        ],
+        "tags": [
+          "lowrider",
+          "street culture",
+          "car feature",
+          "music-video-adjacent"
+        ],
+        "sha256": "910a6e34bcf183e0d520b9ffd59c92da2269d7cc4b6a95cc36c1c012a4ca9fe4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 1,
+        "bw": 0.2,
+        "lum": 104.9624,
+        "sat": 35.75163,
+        "hue": 106.27831,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.02778,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Lowrider_film_Giveitup_51_japan.webm",
+        "source_sha1": "78d3c97f143ee108af34bbb00a302d73c31aa5a7", "source_sha256": "910a6e34bcf183e0d520b9ffd59c92da2269d7cc4b6a95cc36c1c012a4ca9fe4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Creator explicitly credits edit/camera/producer, Commons human review 2017-11-24; visual-only edition."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Using a Power Rack in bodybuilding, powerlifting, strength training, resistance exercise",
+        "credit": "FitnessScape",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 224.3,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            106.15,
+            118.15
+          ],
+          [
+            212.3,
+            224.3
+          ]
+        ],
+        "tags": [
+          "strength training",
+          "bodybuilding",
+          "product demonstration",
+          "gym"
+        ],
+        "sha256": "b755b675a30ca04d12ba7190ea552aedd55b1cf8515f02eb692557d060da24c2", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.39167,
+        "lum": 58.53296,
+        "sat": 22.91941,
+        "hue": 6.39701,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 6.9,
+        "cut_density": 0.16667,
+        "palette": "mono",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/52/Using_a_Power_Rack_in_bodybuilding%2C_powerlifting%2C_strength_training%2C_resistance_exercise.webm",
+        "source_sha1": "f7048a247c1f50109f8d47778ed6e0ab642edb54", "source_sha256": "b755b675a30ca04d12ba7190ea552aedd55b1cf8515f02eb692557d060da24c2", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Product presentation, not viral hype edit; review 2024-09-08; no endorsement inferred."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "POWER Workout • Zurkhaneh Ritual • Tehran • IRAN زور خانه",
+        "credit": "Oxlaey",
+        "license": "CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 174,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            81,
+            93
+          ],
+          [
+            162,
+            174
+          ]
+        ],
+        "tags": [
+          "strength",
+          "traditional athletics",
+          "documentary",
+          "ritual",
+          "human connection"
+        ],
+        "sha256": "64ae48e1bb9ab7e727ab236106a2bdedc341c3788bbeae89c4c85e47c24f8992", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.24167,
+        "lum": 84.13487,
+        "sat": 41.32396,
+        "hue": 2.74734,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.05278,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/e/e8/POWER_Workout_%E2%80%A2_Zurkhaneh_Ritual_%E2%80%A2_Tehran_%E2%80%A2_IRAN_%D8%B2%D9%88%D8%B1_%D8%AE%D8%A7%D9%86%D9%87.webm",
+        "source_sha1": "81d846e53e9409688cbdbe0ac1b6e112bb3e5ac3", "source_sha256": "64ae48e1bb9ab7e727ab236106a2bdedc341c3788bbeae89c4c85e47c24f8992", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original short documentary, Vimeo license reviewed 2019-12-09; not modern gym hype; exact visual-only edition."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "FASHION STREET STYLE BY VŨ ĐĂNG KHOA",
+        "credit": "Runway Fashion Model",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 135.466,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            61.733,
+            73.733
+          ],
+          [
+            123.466,
+            135.466
+          ]
+        ],
+        "tags": [
+          "street style",
+          "artist portrait",
+          "fashion performance"
+        ],
+        "sha256": "2d7d49b215bc391040567b9b330c6676ad5babe6d829e0222015a84957b24962", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.41667,
+        "lum": 71.50023,
+        "sat": 113.09861,
+        "hue": 20.51117,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.13889,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d4/FASHION_STREET_STYLE_BY_V%C5%A8_%C4%90%C4%82NG_KHOA.webm",
+        "source_sha1": "1637c53d0ef66d8065b077a34d80cff39d636276", "source_sha256": "2d7d49b215bc391040567b9b330c6676ad5babe6d829e0222015a84957b24962", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Creator explicitly states YouTube video editor; Commons review 2017-07-09."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Louis_Vuitton_-_Artisanat_d%27art.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Louis Vuitton - Artisanat d'art",
+        "credit": "Mahema Productions",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 42.6,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            15.3,
+            27.3
+          ],
+          [
+            30.6,
+            42.6
+          ]
+        ],
+        "tags": [
+          "luxury fashion",
+          "product",
+          "craft",
+          "handbag"
+        ],
+        "sha256": "86e991f64b467ad100bf066f36553898ec2f92b19351dc9fe410ee7017552a34",
+        "source_group": "mahema-productions", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 1.45,
+        "hits": 0,
+        "cuts": 13,
+        "bw": 0.19167,
+        "lum": 87.8508,
+        "sat": 53.39847,
+        "hue": 31.16756,
+        "aspect": 1.77778,
+        "pace_shots": 10,
+        "pace_coverage": 0.52222,
+        "observed_hold_max": 6.1,
+        "cut_density": 0.36111,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Louis_Vuitton_-_Artisanat_d%27art.webm",
+        "source_sha1": "0c53ea126d93323c02afa34518f773e9f1346d55", "source_sha256": "86e991f64b467ad100bf066f36553898ec2f92b19351dc9fe410ee7017552a34", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Studio bag craftsmanship promo, reviewed Vimeo license; same creator group mahema-productions."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Louis_Vuitton_Savoir-faire.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Louis Vuitton Savoir-faire",
+        "credit": "Mahema Productions",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 44.56,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            16.28,
+            28.28
+          ],
+          [
+            32.56,
+            44.56
+          ]
+        ],
+        "tags": [
+          "luxury lifestyle",
+          "furniture",
+          "craft",
+          "short promo"
+        ],
+        "sha256": "8a2970cfb7d14b89f26958183e2b8dff72cc47ccc9896e6d985394b757ea2d81",
+        "source_group": "mahema-productions", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 1.15,
+        "hits": 0,
+        "cuts": 15,
+        "bw": 0,
+        "lum": 90.57047,
+        "sat": 107.61319,
+        "hue": 5.46073,
+        "aspect": 1.77778,
+        "pace_shots": 12,
+        "pace_coverage": 0.54444,
+        "observed_hold_max": 9.2,
+        "cut_density": 0.41667,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Louis_Vuitton_Savoir-faire.webm",
+        "source_sha1": "e947af70f6ca511f17dba410ec2d32250f87ca8a", "source_sha256": "8a2970cfb7d14b89f26958183e2b8dff72cc47ccc9896e6d985394b757ea2d81", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Separate studio furniture craft film, reviewed Vimeo license; same creator group mahema-productions."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Freeride_Skateboarding_%26_Downhill_Slides.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Freeride Skateboarding & Downhill Slides",
+        "credit": "GravitySkateboards",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 121.421,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            54.711,
+            66.71
+          ],
+          [
+            109.421,
+            121.421
+          ]
+        ],
+        "tags": [
+          "skateboarding",
+          "motion",
+          "team promo",
+          "sports"
+        ],
+        "sha256": "450194b61cfbcd47c70f2816351a4d5c952ded9a00ec8a80765424c7cbd6c5ff", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.05,
+        "lum": 69.52451,
+        "sat": 52.30898,
+        "hue": 64.96797,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.08611,
+        "observed_hold_max": 12,
+        "cut_density": 0.25,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Freeride_Skateboarding_%26_Downhill_Slides.webm",
+        "source_sha1": "3f937f8b74064a869a6068dbe73bac416879f855", "source_sha256": "450194b61cfbcd47c70f2816351a4d5c952ded9a00ec8a80765424c7cbd6c5ff", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original team promotional short, human license review 2015-05-29."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:UCF_Surf_Team_at_Typhoon_Lagoon.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "UCF Surf Team at Typhoon Lagoon",
+        "credit": "Adam Fricke (film/edit); Kevin Engelhardt (GoPro footage)",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 111.211,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            49.605,
+            61.605
+          ],
+          [
+            99.211,
+            111.211
+          ]
+        ],
+        "tags": [
+          "surf",
+          "action",
+          "alternate camera",
+          "team promo"
+        ],
+        "sha256": "15361a245dd55098995a532f8318c94011dcf7a90cb69b394629c4d46e7ae459", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "shot": 2.3,
+        "hits": 0,
+        "cuts": 14,
+        "bw": 0.03333,
+        "lum": 143.72609,
+        "sat": 55.4783,
+        "hue": 30.79195,
+        "aspect": 1.77778,
+        "pace_shots": 7,
+        "pace_coverage": 0.58056,
+        "observed_hold_max": 4.5,
+        "cut_density": 0.38889,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f1/UCF_Surf_Team_at_Typhoon_Lagoon.webm",
+        "source_sha1": "cddbaa243b6693942d12e1f98604244a1256f18a", "source_sha256": "15361a245dd55098995a532f8318c94011dcf7a90cb69b394629c4d46e7ae459", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Explicit edit and secondary camera credits; Commons confirms original audio removed; human review 2017-04-23."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Moodfilm - Fryslân - no audio",
+        "credit": "Artisan Creatives",
+        "license": "CC BY 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 223.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            105.9,
+            117.9
+          ],
+          [
+            211.8,
+            223.8
+          ]
+        ],
+        "tags": [
+          "travel",
+          "cultural promo",
+          "cinematic",
+          "color grading",
+          "mood"
+        ],
+        "sha256": "16c30d4e7df6b5dc51993c4e97caad4cc94e6e79a9458efbf0dbb4a3f6fdf68b", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0.04167,
+        "lum": 119.74959,
+        "sat": 103.00857,
+        "hue": 18.35496,
+        "aspect": 1.89723,
+        "pace_shots": 2,
+        "pace_coverage": 0.40278,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "gold",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Moodfilm_-_Frysl%C3%A2n_-_no_audio.webm",
+        "source_sha1": "b9eda2f0d7fb1d8ca4565fe52e2577732ed6fd03", "source_sha256": "16c30d4e7df6b5dc51993c4e97caad4cc94e6e79a9458efbf0dbb4a3f6fdf68b", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Professional promotional moodfilm, RAW shots and DaVinci Resolve grading described; explicit no-audio edition; Vimeo reviewed 2019-12-10."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:How_to_Make_an_Apple_Crumble.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "How to Make an Apple Crumble",
+        "credit": "Jennifer Causey (camera/edit)",
+        "license": "CC BY-SA 3.0; creator-published source and reviewed Commons license; metadata-qualified visual-only edition",
+        "site": "curated",
+        "source_duration": 127.224,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            57.612,
+            69.612
+          ],
+          [
+            115.224,
+            127.224
+          ]
+        ],
+        "tags": [
+          "food",
+          "procedural story",
+          "editorial",
+          "lifestyle"
+        ],
+        "sha256": "48d730c158d97bc20996a9bd7e6c4d67d804d83e64b9200a59be7ecde8496199", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.38333,
+        "lum": 63.06734,
+        "sat": 64.7663,
+        "hue": 36.82769,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.18333,
+        "observed_hold_max": 12,
+        "cut_density": 0.08333,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51728394314,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; numeric observations only, no model description; no whole-film pace, audio, narrative or popularity inference",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/ac/How_to_Make_an_Apple_Crumble.webm",
+        "source_sha1": "df880e6d783d501e1dcb8384f4334de30cb4829b", "source_sha256": "48d730c158d97bc20996a9bd7e6c4d67d804d83e64b9200a59be7ecde8496199", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original short film explicit camera/edit credits; Vimeo review 2019-12-13."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Caravan_Palace_-_Lone_Digger_(Official_Music_Video)_(silent).webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "Caravan Palace - Lone Digger (official animated music video, silent)",
+        "credit": "Agence Cumulus / Double Ninja; editor Thomas Vernay; Caravan Palace",
+        "license": "CC BY-SA 3.0; production company creator-published source and human-reviewed archived grant; exact silent edition",
+        "site": "curated",
+        "source_duration": 169.883,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            78.942,
+            90.942
+          ],
+          [
+            157.883,
+            169.883
+          ]
+        ],
+        "tags": [
+          "animated music video",
+          "cinematic",
+          "artist edit",
+          "motion narrative"
+        ],
+        "sha256": "0649123c96fd580e0057f499695e93487a42f557b5dea2e60d53a4f755034d45", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0,
+        "lum": 56.93777,
+        "sat": 195.49181,
+        "hue": 131.90265,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.22778,
+        "observed_hold_max": 12,
+        "cut_density": 0.13889,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51732073820,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass, no model observation or audio analysis; no virality or creative-quality claim",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Caravan_Palace_-_Lone_Digger_%28Official_Music_Video%29_%28silent%29.webm",
+        "source_sha1": "3f85a284f394004d99bff14c95e1d25b4de63025", "source_sha256": "0649123c96fd580e0057f499695e93487a42f557b5dea2e60d53a4f755034d45", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original producer Agence Cumulus, archived license independently reviewed by INeverCry 2016-02-11. Exact 2025-09-10 silent revision with no audio stream. Animated electro-swing video, not rap or real performer portrait."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Alto%27s_Adventure_trailer.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "Alto's Adventure gameplay trailer",
+        "credit": "Ryan Cash of Snowman",
+        "license": "CC BY-SA 3.0; copyright-holder permission independently confirmed by Wikimedia VRT; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 104.333,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            46.166,
+            58.166
+          ],
+          [
+            92.333,
+            104.333
+          ]
+        ],
+        "tags": [
+          "gaming",
+          "official game trailer",
+          "indie game",
+          "cinematic"
+        ],
+        "sha256": "d26af15dbdca843fa7366ff28cdf7acbd46b33c3de46de3a8f7d01ed8da3b31e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 17,
+        "bw": 0.375,
+        "lum": 73.28697,
+        "sat": 42.36223,
+        "hue": 99.28303,
+        "aspect": 1.78218,
+        "pace_shots": 9,
+        "pace_coverage": 0.24722,
+        "observed_hold_max": 9.4,
+        "cut_density": 0.47222,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51732073820,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass, no model observation or audio analysis; no virality or creative-quality claim",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Alto%27s_Adventure_trailer.webm",
+        "source_sha1": "a795bdfdc3cec8a6479bf7a849c3a1829715d733", "source_sha256": "d26af15dbdca843fa7366ff28cdf7acbd46b33c3de46de3a8f7d01ed8da3b31e", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "VRT 2015032510006039 copyright holder directly authorized the visual material; exact 2015 edition explicitly stripped separately licensed audio. Publisher metadata VP8 1076x606 30fps, no audio."
+      }
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+name: Windows matched and creative status targeted review
+on:
+  push:
+    branches:
+      - review/windows-matched-portability-native-01ddd28
+    paths:
+      - .github/workflows/windows-matched-portability.yml
+permissions:
+  contents: read
+jobs:
+  native-tests:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact review source commit
+        uses: actions/checkout@v4
+        with:
+          ref: d75853a321c5b60b37f6517f20cf6320834d8aad
+          persist-credentials: false
+      - name: Verify exact source and its manifest
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne 'd75853a321c5b60b37f6517f20cf6320834d8aad') { throw 'Incorrect source commit' }
+          py -3.12 -B -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          @'
+          import hashlib,subprocess
+          from pathlib import Path
+          manifest={}
+          for line in Path('SHA256SUMS').read_text(encoding='ascii').splitlines():
+              value,name=line.split('  ',1)
+              assert name not in manifest
+              manifest[name]=value
+          files=set(subprocess.check_output(['git','ls-files'],text=True).splitlines())
+          assert files==set(manifest)|{'SHA256SUMS'}, 'Tree inventory mismatch'
+          for name,expected in manifest.items():
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected, name
+          print('Verified exact manifest files:',len(manifest))
+          '@ | py -3.12 -B -
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install same FFmpeg distribution as native pilot
+        shell: pwsh
+        run: |
+          winget install --id Gyan.FFmpeg --exact --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed' }
+          $links=Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $links -Encoding utf8
+          $env:PATH="$links;$env:PATH"
+          where.exe ffmpeg
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          where.exe ffprobe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ffmpeg -version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install only needed numerical dependency
+        shell: pwsh
+        run: |
+          py -3.12 -m pip install --disable-pip-version-check numpy==2.2.6
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Complete native matched and creative-evidence test modules
+        shell: pwsh
+        env:
+          EDITOR_AI: 'off'
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONUTF8: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          $env:EDITOR_DATA=Join-Path $env:RUNNER_TEMP 'matched-creative-data'
+          @'
+          import socket,unittest,sys
+          blocked=[]
+          before_connect=socket.socket.connect
+          before_connect_ex=socket.socket.connect_ex
+          def deny_connect(self,*args,**kwargs):
+              if self.family in (socket.AF_INET,socket.AF_INET6):
+                  blocked.append('network')
+                  raise AssertionError('Network prohibited during tests')
+              return before_connect(self,*args,**kwargs)
+          def deny_connect_ex(self,*args,**kwargs):
+              if self.family in (socket.AF_INET,socket.AF_INET6):
+                  blocked.append('network')
+                  raise AssertionError('Network prohibited during tests')
+              return before_connect_ex(self,*args,**kwargs)
+          socket.socket.connect=deny_connect
+          socket.socket.connect_ex=deny_connect_ex
+          suite=unittest.TestSuite([unittest.defaultTestLoader.discover('tests',pattern='test_matched.py'),unittest.defaultTestLoader.discover('tests',pattern='test_creative_status.py')])
+          print('Native targeted tests:',suite.countTestCases(),flush=True)
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('Network attempts:',len(blocked),'pass',result.testsRun-len(result.skipped)-len(result.failures)-len(result.errors),'skip',len(result.skipped),'fail',len(result.failures),'error',len(result.errors))
+          sys.exit(not result.wasSuccessful() or bool(blocked) or bool(result.skipped))
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE

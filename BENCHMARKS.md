@@ -4458,3 +4458,49 @@ recurrence resets per shot. YuNet is currently cached per input dimension;
 actual model weights are not provisioned in this control, so no measured model
 RAM savings or detector replacement is claimed. No protected media, actual
 music, generated non-silent audio or optional model downloads were used.
+
+### Early anticipation must preserve supported accents and phrases (numeric + silent visual controls)
+
+The alternate montage treatment previously deleted the cut immediately before
+its highest early scheduler weight. This could delete another observed strong
+hit, an existing phrase/section boundary, or simply delete a cut from an
+unsupported regular grid. The subsequent contrast pass could not restore a
+boundary already removed. The early pickup now uses the same independent
+source-clock / output-frame / known-RMS evidence used for final-render accent
+validation. It needs a measured kick/snare or independently measured excerpt
+attack for its payoff; a prior strong measured attack or exact source-matched
+beat, phrase/section/drop edge, protected intro or build cannot be discarded.
+A quieter legitimate pickup is still possible. The pickup does not move any
+cut timestamp, change the selected recording or change the locked excerpt.
+Template, retained dialogue and intentional flicker timings are not modified
+by this pickup. No scheduling-derived strength or inferred structural label
+creates a measured payoff.
+
+An eight-second numeric analyzer control uses exact source offset 10.125 s and
+measured percussion strengths .85 at edit time 2.0 s and 1.0 at 2.5 s, with
+an existing phrase/section start at 2.0. The actual montage cut generator
+contains both. The previous optional pickup deletes 2.0, losing one of two
+supported accents. The revised production path retains both and instead
+holds through the weaker 1.0 s cut into the first measured accent. With only
+the 2.5 s measured payoff, the existing legitimate pickup through 1.5 s is
+unchanged. With only a scheduled grid, a wrong source-time event, an event
+several output frames away, an unsupported hi-hat/weak event, or a known silent
+source bin, the optional pickup abstains. Existing phrase/section boundaries
+and strong exact source-matched prior beats are independently protected.
+
+Full silent visual control: three locally constructed 12-second 192×108
+landscape source files, actual raw analysis, ordinary montage planner and
+FFmpeg frame writer (audio mux disabled for this visual-only test; no soundtrack
+samples). At 30 fps the old writer's first joins are 0, 15, 30, 75; revised joins
+are 0, 15, 60, 75. Both encode exactly 240 frames and all other join frames match.
+The real measured phrase/attack cut frame 60 is now present along with frame 75;
+actual source reader observations exist for all frames. Source offset 10.125 s,
+locked state and 8-second output clock remain unchanged. Actual visual BGR byte
+hashes differ intentionally because the shot boundaries differ (prior
+`53b3e77c73996c613d355361422d2cf95895a91a47356956f7f0abd13e64faba`, revised
+`d1422037684c8dd8ddf4fd92384c686a6262e9abc62fda6703c1ce759a7d7759`).
+These are timing/visual writer controls, not audible music, actual genre
+matching, human preference or a guarantee of elite creative quality. A true
+listening and matched-human acceptance run needs independently authorized
+recordings and actual human viewers; no external protected music, user PC,
+recordings or generated non-silent audio was used here.

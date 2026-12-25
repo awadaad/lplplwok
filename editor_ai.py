@@ -6076,6 +6076,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                            and abs(music["drop"] - intro_end) < 0.3) else slow_until
     tmpl = st.get("_tmpl")
     t_idx = []
+    events = []
     if tmpl:                                       # TEMPLATE: the reference edit's own cuts (or its beat positions)
         slow_until = 0.0
         cuts, t_idx = template_cut_times(tmpl, music, L)
@@ -6094,14 +6095,9 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if events and st.get("fast_flow"):
                 st["_attacks"] = events
                 cuts, strengths = momentum.refine(cuts, strengths, events, music["period"], slow_until, FPS)
-    if st.get("anticipate") and music and not music.get("_unmetered_excerpt") and len(cuts)>5:
-        # Let a single angle breathe through the pickup, then reveal on the strongest early hit.
-        options = [i for i in range(2,len(cuts)-2) if cuts[i] <= L*.65
-                   and cuts[i]-cuts[i-2] <= 1.8 and cuts[i-1]>slow_until]
-        if options:
-            payoff = max(options,key=lambda i: strengths[i]-.2*strengths[i-1])
-            cuts.pop(payoff-1)
-            strengths.pop(payoff-1)
+    if (not tmpl and not dialogue and st.get("anticipate") and music
+            and not music.get("_unmetered_excerpt") and not st.get("flicker")):
+        cuts,strengths=momentum.anticipation_pickup(cuts,strengths,music,L,slow_until,FPS,events)
     # The alternative can deliberately breathe through one or two regular
     # beats; the original cut treatment remains available for comparison.
     if not tmpl and not dialogue and music and not music.get("_unmetered_excerpt") and st.get("anticipate") and not st.get("flicker") and st.get("rhythm")!="even":

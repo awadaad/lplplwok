@@ -294,3 +294,172 @@ class AttackOnsetClock(unittest.TestCase):
         original=[0.,.33,1.]
         weights=[1.,.3]
         self.assertEqual(refine(original,weights,[],.5,0.,60),(original,weights))
+
+
+class AnticipationPickupEvidenceTests(unittest.TestCase):
+    """Numeric measured timing only; no waveform, copyrighted source or sound."""
+
+    def music(self, events=(), phrases=(), sections=(), start=10.125):
+        beats=np.arange(.5,8.,.5)
+        return dict(start=start,L=8.,fixed=True,period=.5,drop=None,rms=np.full(80,-18.),
+                    beats=beats,strength=np.full(len(beats),.35),beats_abs=beats+start,
+                    strength_abs=np.full(len(beats),.35),
+                    acc=dict(events=[(start+t,kind,g) for t,kind,g in events]),
+                    phrases=np.asarray(phrases),sections=list(sections))
+
+    def actual_cuts(self,music,**style_options):
+        import random,copy
+        import editor_ai as editor
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        style=dict(shot=.5,anticipate=True,rhythm='even',palette='film',**style_options)
+        captured=[]
+        class TimingComplete(Exception):pass
+        def observe(cuts,mus,length):
+            captured.extend(cuts)
+            self.assertIs(mus,music)
+            self.assertEqual((mus['start'],mus['L'],length),(10.125,8.,8.))
+            raise TimingComplete()
+        original=copy.deepcopy(music)
+        with patch.object(editor,'load_ref_db',return_value=SimpleNamespace(ok=False)):
+            base,weights=editor.montage_cuts(8.,dict(style),music,random.Random(1))
+            with patch.object(editor,'slot_energy',side_effect=observe),self.assertRaises(TimingComplete):
+                editor.plan_montage([dict(dur=20.)],style,8.,music,random.Random(1))
+        for k in ('beats','strength','beats_abs','strength_abs','phrases','rms'):
+            np.testing.assert_array_equal(music[k],original[k])
+        self.assertEqual(music['acc'],original['acc'])
+        self.assertEqual(music['sections'],original['sections'])
+        self.assertEqual((captured[0],captured[-1]),(0.,8.))
+        self.assertTrue(set(captured).issubset(base))
+        return base,captured
+
+    def test_actual_montage_keeps_both_real_hits_and_phrase(self):
+        events=[(2.,'kick',.85),(2.5,'snare',1.)]
+        for phrases,sections in (([2.],[(0.,2.,'mid'),(2.,8.,'high')]),([],[])):
+            music=self.music(events,phrases,sections)
+            base,cuts=self.actual_cuts(music)
+            self.assertIn(2.,base);self.assertIn(2.5,base)
+            self.assertIn(2.,cuts);self.assertIn(2.5,cuts)
+            # Keep the optional contrast, but remove a weaker earlier pickup.
+            self.assertEqual(sorted(set(base)-set(cuts)),[1.])
+            from studio.timing import frame_counts
+            count=frame_counts(np.diff(cuts),60)
+            frames=np.concatenate([[0],np.cumsum(count)])
+            self.assertIn(120,frames);self.assertIn(150,frames)
+            self.assertEqual(frames[-1],480)
+
+    def test_actual_montage_single_supported_payoff_keeps_valid_pickup(self):
+        base,cuts=self.actual_cuts(self.music([(2.5,'kick',1.)]))
+        self.assertEqual(sorted(set(base)-set(cuts)),[1.5])
+        self.assertIn(2.5,cuts)
+
+    def test_actual_montage_grid_or_unmet_source_clock_cannot_authorize_pickup(self):
+        music=self.music()
+        for events in ([],[(2.5,'kick',1.)],[(12.625,'hat',1.)],[(12.625,'snare',.3)]):
+            music['acc']['events']=events  # these are absolute timestamps
+            base,cuts=self.actual_cuts(music)
+            self.assertEqual(cuts,base)
+        music['acc']['events']=[(12.625,'kick',1.)]
+        music['rms'][25]=-99.  # the selected source's actual 12.5-13s bin is silent
+        base,cuts=self.actual_cuts(music)
+        self.assertEqual(cuts,base)
+
+    def test_existing_phrase_section_build_and_exact_source_beat_protect_removal(self):
+        from studio.momentum import anticipation_pickup
+        cuts=list(np.arange(0.,8.5,.5));weights=[1.]+[.35]*15
+        timing=self.music([(2.5,'kick',1.)])
+        good,_=anticipation_pickup(cuts,weights,timing,8.,fps=60)
+        self.assertNotIn(2.,good)
+        self.assertIn(2.5,good)
+        for updates in (dict(phrases=np.asarray([2.])),
+                        dict(sections=[(0.,2.,'mid'),(2.,8.,'high')]),
+                        dict(sections=[(0.,3.,'build'),(3.,8.,'high')]),
+                        dict(strength_abs=np.asarray([.35,.35,.35,.9]+[.35]*11))):
+            self.assertEqual(anticipation_pickup(cuts,weights,dict(timing,**updates),8.,fps=60),(cuts,weights))
+        self.assertEqual(anticipation_pickup(cuts,weights,timing,8.,protected=2.,fps=60),(cuts,weights))
+        self.assertEqual(anticipation_pickup(cuts,weights,dict(timing,_unmetered_excerpt=True),8.,fps=60),(cuts,weights))
+        # Independent actual excerpt attacks also support a legitimate payoff;
+        # an event several frames away cannot create a hit on the cut frame.
+        clean=self.music()
+        self.assertEqual(anticipation_pickup(cuts,weights,clean,8.,fps=60,attacks=[(2.55,1.)]),(cuts,weights))
+        found,_=anticipation_pickup(cuts,weights,clean,8.,fps=60,attacks=[(2.5,1.)])
+        self.assertEqual(found,good)
+
+    def test_real_silent_landscape_writer_keeps_both_supported_cut_frames(self):
+        import copy,random,subprocess,tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import editor_ai as editor
+        from studio import momentum
+        music=self.music([(2.,'kick',.85),(2.5,'snare',1.)],[2.],[(0.,2.,'mid'),(2.,8.,'high')])
+        revised=momentum.anticipation_pickup
+        def legacy(cuts,strengths,music,length,protected=0.,fps=30,attacks=()):
+            cuts=list(cuts);strengths=list(strengths)
+            options=[i for i in range(2,len(cuts)-2) if cuts[i]<=length*.65 and
+                     cuts[i]-cuts[i-2]<=1.8 and cuts[i-1]>protected]
+            if options:
+                i=max(options,key=lambda k:strengths[k]-.2*strengths[k-1])-1
+                cuts.pop(i);strengths.pop(i)
+            return cuts,strengths
+        with tempfile.TemporaryDirectory() as d,patch.multiple(editor,W=192,H=108,FPS=30),\
+                patch.object(editor,'face_detector',return_value=None),\
+                patch.object(editor,'person_segmenter',return_value=None),\
+                patch.object(editor,'person_size',return_value=None),\
+                patch.object(editor,'vision_describe',return_value=None),\
+                patch.object(editor,'aesthetic_scores',return_value=None),\
+                patch.dict(editor.AI,{'ok':False}),\
+                patch.object(editor,'load_ref_db',return_value=SimpleNamespace(ok=False)):
+            root=Path(d);srcs=[];infos=[];ans=[]
+            for i in range(3):
+                path=root/f'source-{i}.mp4'
+                subprocess.run([editor.FFMPEG,'-v','error','-nostdin','-f','lavfi','-i','testsrc2=s=192x108:r=30:d=12',
+                                '-vf',f'hue=h={i*100}','-an','-threads','1','-c:v','libx264',str(path)],check=True)
+                info=editor.media_info(str(path));self.assertFalse(info['has_audio'])
+                srcs.append(str(path));infos.append(info);ans.append(editor.analyze(str(path),info,None))
+            def run(label,fn):
+                st=editor.make_style('montage','normal',None,rng=random.Random(3))
+                st.update(shot=.5,anticipate=True,rhythm='even',palette='film',zoom=0.,cards=0,repeat=0,
+                          end_card=False,doodle=0,fx3d=0,slowmo=False,ramps=0,trans=0.,flash=0.,rgb=0.,shake=0.,
+                          hits=0.,glow=0.,grain=0.,looks=False,grade=False,vignette=False,loop=True,
+                          no_flash=True,no_glow=True,flicker=False)
+                m=copy.deepcopy(music)
+                with patch.object(momentum,'anticipation_pickup',fn):
+                    plan,_=editor.plan_montage(copy.deepcopy(ans),st,8.,m,random.Random(1))
+                self.assertEqual((m['start'],m['L'],m['fixed']),(10.125,8.,True))
+                self.assertTrue(all(not p.get('card') for p in plan))
+                self.assertEqual(sum(p['dur'] for p in plan),8.)
+                popen=editor.subprocess.Popen;Reader=editor.ShotReader;trace=[];joins=[];muxed=[]
+                class RecordingReader(Reader):
+                    def __init__(self,*args,**kwargs):
+                        joins.append(len(trace));super().__init__(*args,**kwargs)
+                    def get(self,*args,**kwargs):
+                        pixel=super().get(*args,**kwargs);trace.append(self.sample_time);return pixel
+                def visual_mux(cmd,*args,**kwargs):
+                    cmd=list(cmd)
+                    if '-map' in cmd and '1:a' in cmd:
+                        i=cmd.index('-i',cmd.index('-i')+1);del cmd[i:i+2]
+                        for flag,val in (('-map','1:a'),('-c:a','copy')):
+                            i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,val]);del cmd[i:i+2]
+                        cmd.insert(-1,'-an');muxed.append(True)
+                    return popen(cmd,*args,**kwargs)
+                out=root/(label+'.mp4')
+                with patch.object(editor,'master_audio',return_value='no-audio'),\
+                     patch.object(editor,'pick_encoder',return_value='libx264'),\
+                     patch.object(editor,'ShotReader',RecordingReader),\
+                     patch.object(editor.subprocess,'Popen',side_effect=visual_mux),\
+                     patch.object(editor,'rife_dense',return_value=None):
+                    editor.render(plan,srcs,infos,root,None,None,out,st,'crop',None,None)
+                data=subprocess.check_output([editor.FFMPEG,'-v','error','-nostdin','-i',str(out),'-an',
+                                              '-pix_fmt','bgr24','-f','rawvideo','-'],timeout=60)
+                self.assertEqual(len(data),240*192*108*3)
+                self.assertEqual(len(trace),240);self.assertEqual(muxed,[True])
+                self.assertTrue(all(t is not None for t in trace))
+                self.assertFalse(editor.media_info(str(out))['has_audio'])
+                self.assertEqual(joins,[round(p['t0']*30) for p in plan])
+                return joins
+            before=run('legacy',legacy);after=run('revised',revised)
+            self.assertIn(75,before);self.assertNotIn(60,before)
+            self.assertIn(60,after);self.assertIn(75,after)
+            self.assertEqual(sorted(set(before)-set(after)),[30])
+            self.assertEqual(sorted(set(after)-set(before)),[60])

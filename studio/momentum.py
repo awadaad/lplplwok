@@ -228,6 +228,64 @@ def rhythm_report(cuts,fps=30):
                 max_uniform_run=longest)
 
 
+def anticipation_pickup(cuts,strengths,music,length,protected=0.,fps=30,attacks=()):
+    """Breathe into an observed hit without erasing another real hit/phrase.
+
+    This is the one optional early pickup, not a new beat detector. Only
+    actual kick/snare observations on the selected source clock or the
+    separately measured excerpt attacks authorize it. A generated grid's
+    strength, a bar label, or a proposed vocal cue cannot prove a payoff.
+    No cut is retimed and no source excerpt is relocated.
+    """
+    if len(cuts)<=5 or len(strengths)!=len(cuts)-1 or not music or music.get("_unmetered_excerpt"):
+        return cuts,strengths
+    try:
+        from .timing import cut_accent_strengths
+        start=float(music["start"]);period=float(music["period"])
+        if not (np.isfinite([start,period,length,protected,fps]).all()
+                and start>=0 and period>0 and length>0 and fps>0
+                and np.isfinite(cuts).all() and np.all(np.diff(cuts)>0)):
+            return cuts,strengths
+        # Reuse the final-render frame-clock and full-track RMS validation.
+        # Do not let beat tracker weights alone authorize an extra creative
+        # hold. Do protect a prior strong beat whose exact source pair exists.
+        percussion_only=dict(music,beats=[])
+        payoff=cut_accent_strengths(percussion_only,cuts[:-1],fps,attacks)
+        prior=(cut_accent_strengths(music,cuts[:-1],fps,attacks)
+               if music.get("beats_abs") is not None and music.get("strength_abs") is not None else payoff)
+        section_rows=[(float(a),float(b),label) for a,b,label in (music.get("sections") or ())]
+        phrases=music.get("phrases")
+        boundaries=[float(t) for t in (phrases if phrases is not None else ())]
+        boundaries.extend(t for a,b,_ in section_rows for t in (a,b))
+        if music.get("drop") is not None:
+            boundaries.append(float(music["drop"]))
+        if not np.isfinite(boundaries).all():
+            return cuts,strengths
+    except (TypeError,ValueError,KeyError,AttributeError,OverflowError):
+        return cuts,strengths
+    edge_tol=max(1/fps+1e-9,.10*period)
+    choices=[]
+    for i in range(2,len(cuts)-2):
+        a,b,c=cuts[i-2:i+1]
+        if not (b>protected and c<=length*.65 and c-a<=1.8):
+            continue
+        # A pickup must not hold across a distinct existing phrase/section
+        # boundary or slow an already measured build. End AT a payoff edge
+        # without removing that edge itself.
+        if (any(abs(b-t)<=edge_tol or a+edge_tol<t<c-edge_tol for t in boundaries)
+                or any(label=="build" and lo<=b<hi for lo,hi,label in section_rows)):
+            continue
+        before,after=prior[i-1],payoff[i]
+        if before>=.5 or after<.5:
+            continue
+        choices.append((after-.2*before,-i,i-1))
+    if not choices:
+        return cuts,strengths
+    removed=max(choices)[2]
+    return ([x for i,x in enumerate(cuts) if i!=removed],
+            [g for i,g in enumerate(strengths) if i!=removed])
+
+
 def shape_rhythm(cuts,strengths,period,sections=(),phrases=(),drop=None,protected=0.,fps=30):
     """Create contrast in mechanically uniform runs without inventing cuts.
 

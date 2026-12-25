@@ -2610,3 +2610,22 @@ These are actual parser, authorized source resolution and planner-option
 checks with controlled stop before rendering; no protected media, model
 calls or music were used. General multilingual understanding, ambiguous
 unmarked names and a global no-effects instruction are not claimed solved.
+
+### Windows exact-identity and SQLite fixture portability
+
+The actual Windows hosted validation run 51740741829, job 159950818108,
+reported four decoded-playback controls failing before hashing because the
+installed FFmpeg rejected `vsync` (`Unrecognized option 'vsync'`). It also
+reported WinError 32 removing `trials.sqlite3` from the creative-status
+fixture. The competition's runtime closes its own database in `finally`;
+the fixture's SQLite transaction context did not close its separate reader.
+
+Both native source and normalized audio/visual framehash paths now prefer
+`-fps_mode passthrough`, with `-vsync 0` only if FFmpeg explicitly rejects
+`fps_mode`. The same deadline, actual decoded frame/PCM hashes and existing
+coverage gates remain; other errors and timeouts never select a fallback.
+The fixture explicitly closes its reader before its temporary directory
+is removed. Local targeted matched and creative-status controls, including
+modern/legacy option rejection and unchanged silent duplicate/positive
+controls, verify the logic. Native Windows confirmation is a separate gate;
+these local controls do not certify a hosted Windows run.

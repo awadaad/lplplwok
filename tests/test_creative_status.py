@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -121,7 +122,7 @@ class CreativeStatusTests(unittest.TestCase):
             self.assertEqual(result['ai'],'qwen3-vl:8b')
             self.assertEqual(result['creative_evidence']['status'],'fallback')
             self.assertEqual(result['competition']['visual_review_evidence'],'no_validated_pairwise_votes')
-            with sqlite3.connect(root/'trials.sqlite3') as db:
+            with closing(sqlite3.connect(root/'trials.sqlite3')) as db:
                 rows=db.execute('SELECT report,chosen FROM trials ORDER BY trial').fetchall()
             self.assertEqual(len(rows),2)
             self.assertEqual(sum(r[1] for r in rows),1)

@@ -185,6 +185,28 @@ def tuning_files(tuning):
     return [p for p in paths if p.is_file()]
 
 
+def exact_framehash(head, tail, timeout):
+    """Keep every decoded picture on modern and older FFmpeg respectively.
+
+    FFmpeg 9 removed -vsync. Retry with its equivalent older option only
+    when the modern flag itself is explicitly unrecognized, never for a
+    damaged stream, another unsupported option, a timeout or decode failure.
+    Keep the total deadline across attempts and stderr private.
+    """
+    deadline = time.monotonic()+timeout
+    for flag in (["-fps_mode", "passthrough"], ["-vsync", "0"]):
+        remaining = deadline-time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(head+flag+tail,timeout)
+        try:
+            return subprocess.run(head+flag+tail,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                                  encoding="utf-8",errors="replace",timeout=remaining).stdout
+        except subprocess.CalledProcessError as error:
+            if flag[0] != "-fps_mode" or not re.search(r"(?im)^\s*Unrecognized option ['\"]fps_mode['\"]\.?\s*$",
+                                                       error.stderr or ""):
+                raise
+
+
 def visual_source_identity(path, budget):
     """Hash the complete native decoded visual sequence, ignoring container tags.
 
@@ -234,10 +256,10 @@ def visual_source_identity(path, budget):
     try:
         # An extra frame proves that the budget was exceeded rather than
         # silently hashing only a prefix. +pix_fmt forbids lossy conversion.
-        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-copyts", *options, "-noautorotate",
-                 "-i", str(path), "-map", f"0:{v['index']}", "-an", "-sn", "-dn", "-vsync", "0", "-noautoscale",
+        raw = exact_framehash(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-copyts", *options, "-noautorotate",
+                 "-i", str(path), "-map", f"0:{v['index']}", "-an", "-sn", "-dn"], ["-noautoscale",
                  "-frames:v", str(limit+1), "-c:v", "rawvideo", "-pix_fmt", "+"+pix, "-threads:v", "1",
-                 "-f", "framehash", "-hash", "sha256", "-"], text=True, stderr=subprocess.DEVNULL,
+                 "-f", "framehash", "-hash", "sha256", "-"],
                  timeout=min(SOURCE_MAX_ITEM_SECONDS, max(.1, budget["deadline"]-time.monotonic())))
         lines = raw.splitlines()
         require("#hash: SHA256" in lines and f"#dimensions 0: {width}x{height}" in lines,
@@ -468,10 +490,9 @@ def playback_essence(path, case):
     interpretation = [video.get(k) for k in ("color_range", "color_space", "color_transfer",
                     "color_primaries", "chroma_location")]
     interpretation += [audio.get(k) for k in ("sample_rate", "channels", "channel_layout")]
-    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-copyts", "-i", str(path),
-              "-map", "0:v:0", "-map", "0:a:0", "-vsync", "0", "-c:v", "rawvideo", "-pix_fmt", "yuv420p",
-              "-threads:v", "1", "-c:a", "pcm_f32le", "-f", "framehash", "-hash", "sha256", "-"],
-              text=True, timeout=900)
+    raw = exact_framehash(["ffmpeg", "-v", "error", "-nostdin", "-copyts", "-i", str(path),
+              "-map", "0:v:0", "-map", "0:a:0"], ["-c:v", "rawvideo", "-pix_fmt", "yuv420p",
+              "-threads:v", "1", "-c:a", "pcm_f32le", "-f", "framehash", "-hash", "sha256", "-"], timeout=900)
     headers, rows = {0: {}, 1: {}}, {0: [], 1: []}
     require("#hash: SHA256" in raw.splitlines(), "Decoded playback hash format not supported")
     for line in raw.splitlines():

@@ -82,9 +82,11 @@ def verify_model(model, cache, host):
     import requests
     reply = requests.get(host+'/api/tags',timeout=10,allow_redirects=False)
     reply.raise_for_status()
+    if reply.status_code!=200:
+        raise ModelError('Local Ollama tag listing unavailable.')
     found = next((m.get('digest') for m in reply.json()['models'] if m.get('name')==model),None)
     if not found:
-        raise ModelError('Model tag missing after download.',True)
+        raise ModelError('Selected local model tag missing. Install the authorized tag explicitly.',True)
     found = found.strip().removeprefix('sha256:').lower()
     if not re.fullmatch('[a-f0-9]{64}',found):
         raise ModelError('Invalid model digest from Ollama.')
@@ -104,6 +106,7 @@ def verify_model(model, cache, host):
             os.replace(temp.name,pin)
         finally:
             Path(temp.name).unlink(missing_ok=True)
+    return found
 
 
 def diagnose(folder):

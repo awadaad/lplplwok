@@ -143,9 +143,12 @@ programs are left alone. Downloads require internet access and disk space.
 Then use `setup_editor_bot.bat` for the existing managed installation and
 Telegram pairing. That launcher fetches **published builds**, so it does not
 install the experimental v10 development branch. Python libraries are installed
-into separate managed environments and Ollama model weights are downloaded on
-first use. GitHub CLI may need authentication for the existing updater. The
-prerequisite installer does not install or update NVIDIA drivers.
+into separate managed environments. Ollama weights must already be installed:
+normal edits never automatically install Ollama or pull a new model. Install an
+approved local tag explicitly before requesting model-assisted edits. The editor
+verifies the selected local model files and reports availability separately from
+actual inference evidence. GitHub CLI may need authentication for the existing
+updater. The prerequisite installer does not install or update NVIDIA drivers.
 
 To check external programs without installing them, run
 `py -3.12 windows_prerequisites.py` in a Windows terminal. Native Windows

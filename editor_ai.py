@@ -1424,49 +1424,78 @@ def gpu_vram_mb():
         return 0
 
 
+def _safe_local_model(tag):
+    return (isinstance(tag,str) and len(tag)<=100 and
+            re.fullmatch(r"[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+",tag) is not None and
+            "cloud" not in tag.lower())
+
+
 def pick_ai_model():
+    """Preferred tag hint only; never authorizes a model download."""
     if os.environ.get("EDITOR_AI_MODEL"):
         return os.environ["EDITOR_AI_MODEL"].strip()
-    v = gpu_vram_mb()               # this bot is meant for RTX 3080 Ti (12 GB) or better
+    v = gpu_vram_mb()
     if v >= 22000:
-        return "qwen3-vl:30b"       # 24 GB+ cards (RTX 3090 / 4090 / 5090)
-    if v >= 11000:
-        return "qwen3-vl:8b"        # 12-16 GB cards (RTX 3080 Ti, 4070 Ti, 4080...)
-    log(f"warning: only {v} MB video memory found; this bot is made for 12 GB+ cards. Using a smaller AI model.")
+        return "qwen3-vl:30b"
+    if v >= 11000 or v == 0:
+        return "qwen3-vl:8b"  # unknown GPU memory is not evidence of a smaller GPU
     return "qwen3-vl:4b"
+
+
+def installed_ai_model(installed):
+    """Select only an installed compatible tag; explicit/previous choices are exact."""
+    from studio.runtime import ModelError
+    explicit=os.environ.get("EDITOR_AI_MODEL", "").strip()
+    remembered=AI.get("model")
+    if explicit or remembered:
+        tag=explicit or remembered
+        if not _safe_local_model(tag):
+            raise ModelError("Select a local Ollama model with an explicit tag. No model download attempted.")
+        if tag not in installed:
+            raise ModelError(f"Selected local tag {tag} is not installed. Install the authorized model explicitly or restore its tag. No automatic download attempted.")
+        return tag
+    v=gpu_vram_mb()
+    if v>=22000:
+        choices=("qwen3-vl:30b","qwen3-vl:8b","qwen3-vl:4b")
+    elif v>=11000 or v==0:
+        choices=("qwen3-vl:8b","qwen3-vl:4b")
+    else:
+        choices=("qwen3-vl:4b",)
+    # A configured digest is not permission to silently use a different tag.
+    if os.environ.get("EDITOR_MODEL_SHA256"):
+        choices=choices[:1]
+    for tag in choices:
+        if tag in installed:
+            return tag
+    raise ModelError("No compatible installed Qwen3-VL tag for this model selection. Install an authorized local tag explicitly or set EDITOR_AI_MODEL. No automatic download attempted.")
 
 
 def _ollama_up():
     import requests
     try:
-        return requests.get(OLLAMA + "/api/tags", timeout=4).ok
+        result=requests.get(OLLAMA + "/api/tags", timeout=4,allow_redirects=False)
+        return result.status_code==200 and isinstance(result.json().get("models"),list)
     except Exception:
         return False
 
 
 def _ollama_exe():
     exe = shutil.which("ollama")
-    if not exe and os.name == "nt":
-        cand = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
-        exe = str(cand) if cand.exists() else None
+    if not exe and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        root=Path(os.environ["LOCALAPPDATA"])
+        cand=root / "Programs" / "Ollama" / "ollama.exe"
+        exe = str(cand) if root.is_absolute() and cand.is_file() else None
     return exe
 
 
 def _start_ollama(progress=None):
+    # Normal jobs may start an installed service, but never install software
+    # or fetch model weights. The explicit prerequisites flow remains separate.
     exe = _ollama_exe()
-    if not exe and os.name == "nt" and shutil.which("winget"):      # not installed yet: install it ourselves
-        log("installing Ollama (local AI)...")
-        if progress:
-            progress("🧠 Installing the local AI (Ollama), first time only…", stage=True)
-        try:
-            subprocess.run(["winget", "install", "-e", "--id", "Ollama.Ollama", "--silent",
-                            "--accept-package-agreements", "--accept-source-agreements"],
-                           capture_output=True, timeout=1800, creationflags=NO_WIN)
-        except Exception as e:
-            log("Ollama install failed:", e)
-        exe = _ollama_exe()
     if not exe:
         return False
+    if progress:
+        progress("🧠 Starting the installed local Ollama service…",stage=True)
     try:
         subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=(0x00000008 | 0x00000200) if os.name == "nt" else 0)
@@ -1480,75 +1509,128 @@ def _start_ollama(progress=None):
 
 
 def ai_ready(progress=None):
-    """Keep unverified model files out of inference. Preserve the local non-LLM path."""
+    """Check actual installed local bytes; never interpret that as inference or quality proof."""
     import requests
     from studio.runtime import verify_model, ModelError
     if AI_MODE == "off" or AI["disabled"]:
         return False
-    if AI["ok"]:
+    explicit=os.environ.get("EDITOR_AI_MODEL", "").strip()
+    if AI["ok"] and (not explicit or explicit==AI.get("model")):
         return True
     if AI.get("issue") and time.time() - AI["tried"] < 60:
         return False
-    AI.update(ok=False, issue=None, tried=time.time())
-    model = AI["model"] or pick_ai_model()
-    if not re.fullmatch(r"[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+", model) or "cloud" in model.lower():
-        raise UserError("Select a local Ollama model with an explicit tag.")
+    AI.update(ok=False, issue=None, tried=time.time(), readiness="checking local service")
+    model=None
 
     def stage(text):
         if progress:
             progress(text, stage=True)
 
-    def pull():
-        stage(f"Downloading local model {model}…")
-        with requests.post(OLLAMA+"/api/pull", json={"model":model,"stream":True},
-                           stream=True, timeout=(10,180), allow_redirects=False) as response:
-            response.raise_for_status()
-            for line in response.iter_lines():
-                if not line:
-                    continue
-                part = json.loads(line)
-                if part.get("error"):
-                    raise ModelError("Ollama rejected the download. Check disk space and the Ollama log.")
-                total = part.get("total")
-                if total and progress:
-                    progress(None, frac=min(1.,float(part.get("completed") or 0)/float(total)))
-                if part.get("status")=="success":
-                    return
-            raise ModelError("Ollama ended the download without confirming success.")
-
     try:
-        stage(f"Checking local Ollama service for {model}…")
+        stage("Checking installed local Ollama service and model tags (no downloads)…")
         if not _ollama_up() and not _start_ollama(progress):
-            raise ModelError("Ollama did not start. Check that the local service is running.")
+            raise ModelError("Local Ollama service unavailable. Start the installed service or use the explicit prerequisite installer. No automatic download attempted.")
         response = requests.get(OLLAMA+"/api/tags",timeout=10,allow_redirects=False)
         response.raise_for_status()
-        installed = any(row.get("name")==model for row in response.json()["models"])
-        if not installed:
-            pull()
+        if response.status_code!=200:
+            raise ModelError("Local Ollama tag listing unavailable.")
+        rows=response.json().get("models")
+        if not isinstance(rows,list):
+            raise ModelError("Local Ollama tag listing invalid.")
+        installed={row.get("name") for row in rows
+                   if isinstance(row,dict) and _safe_local_model(row.get("name"))}
+        model=installed_ai_model(installed)
+        AI.update(readiness="verifying local model files", checked_model=model)
         for attempt in range(2):
-            stage(f"Verifying local files for {model}…")
+            stage(f"Verifying installed local files for {model}…")
             try:
-                verify_model(model,CACHE,OLLAMA)
+                verified=verify_model(model,CACHE,OLLAMA)
+                if not isinstance(verified,str) or not re.fullmatch(r"[a-f0-9]{64}",verified):
+                    raise ModelError("Local model verification did not return a valid digest.")
                 break
             except ModelError as exc:
                 if attempt or not exc.retryable:
                     raise
-                stage("Ollama files incomplete. Retrying verification once…")
+                stage("Ollama files incomplete. Retrying local verification once (no download)…")
                 time.sleep(1)
     except Cancelled:
+        AI.update(readiness="model check interrupted",ok=False)
         raise
     except ModelError as exc:
         reason = str(exc)
     except requests.RequestException:
-        reason = "Local Ollama request failed. Check the service and its download connection."
+        reason = "Local Ollama request failed. Check the installed service. No automatic download attempted."
     except (OSError,ValueError,TypeError,KeyError,AttributeError,StopIteration,ArithmeticError) as exc:
         reason = f"Model setup failed at {error_site(exc)}. Check the local model store."
     else:
-        AI.update(ok=True, model=model, issue=None)
-        stage(f"Verified {model}.")
+        # Never attribute earlier successful calls from different bytes/tag to
+        # this selection. Verification is separate from semantic quality.
+        previous=(AI.get("model"),AI.get("verified_digest"))
+        if previous!=(model,verified):
+            for k in ("response_evidence","way","fails","pause_until"):
+                AI.pop(k,None)
+        AI.update(ok=True, model=model, issue=None, verified_digest=verified,
+                  readiness="local files verified")
+        stage(f"Verified installed model files for {model}; inference and creative quality checked separately.")
         return True
-    AI.update(ok=False,issue=f"{model} · {reason}",tried=time.time())
+    AI.update(ok=False,issue=(f"{model} · " if model else "")+reason,
+              tried=time.time(),readiness="unavailable")
     return False
+
+
+def note_ai_response(images,success):
+    """Record only observed parseable local response, not prompts or quality scores."""
+    model,digest=AI.get("model"),AI.get("verified_digest")
+    if not AI.get("ok") or not _safe_local_model(model) or not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+        return
+    record=AI.get("response_evidence")
+    if not isinstance(record,dict) or (record.get("model"),record.get("digest"))!=(model,digest):
+        record={"model":model,"digest":digest}
+        AI["response_evidence"]=record
+    record["visual" if images else "text"]="parseable response" if success else "request failed"
+
+
+def ai_status_report(saved_default=True,check_service=True):
+    """Read-only service and recorded readiness, never start/pull/infer on /diagnostics."""
+    lines=[]
+    if AI_MODE=="off" or AI.get("disabled"):
+        lines.append("Local AI: disabled by local configuration.")
+    else:
+        if check_service:
+            service=_ollama_up()
+            lines.append("Local Ollama service: "+("reachable" if service else "not reachable"))
+        explicit=os.environ.get("EDITOR_AI_MODEL", "").strip()
+        tag=explicit or AI.get("model") or AI.get("checked_model")
+        if _safe_local_model(tag):
+            lines.append(f"Selected local tag: {tag}")
+        else:
+            lines.append("Local model selection pending; only compatible installed tags are considered.")
+        current_verified=(AI.get("ok") and tag==AI.get("model") and _safe_local_model(tag)
+                          and isinstance(AI.get("verified_digest"),str)
+                          and re.fullmatch(r"[a-f0-9]{64}",AI["verified_digest"]) is not None)
+        if AI.get("issue"):
+            lines.append("Model check: unavailable. "+AI["issue"])
+        elif current_verified:
+            lines.append(f"Model files: verified against local digest and pin in this process ({AI['verified_digest'][:12]}…).")
+        elif AI.get("model") and tag!=AI.get("model"):
+            lines.append("Model files: selected tag has not been verified in this process.")
+        else:
+            phase=AI.get("readiness")
+            if phase=="local files verified":phase="verification required before use"
+            lines.append("Model files: "+(phase or "not verified in this process")+".")
+        record=AI.get("response_evidence")
+        if (current_verified and isinstance(record,dict) and
+                (record.get("model"),record.get("digest"))==(AI.get("model"),AI.get("verified_digest"))):
+            lines.extend(f"Local {kind} inference: {record.get(kind,'not observed in this process')} (last request)."
+                         for kind in ("text","visual"))
+        else:
+            lines.append("Local inference: not yet observed for this selection in this process.")
+        if time.time()<AI.get("pause_until",0):
+            lines.append("Model calls temporarily paused after failures; local technical rules are in use.")
+    if saved_default is False:
+        lines.append("Saved AI default: off for new edit requests.")
+    lines.append("No automatic Ollama model downloads. Readiness is not proof of creative quality or human preference.")
+    return "\n".join(lines)
 
 
 def error_site(error):
@@ -1637,11 +1719,13 @@ def ai_json(prompt, images=None, timeout=300):
                 if wi:
                     log(f"local AI: using request style {wi + 1} (the model ignored the first one)")
             AI["fails"] = 0
+            note_ai_response(images,True)
             return out
         except Exception as e:
             log(f"local AI request failed (style {wi + 1}/{len(_AI_WAYS)}):", str(e)[:200])
             if "timed out" in str(e).lower() or "timeout" in type(e).__name__.lower():
                 break                                   # a timeout won't go better with another style
+    note_ai_response(images,False)
     AI["fails"] = AI.get("fails", 0) + 1
     if AI["fails"] >= 2:
         AI["pause_until"] = time.time() + 600
@@ -14825,16 +14909,8 @@ class Bot:
             print("  Only that Telegram account can use the bot afterwards.")
             print("=" * 60 + "\n", flush=True)
         elif self.cfg.get("owner_chat"):
-            if AI_MODE == "off":
-                ai_txt = "off (EDITOR_AI=off)"
-            elif _ollama_up():
-                ai_txt = f"ready ({AI.get('model') or pick_ai_model()})"
-            elif _ollama_exe():
-                ai_txt = "installed, starts with the first edit"
-            else:
-                ai_txt = "not installed yet, it installs itself with the first edit"
-            self.send(self.cfg["owner_chat"], f"✅ Editor v{VERSION} is online. Local AI: {ai_txt}.\n"
-                                              "Type a name, or send a video or a link.")
+            self.send(self.cfg["owner_chat"], f"✅ Editor v{VERSION} is online.\n"
+                      + ai_status_report(check_service=True)+"\nType a name, or send a video or a link.")
         self.hq = HQServer() if os.environ.get("EDITOR_PUBLIC_HQ") == "1" else None
         for rec in (self.cfg.get("outputs") or {}).values():
             if self.hq and rec.get("token") and rec.get("path") and Path(rec["path"]).exists():
@@ -15644,8 +15720,8 @@ class Bot:
                 self.enqueue(chat, [{"kind": "person", "name": name, "brief": " ".join(parts[1:])}], rest)
         elif cmd == "/diagnostics":
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
-                      f"Model: {AI.get('issue') or (AI.get('model') if AI.get('ok') else 'inactive')}\n"
-                      f"Last failure: {c.get('error_site','none recorded')}")
+                      + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
+                      + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":
                 AI["tried"] = 0
@@ -15870,8 +15946,7 @@ class Bot:
             import hashlib
             fp = hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:8]
             self.send(chat, f"editor_ai.py v{VERSION} ({fp}), start_editor_bot.bat v{os.environ.get('EDITOR_BAT_V', '?')}.\n"
-                            f"Local AI: {'off' if AI_MODE == 'off' else ('running' if _ollama_up() else ('installed' if _ollama_exe() else 'not installed'))}"
-                            f", model {AI.get('model') or pick_ai_model()}.")
+                      + ai_status_report(saved_default=c.get("ai",True),check_service=True))
         elif cmd == "/stopbot":
             self.send(chat,"Use /stopbot through the managed launcher or v10 pilot to finish queued work and stop. Direct engine sessions do not expose that control.")
         elif cmd == "/restart":

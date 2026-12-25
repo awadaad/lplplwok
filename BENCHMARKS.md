@@ -1247,3 +1247,25 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Exact soundtrack mix window and gain-reference regression
+
+The 5263a74 mixer used a 200 ms processing tail as extra source samples
+when measuring the soundtrack peak, although those samples were discarded
+before delivery. A silent spy recording showed that the mixer requested
+9,600 more source samples than `score.excerpt` recorded in the provenance.
+A separate mocked **peak-feature** control gives the wanted excerpt a
+numeric peak of 0.10 and the unrelated discarded tail a peak of 0.80.
+The old normalization queried the 0.80 peak (nominal gain 1.125);
+the corrected mixer queries only the selected interval (nominal gain
+9.0), removing a possible 18.06 dB pre-master soundtrack gain error.
+This does not predict final decoded loudness. The actual controls remain
+all-zero PCM, not generated musical/audio content. The mixer now reads
+exactly the same rounded sample count as excerpt provenance and uses
+zero padding for its existing processing buffer. It preserves exact
+endpoints in both montage and talk modes, plus silence when the recording
+is shorter, without changing ducking, fades, or mastering filters.
+Three focused regressions failed before the correction and pass after it;
+the existing no-music silent-source check also passes. No recording was
+opened, music generated, or non-silent audio encoded; musical quality
+and real decoded loudness remain untested here.

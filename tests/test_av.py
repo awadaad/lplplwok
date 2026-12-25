@@ -532,3 +532,78 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class MixWindowGainTests(unittest.TestCase):
+    """Silent sample controls and numeric peak features; no sound generated."""
+
+    class SilentRecording:
+        def __init__(self, samples):
+            self.samples = samples
+            self.reads = []
+
+        def __getitem__(self, interval):
+            self.reads.append((interval.start, interval.stop))
+            n = max(0, min(self.samples, interval.stop)-interval.start)
+            return np.zeros((n, 2), dtype=np.float32)
+
+    def mix(self, recording, start, duration, mode='montage'):
+        from unittest.mock import patch
+        import editor_ai as editor
+        plan = [dict(src=0, t0=0., s=0., dur=duration, span=duration, sfx='hit')]
+        with patch.dict(editor.AUDIO_EXTRAS, {'sfx':False, 'bed':False}), \
+             patch.object(editor, 'load_audio', side_effect=AssertionError('unexpected source sound')), \
+             patch.object(editor, 'synth_hit', side_effect=AssertionError('unexpected generated effect')):
+            return editor.build_audio(plan, ['silent.mp4'], [dict(has_audio=False)],
+                dict(start=start, audio=recording), mode, duration, np.random.default_rng(7), outro=False)
+
+    def test_mix_reads_exact_same_source_interval_as_provenance(self):
+        import editor_ai as editor
+        from studio import score
+        # A fractional-frame edit duration must use the same rounded sample
+        # count for mixing, fade endpoint, returned file, and provenance.
+        start = 2.123
+        duration = 1. + .75/editor.SR
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        for mode in ('montage', 'talk'):
+            with self.subTest(mode=mode):
+                recording = self.SilentRecording(first+count+editor.SR)
+                mix = self.mix(recording, start, duration, mode)
+                audio, provenance = score.excerpt(dict(start=start, audio=recording), duration, {})
+                self.assertEqual(recording.reads, [(first, first+count), (first, first+count)])
+                self.assertEqual((provenance['start_sample'], provenance['samples']), (first, count))
+                self.assertEqual(mix.shape, audio.shape)
+                self.assertFalse(np.any(mix))
+
+    def test_discarded_tail_cannot_attenuate_the_selected_excerpt_peak(self):
+        from unittest.mock import patch
+        import editor_ai as editor
+        start, duration = .75, 2.
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        recording = self.SilentRecording(first+count+editor.SR)
+        # Hypothetical peak *measurements*, not PCM: the selected interval
+        # peaks at .10 and an unrelated discarded 200 ms tail peaks at .80.
+        # The real mix stays all-zero; substitute only its first measurement.
+        old_abs = np.abs
+        observed = []
+        def abs_features(values):
+            if not observed:
+                peak = .80 if recording.reads[-1][1] > first+count else .10
+                observed.append(peak)
+                return np.array([peak])
+            return old_abs(values)
+        with patch.object(editor.np, 'abs', side_effect=abs_features):
+            mix = self.mix(recording, start, duration)
+        self.assertFalse(np.any(mix))
+        self.assertEqual(observed, [.10])
+        self.assertAlmostEqual(.9/(observed[0]+1e-9), 9., places=6)
+
+    def test_short_selected_recording_still_pads_with_silence_only(self):
+        import editor_ai as editor
+        start, duration = 1., 2.
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        recording = self.SilentRecording(first+count-333)
+        mix = self.mix(recording, start, duration)
+        self.assertEqual(recording.reads, [(first, first+count)])
+        self.assertEqual(mix.shape, (count, 2))
+        self.assertFalse(np.any(mix))

@@ -5767,7 +5767,8 @@ AUDIO_EXTRAS = {"sfx": False, "bed": False}
 
 
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
-    N = int(round(total * SR)) + SR // 5
+    end = round(total * SR)
+    N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
     for p in plan:
@@ -5803,7 +5804,10 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     mix = voice.copy()
     if music is not None:
         ms = round(music["start"] * SR)
-        m = music["audio"][ms: ms + N]
+        # Read exactly the excerpt that will be delivered and hashed. The
+        # processing tail is silence, not unselected recording samples that
+        # could change peak normalization of the real excerpt.
+        m = music["audio"][ms: ms + end]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
         has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
@@ -5826,7 +5830,6 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             m = m * g.astype(np.float32)[:, None]
         fi = int(0.03 * SR)
         m[:fi] *= np.linspace(0, 1, fi)[:, None]
-        end = int(total * SR)
         drop_t = next((p["t0"] for p in plan if p.get("is_drop")), None) if drop_fx else None
         if drop_t is not None and drop_t > 1.2 and mode != "talk":
             gap0 = next((a_ for a_, b_ in breaks if abs(b_ - drop_t) < 0.05), drop_t)
@@ -5884,7 +5887,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = min(len(fx), N - a0)
         if m > 0:
             mix[a0:a0 + m] += fx[:m] * gain
-    mix = mix[: int(round(total * SR))]
+    mix = mix[:end]
     peak = np.abs(mix).max()
     if peak > 0.98:
         mix *= 0.98 / peak

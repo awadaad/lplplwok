@@ -2477,3 +2477,136 @@ compatibility retries never seed an initial-request memo entry. Failed and
 partial responses cannot seed it. The digest is transient and no image, prompt,
 or hidden reasoning is logged. Local replay covers the matching accepted body,
 changed prediction budget, failed/hidden-only responses, and a distinct retry.
+
+### Numeric identities in informal Telegram briefs
+
+Exact published `0041a113` parsed every bare integer of five or more as
+length. This silently truncated identifying words in real user-style English
+and Dutch requests. The actual Telegram admission and authorized local
+collection/renderer handoff were tested with eight distinct silent procedural
+marker clips, including both correct complete names and truncated-name decoys.
+The baseline routed `Maak een edit van 50 Cent 20s` to the **Cent** clip,
+`Porsche 911` to **Porsche** and a clamped 180-second request,
+`Audi RS 6 Avant 12s` to **Audi RS Avant**, and both sad/hard `21 Savage`
+requests to **Savage**. With `50 Cent song: Fixture Title`, it also changed
+an unchanged configured 24-second duration to 50 seconds. Independent actual
+marker pixels from each selected local file established that the wrong source
+bytes reached the planner boundary, not just wrong displayed labels.
+
+Defer bare-number interpretation until recognized options and explicit
+lengths have been separated. Retain numeric identifiers before or within
+subject words, outside the permitted bare duration range, or alongside an
+explicit length. Retain the existing settings-only and trailing bare duration
+shorthand (`Tupac 30 fast`); explicit `30s` disambiguates a duration before a
+subject, and the existing `subject:"..."` syntax disambiguates unusual trailing
+numeric identities. For example, an ambiguous `30 Tupac` now preserves the
+entire potential subject rather than guessing that 30 is duration. The
+ordinary protected song-title and timestamp parsing remains unchanged.
+
+All six matched corrected admissions routed the exact authorized complete-name
+clip; decoded marker colors independently distinguish them from decoys.
+Explicit 20/12/16-second lengths remained exact and the no-length Porsche
+and song-title requests kept the configured 24 seconds. Both 21 Savage
+briefs used the same correct footage but the actual style chooser retained
+distinct cinematic versus velocity choices from sad/hard intent. No AI,
+external media acquisition or music fetch was used: these are actual parser,
+job admission, authorized collection resolution and planner-option checks
+with a controlled stop before rendering, not evidence that a produced edit
+is preferred by viewers. General multilingual free-form understanding and
+ambiguous trailing bare numbers are not claimed solved.
+
+### Required soundtrack audibility in candidate selection
+
+On 0041a113 the production candidate competition considered only normalized
+waveform verification for `degraded`. Its renderer already warned about
+required soundtrack output below −30 LUFS, but this warning did not affect
+selection. A control with an explicitly named recording, both candidates
+reporting seven .99 normalized matches, no silent peak flag or other
+technical faults, and −52 vs −12 LUFS selected the −52 LUFS file because
+its visual cost was .1 vs .3. It falsely returned `degraded=False`.
+The normalized match remains meaningful as provenance, not as output level.
+
+The corrected gate uses the existing −30 LUFS warning threshold for known
+loudness, separately from waveform verification and the decoded silence
+flag. A valid audible alternate now wins before visual scores, a sole bad
+candidate stays explicitly degraded with its reason in the audit and final
+message, and a visual-only repair cannot clear or reintroduce a mix fault.
+No soundtrack level requirement is imposed on original-source-only speech
+or intentional source silence; explicitly requested music without verified
+output still fails. Unknown loudness remains unknown; this change does not
+establish loudness compliance in the absence of a measurement.
+
+Five focused controls drive actual competition selection/repair with mocked
+numeric reports and dummy file bytes, including boundary values, verified
+but effectively silent evidence, absent music, source-only dialogue and
+intentional silence. No waveform, recording, audio playback or soundtrack
+acquisition/generation was performed; real authorized audio and perception
+remain unvalidated. This is a gate on known failed output, not proof of
+musical taste or an automatic remaster.
+
+### Exact native source identity across tuning and held-out groups
+
+On reviewed `d87abf07fdc3be0ad693444b83156e763146730a`, an actual silent
+360x640, 60-fps, 120-frame generated visual source had file SHA-256
+`6cf4069ec3d89c6bc6f9edf1d77c7c68d6ae76187da0f5d4d74b507fd83d13b1`.
+Its metadata-only held-out remux had a different file SHA-256
+`6969061822b1d6583b62cf836d889422fb7a03a62f2c1fd52e307792e4f658eb`,
+but the same complete decoded native visual stream hash
+`431931ee0140f243e80bd6212dc86c625e9f2ca428c58c589331542d1c1cf025`.
+The previous exact-file-hash freeze accepted both.
+
+The new audited freeze rejects this actual tuning→held-out remux and a
+separate actual held-out→held-out remux under distinct source-group IDs; no
+frozen study file is written. Independently generated blue/red silent visual
+sources admit a complete sealed inventory linked to each supplied file SHA.
+The full native-frame sequence is hashed without resizing, time or audio
+comparison, or fuzzy similarity. An artificial two-frame budget on the same
+120-frame clips records unverified rather than claiming prefix equivalence.
+A changed file during decoding, an earlier case changed while a later case
+is decoded, and incomplete real-panel source coverage all reject. Historical
+keys without source evidence can preserve numerical arithmetic but cannot
+pass the human-panel gate. The source and playback guards are independent.
+Reproduce with `python -m unittest discover -s tests -p test_matched.py -v`.
+These are local silent synthetic controls and protocol fixtures, not a
+completed independent reviewer study or proof of genuine source authorship.
+
+### Known style-before-subject grammar and explicit negation
+
+On exact numeric-identifier review `e5c9e7ab96f0b8c9d1b2f65700159f26e4f1c4f7`,
+recognized Dutch style-before-subject instructions still included the
+connector in the subject name, and supported captions/effects could be
+silently enabled by unrecognized negative wording. Ten matched English and
+Dutch Telegram briefs were routed through actual job admission and authorized
+local collection selection using distinguishable silent procedural clips and
+polluted-name decoys. Nine of ten baseline briefs selected a decoy. For
+example, `Maak een hard edit voor 21 Savage 20s no flashes` selected **voor
+21 Savage**, `Maak een cinematic edit van Tupac zonder captions 15s`
+selected **van Tupac zonder** and enabled captions, and `Make a cinematic
+edit of Tupac without captions 15s` selected **Tupac without** and enabled
+captions. `zonder aura` was interpreted positively, enabling aura. The
+ordinary no-flash setting and a Van Gogh control were already correct where
+applicable.
+
+Recognize the existing known style clause and explicit Dutch request's
+lowercase `van`, `over`, `voor` or `op` connector, including known excluded
+styles. Preserve genuine name particles, bare names, ambiguous uppercase
+connectors and literal subject syntax. Normalize explicit `no`, `without`
+and `zonder` caption variants to the existing negative option rather than
+leaving them in subject text. Recognize `zonder` for existing supported
+negative styles/effects; no generalized "no effects" semantics or new
+translations of arbitrary style adjectives are invented. The English
+style-before-subject behavior, numeric identifiers, explicit durations,
+quoted hooks and isolated song names remain supported.
+
+Corrected job admission selected all ten exact authorized subjects, confirmed
+by independently decoded marker colors. The affected caption negatives were
+false, Dutch negative aura was disabled with the existing no-glow/exclusion,
+no-flash stayed true, excluded cinematic remained excluded and selected a
+non-cinematic style, all requested durations remained exact, and the same
+Van Gogh control still selected Van Gogh. Existing downstream effect
+constraints consumed the parsed negative aura/flash settings; the song title
+`Artist - Without Captions` remained a recording name, not an instruction.
+These are actual parser, authorized source resolution and planner-option
+checks with controlled stop before rendering; no protected media, model
+calls or music were used. General multilingual understanding, ambiguous
+unmarked names and a global no-effects instruction are not claimed solved.

@@ -172,6 +172,21 @@ def inspect_render(result):
                 lufs=qc.get('lufs'), true_peak=qc.get('tp'))
 
 
+SOUNDTRACK_MIN_LUFS = -30.0  # existing almost-silent warning threshold, not a mastering target
+
+
+def required_soundtrack_issue(metrics):
+    """Provenance is not audibility. Enforce the editor's existing -30 LUFS warning."""
+    if metrics.get("silent"):
+        return "selected soundtrack is effectively silent"
+    if not (metrics.get("soundtrack") or {}).get("verified"):
+        return "selected soundtrack missing or unverified"
+    loudness = metrics.get("lufs")
+    if isinstance(loudness, (int, float)) and not isinstance(loudness, bool) and loudness < SOUNDTRACK_MIN_LUFS:
+        return f"selected soundtrack is too quiet ({loudness:.1f} LUFS)"
+    return None
+
+
 def rank(m):
     f = m['faults_s']
     audio_fault=int(bool(m['silent']) != bool(m.get('intentional_silence')))
@@ -408,7 +423,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 continue
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
-            result['degraded'] = required and not metrics['soundtrack']['verified']
+            issue = required_soundtrack_issue(metrics) if required else None
+            metrics = dict(metrics, soundtrack_required=required, soundtrack_quality_issue=issue)
+            result['degraded'] = issue is not None
             result["creative_evidence"] = creative_status.update(result,proposal=proposal)
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
@@ -465,7 +482,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         info = report[winner]
         old = info['metrics']
         weak = old['watch']['weak']
-        if best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai"):
+        if not best['degraded'] and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai"):
             suggested=propose_repair(best,old,brief,ask)
             if suggested:
                 weak=suggested
@@ -476,7 +493,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         rounds=int(os.getenv("EDITOR_REPAIR_ROUNDS","3"))
         if not 1<=rounds<=5:
             raise ValueError("EDITOR_REPAIR_ROUNDS must be 1 through 5")
-        while weak and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and len(repairs)<rounds:
+        while not best['degraded'] and weak and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and len(repairs)<rounds:
             index=weak['index']
             if index in attempted:
                 break
@@ -493,7 +510,9 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                     chronology=checked.get("chronology",best.get("chronology")),
                     story_alignment=checked.get("story_alignment",best.get("story_alignment")))
                 new=inspect_render(revised_result)
-                accepted=critic.accept(old,new,index) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
+                issue=required_soundtrack_issue(new) if old['soundtrack_required'] else None
+                new=dict(new,soundtrack_required=old['soundtrack_required'],soundtrack_quality_issue=issue)
+                accepted=not issue and critic.accept(old,new,index) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
                     best.get("story_alignment"),revised_result.get("story_alignment"))
                 record.update(accepted=accepted,before=old,after=new)
             except Cancelled:
@@ -525,7 +544,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                      j.get("kind") in ("flash","zoom","whip","blur","dip","spin") and j["cost"]>.22]
             weak=max(choices,key=lambda j:j["cost"],default=None)
         if best['degraded'] and progress:
-            progress("Degraded result: no verified soundtrack in the final mix.")
+            progress(f"Degraded result: {old['soundtrack_quality_issue']}.")
         # Save the selected HQ before the optional Telegram encode; a
         # broken preview must not destroy the completed edit.
         dest = Path(out_path) if out_path else out_dir/f'edit_{job[:12]}.mp4'

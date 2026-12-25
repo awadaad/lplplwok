@@ -456,9 +456,14 @@ The human-panel evidence gate now requires a sealed, distinct decoded
 presentation inventory. Exact normalized frame and PCM-block identity is
 checked without storing source or playback images/audio. Different color
 interpretation, dimensions, clocks or PCM block boundaries conservatively
-remain distinct. This is not a fuzzy near-duplicate detector, and a remuxed
-or re-encoded source in the tuning corpus may still differ at the byte
-level. The organizer must independently verify unseen sessions, same supplied
+remain distinct. This is not a fuzzy near-duplicate detector. The separate
+freeze-time source inventory now detects exact native-frame metadata remuxes
+across supplied tuning/held-out groups, ignoring audio and container clocks.
+It cannot establish that cropped, resized, trimmed, resampled, recompressed
+or otherwise visually modified footage came from a different session.
+Unsupported/local non-self-contained streams, corrupt or oversized media,
+and exceeded decode limits remain explicitly unverified; incomplete coverage
+cannot pass a human-panel claim. The organizer must independently verify unseen sessions, same supplied
 inputs, genuine independent skilled editors/reviewers, authorized material
 and that author-visible cues are absent. An older assignment key without
 decoded identity evidence cannot be promoted to a new human-panel claim.

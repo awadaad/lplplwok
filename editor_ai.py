@@ -14694,7 +14694,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     expect_song = o.get("automusic", True) and not o.get("original") and mode == "montage"
     if expect_song and music is None:
         progress("⚠️ Degraded output: no viable soundtrack. Any remaining effects are not music.")
-    elif music is not None and qc.get("lufs") is not None and qc["lufs"] < -30:
+    elif music is not None and qc.get("lufs") is not None and qc["lufs"] < competition.SOUNDTRACK_MIN_LUFS:
         log(f"QC: the soundtrack is almost silent in the render ({qc['lufs']} LUFS)")
         progress(f"⚠️ The music came out very quiet in the render ({qc['lufs']:.0f} LUFS). Something went wrong in the "
                  "mix; tell me and send the song again.")
@@ -14875,7 +14875,8 @@ def parse_opts(text):
         o["hook"] = m.group(1).strip()
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
-    low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    low = re.sub(r"\b(?:no|without|zonder)\s+(?:captions?|caps|subs|subtitles|ondertitels?)\b",
+                 "nocaptions", t, flags=re.I)
     # Song names and quoted hooks have already been isolated; this phrase
     # is the ordinary-language equivalent of the source-only `nomusic`.
     low = re.sub(r"\b(?:no|without)\s+(?:background\s+)?music\b", "nomusic", low, flags=re.I)
@@ -14891,6 +14892,8 @@ def parse_opts(text):
     low, brief = momentum.parse_brief(low)
     o.update(brief)
     rest = []
+    bare_lengths = []
+    last_length = None
     for tok in low.split():
         l = tok.lower().strip(",.;:!")
         num = re.fullmatch(r"(\d{1,3})\s*(s|sec|secs|seconds?)?", l)
@@ -14898,9 +14901,14 @@ def parse_opts(text):
             o["mode"] = "talk"
         elif l in ("montage", "hype", "music", "beat", "velocity", "amv"):
             o["mode"] = "montage"
-        elif num and (num.group(2) or int(num.group(1)) >= 5):
-            # a bare number is a length ("30"); "band 4 band" is not a 5 second edit
-            o["length"] = int(clamp(int(num.group(1)), 5, 180))
+        elif num and num.group(2):
+            last_length = o["length"] = int(clamp(int(num.group(1)), 5, 180))
+        elif num and int(num.group(1)) >= 5:
+            # Bare numbers can be identifying words (50 Cent, Porsche 911,
+            # Audi RS 6 Avant). Defer deciding until style/options are out.
+            bare_lengths.append((len(rest), int(num.group(1))))
+            last_length = int(clamp(int(num.group(1)), 5, 180))
+            rest.append(tok)
         elif l in ("clipmusic", "videomusic"):
             o["clip_music"] = True                      # allow the music inside the clips as the soundtrack
         elif l in ("eyes", "eyeglow", "lasereyes"):
@@ -14965,6 +14973,21 @@ def parse_opts(text):
         # The existing single SFX gate is opt-in. An explicit exclusion
         # always wins over another visual/style token that mentions effects.
         o["sfx"] = False
+    if bare_lengths:
+        number_positions = {i for i, _ in bare_lengths}
+        has_subject = any(i not in number_positions for i in range(len(rest)))
+        if not has_subject:
+            # Settings-only requests keep the ordinary bare length shorthand.
+            o["length"] = last_length
+            rest = []
+        elif "length" not in o:
+            # Preserve identifiers before/inside the subject or outside the
+            # allowed length range. Keep the existing trailing shorthand,
+            # e.g. "Tupac 30 fast". An explicit 30s removes ambiguity.
+            i, value = bare_lengths[-1]
+            if i == len(rest)-1 and 5 <= value <= 180:
+                o["length"] = value
+                rest.pop()
     if o.get("no_flash"):
         o["flicker"] = False
     if o.get("no_glow"):
@@ -14978,7 +15001,7 @@ def parse_opts(text):
 # ----------------------------------------------------------------------------- Telegram bot
 HELP = """🎬 *EditorAI*
 
-Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names use `subject:"The Edit" smooth edit`.
+Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For numeric or unusual names, use an explicit duration (`20s`) or `subject:"Audi RS 6" smooth edit`.
 Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
 I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 
@@ -17064,7 +17087,8 @@ class Bot:
             comparison = res["competition"]
             lines.append(f"Candidate {comparison['winner']+1} selected from {comparison['trials']}")
             if res.get("degraded"):
-                lines.insert(0,"⚠️ Degraded: selected soundtrack missing or unverified.")
+                issue = comparison["metrics"].get("soundtrack_quality_issue") or "selected soundtrack missing or unverified"
+                lines.insert(0,f"⚠️ Degraded: {issue}.")
             if comparison.get("resumed_trials"):
                 lines.append(f"Recovered {len(comparison['resumed_trials'])} completed candidate(s).")
             if comparison.get("repair_deferred"):
@@ -18116,6 +18140,7 @@ def person_from_text(text):
     if literal and len(literal[1].strip()) >= 2:
         return literal[1].strip(), t[literal.end():].strip()
     # Only remove filler after a request verb. Names can start with A, Of or Van.
+    dutch_request = bool(re.match(r"(?i)^(?:(?:please|pls)\s+)?maak\b", t))
     if re.match(r"(?i)^(make|maak|create|do|edit|please|pls)\b", t):
         t = re.sub(r"(?i)^(?:(?:make|maak|create|do|edit|an?|een|please|pls|me)\b[\s:,]*)+", "", t)
         t = re.sub(r"(?i)^(of|van|about|over|for|on|op)\b[\s:,]*", "", t)
@@ -18124,8 +18149,22 @@ def person_from_text(text):
     rest = t
     if name:
         rest = t.replace(o["topic"], " ", 1).strip()
-        if o.get("intent") and re.match(r"(?i)^.+?\bedit\s+(?:of|for|about)\s+", t):
-            name = re.sub(r"(?i)^(?:of|for|about)\s+", "", name)
+        # A leading connector after a recognized style-before-subject clause
+        # is grammar, not a subject name. Dutch connectors are accepted only
+        # in an explicit Dutch request and lowercase, so a bare Van Gogh or
+        # "cinematic edit Van Gogh" remains the actual name.
+        prefix = re.match(r"(?i)^(.+?\bedit)\s+(\w+)\s+", t)
+        if prefix:
+            remaining, style = momentum.parse_brief(prefix[1])
+            connector = prefix[2]
+            english = connector.casefold() in ("of", "for", "about")
+            dutch = dutch_request and connector in ("van", "over", "voor", "op")
+            if (english or dutch) and style and not remaining.strip():
+                name = re.sub(r"(?i)^" + re.escape(connector) + r"\s+", "", name, count=1)
+            elif english and o.get("intent"):
+                # Preserve the existing English behavior for a less regular
+                # style clause when a known intent was still recognized.
+                name = re.sub(r"(?i)^(?:of|for|about)\s+", "", name, count=1)
     if not name or len(name) < 2 or name.lower() in {"hi", "hello", "hey", "hallo", "yo", "thanks", "thank you", "ok",
                                                       "oke", "merci", "dank je", "bedankt", "help", "test", "go"}:
         return None, ""

@@ -124,6 +124,206 @@ class CommandAuditTests(unittest.TestCase):
             self.assertEqual((row['rating'],row['notes']),(3,'too slow'))
             self.assertNotIn('rate_edit',self.c)
 
+    def test_numeric_subject_identifiers_route_to_exact_local_collection_and_style(self):
+        """Real authorized silent clips including decoys, actual job admission/routing."""
+        import random
+        import threading
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        inbox=self.folder/'input';inbox.mkdir()
+        self.c.update(ai=False,automusic=False,inspire=False,length=24)
+        self.b.cancel_flag=threading.Event()
+        self.b.edit=Mock()
+        # Distinguishable procedural marker colors prove which local bytes
+        # reached the rendering boundary, not just which name was displayed.
+        subjects={'50 Cent':(20,25,240),'Cent':(240,25,20),
+                  '21 Savage':(20,225,25),'Savage':(25,75,240),
+                  'Porsche 911':(240,190,20),'Porsche':(45,30,220),
+                  'Audi RS 6 Avant':(240,25,150),'Audi RS Avant':(50,240,200)}
+        for name,color in subjects.items():
+            path=inbox/(name+'.mp4')
+            writer=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*'mp4v'),15,(160,96))
+            self.assertTrue(writer.isOpened())
+            for k in range(30):
+                frame=np.full((96,160,3),45,np.uint8)
+                cv2.rectangle(frame,(15+k,25),(85+k,70),color,-1)
+                writer.write(frame)
+            writer.release()
+        captures=[]
+        def render(paths,opts,progress,wd,**kw):
+            selected=Path(paths[0]);self.assertEqual(len(paths),1)
+            self.assertFalse(self.e.media_info(selected)['has_audio'])
+            cap=cv2.VideoCapture(str(selected))
+            try:
+                ok,frame=cap.read();self.assertTrue(ok)
+                pixel=np.median(frame[35:60,30:60],axis=(0,1))
+                self.assertLess(float(np.max(abs(pixel-np.asarray(subjects[selected.stem])))),8.)
+            finally:cap.release()
+            # Actual style chooser receives the admitted options independently.
+            style=self.e.choose_edit_style(dict(opts),None,None,random.Random(1))
+            captures.append((selected,dict(opts),kw.get('meta_title'),style))
+            raise self.e.UserError('controlled stop before rendering')
+        briefs=[('Maak een edit van 50 Cent 20s','50 Cent',20,None,None),
+                ('Porsche 911','Porsche 911',24,None,None),
+                ('Audi RS 6 Avant 12s','Audi RS 6 Avant',12,None,None),
+                ('Maak een edit van 21 Savage sad edit 16s','21 Savage',16,'sad','cinematic'),
+                ('21 Savage hard edit 16s','21 Savage',16,'hard','velocity'),
+                ('50 Cent song: Fixture Title','50 Cent',24,None,None)]
+        with patch.multiple(self.e,WORK=self.folder/'work',LAST=self.folder/'last',INBOX=inbox,
+                            LIBRARY_DIR=self.folder/'library',OUT_DIR=self.folder/'out',AI_MODE='off'), \
+             patch.object(self.e,'make_edit',side_effect=render), \
+             patch.object(self.e,'gather_footage',side_effect=AssertionError('unexpected remote footage')) as remote:
+            for brief,name,length,intent,style in briefs:
+                with self.subTest(brief=brief):
+                    self.message(brief)
+                    job=self.b.jobs.get_nowait()
+                    self.assertEqual(job['items'][0]['name'],name)
+                    self.assertEqual(job['items'][0]['brief'],brief)
+                    self.b.run_job(job)
+                    path,opts,title,chosen=captures[-1]
+                    self.assertTrue(path.samefile(inbox/(name+'.mp4')))
+                    self.assertEqual((opts['topic'],title,opts['length'],opts.get('intent')),
+                                     (name,name,length,intent))
+                    if style:self.assertEqual(chosen,style)
+            remote.assert_not_called()
+        self.assertEqual(len(captures),len(briefs))
+        self.assertEqual(captures[-1][1]['song'],'Fixture Title')
+        self.assertTrue(captures[3][0].samefile(captures[4][0]))
+        self.assertNotEqual(captures[3][3],captures[4][3])
+
+    def test_bare_numeric_subject_versus_explicit_or_trailing_duration(self):
+        for brief,subject,length,pace in (
+                ('Tupac 30 fast','Tupac',30,'fast'),
+                ('50 Cent 30 fast','50 Cent',30,'fast'),
+                ('Porsche 911 15','Porsche 911',15,None),
+                ('20s Tupac','Tupac',20,None),
+                ('subject:"Audi RS 6" 12s','Audi RS 6',12,None),
+                ('30 Tupac','30 Tupac',None,None),
+                ('2Pac','2Pac',None,None)):
+            with self.subTest(brief=brief):
+                name,rest=self.e.person_from_text(brief)
+                parsed=self.e.parse_opts(rest)
+                self.assertEqual((name,parsed.get('length'),parsed.get('pace')),(subject,length,pace))
+        self.assertEqual(self.e.parse_opts('30 fast'),{'length':30,'pace':'fast'})
+        self.assertEqual(self.e.parse_opts('20s 30'),{'length':30})
+        self.assertTrue(self.e.settings_only('30 song: Fixture Title'))
+        opts=self.e.parse_opts('30 song: Fixture Title')
+        self.assertEqual((opts['length'],opts['song']),(30,'Fixture Title'))
+        name,rest=self.e.person_from_text('50 Cent sad edit 15s song: Artist 12 - Track 50 from 45s')
+        opts=self.e.parse_opts(rest)
+        self.assertEqual((name,opts['intent'],opts['length'],opts['song'],opts['song_at']),
+                         ('50 Cent','sad',15,'Artist 12 - Track 50',45))
+
+    def test_known_style_prefix_and_explicit_negation_route_exact_local_subject(self):
+        """Real silent authorized source and decoy collections, actual Bot routing."""
+        import random
+        import threading
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        inbox=self.folder/'input';inbox.mkdir()
+        self.c.update(ai=False,automusic=False,inspire=False,length=24,captions=True)
+        self.b.cancel_flag=threading.Event()
+        self.b.edit=Mock()
+        subjects={'Tupac':(20,25,240),'van Tupac':(240,25,20),'van Tupac zonder':(20,225,25),
+                  'Tupac without':(25,75,240),'21 Savage':(240,190,20),'voor 21 Savage':(45,30,220),
+                  '50 Cent':(240,25,150),'over 50 Cent':(50,240,200),'Van Gogh':(200,40,220),
+                  'van Van Gogh':(40,200,220),'of Tupac':(230,110,40),
+                  'Porsche 911':(60,40,220),'op Porsche 911':(40,170,70)}
+        for name,color in subjects.items():
+            path=inbox/(name+'.mp4')
+            writer=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*'mp4v'),15,(160,96))
+            self.assertTrue(writer.isOpened())
+            for k in range(30):
+                frame=np.full((96,160,3),45,np.uint8)
+                cv2.rectangle(frame,(15+k,25),(85+k,70),color,-1)
+                writer.write(frame)
+            writer.release()
+        captures=[]
+        def render(paths,opts,progress,wd,**kw):
+            self.assertEqual(len(paths),1);selected=Path(paths[0])
+            self.assertFalse(self.e.media_info(selected)['has_audio'])
+            cap=cv2.VideoCapture(str(selected))
+            try:
+                ok,frame=cap.read();self.assertTrue(ok)
+                pixel=np.median(frame[35:60,30:60],axis=(0,1))
+                self.assertLess(float(np.max(abs(pixel-np.asarray(subjects[selected.stem])))),8.)
+            finally:cap.release()
+            style=self.e.choose_edit_style(dict(opts),None,None,random.Random(1))
+            captures.append((selected,dict(opts),kw.get('meta_title'),style))
+            raise self.e.UserError('controlled stop before rendering')
+        briefs=[('Maak een dark cinematic edit van Tupac 15s no captions','Tupac',15,'cinematic',False,None,None,None),
+                ('Maak een cinematic edit van Tupac zonder captions 15s','Tupac',15,'cinematic',False,None,None,None),
+                ('Maak een cinematic edit van Tupac zonder aura 15s','Tupac',15,'cinematic',True,True,None,'aura'),
+                ('Make a cinematic edit of Tupac without captions 15s','Tupac',15,'cinematic',False,None,None,None),
+                ('Maak een hard edit voor 21 Savage 20s no flashes','21 Savage',20,'hard',True,None,True,None),
+                ('Maak een sad edit over 50 Cent 12s no captions','50 Cent',12,'sad',False,None,None,None),
+                ('Maak een cinematic edit van Van Gogh 15s','Van Gogh',15,'cinematic',True,None,None,None),
+                ('Maak een cinematic edit Van Gogh 15s','Van Gogh',15,'cinematic',True,None,None,None),
+                ('Make a no cinematic edit of Tupac 15s','Tupac',15,None,True,None,None,'cinematic'),
+                ('Maak een smooth edit op Porsche 911 15s','Porsche 911',15,'smooth',True,None,None,None)]
+        with patch.multiple(self.e,WORK=self.folder/'work',LAST=self.folder/'last',INBOX=inbox,
+                            LIBRARY_DIR=self.folder/'library',OUT_DIR=self.folder/'out',AI_MODE='off'), \
+             patch.object(self.e,'make_edit',side_effect=render), \
+             patch.object(self.e,'gather_footage',side_effect=AssertionError('unexpected remote footage')) as remote:
+            for brief,name,length,intent,captions,no_glow,no_flash,blocked in briefs:
+                with self.subTest(brief=brief):
+                    self.message(brief)
+                    job=self.b.jobs.get_nowait()
+                    self.assertEqual(job['items'][0]['name'],name)
+                    self.assertEqual(job['items'][0]['brief'],brief)
+                    self.b.run_job(job)
+                    path,opts,title,chosen=captures[-1]
+                    self.assertTrue(path.samefile(inbox/(name+'.mp4')))
+                    self.assertEqual((opts['topic'],title,opts['length'],opts.get('intent'),opts['captions'],
+                                      opts.get('no_glow'),opts.get('no_flash')),
+                                     (name,name,length,intent,captions,no_glow,no_flash))
+                    if no_glow:self.assertFalse(opts.get('aura_on'))
+                    if no_flash:self.assertFalse(opts.get('flicker'))
+                    if blocked:
+                        self.assertIn(blocked,opts.get('excluded_presets',()))
+                        self.assertNotEqual(chosen,blocked)
+            remote.assert_not_called()
+        self.assertEqual(len(captures),len(briefs))
+        self.assertTrue(captures[6][0].samefile(captures[7][0]))  # name particle preserved
+        self.assertEqual((captures[4][3],captures[5][3]),('velocity','cinematic'))
+
+    def test_negation_synonyms_and_name_particles_are_not_speculative_nlp(self):
+        for brief,subject in (
+                ('Van Gogh edit','Van Gogh'),('cinematic edit Van Gogh 15s','Van Gogh'),
+                ('Maak een cinematic edit Van Gogh 15s','Van Gogh'),
+                ('Maak een cinematic edit van Van Gogh 15s','Van Gogh'),
+                ('Maak een edit van Van Gogh 15s','Van Gogh'),
+                ('Make edit of Of Monsters and Men 15s','Of Monsters and Men'),
+                ('subject:"van Tupac" smooth edit','van Tupac'),
+                ('Maak een no cinematic edit van Tupac 15s','Tupac')):
+            with self.subTest(brief=brief):
+                name,_=self.e.person_from_text(brief)
+                self.assertEqual(name,subject)
+        for word in ('no captions','without captions','without subs','zonder captions','zonder ondertitels'):
+            name,rest=self.e.person_from_text('Maak een cinematic edit van Tupac 15s '+word)
+            opts=self.e.parse_opts(rest)
+            self.assertEqual(name,'Tupac')
+            self.assertIs(opts['captions'],False)
+            self.assertEqual(opts['length'],15)
+        name,rest=self.e.person_from_text('Maak een smooth edit van Tupac zonder aura zonder flashes 15s')
+        self.assertEqual(name,'Tupac')
+        opts=self.e.parse_opts(rest)
+        self.assertTrue(opts['no_glow']);self.assertTrue(opts['no_flash'])
+        self.assertFalse(opts['aura_on']);self.assertFalse(opts['flicker'])
+        # The existing downstream effect constraint consumes these parsed
+        # explicit negatives. Do not invent a generalized no-effects switch.
+        shot=dict(aura=True,flash=True,tin='flash',tout='dip',hits=[(.1,'exposure',2,'film'),(.2,'beat',1,None)])
+        self.e.momentum.constrain_effects([shot],opts)
+        self.assertFalse(shot['aura']);self.assertFalse(shot['flash'])
+        self.assertEqual((shot['tin'],shot['tout']),('hard','hard'))
+        self.assertEqual(shot['hits'],[(.2,'beat',1,None)])
+        name,rest=self.e.person_from_text('Tupac cinematic edit 15s song: Artist - Without Captions')
+        opts=self.e.parse_opts(rest)
+        self.assertEqual(opts['song'],'Artist - Without Captions')
+        self.assertNotIn('captions',opts)
+
     def test_edit_style_caption_not_reference_or_template(self):
         for caption in ('cinematic car style 10s','exact beat timing 20s','copy that camera motion'):
             with patch('threading.Thread') as thread:

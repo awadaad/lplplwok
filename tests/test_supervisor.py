@@ -219,10 +219,14 @@ class Supervisor(unittest.TestCase):
         spawned=[]
         popen=subprocess.Popen
         newest=self.source.refs['9.29-dev']
-        healthy_script=("import sys,json; boot=json.loads(sys.stdin.readline()); "
-                        "assert boot['cold_start']==1; print('initialized',flush=True); "
-                        "assert json.loads(sys.stdin.readline())=={'start':True}; print('ready',flush=True); "
-                        "sys.stdin.read()")
+        # The production bridge writes binary LF-framed acknowledgements.
+        # Text print emits CRLF on Windows. Deliberately enable that text-mode
+        # translation on every platform so this fixture exercises binary framing.
+        healthy_script=("import sys,json; sys.stdout.reconfigure(newline='\\r\\n'); "
+                        "boot=json.loads(sys.stdin.readline()); assert boot['cold_start']==1; "
+                        "sys.stdout.buffer.write(b'initialized\\n'); sys.stdout.buffer.flush(); "
+                        "assert json.loads(sys.stdin.readline())=={'start':True}; "
+                        "sys.stdout.buffer.write(b'ready\\n'); sys.stdout.buffer.flush(); sys.stdin.read()")
         def fake_process(cmd,**kwargs):
             slot=Path(kwargs['cwd']).parent.name
             if slot==newest:
@@ -292,15 +296,17 @@ class Bot:
             self.assertEqual(worker.close(),0)
 
     def test_cold_start_rejects_bad_protocol_and_never_acks_it(self):
-        proc=Mock()
-        proc.stdout.readline.return_value=b'wrong\n'
-        with patch.object(u.subprocess,'Popen',return_value=proc), \
-             self.assertRaisesRegex(u.Failure,'initialization failed'):
-            real_engine(self.root/'slot',self.data,'fake',7)
-        self.assertEqual(proc.stdin.write.call_count,1)
-        proc.kill.assert_called_once()
-        proc.wait.assert_called_once()
-        proc.stdout.close.assert_called_once()
+        for response in (b'wrong\n',b'initialized\r\n'):
+            with self.subTest(response=response):
+                proc=Mock()
+                proc.stdout.readline.return_value=response
+                with patch.object(u.subprocess,'Popen',return_value=proc), \
+                     self.assertRaisesRegex(u.Failure,'initialization failed'):
+                    real_engine(self.root/'slot',self.data,'fake',7)
+                self.assertEqual(proc.stdin.write.call_count,1)
+                proc.kill.assert_called_once()
+                proc.wait.assert_called_once()
+                proc.stdout.close.assert_called_once()
 
     def test_bridge_requires_private_start_before_recovery_or_delivery(self):
         reached=[]
@@ -569,6 +575,64 @@ class Bot:
         self.assertTrue(any('already pending' in text for _,text in self.api.sent))
         new.exchange.assert_not_called()
         old.close.assert_called_once()
+
+    def test_rollback_candidate_changed_during_busy_cancel_never_starts_unverified(self):
+        import hashlib
+        self.bot.switch('run')
+        self.bot.switch('pin','9.27-dev')
+        before=self.state();old=self.bot.engine
+        self.assertEqual((before['active'],before['previous']),('9.27-dev','9.28-dev'))
+        target=self.root/before['installed']['9.28-dev'][1]
+        code=self.code(1)
+        old.close.reset_mock();old.exchange.reset_mock();self.engine.reset_mock()
+        old.idle.side_effect=[False,True]
+        cancel=message(3,'/cancel exact-job-id')
+        self.api.inbox=[cancel]
+        def exchange(request):
+            self.assertEqual(request['updates'],[cancel])
+            self.assertEqual(self.bot.drain_target,'9.28-dev')
+            # Even a self-consistent rewritten manifest must not replace the
+            # original verified installation record selected before the drain.
+            changed=target/'app'/'launch.py';changed.write_bytes(b'changed during active edit')
+            manifest=target/'app'/'SHA256SUMS'
+            names=[line.split('  ',1)[1] for line in manifest.read_text(encoding='ascii').splitlines()]
+            manifest.write_text(''.join(f'{hashlib.sha256((target/"app"/n).read_bytes()).hexdigest()}  {n}\n' for n in names),encoding='ascii')
+        old.exchange.side_effect=exchange
+        self.bot.dispatch(message(2,'/rollback '+code))
+        # Old implementation actually launches the changed slot before its
+        # post-activation local() check spots the changed fingerprint.
+        self.engine.assert_not_called()
+        old.close.assert_not_called()
+        self.assertIs(self.bot.engine,old)
+        self.assertEqual(self.state(),before)
+        self.assertEqual(self.info['offset'],4)
+        self.assertIn('verification',self.api.sent[-1][1])
+        self.assertIn('Selection unchanged',self.api.sent[-1][1])
+        self.assertIsNone(self.bot.challenge)
+
+    def test_pin_candidate_changed_during_worker_close_never_starts_and_restores_saved(self):
+        self.bot.switch('run')
+        before=self.state();old=self.bot.engine
+        target=self.root/self.source.refs['9.27-dev']
+        old.idle.return_value=True
+        code=self.code(1)
+        def close():
+            (target/'app'/'launch.py').write_bytes(b'changed during worker termination')
+            return 0
+        old.close.side_effect=close
+        restored=Mock();restored.close.return_value=0
+        self.engine.reset_mock();self.engine.side_effect=[restored]
+        self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        # The old process was already closed. Only the previously saved
+        # verified build may be started, never the now-changed candidate.
+        self.engine.assert_called_once()
+        self.assertEqual(self.engine.call_args.args[0].name,before['installed'][before['active']][1])
+        self.assertIs(self.bot.engine,restored)
+        old.close.assert_called_once()
+        self.assertEqual(self.state(),before)
+        self.assertEqual(self.info['offset'],3)
+        self.assertIn('Candidate source verification failed before launch',self.api.sent[-1][1])
+        self.assertIsNone(self.bot.challenge)
 
     def test_unknown_queue_state_cannot_switch_or_close_old_worker(self):
         self.bot.switch('run')

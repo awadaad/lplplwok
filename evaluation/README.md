@@ -230,6 +230,25 @@ reviewers, or invents votes.
        python -m evaluation.matched freeze PRIVATE_STUDY TUNING_CORPUS
        python -m evaluation.matched token PRIVATE_STUDY case01
 
+   Freeze also inventories the complete supplied tuning and held-out media:
+   for each exact file SHA-256, decode the entire unambiguous visual stream in
+   its native pixel format and geometry, and seal the exact frame-sequence
+   identity. Container metadata, timestamps and audio do not make a visual
+   source independent. Identical decoded sequences across tuning/held-out or
+   distinct held-out groups reject before sealing. Bytes and all held-out
+   inputs are rechecked after decoding. The audit never follows playlists or
+   URLs; unsupported, ambiguous, corrupt or over-budget sources abstain rather
+   than hashing a prefix. A real human panel requires complete coverage (at
+   least one verified visual in the supplied tuning corpus and each case).
+   Current bounds are 2,048 unique files, 2 GiB encoded per file, 4,096 pixels
+   per dimension, 18,000 frames/12 billion decoded pixels per visual source,
+   120 billion total decoded pixels, 150 seconds per decode and 900 seconds
+   overall. Do not omit actual tuning files merely to fit a study's budget;
+   a rehearsal can retain incomplete coverage but cannot make a human claim.
+   Only exact native frame identity is checked, not scene-level leakage under
+   crops, excerpts, re-encoding or similar footage. Organizer verification of
+   true unseen source sessions remains necessary.
+
    Record the freeze digest outside the editable study folder, before either
    editor renders. For each case, collect ai.mp4 and human.mp4 plus ai.json
    and human.json. Each attestation specifies the case token and master hash:
@@ -269,9 +288,10 @@ reviewers, or invents votes.
    block the gate. The one-sided exact binomial case sign test requires p<=.05.
    Human-panel evidence additionally requires an eligible preregistered design
    and a strict majority of cases won in **each genre and against each represented
-   editor**, and a sealed, complete distinct-decoded-playback inventory from
-   packaging. A historical key without this inventory can reproduce numerical
-   arithmetic but cannot establish a human-panel preference claim. These subgroup
+   editor**, a sealed complete visual source-identity inventory from freeze,
+   and a sealed, complete distinct-decoded-playback inventory from packaging.
+   A historical key without either inventory can reproduce numerical arithmetic
+   but cannot establish a human-panel preference claim. These subgroup
    checks prevent a pooled win from masking an editor
    matchup; they are not per-subgroup tests of significance or a power calculation.
    The report distinguishes the historical case-mix threshold, numerical panel

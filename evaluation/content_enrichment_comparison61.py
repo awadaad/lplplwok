@@ -59,7 +59,12 @@ def metrics(rows):
 
 def evaluate():
     manifest,before=load_manifest();after,accepted,rejected=enrichment.build()
-    if (ROOT/'studio'/'reference_seed.json').read_bytes()!=after:raise ValueError('Candidate seed not validated against actual log evidence')
+    # Keep the original frozen 61-record evaluation independent of future
+    # append-only corpus expansions. Verify the exact raw record prefix.
+    current=(ROOT/'studio'/'reference_seed.json').read_text(encoding='utf-8');frozen=after.decode('utf-8')
+    orig=enrichment.record_spans(frozen);actual=enrichment.record_spans(current)
+    if len(orig)!=61 or len(actual)<61 or any(frozen[a:b]!=current[c:d] for (a,b),(c,d) in zip(orig,actual)):
+        raise ValueError('Candidate seed prefix not validated against actual log evidence')
     output={'manifest_sha256':MANIFEST_SHA,'actual_new_content_observations':len(accepted),'abstained_observations':rejected,'same_measured_work_count':61}
     display=lambda entries:[dict(key=e['key'],title=e['title'],has_observed_text=bool(policy.advisory_profile(e['profile']))) for e in entries]
     for state,raw in [('before',before),('after',after)]:

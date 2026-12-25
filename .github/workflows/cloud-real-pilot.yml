@@ -51,7 +51,7 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==485 and skip<={t.id() for t in suite}
+          assert len(suite)==590 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
           assert result.wasSuccessful() and result.testsRun==583
@@ -227,7 +227,7 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==485 and skip<={t.id() for t in suite}
+          assert len(suite)==590 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
           assert result.wasSuccessful() and result.testsRun==583

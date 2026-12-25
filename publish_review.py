@@ -15,6 +15,7 @@ REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
 studio/semantic_retrieval.py evaluation/semantic_retrieval.py tests/test_semantic_retrieval.py
+GENRE_RETRIEVAL_HOLDOUT.md evaluation/genre_retrieval.py evaluation/genre_retrieval_holdout.json tests/test_genre_retrieval.py
 studio/gpu_compositor.py evaluation/gpu_compositor_probe.py tests/test_gpu_compositor.py
 RIFE_VALIDATION.md evaluation/interpolation.py tests/test_rife.py
 TELEGRAM_EVIDENCE.md studio/telegram_evidence.py tests/test_telegram_evidence.py tests/test_alpha_fringe.py evaluation/audio_models.py tests/test_audio_models.py evaluation/upscale.py tests/test_upscale.py

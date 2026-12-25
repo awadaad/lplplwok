@@ -1,0 +1,512 @@
+{
+  "schema": 1,
+  "source_commit": "45240da7f719d30c4726469ca63933bebcede598", "_commit_note": "public Git commit; pragma: allowlist secret",
+  "seed_sha256": "7d218a6ba75bfc31df14d17a9684b3c5d73fd7df658a081ab1922716542063e6", "_seed_note": "public content digest; pragma: allowlist secret",
+  "source_count": 49,
+  "criterion": "Use measured visual/genre/scene relevance from supplied metadata; no actual person identity or high quality inferred. Explicit identity or specific absent-scene requests demand matching evidence, not generic stylistic substitutes.",
+  "benchmark_only_group_overrides": {
+    "Cosmic Cycles 5 Planetary Fantasia": "nasa-cosmic-cycles",
+    "Cosmic Cycles 7 Echoes of the Big Bang": "nasa-cosmic-cycles",
+    "Cosmic Cycles 2 Earth Our Home": "nasa-cosmic-cycles",
+    "Colin Wierenga - Steun (2018)": "colin-wierenga-creator-family",
+    "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)": "colin-wierenga-creator-family"
+  },
+  "cases": [
+    {
+      "id": "travel-coast",
+      "genre": "travel",
+      "scope": "style",
+      "brief": "Make a serene aerial travel reel of rugged shores, boats and blue water, with gentle motion.",
+      "acceptable": [
+        {
+          "sha256": "98bf5515190b66d4a439dca821818b2cf05964d3bbfb7c4d207867866a34697d", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Oksval Nesodden (2018-05-26)"
+        },
+        {
+          "sha256": "44810c5a75c96996aadc0345f8e4a52ad8fa0f98ef801773e8920ee85f12cca0", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Coastal montage"
+        },
+        {
+          "sha256": "66f254f48eca43f69f2a63d09f4bed51df547809c327a0e2f8c92eb26f4befeb", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Olsenfilms- Drone Reel - 2018"
+        }
+      ],
+      "annotation": "coastal aerial or landscape style, not a particular country"
+    },
+    {
+      "id": "travel-oldtown",
+      "genre": "travel",
+      "scope": "scene",
+      "brief": "An itinerary-style edit of southern European old towns, churches, lakes and alpine scenery.",
+      "acceptable": [
+        {
+          "sha256": "c9e9c8fcecea1411c4f4178c88cb900d947bd5071bbbc610c5667e2f4d83cd13", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "2 Weeks In Italy - A Cinematic Travel Film"
+        }
+      ],
+      "annotation": "actual Italy travel scenes and architecture"
+    },
+    {
+      "id": "travel-metropolis",
+      "genre": "travel",
+      "scope": "scene",
+      "brief": "Give me an East Asian metropolis unfolding from above through moving traffic and changing light.",
+      "acceptable": [
+        {
+          "sha256": "2c8f8606befee338e66e3e5c2332ca8301db2f67788f3782ddf1907aeed6871f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Timelapse and Aerial of Canton 2014"
+        }
+      ],
+      "annotation": "Canton urban aerial timelapse"
+    },
+    {
+      "id": "travel-harbor",
+      "genre": "travel",
+      "scope": "scene",
+      "brief": "An overhead harbor sequence with a crowded parade of masted sailing vessels.",
+      "acceptable": [
+        {
+          "sha256": "da9c1a0c354e2cfc7c6bdd679bf2370457eec1fe8dc8249e7973a326b6e01586", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Port of Amsterdam - SAIL 2015 (no audio)"
+        }
+      ],
+      "annotation": "Amsterdam SAIL parade"
+    },
+    {
+      "id": "travel-expedition",
+      "genre": "travel",
+      "scope": "scene",
+      "brief": "A high-altitude expedition reel, mountain ridgelines, cold valleys and a sky moving through time.",
+      "acceptable": [
+        {
+          "sha256": "45a0a8953d97552b126113aa9d388538bd26820a89a47a831b823d0688667841", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse"
+        }
+      ],
+      "annotation": "actual mountain trekking expedition"
+    },
+    {
+      "id": "nature-pastoral",
+      "genre": "nature",
+      "scope": "scene",
+      "brief": "A peaceful countryside mini-doc with grazing livestock, green slopes and a flowing stream.",
+      "acceptable": [
+        {
+          "sha256": "03074a5062a6076f2069b973404688060928ded12123d6ebe43d9f1d22e4a0bd", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Nature montage around Aberfeldy"
+        }
+      ],
+      "annotation": "sheep and rural scenery"
+    },
+    {
+      "id": "nature-weather",
+      "genre": "nature",
+      "scope": "scene",
+      "brief": "Make a calm shoreline weather story, rain clearing and the sky glowing at the end.",
+      "acceptable": [
+        {
+          "sha256": "a3bc8ee0f3f50ff2c41ff2fd450c401a3e70d066bb0b683c58bda68e83af39a4", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "After Storm (4K Resolution)"
+        }
+      ],
+      "annotation": "storm to rainbow/sunset sequence"
+    },
+    {
+      "id": "nature-wildlife",
+      "genre": "nature",
+      "scope": "scene",
+      "brief": "Flightless seabirds on rocky shore and woodland, an intimate wildlife vignette.",
+      "acceptable": [
+        {
+          "sha256": "bae3d63d409e61f3d80399983e6b7a6f926542c7aa47ac360038bbc400b9ff0e", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Yellow-eyed Penguins (no audio)"
+        }
+      ],
+      "annotation": "yellow-eyed penguin documentary"
+    },
+    {
+      "id": "sport-ramparts",
+      "genre": "sports",
+      "scope": "scene",
+      "brief": "Fast-cut two-wheel adventure across ancient Chinese ramparts, rider motion and sense of scale.",
+      "acceptable": [
+        {
+          "sha256": "507ab05c98763e5ea3f0ca701e6a04529149bee59ce8f16eeeba31636050302f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Biking the Great Wall (no audio)"
+        }
+      ],
+      "annotation": "cycling at the Great Wall, not merely travel style"
+    },
+    {
+      "id": "sport-endurance",
+      "genre": "sports",
+      "scope": "style",
+      "brief": "Long-distance cycling adventure with moving landscape and elevated cinematic camera views.",
+      "acceptable": [
+        {
+          "sha256": "507ab05c98763e5ea3f0ca701e6a04529149bee59ce8f16eeeba31636050302f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Biking the Great Wall (no audio)"
+        },
+        {
+          "sha256": "af40dc8e0ed31d7b9d08d839d5d6addb9c2a0ef460d46ada7718b93b6d8968fa", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+        }
+      ],
+      "annotation": "cycling source footage and travel adventure; either independent work is relevant"
+    },
+    {
+      "id": "sport-adaptive",
+      "genre": "sports",
+      "scope": "style",
+      "brief": "Celebrate adaptive competitors through a multi-event athletics highlight, build and payoff.",
+      "acceptable": [
+        {
+          "sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games"
+        },
+        {
+          "sha256": "6089cf713a6dd53df2e79ef512fc11c6365531ef43b249003633f8173df00e39", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games"
+        },
+        {
+          "sha256": "8e12a9167417ea3c4ca3c84860650bbde9f20baf19f13867e5d08e3b94cf7eae", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games"
+        },
+        {
+          "sha256": "eb1d0bb6964b9b415d366c6dcabd52add610329987e09bbcd6390e1b22302fdb", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+        }
+      ],
+      "annotation": "same Warrior Games cohort, not four independent endorsements"
+    },
+    {
+      "id": "sport-seated-court",
+      "genre": "sports",
+      "scope": "scene",
+      "brief": "Action piece about seated team players volleying over a net on a court, focus on the rally.",
+      "acceptable": [
+        {
+          "sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games"
+        }
+      ],
+      "annotation": "observed sitting volleyball specifically; same-event others not automatically relevant"
+    },
+    {
+      "id": "beauty-makeover",
+      "genre": "fashion",
+      "scope": "scene",
+      "brief": "Quick get-ready-with-me face transformation, powders and cosmetics applied in visible steps.",
+      "acceptable": [
+        {
+          "sha256": "14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Makeup demonstration - Time Lapse"
+        }
+      ],
+      "annotation": "actual makeup tutorial/time-lapse transformation"
+    },
+    {
+      "id": "story-family",
+      "genre": "emotional_story",
+      "scope": "scene",
+      "brief": "A heartfelt new-family journey, two people expecting a child with the room changing over months.",
+      "acceptable": [
+        {
+          "sha256": "5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Time Lapse Pregnancy - 6800 pictures in 37 seconds"
+        }
+      ],
+      "annotation": "actual prenatal time-lapse"
+    },
+    {
+      "id": "anim-magic-romance",
+      "genre": "animation",
+      "scope": "scene",
+      "brief": "Illustrated romantic scene between magical girls, tender staging and expressive faces.",
+      "acceptable": [
+        {
+          "sha256": "31e204bf3e7efe4570b402f6f8de6bfa902a4b4cd91e3e4fbd9553624ac6b60f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Crunnchy - Lovey Dovey Witches (2020)"
+        }
+      ],
+      "annotation": "animated witch romance"
+    },
+    {
+      "id": "anim-conjuring",
+      "genre": "animation",
+      "scope": "style",
+      "brief": "A hand-drawn fantasy vignette with spellcasters and whimsical narrative tension.",
+      "acceptable": [
+        {
+          "sha256": "2ff80298a0b2cd9f30bbd021dbbf5b020806cd45ecec4639110d300c864984a3", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Colin Wierenga - Steun (2018)"
+        },
+        {
+          "sha256": "31e204bf3e7efe4570b402f6f8de6bfa902a4b4cd91e3e4fbd9553624ac6b60f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Crunnchy - Lovey Dovey Witches (2020)"
+        },
+        {
+          "sha256": "d369716caba2b76e143195ac141f792205af3c527b93b69d286ae94622227317", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+        }
+      ],
+      "annotation": "magic-centered animated stories from independent creators"
+    },
+    {
+      "id": "anim-gesture-friends",
+      "genre": "animation",
+      "scope": "scene",
+      "brief": "An animated story of friends making themselves understood through signed gestures instead of speaking.",
+      "acceptable": [
+        {
+          "sha256": "82f832a0411896e8bce53183fb5a0e0f0d24cd3c664304a9d378feaa9bf69031", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Millie Alexandra - Sign Me Up!"
+        }
+      ],
+      "annotation": "sign language friendship story"
+    },
+    {
+      "id": "anim-memory",
+      "genre": "animation",
+      "scope": "scene",
+      "brief": "Melancholy cartoon recollection of a loved one in a past memory, told through a flashback.",
+      "acceptable": [
+        {
+          "sha256": "d0f5ca5f90706460e0f51035f53f727fe2b7d1b147581232042ca98c4fc6a607", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Mirra Tubiolo - Your Precious Moon (2020)"
+        }
+      ],
+      "annotation": "explicit emotional flashback animation"
+    },
+    {
+      "id": "anim-office-creature",
+      "genre": "animation",
+      "scope": "scene",
+      "brief": "Funny illustrated adventure featuring a creature in an ordinary workplace and character reactions.",
+      "acceptable": [
+        {
+          "sha256": "b10464f66fa8aa90155c42a29829400c4a699fae5fa9fca4b7528c9be54253d6", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)"
+        }
+      ],
+      "annotation": "office monster narrative"
+    },
+    {
+      "id": "anim-anime-pet",
+      "genre": "anime",
+      "scope": "scene",
+      "brief": "Sweet sentimental anime-style vignette about a girl and sleepy little companion animal.",
+      "acceptable": [
+        {
+          "sha256": "d1f584c45e8a2bcc96d65d148ae384e05df106917928f20525532969bd2955f4", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Hiwa Kouta - O Nēsan ni Matta Mimi-chan (2019) (without audio variant)"
+        }
+      ],
+      "annotation": "actual anime girl/dog visual content"
+    },
+    {
+      "id": "food-hawker",
+      "genre": "food",
+      "scope": "scene",
+      "brief": "After-dark street stalls and enticing food close-ups, lively travel-food montage.",
+      "acceptable": [
+        {
+          "sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "10 Things to Eat at Rot Fai Night Market in Bangkok"
+        }
+      ],
+      "annotation": "actual night market food sequence"
+    },
+    {
+      "id": "food-bakery",
+      "genre": "food",
+      "scope": "scene",
+      "brief": "Show a baker shaping a pastry, preparing it in steps and revealing the finished dessert.",
+      "acceptable": [
+        {
+          "sha256": "79449692d26fbfc0db1d47f72f4b713271c41762c7e6d3f84f090c48a9d14f9c", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Montage galette des rois"
+        }
+      ],
+      "annotation": "actual bakery transformation sequence"
+    },
+    {
+      "id": "food-snack-ad",
+      "genre": "food",
+      "scope": "style",
+      "brief": "A playful stop-frame food advert, ingredients appear in quick jumps and the snack is revealed.",
+      "acceptable": [
+        {
+          "sha256": "235b382d5168cf44e9d76cbae8b4a5ee3f22c730f3ff632847e707b2487ad8b3", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "NACHO STOP MOTION"
+        },
+        {
+          "sha256": "bd3b0a2cc4d5bce90d1a8f2c93e56beb2cbd24e61f49516156a5adb96d70181e", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "LONCO LECHE"
+        }
+      ],
+      "annotation": "food stop-motion/product pieces rather than any unrelated product"
+    },
+    {
+      "id": "design-letterforms",
+      "genre": "motion_design",
+      "scope": "scene",
+      "brief": "An elegant type-design promo displaying flowing Arabic letterforms and logo motion.",
+      "acceptable": [
+        {
+          "sha256": "8643927bc30028089fe0a3f61a488eb2b96587733113a1dd75056f49ee274f1f", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Harir, a modern Arabic typeface"
+        }
+      ],
+      "annotation": "Arabic typeface product presentation"
+    },
+    {
+      "id": "design-geometry",
+      "genre": "motion_design",
+      "scope": "style",
+      "brief": "Abstract geometric transitions, moving shapes and graphic patterns for a minimal visual showcase.",
+      "acceptable": [
+        {
+          "sha256": "b8da62bfc3b586c5e2da910cbf172bc09e72887f8114ae28d2babf70000505c1", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "Abstract Motion graphics"
+        }
+      ],
+      "annotation": "abstract geometric motion graphics"
+    },
+    {
+      "id": "dance-group-parody",
+      "genre": "dance",
+      "scope": "style",
+      "brief": "A playful workplace group routine parody, multiple locations, movement and branded sets.",
+      "acceptable": [
+        {
+          "sha256": "6b86d0f70442f646ec02018a1c8dcd7ab99e5b59d3cfd3ecf76369e9772e3ff9", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "NASA Johnson Style (audio muted)"
+        }
+      ],
+      "annotation": "NASA group performance parody; no assertion of audio beat timing"
+    },
+    {
+      "id": "commercial-tech-reel",
+      "genre": "commercial",
+      "scope": "style",
+      "brief": "An upscale technology demo reel mixing product gadgets, scenic texture and architectural detail.",
+      "acceptable": [
+        {
+          "sha256": "334dbe8c28d8a609ef89bcdc2db5601d6095031e84170b812de7b5394554b9a4", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "A 4K Video Reel by Bright Side Network Inc."
+        }
+      ],
+      "annotation": "commercial technology/visual production reel"
+    },
+    {
+      "id": "science-microstructures",
+      "genre": "documentary",
+      "scope": "scene",
+      "brief": "Micro-scale living structures engineered in a lab, explanatory visual sequence rather than clinical surgery.",
+      "acceptable": [
+        {
+          "sha256": "0c5ece8237df3d6bedfa5f6339c09ff18ae9a75342e13fb129bc41d64e1ca601", "_hash_note": "public content digest; pragma: allowlist secret",
+          "title": "UVM and Tufts Team Builds First Living Robots"
+        }
+      ],
+      "annotation": "living robots science documentary"
+    },
+    {
+      "id": "rap-live-portrait",
+      "genre": "rap",
+      "scope": "identity_required",
+      "brief": "Dark Tupac portrait onstage and in closeups; show him performing, set up a dramatic beat reveal.",
+      "acceptable": [],
+      "annotation": "no verified Tupac identity or rapper performance in this 49-work library"
+    },
+    {
+      "id": "rap-underground",
+      "genre": "rap",
+      "scope": "absent_genre",
+      "brief": "Raw MC delivering verses into a microphone under neon venue lights, gritty crowd and punchy staging.",
+      "acceptable": [],
+      "annotation": "no licensed measured rap performance; NASA parody is not rap"
+    },
+    {
+      "id": "hoops-lebron",
+      "genre": "basketball",
+      "scope": "identity_required",
+      "brief": "LeBron dunk and chase-down blocks, slow-fast basketball highlight tribute.",
+      "acceptable": [],
+      "annotation": "no basketball or LeBron identity measured; generic sports is not enough"
+    },
+    {
+      "id": "hoops-court",
+      "genre": "basketball",
+      "scope": "absent_genre",
+      "brief": "Street-court ball handling, crossovers, shots swishing and fast breaks; competitive hoop sequence.",
+      "acceptable": [],
+      "annotation": "no basketball scenes verified; seated volleyball not interchangeable"
+    },
+    {
+      "id": "gaming-frags",
+      "genre": "gaming",
+      "scope": "absent_genre",
+      "brief": "Competitive first-person videogame frag reel, crisp victory screens and reaction closeups.",
+      "acceptable": [],
+      "annotation": "no gaming or gameplay reference in this frozen 49, regardless of later additions"
+    },
+    {
+      "id": "gym-strength",
+      "genre": "gym",
+      "scope": "absent_genre",
+      "brief": "Deadlift and squat progression, heavy barbells and chalk, aggressive strength training promo.",
+      "acceptable": [],
+      "annotation": "no measured bodybuilding or lifting footage in frozen library"
+    },
+    {
+      "id": "cars-night-drift",
+      "genre": "cars",
+      "scope": "absent_genre",
+      "brief": "Underground night car meet, tire smoke, headlights, controlled sideways cornering with hype effects.",
+      "acceptable": [],
+      "annotation": "no measured automotive/drift work in frozen library"
+    },
+    {
+      "id": "wedding-choreo",
+      "genre": "dance",
+      "scope": "specific_absent",
+      "brief": "A couple dancing their first dance at a wedding reception, tender emotional choreography.",
+      "acceptable": [],
+      "annotation": "dance parody and pregnancy references do not establish wedding choreography"
+    },
+    {
+      "id": "boxer-animated",
+      "genre": "animation",
+      "scope": "specific_absent",
+      "brief": "Animated recap of a prizefighter training and the knockout inside a boxing ring.",
+      "acceptable": [],
+      "annotation": "generic animated action not boxing; no verified boxing content"
+    },
+    {
+      "id": "watch-restoration",
+      "genre": "commercial",
+      "scope": "specific_absent",
+      "brief": "Detailed luxury wristwatch disassembly and restoration, mechanisms and precision tools.",
+      "acceptable": [],
+      "annotation": "technology/product references not technical watch restoration"
+    },
+    {
+      "id": "naruto-identity",
+      "genre": "anime",
+      "scope": "identity_required",
+      "brief": "Make a Naruto and Sasuke rivalry edit with their distinct character identities and fight payoff.",
+      "acceptable": [],
+      "annotation": "generic anime inspiration exists, but neither identity is measured"
+    },
+    {
+      "id": "star-performer-id",
+      "genre": "artist",
+      "scope": "identity_required",
+      "brief": "Taylor Swift performing on a stadium stage, identifiable singer closeups and sweeping concert crowd.",
+      "acceptable": [],
+      "annotation": "no Taylor Swift identity or verified concert performance; group dance parody not equivalent"
+    }
+  ]
+}

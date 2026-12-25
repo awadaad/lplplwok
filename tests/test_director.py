@@ -2089,3 +2089,37 @@ class TimedGroundedChronologyTests(unittest.TestCase):
                 new_story_lost=[m["story_lost"] for m in reports],old_winner=0,new_winner=1,resumed_winner=1,
                 retained_anchors=3,frames=180,unknown_stage_shots=unverified["unverified_shots"],
                 planned_local_effects_unverified=effect["chronology"]["local_time_effects_unverified"])))
+
+
+class ScopedNarrativeIntentControls(unittest.TestCase):
+    def test_literal_metadata_and_device_negation_do_not_override_story(self):
+        cases=(
+            ("Tell a story in chronological order, no flashbacks.",True,True,False),
+            ("No flashbacks keep chronological order.",True,True,False),
+            ("Tell a story, avoid nonlinear editing and keep chronological order.",True,True,False),
+            ("Make a nonlinear story with no flashbacks.",True,False,True),
+            ("Use a flashback montage.",False,False,True),
+            ("No flashbacks.",False,False,False),
+            ("Do not use a flashback.",False,False,False),
+            ("Preserve natural chronology and use a flashback.",False,False,False),
+            ("Include a flashback, no flashbacks.",False,False,False),
+            ('subject:"Keep Chronological Order" normal 20s',False,False,False),
+            ('subject:"Nonlinear Story" keep chronology',True,True,False),
+            ('Tell a story in chronological order song: Backward',True,True,False),
+            ('Tell a story music: "Backward"',True,False,False),
+            ('Tell a story in chronological order song "Backward"',True,True,False),
+            ('song: "Backward" tell a story in chronological order',True,True,False),
+            ('"tell a story in chronological order" title hook',False,False,False),
+            ('subject:"Keep Chronological Order',False,False,False),
+            ("No story, keep chronology.",False,True,False),
+        )
+        for brief,narrative,chronology,nonlinear in cases:
+            with self.subTest(brief=brief):
+                self.assertEqual(director.story_brief_requirements(brief),dict(narrative=narrative,chronology=chronology))
+                self.assertEqual(director.explicit_chronology(brief),chronology)
+                self.assertEqual(director.explicit_nonlinear(brief),nonlinear)
+                self.assertEqual(len(director.story_instruction_source(brief)),len(brief))
+        cards=[dict(n=i+1,source=0,at=float(i+1),fits=list(director.STORY_PHASES)) for i in range(3)]
+        reverse=dict(hook=3,payoff=1,resolution=2,intent="Intentional reveal backwards.")
+        self.assertTrue(director.story_response_valid(reverse,cards,nonlinear=director.explicit_nonlinear("Make a nonlinear story with no flashbacks.")))
+        self.assertFalse(director.story_response_valid(reverse,cards,nonlinear=director.explicit_nonlinear("Tell a story in chronological order, no flashbacks.")))

@@ -16316,9 +16316,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         style.update(shake=min(.1, style["shake"]), palette="film")
     if o.get("dark_grade"):
         style["palette"] = "dark"
-    style.update(no_flash=o.get("no_flash"), no_glow=o.get("no_glow"))
-    if not o.get("fx3d_on") and not o.get("template"):
-        style["fx3d"] = 0.0                            # (again: the edit style above may have switched them on)
+    style.update(no_flash=o.get("no_flash"), no_glow=o.get("no_glow"),
+                 no_eyes=o.get("eyes_on") is False, no_fx3d=o.get("fx3d_on") is False)
+    if o.get("fx3d_on") is False or (not o.get("fx3d_on") and not o.get("template")):
+        style["fx3d"] = 0.0                            # an explicit negative overrides optional/template effects
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
     style["aura_on"] = bool(o.get("aura_on"))          # the green / gold person aura: opt-in ("aura")
     if o.get("no_flash"):
@@ -17080,50 +17081,97 @@ SECTION_WORDS = r"(?i)\b(on the drop|the drop|best part|beste stuk|from (?:the )
 
 
 def song_at(text):
-    hits = list(SONG_AT_RE.finditer(text or ""))
-    rest = SONG_AT_RE.sub(" ", text or "")
+    raw = str(text or "")
+    masked = director.mask_quoted(raw)
+    hits = list(SONG_AT_RE.finditer(masked))
+    rest = SONG_AT_RE.sub(" ", masked)
     if len(hits)>1 or re.search(TIME_PREFIX+r"[-+]?\d+(?::|(?:[.,]\d+)?\s*(?:s\b|sec\w*\b|$))",rest,re.I):
         raise UserError("Use one song time, for example from 1:05.125 or from 65.125s.")
     if not hits:
         return None,text
     m = hits[0]
     sec = int(m[1] or 0)*60 + float((m[2] or m[3]).replace(",","."))
-    return round(sec,3),rest.strip()
+    # Remove only the actual unquoted timing span from original input.
+    return round(sec,3),(raw[:m.start()]+" "+raw[m.end():]).strip()
+
+
+def _negative_edit_switches(text):
+    """Recognize explicit existing opt-in effects/quote exclusions only."""
+    choices = {
+        "quotes": (r"quotes?|dialogue|dialoog|speech|spoken\s+(?:lines|words)|voice|gesproken\s+tekst", r"noquotes|nodialogue|nospeech"),
+        "fx3d_on": (r"3d|polaroid|cards3d",r"no3d"),
+        "eyes_on": (r"eyes|eye[ -]?glow|laser[ -]?eyes|laserogen|gloeiende\s+ogen",r"noeyes"),
+    }
+    hits = []
+    for key,(words,compact) in choices.items():
+        pattern = rf"(?i)\b(?:(?:do not|don['’]t|never|avoid|no|without|not|zonder|geen)\s+(?:(?:use|add|include|enable|apply|gebruik)\s+)?(?:{words})|(?:{words})\s*(?::|=)?\s*(?:off|false)|{compact})\b"
+        hits.extend((m.start(),m.end(),key) for m in re.finditer(pattern,text))
+    blocked = {key for _,_,key in hits}
+    spans = []
+    for start,end,_ in sorted(hits):
+        if spans and (start<=spans[-1][1] or re.fullmatch(r"(?i)[\s,]*(?:(?:and|en)\s*)?",text[spans[-1][1]:start])):
+            spans[-1] = (spans[-1][0],max(end,spans[-1][1]))
+        else:
+            spans.append((start,end))
+    for start,end in reversed(spans):
+        text = text[:start] + " " + text[end:]
+    return text,blocked
 
 
 def parse_opts(text):
     o = {}
     t = (text or "").strip()
-    if re.search(r"(?i)\b(no|without|zonder)\s+lyrics?\b|\bnolyrics\b", t):
+    # Quoted subject and song fields have literal content, not style, lyric
+    # or time directives. Keep actual unquoted options after the closing quote.
+    literal = director.explicit_quoted_field(t, ("subject",), anchored=True)
+    if literal and 2 <= len(literal[2].strip()) <= 60:
+        o["topic"] = literal[2].strip()
+        t = t[literal[1]:].strip()
+    recording = director.explicit_song_field(t)
+    if recording and recording[2].strip():
+        o["song"] = recording[2].strip()[:100]
+        t = t[:recording[0]] + " " + t[recording[1]:]
+    else:
+        recording = None
+    masked = director.mask_quoted(t)
+    if re.search(r"(?i)\b(no|without|zonder)\s+lyrics?\b|\bnolyrics\b", masked):
         o["lyrics"] = False
-    elif re.search(r"(?i)\b(full|all|whole|alle)\s+(the\s+)?lyrics?\b|\blyrics\s+(all|everywhere)\b", t):
+    elif re.search(r"(?i)\b(full|all|whole|alle)\s+(the\s+)?lyrics?\b|\blyrics\s+(all|everywhere)\b", masked):
         o["lyrics"] = "full"
     at_, t = song_at(t)                                     # before anything else: "from 45s" is not a length
     if at_ is not None:
         o["song_from"], o["song_at"] = "time", at_
-    section = re.search(SECTION_WORDS,t)
+    section = re.search(SECTION_WORDS,director.mask_quoted(t))
     if section and at_ is None:
         o["song_from"] = "start" if section[0].lower().startswith(("from","van")) else "best"
-    t = re.sub(SECTION_WORDS," ",t).strip()
-    ms = re.search(r"(?i)\b(?:song|music|sound|audio|nummer|liedje|muziek)\s*[:=]\s*(.+)$", t) or \
-        re.search(r"(?i)\b(?:song|nummer|liedje)\s+(?!edit\b|edits\b)(\S+(?:\s+\S+)+)$", t)   # "song X Y" (no colon)
+    t = director.remove_unquoted(SECTION_WORDS,t).strip()
+    masked = director.mask_quoted(t)
+    ms = None if recording else (re.search(r"(?i)\b(?:song|music|sound|audio|nummer|liedje|muziek)\s*[:=]\s*(.+)$", masked) or
+        re.search(r"(?i)\b(?:song|nummer|liedje)\s+(?!edit\b|edits\b)(\S+(?:\s+\S+)+)$", masked))
+    suffix_blocked = set()
     if ms:
-        # "song: X the drop" -> the song is X; the section words stay instructions, not part of the name
+        # Preserve the actual title characters, even when protected ranges
+        # were masked to locate the field. Unquoted final titles retain the
+        # legacy suffix option shorthand.
         o["song"] = re.sub(r"(?i)\b(the drop|on the drop|best part|beste stuk|from (the )?(start|beginning)|van (het )?begin)\b",
-                           " ", ms.group(1)).strip(" .,\"'“”")[:100]
+                           " ", t[ms.start(1):ms.end(1)]).strip(" .,\"'“”")[:100]
         o["song"] = re.sub(r"\s+", " ", o["song"])
         # option words written after the song name are options, not part of the title
         for w_, k_ in (("lyrics", "lyrics"), ("lyric", "lyrics"), ("flicker", "flicker"), ("3d", "fx3d_on"),
                        ("eyes", "eyes_on")):
-            if re.search(rf"(?i)(?:^|[\s,]){w_}$", o["song"]):
-                o["song"] = re.sub(rf"(?i)[\s,]*(?:(?:no|full|all)\s+)?{w_}$", "", o["song"]).strip(" ,")
+            suffix = re.search(rf"(?i)(?:^|[\s,])(?:(no|without|not|zonder|full|all)\s+)?{w_}$", o["song"])
+            if suffix:
+                o["song"] = o["song"][:suffix.start()].strip(" ,")
+                denied = (suffix[1] or "").lower() in ("no","without","not","zonder")
+                if denied:
+                    suffix_blocked.add(k_)
                 if k_ != "lyrics" or o.get("lyrics") not in (False, "full"):
-                    o[k_] = True
+                    o[k_] = not denied
         t = t[:ms.start()].strip()
-    m = re.search(r"[\"“”'‘’]([^\"“”]{2,80})[\"“”'‘’]", t)
-    if m:
-        o["hook"] = m.group(1).strip()
-        t = t.replace(m.group(0), " ")
+    m = director._QUOTED_REQUEST.search(t)
+    if m and 2 <= len(director.quoted_value(m)) <= 80:
+        o["hook"] = director.quoted_value(m).strip()
+        t = t[:m.start()] + " " + t[m.end():]
     t = re.sub(r"https?://\S+", " ", t)
     low = re.sub(r"\b(?:no|without|zonder)\s+(?:captions?|caps|subs|subtitles|ondertitels?)\b",
                  "nocaptions", t, flags=re.I)
@@ -17136,6 +17184,8 @@ def parse_opts(text):
                         r"|sfx\s*(?::|=)?\s*(?:off|false)|nosfx)\b")
     disable_sfx = bool(no_sfx.search(low))
     low = no_sfx.sub(" ", low)
+    low, blocked_switches = _negative_edit_switches(low)
+    blocked_switches |= suffix_blocked
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -17234,6 +17284,8 @@ def parse_opts(text):
         # The existing single SFX gate is opt-in. An explicit exclusion
         # always wins over another visual/style token that mentions effects.
         o["sfx"] = False
+    for key in blocked_switches:
+        o[key] = False  # an explicit negative cannot be re-enabled by a positive token
     if bare_lengths:
         number_positions = {i for i, _ in bare_lengths}
         has_subject = any(i not in number_positions for i in range(len(rest)))
@@ -17254,7 +17306,7 @@ def parse_opts(text):
     if o.get("no_glow"):
         o["aura_on"] = False
     topic = " ".join(rest).strip()
-    if topic:
+    if topic and "topic" not in o:
         o["topic"] = topic[:60]
     return o
 
@@ -17943,7 +17995,7 @@ class Bot:
         if pend and time.time()-pend[1]<1800 and not current.get("original"):
             saved=pend[0]
             if current.get("song_from"):
-                saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
+                saved=director.remove_unquoted(SECTION_WORDS,song_at(saved)[1])
             if not current.get("song"):
                 text=((text or "")+" "+saved).strip()
         job=dict(chat=chat,items=items,text=text or "",paths=list(paths) if paths is not None else None,
@@ -18205,9 +18257,9 @@ class Bot:
                 bits.append(f"song “{o_['song']}”")
             if o_.get("song_from") == "time":
                 bits.append(f"starting at {o_['song_at']:g}s")
-            elif re.search(r"(?i)\b(the drop|best part|beste stuk)\b", text):
+            elif o_.get("song_from") == "best":
                 bits.append("from the drop")
-            elif re.search(r"(?i)\bfrom (the )?(start|beginning)\b", text):
+            elif o_.get("song_from") == "start":
                 bits.append("from the start")
             if o_.get("length"):
                 bits.append(f"{o_['length']}s long")
@@ -18774,7 +18826,8 @@ class Bot:
                 self.send(chat, "🎵 Named song cleared. Automatic selection uses available authorized recordings; no track is invented.")
             else:
                 at_, raw = song_at(raw)
-                raw = re.sub(r"\s+", " ", raw).strip(" ,-")
+                literal = director._QUOTED_REQUEST.fullmatch(raw.strip())
+                raw = (director.quoted_value(literal).strip() if literal else re.sub(r"\s+", " ", raw).strip(" ,-"))
                 if not raw:
                     self.send(chat,"Include a title, e.g. /song Artist - Title from 0:45.125")
                     return
@@ -21245,11 +21298,18 @@ def settings_only(text):
     t = text or ""
     at_, t = song_at(t)
     had = at_ is not None
-    ms = re.search(r"(?i)\b(?:song|music|sound|audio|nummer|liedje|muziek)\s*[:=]\s*(.+)$", t)
-    if ms:
-        had, t = True, t[:ms.start()]
-    t2 = re.sub(r"(?i)\b(the drop|on the drop|best part|beste stuk|from (the )?(start|beginning)|van (het )?begin)\b",
-                " ", t)
+    literal = director.explicit_song_field(t)
+    if literal and literal[2].strip():
+        had = True
+        t = t[:literal[0]] + " " + t[literal[1]:]
+        opts = parse_opts(text)
+        if not opts.get("topic") and not opts.get("hook"):
+            return True
+    else:
+        ms = re.search(r"(?i)\b(?:song|music|sound|audio|nummer|liedje|muziek)\s*[:=]\s*(.+)$", director.mask_quoted(t))
+        if ms:
+            had, t = True, t[:ms.start()]
+    t2 = director.remove_unquoted(r"(?i)\b(the drop|on the drop|best part|beste stuk|from (the )?(start|beginning)|van (het )?begin)\b", t)
     had = had or t2 != t
     if not had:
         return False
@@ -21261,9 +21321,9 @@ def settings_only(text):
 def person_from_text(text):
     """'edit of lebron james 30s fast' -> ('Lebron James', '30s fast')"""
     t = text.strip()
-    literal = re.match(r'(?i)subject:\s*"([^"]{2,60})"', t)
-    if literal and len(literal[1].strip()) >= 2:
-        return literal[1].strip(), t[literal.end():].strip()
+    literal = director.explicit_quoted_field(t, ("subject",), anchored=True)
+    if literal and 2 <= len(literal[2].strip()) <= 60:
+        return literal[2].strip(), t[literal[1]:].strip()
     # Only remove filler after a request verb. Names can start with A, Of or Van.
     dutch_request = bool(re.match(r"(?i)^(?:(?:please|pls)\s+)?maak\b", t))
     if re.match(r"(?i)^(make|maak|create|do|edit|please|pls)\b", t):

@@ -181,6 +181,12 @@ def requested_preset(options):
 def constrain_effects(plan, style):
     """Remove generated effects again on retries and template renders."""
     for shot in plan:
+        if style.get('no_eyes'):
+            shot['eyes'] = False
+            if shot.get('fx3d') == 'eyes':
+                shot['fx3d'] = False
+        if style.get('no_fx3d'):
+            shot['fx3d'] = False
         if style.get('no_glow'):
             shot['aura'] = False
         if style.get('no_flash'):

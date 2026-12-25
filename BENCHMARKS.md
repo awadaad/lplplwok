@@ -5178,3 +5178,37 @@ The new exact corrected hosted targeted gate remains required; no production
 reader/render code has changed and no human-preference claim is made. All
 sources are procedural video-only and audio all-zero; no external media,
 model or generated non-silent/protected music.
+
+### Literal brief isolation and explicit opt-in effect exclusions (review-only)
+
+Exact parent c4ecaef49afe8f97091bf7f98eb08398a86f66be. Independent source-only
+audit reproduced "no dialogue and no 3d" enabling both settings, "no eyes"
+enabling eyes, and contaminated acquisition subjects; quoted titles/subject
+could accidentally become timing/options/chronology instructions.
+Chronology and planner/requirement decisions disagreed for quoted metadata
+and "chronological order, no flashbacks"; a nonlinear story with no
+flashbacks was incorrectly barred from any nonlinear source order.
+
+Narrow parser correction isolates explicit quoted literal fields (subject,
+named song and legacy quoted song shorthand), respects actual unquoted time
+and option spans, including pending timing and /song, and scopes existing
+negative quote/3D/eye controls with precedence over positive tokens.
+Final effect boundary removes explicit denied eyes (including 3D eyes)
+and 3D while preserving source/window clock and unrelated effects. Scoped
+chronology and narrative decisions use one metadata-masked original brief;
+positive contradictory chronology/flashback remains conservative, no automatic
+nonlinear reorder or invented subject. Opt-in factual grammar excludes
+metadata state candidates with exact original-span checks (no model, solver
+or source-reader modifications). No generalized "no effects"/freeform NLP,
+no assertion about actual creative quality.
+
+Executed 15 pure selected tests against exact patched source definitions
+in memory (AST editor functions + actual Bot.command/build_job bodies,
+patched studio modules): 6 new controls and 9 existing pure parser/
+story/effect tests; all passed, no skips/errors/failures, 0.014s test body
+time. Python audit denied native subprocess and network; no source media,
+model, audio or render. This is pure logic evidence, not full import/suite,
+real Telegram transport, actual rendered effect or model acceptance.
+Existing frozen candidate and hosted workflow unchanged. Expected ordinary
+test discovery +6, full/Windows/actual e2e/creative gates required before
+promotion.

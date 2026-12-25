@@ -287,29 +287,93 @@ def story_treatment(cards, slots, context, ask, image, coverage=None):
         return None
 
 
-def explicit_chronology(brief):
-    """Opt in only for a clear sequential instruction, never from topic or input order."""
-    import re
-    t=str(brief or "").casefold().replace("’","'")
-    if re.search(r"flash[ -]?(?:back|forward)|non[ -]?(?:linear|sequential)|reverse chronolog|backward|out of order|"
-                 r"intercut|cross[ -]?cut|parallel (?:montage|timelines?)|non[ -]?chronolog|"
-                 r"(?:not|don't|never|avoid|without|no need to|no)\b[^.,;!?]{0,40}\bchronolog",t):
-        return False
-    return _chronology_requested(t)
+# Literal quoted request fields and hooks are metadata, not directives.
+# Masking preserves character offsets so song times can still be removed
+# from the original text without rewriting a title or subject.
+_QUOTED_REQUEST = re.compile(r'"([^"\n]{1,4096})"|“([^”\n]{1,4096})”|'
+                            r"(?<!\w)'([^'\n]{1,4096})'(?!\w)|(?<!\w)‘([^’\n]{1,4096})’(?!\w)")
+AUDIO_FIELDS = ("song","music","sound","audio","nummer","liedje","muziek")
+
+
+def quoted_value(match):
+    return next(value for value in match.groups() if value is not None)
+
+
+def mask_quoted(text, fill="\0"):
+    return _QUOTED_REQUEST.sub(lambda m: fill * len(m[0]), text)
+
+
+def explicit_quoted_field(text, fields, *, anchored=False, shorthand=False):
+    """Match only the explicit field outside another quoted string."""
+    pattern = (r"^" if anchored else r"(?<!\S)") + \
+              "(?:" + "|".join(re.escape(f) for f in fields) + ")" + \
+              (r"(?:\s*[:=]\s*|\s+)" if shorthand else r"\s*[:=]\s*")
+    for m in re.finditer(pattern, mask_quoted(text), re.I):
+        quote = _QUOTED_REQUEST.match(text, m.end())
+        if quote:
+            return m.start(), quote.end(), quoted_value(quote)
+    return None
+
+
+def explicit_song_field(text):
+    return (explicit_quoted_field(text,AUDIO_FIELDS) or
+            explicit_quoted_field(text,("song","nummer","liedje"),shorthand=True))
+
+
+def remove_unquoted(pattern, text):
+    for match in reversed(list(re.finditer(pattern, mask_quoted(text)))):
+        text = text[:match.start()] + " " + text[match.end():]
+    return text
+
+
+def story_instruction_source(brief):
+    """Mask metadata at exact original offsets, retaining literal directives."""
+    text = str(brief or "")
+    while True:
+        fields = [f for f in (explicit_quoted_field(text, ("subject",)),
+                              explicit_song_field(text)) if f is not None]
+        if not fields:
+            break
+        a,b,_ = min(fields)
+        text = text[:a] + " " * (b-a) + text[b:]
+    mask = mask_quoted(text)
+    tail = re.search(r"(?<!\S)(?:" + "|".join(AUDIO_FIELDS) + r")\s*[:=]", mask, re.I)
+    if tail:
+        text = text[:tail.start()] + " " * (len(text)-tail.start())
+    text = mask_quoted(text, " ")
+    # Ambiguous unquoted subject fields are not creative commands.
+    return re.sub(r"(?i)(?<!\S)subject\s*:[^,;\n]*",lambda m:" "*len(m[0]),text)
 
 
 def _story_instruction_text(brief):
-    # Quoted subject names, hooks and the final verbatim song field are
-    # not instructions to construct a story merely because their words
-    # happen to resemble one. Style instructions precede song: in this UI.
-    text=str(brief or "").casefold().replace("’","'")
-    text=re.split(r"(?<!\S)song\s*:",text,maxsplit=1)[0]
-    text=re.sub(r'(?<!\S)subject\s*:\s*"[^"\n]*"'," ",text)
-    text=re.sub(r"(?<!\S)subject\s*:\s*'[^'\n]*'"," ",text)
-    text=re.sub(r'"[^"\n]*"'," ",text)
-    # An unquoted explicit subject field is ambiguous until a separator;
-    # do not interpret an imperative-looking subject name as a brief.
-    return re.sub(r"(?<!\S)subject\s*:[^,;\n]*"," ",text)
+    return story_instruction_source(brief).casefold().replace("’","'").strip()
+
+
+_FLASH_DEVICE = r"flash[ -]?(?:back|forward)s?"
+_ORDER_DEVICE = r"(?:non[ -]?(?:linear|sequential|chronological)(?:ly)?|reverse chronolog(?:y|ical order)|out of order)"
+# Negating one device does not negate an independently requested timeline.
+# Never remove a positive flashback, or a request not to preserve chronology.
+_DEVICE_EXCLUSION = re.compile(
+    rf"\b(?:no need to|do not|don't|never|avoid|without|not|no|zonder|geen)\s+"
+    rf"(?:(?:use|include|insert|add|make|edit|present|order|a|an|the|one|single|short|brief|visual|intentional|any)\s+){{0,6}}"
+    rf"(?P<device>{_FLASH_DEVICE}|{_ORDER_DEVICE})\b")
+
+
+def _exclude_devices(text):
+    blocks = {"flash" if re.fullmatch(_FLASH_DEVICE, m["device"]) else "order"
+              for m in _DEVICE_EXCLUSION.finditer(text)}
+    return _DEVICE_EXCLUSION.sub(" ",text), blocks
+
+
+def explicit_chronology(brief):
+    """Opt in only for clear chronology, never from metadata or input order."""
+    t, _ = _exclude_devices(_story_instruction_text(brief))
+    if re.search(r"(?:not|don't|never|avoid|without|no need to|no|zonder)\b[^.,;!?]{0,40}\bchronolog",t):
+        return False
+    if re.search(r"flash[ -]?(?:back|forward)|non[ -]?(?:linear|sequential)|reverse chronolog|backward|out of order|"
+                 r"intercut|cross[ -]?cut|parallel (?:montage|timelines?)|non[ -]?chronolog",t):
+        return False
+    return _chronology_requested(t)
 
 
 def story_brief_requirements(brief):
@@ -356,20 +420,22 @@ def _chronology_requested(t):
 def explicit_nonlinear(brief):
     """Relax same-source time order only for a clear positive edit request.
 
-    Mere subject descriptions, negations, and conflicting chronology
-    instructions are not permission to reorder grounded source moments.
+    Metadata and negated flashback use do not establish presentation order.
+    A nonlinear request with a forbidden flashback may still use another
+    nonlinear structure; a conflicting positive chronology remains conservative.
     """
-    import re
-    t=str(brief or "").casefold().replace("’","'")
-    flash=r"flash[ -]?(?:back|forward)s?"
-    nonlinear=r"non[ -]?(?:linear|sequential|chronological)(?:ly)?"
-    order=rf"(?:{nonlinear}|reverse chronolog(?:y|ical order)|out of order)"
-    if _chronology_requested(t) or re.search(rf"\b(?:no|not|never|avoid|without|don't|do not)\b[^.,;!?]{{0,40}}\b(?:{flash}|{order})\b",t):
+    t = _story_instruction_text(brief)
+    if _chronology_requested(t):
         return False
-    return bool(re.search(rf"\b(?:use|include|insert|add|cut to)\s+(?:(?:a|an|the|one|short|brief|visual|intentional)\s+)*{flash}\b",t)
-                or re.search(rf"(?:^|[.,;!?]\s*|\b(?:then|and)\s+){flash}\s+to\b",t)
-                or re.search(rf"\b(?:make|create|build|tell|show|edit|arrange|order|present|use)\s+(?:(?:it|a|an|the|story|clips|edit|montage|video|structure|in|intentionally)\s+){{0,6}}{order}\b",t)
-                or re.search(rf"^(?:(?:a|an)\s+)?{nonlinear}\s+(?:edit|montage|story|sequence)\b",t))
+    t, blocked = _exclude_devices(t)
+    flash = _FLASH_DEVICE
+    nonlinear = r"non[ -]?(?:linear|sequential|chronological)(?:ly)?"
+    order = _ORDER_DEVICE
+    flash_requested = (re.search(rf"\b(?:use|include|insert|add|cut to)\s+(?:(?:a|an|the|one|short|brief|visual|intentional)\s+)*{flash}\b",t)
+                       or re.search(rf"(?:^|[.,;!?]\s*|\b(?:then|and)\s+){flash}\s+to\b",t))
+    order_requested = (re.search(rf"\b(?:make|create|build|tell|show|edit|arrange|order|present|use)\s+(?:(?:it|a|an|the|story|clips|edit|montage|video|structure|in|intentionally)\s+){{0,6}}{order}\b",t)
+                       or re.search(rf"^(?:(?:a|an)\s+)?{nonlinear}\s+(?:edit|montage|story|sequence)\b",t))
+    return bool((flash_requested and "flash" not in blocked) or (order_requested and "order" not in blocked))
 
 
 def sole_source_anchors(story):

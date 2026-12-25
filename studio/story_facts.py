@@ -45,10 +45,17 @@ _ABSENCE_CUE = re.compile(r"^\s*(?:no|not|without|none|nil)\b"
 def literal_stages(brief):
     if not isinstance(brief, str) or not 1 <= len(brief) <= 4096:
         return None
-    chains = list(_FROM.finditer(brief)) + list(_THEN.finditer(brief))
+    from .director import story_instruction_source
+    source = story_instruction_source(brief)
+    chains = list(_FROM.finditer(source)) + list(_THEN.finditer(source))
     if len(chains) != 1:
         return None
-    quotes = tuple(chains[0][k].strip() for k in ("a", "b", "c"))
+    # The exact original spans (not a rewritten/normalized brief) remain
+    # the factual evidence. Metadata may not contribute any state words.
+    match = chains[0]
+    quotes = tuple(brief[match.start(k):match.end(k)].strip() for k in ("a","b","c"))
+    if any(quote != match[k].strip() for quote,k in zip(quotes,("a","b","c"))):
+        return None
     if len(set(q.casefold() for q in quotes)) != 3 or any(not 2 <= len(q) <= 120 for q in quotes):
         return None
     # Entire state phrase is required; the model cannot drop qualifiers by

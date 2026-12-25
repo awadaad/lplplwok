@@ -928,3 +928,85 @@ class CommandAuditTests(unittest.TestCase):
             self.b.run_job(self.b.jobs.get_nowait())
             self.assertTrue(os.path.samefile(render.call_args.kwargs['music_path'],second))
         self.assertTrue(os.path.samefile(self.c['music'],second))
+
+
+class LiteralBriefExclusionControls(unittest.TestCase):
+    def test_existing_explicit_negative_switches_survive_subject_routing(self):
+        import editor_ai as e
+        cases=(
+            ("make an edit of Tupac, no dialogue and no 3d 20s",("quotes","fx3d_on")),
+            ("make an edit of Tupac no eyes eyes 20s",("eyes_on",)),
+            ("make an edit of Tupac quotes do not use dialogue 20s",("quotes",)),
+            ("Maak een edit van Tupac zonder dialoog en geen 3d zonder eyes 20s",("quotes","fx3d_on","eyes_on")),
+            ("Tupac 20s noquotes quotes no3d 3d noeyes eyes",("quotes","fx3d_on","eyes_on")),
+            ("Tupac 20s eyes off 3d false dialogue off",("quotes","fx3d_on","eyes_on")),
+        )
+        for text,keys in cases:
+            with self.subTest(text=text):
+                subject,rest=e.person_from_text(text)
+                self.assertEqual(subject,"Tupac")
+                opts=e.parse_opts(rest)
+                self.assertEqual(opts["length"],20)
+                self.assertNotIn("topic",opts)
+                self.assertTrue(all(opts.get(key) is False for key in keys),opts)
+        opts=e.parse_opts("20s quotes 3d eyes")
+        self.assertTrue(all(opts.get(k) is True for k in ("quotes","fx3d_on","eyes_on")))
+
+    def test_literal_subject_song_hook_and_only_unquoted_actual_time(self):
+        import editor_ai as e
+        exact=e.parse_opts('subject:"Keep Chronological Order" 20s song: "From 1:05.125" from 2:05.100')
+        self.assertEqual(exact,dict(topic="Keep Chronological Order",length=20,song="From 1:05.125",song_from="time",song_at=125.1))
+        self.assertEqual(e.person_from_text('subject:"Audi RS 6" 12s'),("Audi RS 6","12s"))
+        for title in ("Artist - No Eyes","No Lyrics","The Drop","Keep Chronological Order","From 1:60"):
+            with self.subTest(title=title):
+                opts=e.parse_opts('12s song: "'+title+'"')
+                self.assertEqual(opts,dict(length=12,song=title))
+                self.assertIsNone(e.song_at('12s song: "'+title+'"')[0])
+        opts=e.parse_opts('12s music: "The Drop" no dialogue and no 3d')
+        self.assertEqual(opts,dict(length=12,song="The Drop",quotes=False,fx3d_on=False))
+        self.assertTrue(e.settings_only('12s music: "The Drop" no dialogue'))
+        self.assertFalse(e.settings_only('subject:"No Eyes" song: "The Drop"'))
+        self.assertEqual(e.parse_opts('12s "song: No Eyes" no 3d'),
+                         dict(length=12,hook="song: No Eyes",fx3d_on=False))
+        self.assertEqual(e.parse_opts('12s "no lyrics"'),dict(length=12,hook="no lyrics"))
+        self.assertEqual(e.parse_opts('12s song "The Drop"'),dict(length=12,song="The Drop"))
+        self.assertEqual(e.parse_opts('12s song: Artist - No SFX'),dict(length=12,song="Artist - No SFX"))
+        self.assertEqual(e.parse_opts('12s song: Artist - Track no eyes'),dict(length=12,song="Artist - Track",eyes_on=False))
+        for bad in ("from 1:60","from 1:02.1039","from -3s","from 1s from 2s"):
+            with self.assertRaises(e.UserError):
+                e.song_at(bad)
+        self.assertEqual(e.person_from_text("Porsche 911 15"),("Porsche 911","15"))
+
+    def test_literal_recording_survives_pending_timing_and_song_command(self):
+        import editor_ai as e
+        from unittest.mock import Mock,patch
+        bot=e.Bot.__new__(e.Bot)
+        bot.cfg={}
+        bot.pending_opts={}
+        bot.command_addressed_here=lambda _:True
+        bot.send=Mock()
+        chat={}
+        with patch.object(e,"save_cfg"):
+            bot.command(1,chat,'/song "From 1:05.125" from 2:05.100')
+        self.assertEqual((chat["song"],chat["song_at"]),("From 1:05.125",125.1))
+        bot.pending_opts={1:('song: "The Drop" from 4.125s',e.time.time())}
+        bot.snapshot_settings=lambda _:{"ai":False}
+        job=bot.build_job(1,[{"kind":"local","path":"fixture.mp4"}],"12s from 1.005s",seed=2)
+        parsed=e.parse_opts(job["text"])
+        self.assertEqual((parsed["song"],parsed["song_at"],parsed["length"]),("The Drop",1.005,12))
+
+    def test_final_effect_constraint_preserves_unrelated_effect_and_clock(self):
+        from studio import momentum
+        shots=[dict(src=0,s=1.,dur=2.,eyes=True,fx3d="eyes",aura=True),
+               dict(src=1,s=2.,dur=1.,eyes=True,fx3d="split",aura=True)]
+        baseline=[dict(s) for s in shots]
+        momentum.constrain_effects(shots,dict(no_eyes=True))
+        self.assertEqual([x.get("eyes") for x in shots],[False,False])
+        self.assertEqual([x["fx3d"] for x in shots],[False,"split"])
+        momentum.constrain_effects(shots,dict(no_fx3d=True))
+        self.assertEqual([x["fx3d"] for x in shots],[False,False])
+        for before,after in zip(baseline,shots):
+            self.assertEqual({k:before[k] for k in ("src","s","dur","aura")},
+                             {k:after[k] for k in ("src","s","dur","aura")})
+        momentum.constrain_effects(baseline,{})
+        self.assertEqual([x["fx3d"] for x in baseline],["eyes","split"])

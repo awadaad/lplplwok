@@ -355,3 +355,20 @@ class StoryFactsTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class LiteralMetadataIsolationControls(unittest.TestCase):
+    def test_factual_literal_stages_cannot_come_from_quoted_or_title_metadata(self):
+        for brief in (
+                'Keep chronological order. song: "from red through green to blue"',
+                'Keep chronological order. subject:"from red through green to blue"',
+                'Keep chronological order. song: from red through green to blue',
+                'Keep chronological order. "from red through green to blue"'):
+            with self.subTest(brief=brief):
+                self.assertIsNone(story_facts.literal_stages(brief))
+        literal='Create a sequence from RED panel through Green Panel to blue badge. Keep chronological order. song: "from birds through trees to stars"'
+        self.assertEqual([x.quote for x in story_facts.literal_stages(literal)],["RED panel","Green Panel","blue badge"])
+        self.assertTrue(director.explicit_chronology(literal))
+        self.assertEqual([x.quote for x in story_facts.literal_stages(FAMILY)],
+                         ["early pregnancy","the growing belly","the two parents holding their newborn baby"])
+        self.assertEqual([x.quote for x in story_facts.literal_stages(BRIEF)],["a red panel","a green panel","a blue panel"])

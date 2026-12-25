@@ -20,6 +20,16 @@ before this change still check the old name and private visibility. They cannot
 discover future updates through the renamed repository until replaced by a
 validated launcher that contains the updated repository checks.
 
+### Existing Windows tool installation with a stale PATH
+
+A stale Windows terminal PATH need not force another installation: the launcher uses the normal configured FFmpeg/ffprobe when present. If either is missing, it can reuse the exact reviewed Gyan FFmpeg 9.1 full-build WinGet install in `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin`.
+
+Both executables must be regular files under the expected non-reparse directories and match the jointly observed local executable SHA-256 fingerprints before either version probe runs. Both 9.1 full-build version banners and same-file resolution are then required. The [official WinGet package manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/Gyan/FFmpeg/9.1/Gyan.FFmpeg.installer.yaml) documents the nested x64 paths and the archive checksum; it does not independently authenticate the two extracted binary hashes.
+
+No archive or installer is downloaded by this rescue. It only prepends the verified directory to the current process PATH, inherited by runtime health checks and the worker; no registry, system PATH or version selection changes. The prerequisite checker shares the fallback, so the reviewed installed pair is not unnecessarily reinstalled. Other approved FFmpeg versions continue to work on their normal PATH; the rescue does not search arbitrary caches, trust changed bytes or guess another version. A missing/unrecognized pair reports a clear startup failure before larger editor dependency downloads.
+
+The Windows batch launcher also checks the existing per-user Python312 interpreter directly if neither the py launcher nor PATH Python supplies 64-bit 3.12. Ollama's existing installed-location handling is unchanged. This fix requires extracting the updated verified launcher once; ordinary subsequent engine updates remain automatic.
+
 ## Ordinary launch
 
 Double-click start_editor_bot.bat. Approve UAC if prompted. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.
@@ -42,7 +52,7 @@ Telegram reports the background launch and active version. A startup error dialo
 
 Console diagnostics remain available through the status and doctor commands while the bot is stopped. Each package command has a one-hour timeout. A failure identifies the stage. A verified local fallback keeps the previous selection available. A worker drain waits for existing edits without a forced deadline.
 
-In the development launcher, the new worker has three minutes to load its native runtime and reach the private startup checkpoint. If it hangs there, the supervisor ends that unstarted process. With a saved verified version it can restart that version; on a first install it reports a startup failure instead of waiting indefinitely. This timer does not interrupt journal recovery, active edits, queued work or delivery. It is not a timeout for downloads or a fix for a hung render. Existing extracted launchers do not acquire this change simply by installing an engine.
+In the development launcher, the new worker has three minutes to load its native runtime and reach the private startup checkpoint. If it fails there, the supervisor ends and reaps that unaccepted process. On an automatic startup, the next eligible verified candidate (up to five newer releases in total) is tried rather than abandoning all newer builds after the first real cold-start failure. If none start, the saved active build is still checked and started when possible; a first install with no usable build reports failure. A cold-failed candidate is never recorded as active or previous. Its byte-verified, health-checked package can remain in the installed cache after a later build starts, avoiding another large download; it must be verified, health-checked and started normally on any later attempt. A pinned startup never silently changes versions. Telegram pin/latest/rollback confirmation and safe queue drain remain unchanged. This retry is only for a conclusively reaped **pre-recovery** worker. Once a child has accepted start, restored jobs may be running: no automatic cold retry, forced kill or deadline is applied to journal recovery, active edits, queued work or delivery. Failed post-start source verification remains fail-closed. It is not a timeout for downloads or a fix for a hung render. This is a stable `updater.py` launcher change: extract the updated verified launcher once after `/stopbot`; normal future GitHub engine versions and Telegram version controls remain automatic. Existing extracted launchers do not acquire the new retry merely by installing an engine.
 
 ## Windows version compatibility
 
@@ -202,3 +212,30 @@ template/style asset files remain live; their contents are not duplicated
 in the job journal. Complete learning before admitting a new job if you
 want that lesson's saved creative defaults included. Cancel and resubmit
 an existing queued job if you need different preferences.
+
+### Private Telegram command discovery and addressed routing
+
+The managed launcher now attempts to register the selected engine's declared
+command menu in the paired owner's private chat only, with the launcher-owned
+`/versions`, `/stopbot` and `/help` entries. It does not claim successful menu
+registration without the Telegram call. Registration is bounded and best effort;
+menu failure never prevents the editor starting, and `/help` still lists usage
+and aliases. Pinning an older engine keeps that engine's declared capabilities
+rather than advertising commands it cannot execute. `/versions` gives the
+argumented pin/latest/rollback instructions; the local pilot cannot switch.
+
+The supervisor verifies the actual bot username before forwarding any
+`/command@username` from the paired private owner, not merely version commands.
+Commands for a different bot, forwarded messages, and addressed media-command
+captions cannot accidentally change settings. Send addressed commands as
+separate text; ordinary album captions and upload events are unchanged. Invalid
+arguments to no-argument mutation commands such as `/nomusic` or `/learnrefs`
+are rejected without clearing preferences or starting work. A direct engine
+accepts an addressed command only when its `getMe` identity matches the token.
+
+This fixes the launcher (`updater.py` and `engine_bridge.py`) as well as the
+engine. Extract the updated verified launcher once after `/stopbot`; an
+engine-only switch cannot replace an already extracted older bootstrap. No
+change to stored Telegram credentials, pairing, versions or source footage is
+needed. The owner-scoped menu and actual dispatch were tested with fake
+transport; live Telegram registration has not yet been verified.

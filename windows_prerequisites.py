@@ -5,6 +5,8 @@ This tool does not read Telegram configuration or invoke the launcher.
 """
 import argparse
 import os
+from pathlib import Path
+import runpy
 import shutil
 import struct
 import subprocess
@@ -19,6 +21,21 @@ PROGRAMS = (
     ('Deno', 'DenoLand.Deno', 'deno', ('--version',)),
     ('Ollama', 'Ollama.Ollama', 'ollama', ('--version',)),
 )
+
+
+def recover_installed_ffmpeg(environ):
+    """Reuse the extracted launcher's exact fallback, never a cache-sourced module."""
+    if all(shutil.which(tool,path=environ.get('PATH','')) for tool in ('ffmpeg','ffprobe')):
+        return 'configured'
+    source=Path(__file__).resolve().with_name('updater.py')
+    try:
+        if source.is_symlink() or source.is_junction() or not source.is_file():
+            return 'unavailable'
+        # Same trusted extracted source that the BAT invokes; explicit path
+        # works with -I and doesn't import a same-named module from elsewhere.
+        return runpy.run_path(str(source))['recover_ffmpeg_path'](environ)
+    except (OSError,ValueError,TypeError,KeyError):
+        return 'unavailable'
 
 
 def refresh_path(environ=os.environ):
@@ -37,6 +54,7 @@ def refresh_path(environ=os.environ):
         ollama = os.path.join(environ.get('LOCALAPPDATA', ''), 'Programs', 'Ollama')
         environ['PATH'] = os.pathsep.join([environ.get('PATH', ''), links, ollama] + paths)
         environ['PATH'] = os.path.expandvars(environ['PATH'])
+        recover_installed_ffmpeg(environ)
 
 
 def executable_works(executable, args, run=subprocess.run, which=shutil.which):

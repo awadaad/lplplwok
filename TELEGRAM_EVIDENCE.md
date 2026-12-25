@@ -25,18 +25,37 @@ creator identifiers, URLs, engagement values, model text or private briefs
 are echoed. The read-only DB connection never initializes an index, prunes it,
 scans media, fetches metadata, starts a model or updates the reference/style prior.
 
-`/review` is deliberately fail-closed in this checkpoint. The current saved
-`last`/`outputs` entries exist before Telegram delivery, and the `delivered`
-checkpoint is also written when a retry payload has been queued. Neither proves
-that Telegram accepted a preview, and a feedback record does not bind delivery
-and the exact selected trial. A reliable delivery review needs a receipt written
-only on successful initial or outbox send, with an immutable output/job/trial ID
-binding the selected rendered master's digest to its comparison, QC, actual
-reference summary and confirmed Telegram message receipt. Both delivery paths
-must maintain that record atomically and survive retries/restarts; missing or
-inconsistent evidence must remain unavailable. Until that is implemented, the
-command says the latest delivered edit's actual review cannot be verified,
-not that some saved edit was delivered. It does not expose private paths.
+`/review` is the latest **locally recorded Telegram-acknowledged preview**
+for the verified owner and current bot. The selected render's durable job ID,
+trial ID, HQ master and upload-preview SHA-256 fingerprints and compact measured
+candidate/QC/reference summary are bound at finalization. Only a successful
+`sendVideo` result with a positive message ID, timestamp, video and the identical
+private chat can create a receipt. The submitted preview bytes are checked before
+and after upload. Hashes describe the local source files, not any Telegram
+transcoding or playback. The command displays the recorded evidence without
+private titles, paths, prompts, URLs, credentials or media. Unavailable
+measurements remain unavailable; counts are not subjective quality votes.
+
+If the first upload fails or its acknowledgement cannot be verified, the exact
+preview copy and its bound review evidence remain pending. A verified retry
+commits the receipt and deletes the pending database row in one SQLite
+transaction. The new side tables leave the original outbox schema usable by
+pinned older engines, whose untracked sends cannot create these receipts.
+The newest locally recorded Telegram message ID determines the report even
+when an older render is retried later. At most 200 receipts per bot/private
+chat are retained. The existing `delivered` checkpoint remains a local
+handoff/deduplication marker; it can also mean queued for retry, and is never
+review evidence. The editor can recognize a persisted receipt on restart before
+that marker was written, so it avoids an unnecessary repeated upload.
+
+Old `last`/`outputs` entries, feedback, untracked previews and pending uploads
+cannot establish delivery. If no verified receipt exists, `/review` explicitly
+says so. A crash or loss of local persistence after Telegram accepts the send
+but before the receipt commits leaves a narrow ambiguity: an outbox retry may
+send another copy, and a successful initial send may have no saved review. It is
+not possible to guarantee exactly-once remote delivery across that boundary.
+The report is acknowledgement, not evidence that the owner watched the video,
+that the chosen soundtrack fit, or that a human panel would prefer the edit.
 
 The permissioned catalog and editor's measured reference index are still separate.
 No external API or media operation is authorized by these commands; the discovery

@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence
-from studio.outbox import PreviewOutbox, valid_payload
+from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
 
@@ -14394,8 +14394,8 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /diagnostics — model status and last error
 /feedback — ratings and reference statistics
 /library [genre] [brief] — private measured vs discovery evidence inventory
-/review — private delivery review availability
-/help — these commands, even if the Telegram menu is out of date
+/review — private verified preview delivery, candidate and measured QC evidence
+/help (or /start) — these commands, even if the Telegram menu is out of date
 
 *Defaults*
 /mode auto|talk|montage
@@ -14419,6 +14419,27 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 In the normal managed launcher, send /versions (alias /version) for installed releases and a temporary owner-only code for /pin, /latest or /rollback. The v10 pilot reports its snapshot but cannot switch releases. /stopbot finishes active and queued edits and exits; restart with the launcher. During a switch or stop, messages may wait. Direct engine process controls /restart and /shutdown are disabled by the supervisor. /vision reports the crash guard; /vision on clears it, and managed operation requires a restart from the launcher.
 
 Telegram bot downloads of uploaded files are limited to 20 MB in this setup. Put larger authorized files into the PC input folder and use /local."""
+
+
+TELEGRAM_COMMANDS = (
+    ("person", "Make an edit: /person LeBron James"), ("again", "Another version of the last saved sources"),
+    ("local", "List or select authorized input videos"), ("status", "Current progress and queue"),
+    ("jobs", "Owner: list exact waiting and active job IDs"), ("cancel", "Request cancellation of your active job; use /cancel JOB_ID for one job"),
+    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "auto, landscape or vertical"),
+    ("length", "Length: whole number from 5 to 180 seconds"), ("pace", "auto, slow, normal, fast or insane"),
+    ("captions", "Captions on or off"), ("layout", "crop or fit"), ("research", "Reference research on or off"),
+    ("song", "Set exact authorized recording title"), ("music", "Current saved music"),
+    ("nomusic", "Clear saved music and timing"), ("automusic", "Automatic authorized recording selection on or off"),
+    ("watermark", "Your watermark or off"), ("style", "Your reference style; /style reset"),
+    ("editstyle", "List or select a learned style"), ("template", "List or select a saved template"),
+    ("learn", "Index permitted reference links or reviewed seeds"), ("study", "Study authorized reference videos or links"),
+    ("learnrefs", "Analyze newly saved local references"), ("musicresearch", "Research soundtrack usage evidence"),
+    ("feedback", "Saved ratings and reference statistics"), ("library", "Owner: measured and discovery evidence inventory"),
+    ("review", "Owner: acknowledged preview and measured review evidence"), ("ai", "Local model on or off"),
+    ("diagnostics", "Model status and last error"), ("vision", "Vision crash guard status"),
+    ("version", "Current version"), ("stopbot", "Managed launcher: finish work and stop"),
+    ("help", "All commands, aliases and usage"),
+)
 
 
 # ----------------------------------------------------------------------------- HQ downloads straight from this PC
@@ -14621,7 +14642,7 @@ class Bot:
     # --- api
     def call(self, method, files=None, timeout=70, **params):
         params = {k: v for k, v in params.items() if v is not None}
-        transient = method == "editMessageText"
+        transient = method in ("editMessageText", "setMyCommands")
         rq = getattr(self._http_local, "session", self.rq)
         if transient:
             timeout = min(timeout, 6)
@@ -14637,7 +14658,8 @@ class Bot:
                     return j["result"]
                 if j.get("error_code") == 429:
                     if transient:
-                        self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
+                        if method == "editMessageText":
+                            self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
                         return None
                     time.sleep(int((j.get("parameters") or {}).get("retry_after", 3)) + 1)
                     continue
@@ -14683,45 +14705,84 @@ class Bot:
             raise UserError("Telegram download failed") from None
         return dest
 
-    def send_preview(self, chat, source, caption, width, height, duration, markup, master):
+    def preview_review(self, chat, job_id, result, wd):
+        if not checkpoints.valid_id(job_id) or not getattr(self, "bot_key", None):
+            return None
+        try:
+            return build_review(self.bot_key, chat, job_id, result, (OUT_DIR, wd))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            log("Preview delivery review unavailable; no verified receipt will be inferred.")
+            return None
+
+    def send_preview(self, chat, source, caption, width, height, duration, markup, master, review=None):
         payload = dict(chat=chat, caption=caption, width=width, height=height,
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
+            if review is not None and (not valid_review(review) or review["bot"] != getattr(self,"bot_key",None)
+                                       or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
+                self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
+                return False
             ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                            timeout=600, chat_id=chat, caption=caption, supports_streaming=True,
                            width=width, height=height, duration=duration, reply_markup=markup)
-        if ok:
+            if review is not None and not preview_matches(f, review):
+                self.send(chat, "⚠️ Preview changed during upload; delivery review unavailable. HQ edit stays on the PC.")
+                return False
+        if review is not None and acknowledged(chat, ok):
+            try:
+                self.outbox.record_delivery(chat, review, ok)
+            except (OSError, sqlite3.Error, TypeError, ValueError):
+                # Telegram already accepted the preview; do not resend merely
+                # because the local receipt could not be saved.
+                log("Telegram accepted preview, but verified delivery receipt could not be saved.")
+            return True
+        if review is None and ok:
+            # Legacy uploads can still work, but are never review evidence.
             return True
         try:
-            self.outbox.add(source, payload)
-            self.send(chat, "⚠️ Upload failed. I saved the preview and will retry automatically.")
+            self.outbox.add(source, payload, review=review)
+            self.send(chat, "⚠️ Upload was not confirmed. I saved the preview and will retry automatically.")
         except (OSError, sqlite3.Error, TypeError, ValueError):
-            self.send(chat, f"⚠️ Upload failed and I could not save a retry. The HQ edit is on the PC: {master}")
+            self.send(chat, f"⚠️ Upload was not confirmed and I could not save a retry. The HQ edit is on the PC: {master}")
         return False
 
     def retry_deliveries(self, now=None):
         for item in self.outbox.due(now):
-            data = item["payload"]
-            if not valid_payload(data):
+            data, review = item["payload"], item.get("review")
+            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"])):
                 log("pending preview metadata is invalid")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if not self.is_allowed(data["chat"], data["chat"], ""):
-                log("pending preview recipient is no longer authorized")
+            if (not self.is_allowed(data["chat"], data["chat"], "") or
+                    (review is not None and review["bot"] != getattr(self,"bot_key",None))):
+                log("pending preview recipient or bot is no longer authorized")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
             try:
-                with self.outbox.path(item["id"]).open("rb") as f:
+                path = self.outbox.path(item["id"])
+                with path.open("rb") as f:
+                    if review is not None and (path.is_symlink() or not preview_matches(f, review)):
+                        raise ValueError("Queued preview hash changed")
                     ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                                    timeout=600, chat_id=data["chat"], caption=data["caption"],
                                    supports_streaming=True, width=data["width"], height=data["height"],
                                    duration=data["duration"], reply_markup=data["markup"])
-            except OSError:
-                log("pending preview could not be read; retry deferred")
+                    if review is not None and not preview_matches(f, review):
+                        raise ValueError("Queued preview changed during upload")
+            except (OSError, ValueError):
+                log("pending preview could not be verified; retry deferred")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if ok:
+            if review is None and ok:
                 self.outbox.complete(item["id"])
+            elif review is not None and acknowledged(data["chat"], ok):
+                # Successful receipt and removal of the pending row commit in
+                # one SQLite transaction. A failure leaves the row for retry.
+                try:
+                    self.outbox.complete(item["id"], response=ok, review=review)
+                except (OSError, sqlite3.Error, TypeError, ValueError):
+                    log("Successful preview acknowledgement not committed; retry deferred.")
+                    self.outbox.defer(item["id"], item["attempts"], now)
             else:
                 self.outbox.defer(item["id"], item["attempts"], now)
 
@@ -14808,16 +14869,20 @@ class Bot:
             return 1
         log(f"Telegram bot @{me.get('username')} is awake.")
 
-        self.call("setMyCommands", commands=[{"command": c_, "description": d_} for c_, d_ in [
-            ("person", "Make an edit of a person: /person LeBron James"), ("again", "Another version of the last edit"),
-            ("settings", "Your defaults"), ("format", "landscape or vertical"), ("length", "Length in seconds"),
-            ("pace", "slow / normal / fast / insane"), ("style", "Your learned style (/style reset)"),
-            ("song", "Use this song: /song Artist - Title"), ("automusic", "Use automatic song selection on/off"), ("research", "Research popular edits on/off"), ("learn", "Study viral edits (or send links)"),
-            ("study", "Learning mode: study reference edits"),
-            ("watermark", "Your name on the edits"), ("local", "Edit a file from the input folder"),
-            ("status", "What I'm doing"), ("cancel", "Stop the current edit"), 
-            ("version", "Which version is running"), ("diagnostics", "Model status and last error"), ("stopbot", "Finish edits and exit"),
-            ("help", "Everything I can do")]])
+        key=getattr(self,"bot_key",None)
+        username=me.get("username")
+        self.command_username=(username.lower() if isinstance(username,str) and
+                               re.fullmatch(r"[A-Za-z0-9_]{5,32}",username) and key and
+                               type(me.get("id")) is int and str(me["id"])==key else None)
+        owner=self.cfg.get("owner")
+        if telegram_evidence.owner_only(owner,self.cfg,getattr(self,"allowed",set())):
+            try:
+                ok=self.call("setMyCommands", commands=[{"command":c_,"description":d_} for c_,d_ in TELEGRAM_COMMANDS],
+                             scope={"type":"chat","chat_id":owner},timeout=5)
+                if ok is not True:
+                    log("Telegram owner command menu unavailable. /help remains available.")
+            except Exception:
+                log("Telegram owner command menu unavailable. /help remains available.")
         if self.pair_code:
             print("\n" + "=" * 60)
             print(f"  FIRST TIME: open Telegram, go to @{me.get('username')} and send:")
@@ -15138,8 +15203,8 @@ class Bot:
         except UserError as err:
             self.send(chat,str(err))
             return
-        if text.startswith("/"):
-            self.command(chat, c, text)
+        if text.lstrip().startswith("/"):
+            self.command(chat, c, text.lstrip())
             return
 
         # music
@@ -15478,7 +15543,7 @@ class Bot:
                         "edit_date", "caption", "document", "audio", "video", "photo", "voice",
                         "animation", "sticker", "video_note"))):
             return True
-        if "@" in parts[0]:
+        if not self.command_addressed_here(parts[0]):
             self.send(uid, "Send /jobs or /cancel JOB_ID without @ in this private chat.")
             return True
         self.command(uid, self.chat_cfg(uid), " ".join(parts))
@@ -15596,10 +15661,24 @@ class Bot:
             if getattr(self,"current",None) is job:
                 self._job_finalizing = job
 
+    def command_addressed_here(self, token):
+        command,separator,name=token.lower().partition("@")
+        return not separator or (bool(re.fullmatch(r"[a-z0-9_]{5,32}",name)) and
+                                 name==getattr(self,"command_username",None))
+
     def command(self, chat, c, text):
         parts = text.split()
+        if not parts:
+            return
+        if not self.command_addressed_here(parts[0]):
+            self.send(chat,"That addressed command is not verified for this bot. Send it without @ here.")
+            return
         cmd = parts[0].split("@")[0].lower()
         arg = " ".join(parts[1:]).strip().lower()
+        if arg and cmd in ("/nomusic","/music","/learnrefs","/settings","/status","/diagnostics",
+                          "/feedback","/review","/version","/stopbot","/restart","/shutdown","/help"):
+            self.send(chat,f"Use {cmd} without arguments. Nothing changed.")
+            return
 
         def setting(key, allowed, val):
             if val in allowed:
@@ -15618,7 +15697,8 @@ class Bot:
             if cmd == "/library":
                 self.send(chat, telegram_evidence.library_report(CACHE, DATA, " ".join(parts[1:])))
             else:
-                self.send(chat, telegram_evidence.REVIEW_UNAVAILABLE)
+                self.send(chat, telegram_evidence.review_report(getattr(self,"outbox",None), chat,
+                                                               getattr(self,"bot_key",None)))
         elif cmd == "/settings":
             s = "\n".join(f"{k}: {c.get(k)}" for k in DEFAULTS)
             s += f"\nmusic: {c.get('music_name') or 'none'}"
@@ -15671,8 +15751,10 @@ class Bot:
                 self.learn_links(chat, urls[:40])
             elif re.search(ESDEE_RE, arg):
                 self.learn_links(chat, ESDEE_EDITS)
-            else:
+            elif not arg:
                 self.learn_links(chat, VIRAL_EDITS + ESDEE_EDITS)
+            else:
+                self.send(chat,"Use /learn with authorized reference links, /learn alone for reviewed seeds, or /study SUBJECT.")
         elif cmd == "/research":
             setting("inspire", ["on", "off"], arg)
         elif cmd == "/watermark":
@@ -16160,8 +16242,12 @@ class Bot:
                 paths=acquired["paths"] if acquired else []
                 title=completed.get("title","")
                 local_subject=bool(acquired and acquired.get("local_subject"))
+                # Old "delivered" checkpoints are only local handoff markers;
+                # a retry can have been queued without Telegram acceptance.
                 receipt=cp.load("delivered",request)
-                if receipt and receipt.get("master")==completed["result"]["path"]:
+                evidence=self.preview_review(chat,durable_id,completed["result"],wd)
+                if ((receipt and receipt.get("master")==completed["result"]["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True)):
                     if mid:self.call("deleteMessage",chat_id=chat,message_id=mid)
                     return
                 progress("Resuming previously verified render; no new rendering.",stage=True)
@@ -16467,13 +16553,21 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            already_queued=bool(completed and self.outbox.contains_master(chat,res["path"]))
+            if not completed:
+                evidence=self.preview_review(chat,durable_id,res,wd)
+            # Query pending before receipt: if retry completes between them,
+            # the atomic receipt succeeds where the pending lookup no longer can.
+            def handed_off():
+                return (self.outbox.contains_master(chat,res["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
+            already_queued=bool(completed and handed_off())
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
-                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"])
-            if cp and (sent_now or self.outbox.contains_master(chat,res["path"])):
+                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
+                                         review=evidence)
+            if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
                 except (OSError,ValueError,TypeError):
-                    log("Delivery receipt checkpoint unavailable.")
+                    log("Preview handoff checkpoint unavailable.")
             # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
                 eid = f"{int(time.time())}_{oid}"

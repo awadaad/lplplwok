@@ -6,14 +6,21 @@ set "PYTHONUTF8=1"
 set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%PATH%"
 if not exist "updater.py" goto missing
 if not exist "engine_bridge.py" goto missing
-py -3.12 -I -c "import sys; sys.exit(sys.version_info[:2] != (3,12))" >nul 2>&1
+py -3.12 -I -c "import sys,struct; sys.exit(sys.version_info[:2] != (3,12) or struct.calcsize('P') != 8)" >nul 2>&1
 if errorlevel 1 goto fallback
 py -3.12 -I updater.py %*
 goto result
 :fallback
-python -I -c "import sys; sys.exit(sys.version_info[:2] != (3,12))" >nul 2>&1
-if errorlevel 1 goto nopython
+python -I -c "import sys,struct; sys.exit(sys.version_info[:2] != (3,12) or struct.calcsize('P') != 8)" >nul 2>&1
+if errorlevel 1 goto knownpython
 python -I updater.py %*
+goto result
+:knownpython
+set "EDITOR_LOCAL_PYTHON=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+if not exist "%EDITOR_LOCAL_PYTHON%" goto nopython
+"%EDITOR_LOCAL_PYTHON%" -I -c "import sys,struct; sys.exit(sys.version_info[:2] != (3,12) or struct.calcsize('P') != 8)" >nul 2>&1
+if errorlevel 1 goto nopython
+"%EDITOR_LOCAL_PYTHON%" -I updater.py %*
 :result
 if "%errorlevel%"=="0" exit /b 0
 goto failed

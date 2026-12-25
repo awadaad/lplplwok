@@ -77,6 +77,7 @@ def run(home, folder, data, check_only=False):
             'Keep data and versions separate.')
     with u.locked(root):
         with u.locked(u.safe(root / 'engine-guard')):
+            u.require_windows_media_tools()
             schema = u.safe(data / 'editor-schema.txt')
             u.check(not schema.exists() or schema.read_text().strip() == '1', 'Unsupported data schema')
             snapshot = Snapshot(folder)

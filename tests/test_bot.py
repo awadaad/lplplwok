@@ -332,6 +332,49 @@ class CommandAuditTests(unittest.TestCase):
         self.assertEqual(len(paths),1)
         self.assertTrue(os.path.samefile(paths[0],source))
 
+    def test_command_help_and_menu_cover_supported_canonical_commands(self):
+        import ast, inspect, re, textwrap
+        node=ast.parse(textwrap.dedent(inspect.getsource(self.e.Bot.command)))
+        supported=set()
+        for n in ast.walk(node):
+            if isinstance(n,ast.Compare) and isinstance(n.left,ast.Name) and n.left.id=='cmd':
+                for operand in n.comparators:
+                    values=operand.elts if isinstance(operand,(ast.Tuple,ast.List)) else [operand]
+                    supported.update(x.value.removeprefix('/') for x in values if isinstance(x,ast.Constant)
+                                     and isinstance(x.value,str) and x.value.startswith('/'))
+        menu=dict(self.e.TELEGRAM_COMMANDS)
+        aliases_or_managed_disabled={'start','edit','make','inspire','restart','shutdown'}
+        self.assertEqual(supported,set(menu)|aliases_or_managed_disabled)
+        self.assertEqual(len(menu),len(self.e.TELEGRAM_COMMANDS))
+        self.assertTrue(all(re.fullmatch(r'[a-z0-9_]{1,32}',k) and 1<=len(v)<=256 for k,v in menu.items()))
+        for command in supported|{'versions','pin','latest','rollback'}:
+            self.assertRegex(self.e.HELP,rf'/{command}(?![a-z_])')
+        self.assertLessEqual(len(self.e.HELP),4000)
+
+    def test_direct_command_suffix_and_extra_arguments_are_fail_closed(self):
+        self.b.command_username='editorai_test_bot'
+        self.c.update(song='authorized title',music_name='saved upload')
+        self.b.pending_opts[1]=('from 2s',0)
+        with patch.object(self.b,'learn_links') as learn,patch.object(self.b,'exit_with') as exit_:
+            for text in ('/nomusic@DifferentBot',' /nomusic@bad!','/nomusic unexpected',
+                         '/shutdown unexpected','/restart unexpected','/learn unknown-argument','/learnrefs unexpected'):
+                self.message(text)
+                self.assertEqual(self.c['song'],'authorized title')
+            self.save.assert_not_called();learn.assert_not_called();exit_.assert_not_called()
+            self.message('/nomusic@EditorAI_test_bot')
+            self.assertNotIn('song',self.c);self.assertNotIn('music_name',self.c)
+            self.assertNotIn(1,self.b.pending_opts);self.save.assert_called_once()
+
+    def test_menu_rate_limit_is_not_a_fatal_or_sleeping_startup_operation(self):
+        import threading
+        bot=self.b
+        bot.api='https://invalid.example.invalid';bot._http_local=threading.local();bot.rq=Mock()
+        bot.rq.post.return_value.json.return_value={'ok':False,'error_code':429,'parameters':{'retry_after':500}}
+        with patch.object(self.e.time,'sleep') as sleep:
+            self.assertIsNone(self.e.Bot.call(bot,'setMyCommands',commands=[],timeout=5))
+        sleep.assert_not_called();bot.rq.post.assert_called_once()
+        self.assertFalse(hasattr(bot,'next_edit'))
+
     def test_unsupported_upload_and_help(self):
         self.message(caption='Tupac',document={'file_name':'archive.zip'})
         self.assertTrue(self.b.jobs.empty())

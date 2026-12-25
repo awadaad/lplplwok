@@ -92,6 +92,102 @@ def announce(*parts, end='\n', flush=False):
         display(' '.join(map(str, parts)) + end)
 
 
+# WinGet Gyan.FFmpeg 9.1 portable package: the official community manifest
+# identifies this nested x64 directory and hashes the ZIP, not the binaries.
+# These two executable fingerprints were observed and tested on the approved
+# installation. They authorize only this exact fallback, never all FFmpeg
+# versions. The ordinary configured PATH remains the normal trusted route.
+FFMPEG_FALLBACK_PARTS=('Microsoft','WinGet','Packages',
+    'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe','ffmpeg-9.1-full_build','bin')
+FFMPEG_FALLBACK_SHA256={
+    'ffmpeg':'3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf',  # pragma: allowlist secret -- observed executable checksum
+    'ffprobe':'ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed',  # pragma: allowlist secret -- observed executable checksum
+}
+
+
+def _regular_native(path,directory=False):
+    info=path.lstat()
+    if (getattr(info,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT or
+            not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        raise ValueError('Unexpected native program path')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+
+def recover_ffmpeg_path(environ=None):
+    """Use ordinary PATH, or recover the exact known WinGet pair in this process only.
+
+    Never crawl package caches, choose a newer unknown executable, alter system
+    settings or fetch a binary. Verify *both* expected bytes before executing
+    either version probe. A verified installed source package is not proof of
+    its publisher signature; the fallback is restricted to the observed pair.
+    """
+    env=os.environ if environ is None else environ
+    original=env.get('PATH','')
+    tools=('ffmpeg','ffprobe')
+    try:
+        if all(shutil.which(tool,path=original) for tool in tools):
+            return 'configured'
+        raw=env.get('LOCALAPPDATA')
+        if not raw:
+            return 'unavailable'
+        folder=Path(raw)
+        if not folder.is_absolute():
+            return 'unavailable'
+        _regular_native(folder,directory=True)
+        for part in FFMPEG_FALLBACK_PARTS:
+            folder=folder/part
+            _regular_native(folder,directory=True)
+        programs={tool:folder/(tool+'.exe') for tool in tools}
+        records={}
+        for tool,exe in programs.items():
+            before=_regular_native(exe)
+            if not 0<before[2]<=512*1024*1024:
+                return 'unavailable'
+            with exe.open('rb') as binary:
+                digest=hashlib.file_digest(binary,'sha256').hexdigest()
+            if digest!=FFMPEG_FALLBACK_SHA256[tool] or _regular_native(exe)!=before:
+                return 'unavailable'
+            records[tool]=before
+        # Prepend the pair atomically only after both resolve to the checked
+        # directory, rather than a stale alias, CWD executable or different
+        # tool. Windows path case/spelling can differ: use same-file identity.
+        proposed=str(folder)+(os.pathsep+original if original else '')
+        for tool,exe in programs.items():
+            resolved=shutil.which(tool,path=proposed)
+            if not resolved or not Path(resolved).samefile(exe):
+                return 'unavailable'
+        probe_env={k:v for k,v in env.items() if not k.upper().startswith(
+            ('GH_','GITHUB_','GIT_','TELEGRAM_','PYTHON','EDITOR_','SSH_'))}
+        probe_env['PATH']=proposed
+        for tool,exe in programs.items():
+            if _regular_native(exe)!=records[tool]:
+                return 'unavailable'
+            result=subprocess.run([str(exe),'-version'],cwd=folder,env=probe_env,
+                       stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                       timeout=10,check=False,creationflags=NO_CONSOLE)
+            banner=result.stdout.splitlines()[:1] if isinstance(result.stdout,bytes) else []
+            expected=tool.encode()+b' version 9.1-full_build-www.gyan.dev'
+            if (result.returncode or not banner or
+                    not re.match(re.escape(expected)+rb'(?:\s|$)',banner[0]) or
+                    _regular_native(exe)!=records[tool]):
+                return 'unavailable'
+        env['PATH']=proposed
+        return 'recovered'
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        return 'unavailable'
+
+
+def require_windows_media_tools():
+    if not WINDOWS:
+        return
+    state=recover_ffmpeg_path()
+    if state=='recovered':
+        announce('Recovered the verified installed Gyan FFmpeg 9.1 and ffprobe for this session. No new download.',flush=True)
+    elif state!='configured':
+        raise Failure('FFmpeg and ffprobe are not on PATH and the known installed package could not be verified. '
+                      'Repair the WinGet aliases or put your trusted FFmpeg bin on PATH, then retry. No editor runtime download started.')
+
+
 @contextlib.contextmanager
 def buffered_display(write):
     """Bound stale output while Windows is holding a selection or Pause."""
@@ -743,6 +839,7 @@ def manage(action,version,source,root,data,activate=None):
     check(state['schema']==1 and (not marker.exists() or marker.read_text().strip()=='1'),
           'Incompatible user data schema. No switch or launch performed.')
     installed=state['installed']
+    initially_installed=set(installed)
     active=state['active']
     selection=state['selected']
     available={}
@@ -781,6 +878,12 @@ def manage(action,version,source,root,data,activate=None):
     else:
         candidates=[selection]
     target=active
+    started=None
+    # Automatic startup may advance through the bounded candidate list even if
+    # a package passed disposable health checks but cannot initialize its real
+    # worker. Only a conclusively reaped PRE-accept child permits that retry.
+    # Interactive version switches and pinned starts keep their old semantics.
+    retry_cold=action=='run' and selection=='auto' and activate is not None
     for v in candidates:
         try:
             if v in installed:
@@ -794,15 +897,33 @@ def manage(action,version,source,root,data,activate=None):
             else:
                 check(v in available,'Version is not installed or available')
                 record=prepare(root,source,v,available[v],installed)
+            if retry_cold:
+                slot=local(root,record)  # Verify again after any health/provisioning work.
             installed[v]=record
-            target=v
-            break
         except (Failure,OSError,KeyError,ValueError,TypeError) as error:
             reason=str(error) if isinstance(error,Failure) else (
                 file_issue(error) if isinstance(error,OSError) else 'Invalid release metadata.')
             announce('Cannot activate',v,reason)
             if selection!='auto':
                 raise Failure('Pinned version unavailable. Selection unchanged.') from None
+            continue
+        if retry_cold:
+            try:
+                with phase(7,v,'Launch editor and wait for readiness'):
+                    activate(slot,v)
+                    # If the child has started, any source re-verification
+                    # failure is NOT a retryable cold-start failure. Let the
+                    # supervisor restore the saved engine or fail closed.
+                    local(root,record)
+            except WorkerColdStartFailure as error:
+                announce('Cannot activate',v,str(error),'Trying another eligible build.')
+                # Record only the checked package, not activation. Retain the
+                # local cache if a later candidate successfully starts so the
+                # next startup doesn't repeat its full dependency download.
+                continue
+            started=v
+        target=v
+        break
     if not target:
         if not online:
             raise Failure('No verified local installation. Resolve the release lookup issue above and retry.')
@@ -812,20 +933,22 @@ def manage(action,version,source,root,data,activate=None):
     if action=='auto' and (not online or not available or candidates and target==active):
         raise Failure('Update check failed. Selection unchanged.')
     check(installed[target][0]==target,'Cached version mismatch')
-    if active==target and selection=='auto':
-        with phase(3,target,'Verify installed source'):
+    if started!=target:
+        if active==target and selection=='auto':
+            with phase(3,target,'Verify installed source'):
+                slot=local(root,installed[target])
+        else:
             slot=local(root,installed[target])
-    else:
-        slot=local(root,installed[target])
-    if active==target and selection=='auto' and action!='doctor':
-        announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
-    if activate:
-        with phase(7,target,'Launch editor and wait for readiness'):
-            activate(slot,target)
-            local(root,installed[target])
+        if active==target and selection=='auto' and action!='doctor':
+            announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
+        if activate:
+            with phase(7,target,'Launch editor and wait for readiness'):
+                activate(slot,target)
+                local(root,installed[target])
     if active!=target:
         state.update(active=target,previous=active)
-    if active!=target or state['selected']!=selection:
+    if (active!=target or state['selected']!=selection or
+            (retry_cold and set(installed)!=initially_installed)):
         state['selected']=selection
         save(path,state)
     show()
@@ -850,6 +973,8 @@ def main(argv=None,source=None,home=None):
         root=safe(home/'EditorAI-versions')
         check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
         with locked(root):
+            if action in ('run','doctor'):
+                require_windows_media_tools()
             if action in ('doctor','status'):
                 manage(action,None,source or Github(),root,data)
                 return 0
@@ -901,11 +1026,11 @@ class Telegram:
         self.bot=int(token.split(':')[0])
         self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
 
-    def call(self,method,**payload):
+    def call(self,method,*,request_timeout=35,**payload):
         req=urllib.request.Request('https://api.telegram.org/bot'+self.token+'/'+method,
             json.dumps(payload).encode(),{'Content-Type':'application/json'})
         try:
-            with self.client.open(req,timeout=35) as res:
+            with self.client.open(req,timeout=request_timeout) as res:
                 result=json.load(res)
                 if result.get('ok'):
                     return result['result']
@@ -936,7 +1061,8 @@ def private_sender(msg):
     if (type(uid) is int and uid>0 and sender.get('is_bot') is False and
             chat.get('type')=='private' and chat.get('id')==uid and
             not any(k in msg for k in ('forward_origin','forward_date','forward_from','sender_chat',
-                     'via_bot','business_connection_id','edit_date','document','caption','photo','video','audio'))):
+                     'forward_sender_name','via_bot','business_connection_id','edit_date','document','caption','photo',
+                     'video','audio','voice','animation','sticker','video_note'))):
         return uid
 
 
@@ -991,6 +1117,10 @@ class WorkerUnavailable(Failure):
     """Private pipe ended or returned invalid protocol data."""
 
 
+class WorkerColdStartFailure(Failure):
+    """The unaccepted worker was conclusively reaped before recovery began."""
+
+
 class Engine:
     """One child, with an inherited private pipe and a fixed acknowledgement protocol."""
     def __init__(self,slot,data,token,owner):
@@ -1028,7 +1158,7 @@ class Engine:
             if not seen.wait(self.COLD_START_SECONDS):
                 raise Failure('Editor worker cold start timed out before recovery. Check the native runtime and retry.')
             check(reply==[b'initialized\n'],'Editor worker initialization failed. Check dependencies and pairing.')
-        except (OSError,Failure,KeyboardInterrupt):
+        except (OSError,Failure,KeyboardInterrupt) as error:
             # The bridge is parked before job recovery and cannot run a job or
             # delivery until the supervisor grants the private start message.
             self.p.kill()
@@ -1038,7 +1168,14 @@ class Engine:
             if reader is not None and reader.ident is not None:
                 reader.join()
             self.p.stdout.close()
-            raise
+            if isinstance(error,KeyboardInterrupt):
+                raise
+            reason=str(error) if isinstance(error,Failure) else (
+                'Editor worker initialization failed. '+file_issue(error))
+            # Only mark a cold failure after the child has been killed and
+            # reaped and the private pipe closed; never classify a live or
+            # accepted worker as safe to retry during automatic startup.
+            raise WorkerColdStartFailure(reason) from None
         reader.join()
         # This second acknowledgement is normal operational readiness; restored
         # jobs may now exist, so the cold-start deadline no longer applies.
@@ -1169,6 +1306,9 @@ class Control:
         if not parts:
             return None
         command,separator,name=parts[0].lower().partition('@')
+        if not re.fullmatch(r'/[a-z0-9_]{1,32}',command):
+            self.send('Invalid command. Send /help for valid commands.')
+            return None
         if separator:
             if not re.fullmatch(r'[a-z0-9_]{5,32}',name):
                 self.send('Invalid bot name in command. Send '+command+' without @.')
@@ -1279,6 +1419,24 @@ class Control:
                 return 'stop'
             self.controls(dict(msg,text=command))
             return
+        # No addressed ordinary command may bypass verified username routing
+        # into old workers that blindly strip @suffix. Preserve original media
+        # and brief handling for messages without an addressed command token.
+        if re.match(r'^/[^\s@]+@',text.strip()):
+            if not msg.get('text'):
+                sender=msg.get('from') or {};chat=msg.get('chat') or {}
+                if (sender.get('id')==self.owner and sender.get('is_bot') is False and
+                        chat.get('id')==self.owner and chat.get('type')=='private'):
+                    self.send('Addressed commands must be separate text messages. Resend the upload or album with an edit caption.')
+                advance()
+                return
+            command=self.normalize_owner_command(msg)
+            if command is None:
+                advance()
+                return
+            # Normalize only verified plain owner text; keep the original
+            # update ID for durable job admission and all other fields intact.
+            update=dict(update,message=dict(msg,text=command))
         if msg or update.get('callback_query'):
             self.engine.exchange({'updates':[update]})
         advance()
@@ -1304,7 +1462,7 @@ class Control:
                           'does not stop it. Checking updates and starting the editor…')
             state=self.switch('run')
             publish(state='running',summary=self.describe(state))
-            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
+            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot · /help (also works if the menu is outdated)')
             while True:
                 for update in self.poll_updates():
                     if self.dispatch(update)=='stop':

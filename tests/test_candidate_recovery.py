@@ -476,3 +476,226 @@ class VerifiedExcerptClockTests(unittest.TestCase):
                 else:
                     render.assert_not_called()
                     self.assertEqual(final['competition']['resumed_trials'],[0,1])
+
+
+class AutomaticUnverifiedSoundtrackRetryTests(unittest.TestCase):
+    """Actual authorized zero-only fixtures; positive review evidence is explicitly mocked."""
+
+    def scenario(self, root, *, alternative=True, decoded=False, count=2, opts=None,
+                 supplied=False, reports=None, force_failed=False, forged=False, saved=False):
+        import json,subprocess,shutil,wave
+        import numpy as np
+        import editor_ai as editor
+        from studio import picker,score,checkpoints
+        cache=root/'cache';cache.mkdir();library=root/'music-library';library.mkdir()
+        wd=root/'work';wd.mkdir();source=root/'source.mp4';source.write_bytes(b'local visual fixture')
+        a=library/'a-first.wav';alias=library/'b-alias.wav';b=library/'z-alternative.wav'
+        for path,seconds in ((a,4),(b,5)) if alternative else ((a,4),):
+            with wave.open(str(path),'wb') as w:
+                w.setnchannels(2);w.setsampwidth(2);w.setframerate(48000)
+                w.writeframes(bytes(seconds*48000*4))  # silence ONLY, no generated audible content
+        shutil.copyfile(a,alias)
+        failed_id=picker.fingerprint(a);alt_id=picker.fingerprint(b) if alternative else None
+        self.assertEqual(picker.fingerprint(alias),failed_id)
+        if alternative:self.assertNotEqual(failed_id,alt_id)
+        if decoded:
+            master=root/'visual-silent.mp4'
+            subprocess.run(['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','testsrc2=s=192x108:r=30:d=3',
+                '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','3','-threads','1',
+                '-c:v','libx264','-c:a','aac',str(master)],check=True)
+        calls=[];auditioned=[]
+        settings=dict(ai=False,pace='fast',preview=False,automusic=True,inspire=False,length=3.)
+        settings.update(opts or {})
+        def prepare(path,length,max_seconds=None):
+            path=Path(path);auditioned.append(path.name)
+            with wave.open(str(path),'rb') as w:
+                n=w.getnframes();samples=np.frombuffer(w.readframes(n),'<i2').astype(np.float32).reshape(-1,2)/32768.
+            self.assertFalse(np.any(samples))
+            # Simulated positive audition metadata exercises the definitive
+            # decoded-master verification after a provisional choice. All
+            # actual fixture waveforms are silent, not musical evidence.
+            beats=np.arange(0.,n/48000,.5)
+            return dict(path=str(path),audio=samples,dur=n/48000,bpm=120.,period=.5,
+                        beats_abs=beats,strength_abs=np.full(len(beats),.6),drop_abs=None,
+                        rms=np.full(round(n/48000*2),-18.),test_fit=2. if path==a or path==alias else 1.)
+        def fit(mus,length,energy,style):
+            return mus['test_fit'],dict(start=0.125 if mus['test_fit']==1. else 0.,why='numeric audition control')
+        def result(i,mus,sound,work,out_path):
+            work.mkdir(exist_ok=True)
+            if decoded:shutil.copyfile(master,out_path)
+            else:Path(out_path).write_bytes(f'numeric trial {i}'.encode())
+            reference,receipt=score.excerpt(mus,3.,sound)
+            return dict(path=str(out_path),mode='montage',fps=30,duration=3.,timeline=[dict(t0=0.,dur=3.,src=0,s=0.,span=3.,speed=1.,tin=None,tout=None)],
+                qc=dict(notes=[],lufs=-70.,tp=None),music=mus is not None,pace=.5,
+                _music_path=mus['path'] if mus else None,sound=sound,_reference=reference,_preview=lambda path:path,excerpt=receipt)
+        def selected(p,start=0.):
+            mus=prepare(p,3.)
+            sound=dict(title=p.stem,source='authorized local library',id=picker.fingerprint(p),filename=p.name)
+            editor.apply_ranked_music_window(mus,3.,start,sound)
+            return mus,sound
+        def render(srcs,options,progress,work,**kw):
+            n=kw['seed'];locked=kw.get('music_path');excluded=options.get('_exclude_sound_ids')
+            calls.append(dict(n=n,path=locked,start=options.get('_locked_start'),excluded=excluded))
+            if locked:
+                mus=prepare(locked,3.);sound=options.get('_locked_sound') or dict(title=a.stem,source='authorized local library',id=failed_id,filename=a.name)
+                editor.apply_ranked_music_window(mus,3.,options.get('_locked_start',0.),sound)
+            elif n and force_failed:
+                mus,sound=selected(a)
+            elif n==0 and (options.get('song') or options.get('song_from') in ('start','time') or options.get('clip_music')):
+                # Simulate the explicitly requested, already selected song
+                # at its exact user-chosen source offset, not an automatic pick.
+                mus,sound=selected(a,float(options['song_at']) if options.get('song_from')=='time' else 0.)
+            else:
+                mus,sound=editor.automatic_music(options,'fixture',dict(_category='other',shot=.5),[dict(motion=np.full(3,3.))],{},3.,work,n,lambda *a,**k:None)
+            if n and forged and sound is not None:sound['id']='f'*64
+            calls[-1]['selected']=sound.get('id') if sound else None
+            return result(n,mus,sound,work,kw['out_path'])
+        store=None;reference_loader=None;preview_factory=None
+        if saved:
+            cp=checkpoints.Checkpoint(wd/'checkpoints','a'*32,'engine')
+            store=checkpoints.CandidateStore(cp,'request',wd,[source],settings,0,'title',None,[a,alias,b],{})
+            for i in range(2):
+                m,s=selected(a)
+                work=wd/f'trial_{i}';store.save(i,result(i,m,s,work,work/'candidate.mp4'),dict(pace='fast'))
+            auditioned.clear()
+            reference_loader=lambda path,start,samples:np.zeros((samples,2),np.float32)
+            preview_factory=lambda *a:None
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library),EDITOR_CANDIDATES=str(count),EDITOR_REPAIR='0'))
+            stack.enter_context(mock.patch.multiple(editor,CACHE=cache,prepare_music=prepare,track_fit=fit))
+            stack.enter_context(mock.patch.object(editor,'research_tracks',return_value=dict(candidates=[])))
+            stack.enter_context(mock.patch.object(competition,'refresh'))
+            if reports is not None:stack.enter_context(mock.patch.object(competition,'inspect_render',side_effect=reports))
+            final=competition.compete(render,None,cache,root,[str(source)],settings,None,wd,
+                music_path=str(a) if supplied else None,candidate_store=store,
+                reference_loader=reference_loader,preview_factory=preview_factory)
+        with closing(sqlite3.connect(cache/'trials.sqlite3')) as db:
+            rows=[json.loads(r) for (r,) in db.execute('select report from trials order by trial')]
+        return final,calls,rows,auditioned,failed_id,alt_id,store
+
+    @staticmethod
+    def rejected():
+        m=metrics();m.update(soundtrack=dict(verified=False),silent=True,intentional_silence=False,lufs=-70.)
+        return m
+
+    @staticmethod
+    def simulated_verified(cost=.1):
+        # A software decision control, NOT a listening test or actual music.
+        m=metrics();m.update(soundtrack=dict(verified=True),silent=False,intentional_silence=False,lufs=-12.)
+        m['watch']['mean_cost']=cost
+        return m
+
+    def test_actual_silent_outputs_retry_exact_fingerprint_no_fabricated_success(self):
+        for alternative in (True,False):
+            with self.subTest(alternative=alternative),tempfile.TemporaryDirectory() as d:
+                final,calls,rows,auditioned,failed_id,alt_id,_=self.scenario(Path(d),alternative=alternative,decoded=True)
+                self.assertEqual(calls[0]['selected'],failed_id)
+                self.assertIsNone(calls[1]['path']);self.assertIsNone(calls[1]['start'])
+                self.assertEqual(calls[1]['excluded'],(failed_id,))
+                self.assertEqual(calls[1]['selected'],alt_id)
+                # Identical-byte alias never consumes a decode, and the
+                # first tested recording is never re-auditioned on retry.
+                self.assertEqual(auditioned.count('a-first.wav'),1)
+                self.assertNotIn('b-alias.wav',auditioned)
+                self.assertTrue(final['degraded'])
+                self.assertEqual(len(rows),2)
+                for row in rows:
+                    m=row['metrics'];self.assertTrue(m['silent']);self.assertFalse(m['soundtrack']['verified'])
+                    self.assertEqual(m['soundtrack_quality_issue'],'selected soundtrack is effectively silent')
+                    self.assertEqual(m['frames'],90)
+                self.assertEqual(rows[1]['review_status'],'automatic soundtrack re-audition; technical comparison only')
+
+    def test_mock_verified_alternative_wins_and_its_exact_recording_locks_next_trial(self):
+        with tempfile.TemporaryDirectory() as d:
+            final,calls,rows,auditioned,failed_id,alt_id,_=self.scenario(Path(d),count=3,
+                reports=[self.rejected(),self.simulated_verified(.2),self.simulated_verified(.1)])
+            self.assertEqual(calls[1]['excluded'],(failed_id,))
+            self.assertEqual(calls[1]['selected'],alt_id)
+            self.assertEqual(Path(calls[2]['path']).name,'z-alternative.wav')
+            self.assertEqual(calls[2]['start'],.125)
+            self.assertIsNone(calls[2]['excluded'])
+            self.assertEqual(final['excerpt']['start_sample'],6000)
+            self.assertEqual(final['excerpt']['selection']['id'],alt_id)
+            self.assertEqual(final['competition']['winner'],2)
+            self.assertFalse(final['degraded'])
+            self.assertEqual(rows[2]['proposal']['locked_excerpt_clock'],dict(frames=90,fps=30,samples=144000))
+            self.assertEqual(auditioned.count('a-first.wav'),1)
+            self.assertNotIn('b-alias.wav',auditioned)
+
+    def test_no_alternative_retry_does_not_forget_failed_bytes_if_silent_variant_leads(self):
+        reports=[self.rejected(),self.rejected(),self.rejected()]
+        for row,cost in zip(reports,(.3,.2,.1)):row['watch']['mean_cost']=cost
+        with tempfile.TemporaryDirectory() as d:
+            final,calls,rows,auditioned,failed_id,_,_=self.scenario(Path(d),alternative=False,count=3,reports=reports)
+            self.assertEqual([x['selected'] for x in calls],[failed_id,None,None])
+            self.assertEqual([x['excluded'] for x in calls],[None,(failed_id,),(failed_id,)])
+            self.assertEqual(auditioned,['a-first.wav'])
+            self.assertTrue(final['degraded'])
+            self.assertTrue(all(x['degraded'] for x in rows))
+
+    def test_explicit_and_verified_but_too_quiet_locks_do_not_change(self):
+        for label,options,supplied,first in (
+                ('named',dict(song='first'),False,self.rejected()),
+                ('timestamp',dict(song='first',song_from='time',song_at=.125),False,self.rejected()),
+                ('start',dict(song_from='start'),False,self.rejected()),
+                ('uploaded path',{},True,self.rejected()),
+                ('clip music',dict(clip_music=True),False,self.rejected()),
+                ('verified quiet',{},False,dict(self.simulated_verified(),lufs=-35.)),
+                ('unknown decode',{},False,dict(self.rejected(),silent=None))):
+            with self.subTest(case=label),tempfile.TemporaryDirectory() as d:
+                final,calls,rows,_,failed_id,_,_=self.scenario(Path(d),supplied=supplied,opts=options,
+                    reports=[first,self.rejected()])
+                self.assertEqual(Path(calls[1]['path']).name,'a-first.wav')
+                self.assertEqual(calls[1]['selected'],failed_id)
+                self.assertEqual(calls[1]['start'],.125 if label=='timestamp' else 0.)
+                self.assertIsNone(calls[1]['excluded'])
+                self.assertNotIn('soundtrack_reaudition',rows[1]['proposal'])
+                self.assertTrue(final['degraded'])
+
+    def test_retry_cannot_accept_failed_bytes_or_spoofed_identity(self):
+        for force,forged in ((True,False),(False,True)):
+            with self.subTest(force=force,forged=forged),tempfile.TemporaryDirectory() as d:
+                final,calls,rows,_,failed_id,_,_=self.scenario(Path(d),force_failed=force,forged=forged,
+                    reports=[self.rejected(),self.simulated_verified()])
+                self.assertEqual(calls[1]['excluded'],(failed_id,))
+                self.assertEqual(len(rows),1)  # mismatched candidate cannot reach the mocked positive gate
+                self.assertEqual(final['competition']['winner'],0)
+                self.assertTrue(final['degraded'])
+                self.assertEqual(final['competition']['failed_trials'],[dict(trial=2,error_type='ValueError')])
+
+    def test_stale_restored_failed_recording_is_rerendered_not_reused(self):
+        with tempfile.TemporaryDirectory() as d:
+            final,calls,rows,_,failed_id,alt_id,store=self.scenario(Path(d),saved=True,
+                reports=[self.rejected(),self.simulated_verified()])
+            self.assertEqual(final['competition']['resumed_trials'],[0])
+            self.assertEqual(len(calls),1);self.assertEqual(calls[0]['n'],1)
+            self.assertIsNone(calls[0]['path']);self.assertEqual(calls[0]['excluded'],(failed_id,))
+            self.assertEqual(calls[0]['selected'],alt_id)
+            self.assertEqual(final['competition']['winner'],1)
+            self.assertFalse(final['degraded'])
+
+    def test_template_source_only_and_explicit_internal_lock_are_not_retry_authority(self):
+        previous=dict(degraded=True)
+        evidence=dict(self.rejected(),soundtrack_required=True)
+        for options,supplied in ((dict(template='reference'),None),(dict(original=True),None),
+                                 (dict(automusic=False),None),(dict(_locked_start=0.),None),
+                                 (dict(_locked_sound={'title':'locked'}),None),({},'user-file.wav')):
+            with self.subTest(settings=options,supplied=supplied):
+                self.assertFalse(competition._unsupported_automatic(previous,evidence,options,supplied))
+        self.assertTrue(competition._unsupported_automatic(previous,evidence,{},None))
+
+    def test_fingerprint_guard_wont_read_outside_authorized_library(self):
+        import hashlib,numpy as np
+        from studio import score,picker
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);library=root/'library';library.mkdir();outside=root/'outside.wav';outside.write_bytes(b'local dummy')
+            sound=dict(title='fixture',source='authorized local library',id=hashlib.sha256(outside.read_bytes()).hexdigest())
+            reference,excerpt=score.excerpt(dict(start=0.,audio=np.zeros((48000,2),np.float32)),1.,sound)
+            result=dict(music=True,mode='montage',_music_path=str(outside),sound=sound,excerpt=excerpt,_reference=reference)
+            with mock.patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)),\
+                 mock.patch.object(picker,'fingerprint',side_effect=AssertionError('outside source must not be read')) as read:
+                self.assertIsNone(competition._automatic_recording_id(result,root));read.assert_not_called()
+                inside=library/'local.wav';inside.write_bytes(b'local dummy')
+                wrong=dict(result,_music_path=str(inside),excerpt=dict(excerpt,selection={'id':'f'*64}))
+                self.assertIsNone(competition._automatic_recording_id(wrong,root));read.assert_not_called()

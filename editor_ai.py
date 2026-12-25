@@ -15392,7 +15392,8 @@ def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
     mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
         o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
-        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed)
+        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
+        exclude_ids=o.get("_exclude_sound_ids",()))
     if mus:
         apply_ranked_music_window(mus,L,sound["section"],sound)
         sound["trend_matches"]=len(trends)

@@ -4551,3 +4551,53 @@ decoder-close exception. The large-control peak is intentionally unchanged:
 useful active work still has full resources. This verifies redundant retention
 only, not Windows system RAM or human creative preference. No actual or generated
 non-silent audio, external media, optional model downloads, or owner PC access.
+
+### Retry an unsupported automatic soundtrack, not an explicit or verified choice
+
+Competition previously locked the first completed candidate's `_music_path`
+whenever an excerpt receipt existed, even if fresh decoding proved that the
+required soundtrack was silent or unverified. A second creative treatment
+therefore replayed the same unsupported automatic source. A bounded candidate
+may now re-audition **only** after a measured degraded, required, unverified
+automatic local-library result. It must recheck the selected file's exact
+fingerprint against the authorized library, its excerpt selection ID and
+owned decoded source-reference digest. Each failed exact recording hash is
+excluded in the next normal authorized-library audition (including same-byte
+aliases); it cannot occupy another distinct-recording slot. The existing
+bounded scan, candidate and adaptive continuation policies stay unchanged.
+There is no new external acquisition, synthesized fallback or substitution
+outside that authorized catalog. Explicit named/uploaded song, timestamp or
+start, clip music, reference template, source-only sound and existing internal
+locks keep their exact previous path. A verified correspondence that is too
+quiet remains locked as a mix problem, not a reason to change the recording.
+Unknown decoder state, conflicting IDs/receipts, and a path outside the library
+cannot authorize a retry.
+
+Actual decoded control uses two distinct generated all-zero stereo WAV files
+and an identical-byte alias, plus a locally constructed 90-frame visual master
+with all-zero AAC. The first audition is provisionally favored by *mocked
+numeric analyzer metadata only*. The old competition invokes `first.wav`
+twice at the original 0.000-second lock. Both actually decoded trial results
+are silent, with soundtrack verification false (all seven distributed
+correlation values exactly zero). The revised actual production automatic
+picker path skips the failed recording fingerprint and its alias, tries the
+other authorized file with no old offset lock, and independently decodes the
+new output. Since that control is also silent, both candidates remain degraded
+and there is no fabricated successful result or visual-preference comparison.
+With no distinct alternative, the no-music trial is also degraded for the
+required soundtrack, and further configured candidates retain the failed
+fingerprint exclusion rather than accidentally replaying it.
+
+A separate clearly **mocked numerical verification** control demonstrates the
+ranking and replay path: a distinct supported alternative can win the required
+soundtrack gate, and the next ordinary candidate must retain its exact
+recording, 0.125-second start (source sample 6000), 144000 selected samples and
+90-frame/30 fps clock. A stale checkpoint for the failed identity rerenders;
+repeated failed bytes, spoofed IDs or source receipts are rejected before
+comparison. Actual verified-but-quiet and explicit-lock scenarios keep the
+original recording. Comparisons across a retry's different recordings use the
+technical/actual-audio gate only, not matched creative-preference votes. The
+positive simulated metrics are a software-control assertion, **not an audible
+recording or model/human quality measurement**. Real authorized soundtrack
+listening and matched-human acceptance remain separate requirements.
+No protected media, generated non-silent audio or owner PC access was used.

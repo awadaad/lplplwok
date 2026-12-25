@@ -15,7 +15,7 @@ package must be installed regardless of quality, security, or hardware costs.
 | Ollama or llama.cpp | Ollama integrated, pinned model manifest checks; llama.cpp optional alternative not integrated | Verify target model, VRAM and sequential scheduling |
 | yt-dlp | Existing authorized-media discovery integration | Verify rights explicitly; no unrestricted video/music downloads; keep discovery metadata separate from measured evidence |
 | PySceneDetect | Windows dependency, existing scene cut function | Measure cut/frame error and false splits on held-out footage |
-| OpenCLIP / CLIP / SigLIP | Existing optional SigLIP and aesthetic model path, not separately benchmarked OpenCLIP | Compare held-out semantic retrieval and missed payoff moments; avoid unnecessary duplicate embedders |
+| OpenCLIP / CLIP / SigLIP | Existing optional SigLIP and aesthetic path; separate MiniLM text-only held-out comparison (see BENCHMARKS.md) | Compare actual image/text retrieval and missed payoff moments using verified frame-level rights and model provenance; avoid duplicate embedders |
 | Faster-Whisper Small | Split speech runtime and model integration | Native Windows CUDA/CPU, word timing, actual authorized dialogue and caption readability |
 | Librosa | Existing custom production analyzer; optional 1.0.1 local beat/onset comparator passes numeric and silence tests, Windows wheels resolve | Compare a local licensed/owner-authorized recording benchmark to existing beat/phrase detector; adopt only measured gain |
 | Demucs | Not integrated; upstream weights research-only, archived Windows compatibility gap | Compare local authorized stem separation and dialogue/ducking against unseparated playback; measure intelligibility, artifacts and true peak |
@@ -27,7 +27,7 @@ package must be installed regardless of quality, security, or hardware costs.
 | Blender | Not integrated | Optional controlled 3D compositions only where an objective visual limitation warrants it; test output, timing, memory and recovery |
 | FFmpeg + NVENC | FFmpeg real render/decoding and GPU encoder probing; CPU hosted pilots passed | Same-master NVENC vs libx264 comparison on the owner's RTX, 1080x1920/60fps frame count, quality, wall time and peak resources |
 | SQLite | Durable jobs, trial reports, references, checkpoints and local metadata indexing | Fault injection, transaction integrity and privacy |
-| FAISS CPU | Not integrated; compact reference retrieval and optional semantic features | Compare held-out relevance with current reference index, unrelated controls, dedup and memory; preserve measured prior boundaries |
+| FAISS CPU | Exact normalized-vector top-three matches 400/400 versus NumPy at 22–50,000 vectors; no meaningful scale gain for current use | Keep NumPy exact for opt-in metadata review; revisit indexes only if measured corpus scale and latency warrant it; preserve measured-prior boundaries |
 
 Additional existing tools: OpenCV, NumPy/SciPy, Pillow, Torch/CUDA, ONNX
 Runtime, YuNet/SFace and optional controlled face-recognition assets,

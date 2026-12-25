@@ -327,3 +327,16 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+## Semantic reference retrieval is review-only
+
+Textual similarity can find previously missed synonyms but also mistakes
+related subject areas for specific unseen events. The independent small
+holdout admits one unsupported wildlife brief and misses half the positive
+requests at the conservative threshold. No automatic trust, media retrieval,
+reference-profile promotion, style decision, identity assertion, or model
+training follows from a review candidate. The same 22 works appear in both
+query splits, and a larger independently annotated corpus, different
+creators, languages and absent-subject controls are needed. The review
+utility has a 10,000-record exact search limit, batches document encoding,
+and does not maintain or validate a persistent vector cache yet.

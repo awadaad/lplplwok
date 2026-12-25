@@ -605,3 +605,13 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Optional semantic reference review
+
+A real CPU text model improves first-match relevance and abstains on most
+unsupported genre requests in a separate measured-metadata holdout. The
+read-only explicit reviewer returns one provenance-bearing candidate or
+abstains/unavailable. Discovery-only rows never enter its search; no model,
+dependency, automatic style prior or media payload is added to the engine.
+The FAISS scale comparison does not justify a runtime dependency. Separate
+native Windows and true visual-semantic holdouts remain open.

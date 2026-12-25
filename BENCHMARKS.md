@@ -1241,9 +1241,78 @@ visual/audio benchmark validators. Real model/Windows/pipeline and live
 Telegram validations remain separate. No reference media or weights are
 bundled. No superiority or GPU performance claim is made.
 
+## Metadata semantic retrieval challenger
+
+The frozen 22-work measured corpus is tested against 16 calibration queries
+and a separate 36-query holdout (22 supported paraphrases and 14 unsupported
+requests, labels written before inference). These labels are judgments of
+the existing titles, tags and recorded subject descriptions, not evidence
+that the exported films satisfy the briefs. No media or external inference
+was accessed. The 384-dimensional MiniLM ONNX model and tokenizer hashes
+are checked. Only calibration sets the top-score and top-two-gap gates
+(.35 and .025); the holdout is not used to retune them.
+
+| Held-out method | Correct first (22 positive requests) | Wrong first (36) | False accepts (14 negatives) | Abstentions (36) |
+|---|---:|---:|---:|---:|
+| Existing measured SQLite lexical | 5 | 14 | 8 | 17 |
+| Raw dense nearest neighbor | 20 | 16 | 14 | 0 |
+| Thresholded dense | 11 | 1 | 1 | 24 |
+| Lexical-first, dense fallback | 9 | 14 | 8 | 13 |
+
+The review-only model finds paraphrases such as "beauty product application
+routine" and abstains on an unsupported JDM drift montage. Its remaining
+negative false accept suggests a measured penguin documentary for "documentary
+on shark hunting seals." Therefore similarity is not subject confirmation,
+and no measured style priors or production planner behavior are changed.
+
+Linux Python 3.12 CPU; MiniLM int8 ONNX Runtime 1.20.1, tokenizers 0.21.1,
+NumPy 2.2.6. Across two runs, warm dense query p50 0.86–0.89 ms versus
+lexical ~0.06 ms, cold model startup 0.13–0.18 s, embedding the 22 records
+0.03–0.05 s, process peak RSS before synthetic scale test 117–120 MiB.
+These are not full editor or concurrent GPU memory measurements.
+
+An exact CPU FAISS 1.11.0 IndexFlatIP matched NumPy's first three normalized
+vector neighbors in all 400 seeded synthetic scale queries (100 queries at
+each of 22, 1,000, 10,000 and 50,000 384-float vectors). Representative
+median search times, FAISS versus NumPy, were 0.002/0.004 ms, 0.019/0.023 ms,
+0.197/0.269 ms, and 2.220/2.054 ms respectively. The 50,000 vectors
+occupy 73.24 MiB excluding index/model/metadata overhead. Neither speed nor
+accuracy justifies an additional production index dependency at this scale.
+Windows CPython 3.12 x64 wheels were fetched for these four exact packages;
+native installation, AVX2, transitive compatibility and concurrent use have
+not been validated on target hardware. Reproduce in evaluation/README.md.
+
+Recovery validation: the original model and FAISS measurements above precede
+the cloud workspace reset. The recovered source reproduced the frozen corpus
+digest, 16/36-query lexical controls and all six review-only safety tests.
+No model or index binaries were downloaded, and no new dense inference
+or vector-scale timings were claimed during recovery.
+
+### Expanded creator visual references and frozen semantic calibration
+
+Hosted run 51722581531 successfully measured 17 exact visual editions and
+returned 17 actual model descriptions. This bundle accepts the 16
+independently reviewed WebM editions; the Ogg forensic reconstruction is
+held outside the bundle because the original metadata review was
+ambiguous, despite the run's stream gate. The new bundle contains 49
+measured works and 39 genuine content descriptions. Only one of the 16
+new works has sufficient bounded-shot coverage and count for pacing.
+NASA Johnson Style is a muted visual performance montage; the agency's
+2013 press release reported over four million views at the time, not
+current popularity or independent proof of editing quality. Source:
+https://www.nasa.gov/news-release/nasa-johnson-style-most-watched-video-on-reel-nasa-channel/.
+The original 33 records remain byte-preserved. The optional semantic
+evaluation independently re-isolates the original exact 22-source corpus
+and checks its text digest before scoring; it does not retune against the
+expanded reference set or become an automatic style prior.
+
 Hosted Windows run 51727965503 reached all 446 eligible checks, with
 two fixture-only failures: canonical paths compared unequal to their
 8.3 short-name aliases for the same recording and RIFE fixture. Same-file
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+The 49-work candidate passed 451 of 453 eligible local checks (two
+intentional optional-package skips). The frozen semantic corpus digest
+was reproduced; the two path identity fixes passed targeted reruns.

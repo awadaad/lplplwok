@@ -388,3 +388,12 @@ For explicitly chronological silent requests, use the three grounded model ancho
   creator caps and all ungrouped behavior.
 - Report distinct measured works, explicit cohorts, grouped/ungrouped work
   counts and potential vote units without treating discovery rows as evidence.
+
+## v10 development checkpoint: optional semantic reference review
+
+- Compare exact lexical and locally embedded metadata on fixed paraphrase
+  and absent-subject queries. Preserve measured-vs-discovery separation and
+  explicit abstention.
+- Supply a review-only command with validated model/tokenizer hashes and
+  read-only measured-index access. No automatic style changes or weights
+  bundled. Benchmark exact vector search before choosing dependencies.

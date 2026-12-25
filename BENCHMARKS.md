@@ -2655,3 +2655,35 @@ and actual decoded silent three-source moving-marker controls cover repeated,
 valid distinct, abstained and nonlinear choices. These deterministic controls
 verify eligibility/assignment, not visual-model perception or human preference;
 the hosted real-family gate must be rerun before claiming creative improvement.
+
+### Exact recording and sample interval across candidate recovery
+
+On 2e664e8 two individually valid candidate checkpoints from the same
+request could refer to different authorized same-title recordings and
+sample intervals with an identical decoded-excerpt hash. The actual
+competition checked only that hash. A disposable silent-reference mock
+stored candidate 0 from recording A at sample 4 and candidate 1 from
+recording B at sample 48004, both 48000 samples with the same SHA-256.
+Both checkpoint loads individually verified; the previous competition
+restored both and chose candidate 1 for its numerically lower visual cost,
+thereby replacing the chosen recording and shifting the excerpt one second.
+Equal PCM is meaningful content evidence but cannot identify its recording
+and source-clock interval (for example repeated identical material).
+
+The corrected comparison lock requires the same resolved local recording
+path, exact start sample, sample count and SHA-256. A valid restored but
+mismatched recording/range is discarded and rerendered under the existing
+locked recording and sample start; a newly rendered mismatched candidate
+is rejected before decoded QC/ranking, preserving the completed choice.
+Matching legitimate checkpoints remain reusable without rerender. The
+private path is used only for the in-process comparison, not added to
+candidate reports or the selected public result.
+
+Four focused controls cover path-only/offset-only/both mismatch recovery,
+legitimate same-excerpt resume, fresh wrong recording/range/count/digest,
+resolved path aliases and malformed sample fields; the existing checkpoint
+source/file/revocation tests also pass. All recordings are dummy bytes,
+all reference arrays are silent, and waveform verification/visual cost
+values are mocked numerical reports. No authorized music file or protected
+music was accessed, played or generated. Real recording/excerpt fidelity
+and musical preference still require authorized local material.

@@ -1,4 +1,4 @@
-name: Source-quality evidence and full render pilot (development only)
+name: Expanded references and full render pilot (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/31f7fba7ba7267830fa02fcfeaa47edbb4549e90.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/15c61de4be12bbf6ac877c166d0a31edaaa03874.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-31f7fba7ba7267830fa02fcfeaa47edbb4549e90" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-15c61de4be12bbf6ac877c166d0a31edaaa03874" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -41,6 +41,46 @@ jobs:
           export EDITOR_DATA="$RUNNER_TEMP/test-data"
           export EDITOR_AI=off
           python -m unittest discover -s tests -q
+      - name: Actual seed bootstrap and relevance without media or model
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
+          python -u - <<'PY'
+          import json, editor_ai as e
+          from studio import references
+          e._search=lambda *args,**kwargs: []
+          def reject(*args,**kwargs):
+              raise AssertionError("Raw media or model access is unnecessary")
+          e.measure_clip=reject
+          e.ai_json=reject
+          assert e.bootstrap_reference_knowledge()==22
+          assert e.bootstrap_reference_knowledge()==0
+          with references.Index(e.CACHE/"reference_index.sqlite3") as index:
+              assert index.stats()==dict(indexed=22,measured=22)
+              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
+          prior=dict(shot=2.,palette="mono",hits=.4)
+          results={}
+          for query in ("DreamDuo Films 2 Weeks in Italy","Bright Side Network showreel","SETHLUI Bangkok street food","Amit Haware Everest","Dhilung Kirat After Storm","Lucas Brunelle Great Wall biking","RoutineRebel Yellow eyed penguins","planetary Mars Jupiter","Guadeloupe fortress architecture","Aberfeldy sheep","football penalty"):
+              found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
+              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
+          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
+          for query in list(results)[:7]:
+              found=results[query]
+              assert found["watched"]==1,found
+              row=found["profiles"][0]
+              origin=row["provenance"]["seed_provenance"]
+              assert origin["validation_run"]==51696226720 and origin["model"]=="qwen3-vl:4b-instruct"
+              assert origin["observation_run"]==51696226720
+              assert set(row["techniques"]["ai"])=={"content"}
+              assert "shot" not in row["techniques"] and "bpm" not in row["techniques"]
+              assert found["prior"]["shot"]==2.
+          assert results["planetary Mars Jupiter"]["watched"]==1
+          assert results["Guadeloupe fortress architecture"]["watched"]==1
+          assert results["Aberfeldy sheep"]["watched"]==1 and abs(results["Aberfeldy sheep"]["prior"]["shot"]-2.325)<1e-6
+          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
+          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
+          PY
       - name: Prepare explicitly silent NASA visual test footage
         run: |
           set -euo pipefail

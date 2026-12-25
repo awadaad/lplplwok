@@ -51,7 +51,7 @@ def review_report(outbox, chat, bot):
     def flag(value):
         return "unavailable" if value is None else ("yes" if value else "no")
     f,m,faults,refs=r["flags"],r["counts"],r["faults"],r["references"]
-    return "\n".join(("Most recent locally recorded, Telegram-acknowledged preview (not proof it was watched)",
+    lines=["Most recent locally recorded, Telegram-acknowledged preview (not proof it was watched)",
         f"Message #{data['message']} · job {r['job']}",
         f"Exact preview SHA-256: {r['preview_sha'][:16]}… · HQ master SHA-256: {r['master_sha'][:16]}…",
         f"Selected candidate slot {r['winner']+1}; {r['trials']} completed, {count(m['failed_trials'])} failed.",
@@ -64,7 +64,21 @@ def review_report(outbox, chat, bot):
         f"Reference evidence for this render: {count(refs['found'])} discovery results, {count(refs['read'])} metadata read, "
         f"{count(refs['watched'])} measured matches retrieved. These are not quality votes.",
         "These are measured master diagnostics, not independent human preference or proof of quality. "
-        "Pending uploads, older untracked sends and other channels are not counted. No media or external lookup was started."))
+        "Pending uploads, older untracked sends and other channels are not counted. No media or external lookup was started."]
+    required=r.get("required_story")
+    if isinstance(required,dict):
+        extra=[]
+        if required["narrative_requested"]:
+            extra.append(f"Requested narrative anchor evidence: {required['anchors_verified']}/"
+                         f"{required['anchors_required']} verified; {required['unverified_checks']} required checks unverified."
+                         + (f" Action-point evidence {required['impulses_verified']}/{required['impulses_required']}."
+                            if required['impulses_required'] else ""))
+        if required["chronology_requested"]:
+            label={"consistent":"grounded source order verified","unverified":"unverified",
+                   "violation":"measured source-order backtracking"}[required["chronology_status"]]
+            extra.append(f"Requested chronology: {label} (not independent factual event semantics).")
+        lines[5:5]=extra
+    return "\n".join(lines)
 
 
 def owner_only(chat, cfg, allowed):

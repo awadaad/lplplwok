@@ -15899,6 +15899,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
             "chronology": director.source_progression(plan,style.get("_story"),rendered=True),
+            "_story_requirement": director.story_brief_requirements(o.get("_music_brief")),
             "story_before_repair": story_before_repair, "shot_repairs":repair_history,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),

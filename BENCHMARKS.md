@@ -3805,3 +3805,69 @@ is not a signature, proof of honest authorship or authentication of a
 viewer, so organizer verification of independent real reviewers is
 still necessary. All ballots were synthetic protocol fixtures; no
 actual ratings, recruitment, music, recordings or media were acquired.
+
+### Explicit narrative evidence is not rewarded for being absent
+
+On c1dc354, candidate selection's legacy story warning summed only
+returned anchor rows. An unvalidated/fallback story with no anchor rows
+therefore had story_lost=0, could beat a partially grounded alternative
+with one actual missed anchor, or tie a complete one. The local-model
+status correctly said fallback, but the measured choice did not reflect
+a positively requested narrative. The matched earlier native request was
+"cinematic geometric shape study, establish action then resolution"; its
+Thinking run returned no grounded anchors. No model capability claim is
+made by the following correction.
+
+A narrow positive instruction gate recognizes explicit narrative
+construction, including that establish→resolution instruction, direct
+story/arc requests and existing explicit chronology. Mere subjects,
+genre/style words, ordinary montage, bare flashbacks, negated story
+instructions, literal quoted subjects/hooks and the verbatim song field
+are excluded. A positively requested nonlinear story can still request
+structured evidence, without imposing chronology.
+
+The existing three editor-selected anchor checks are measured separately
+as required narrative evidence, not fictitious lost identities. For
+explicit narrative, rows need actual source-time retention, the
+independently decoded writer-frame clock and consistent anchor/shot
+ownership, known phase/order and measured action-point evidence. Missing
+or nominal rows remain unverified. Legacy story_lost remains unchanged;
+the explicit-only rank uses the greater of measured anchor failures and
+unverified required checks (not their sum). For explicit chronology,
+verified source-order consistency, unknown evidence and proven
+backtracking form separate increasing risk tiers before narrative evidence;
+unknown is not success. The tier applies only when chronology is actually
+requested, and still follows the existing audio/video, blackout/freeze
+and clipping safety gates. Generic/nonlinear-only montage's relative rank
+is unchanged. Fresh production renders bind the original brief, and
+competition rebinds it independently on fresh/resumed candidates. Optional
+repair cannot discard verified required evidence or hide a known
+chronology violation by losing its report.
+
+Actual procedural silent 180-frame controls use independently authored
+APPROACH/CONTACT/COMPLETE stage sources, exact observed source windows and
+silent AAC. Old fallback returned no anchors and story_lost 0, versus
+actual two retained anchors with 1 measured missed anchor, and complete
+three retained anchors with story_lost 0. Old selection chose fallback
+against each (actual fallback/complete join costs .1332/.2926). The new
+explicit narrative gate selects partial and complete respectively; ordinary
+montage and bare nonlinear/flashback montage retain the old selection.
+Known consistent / unknown / measured backwards source order tier 0/1/2
+is verified on actual decoded stage sequences. A selected three-anchor
+candidate with proven backwards order does not beat unknown chronology
+solely from more anchors; a technically safe verified consistent candidate
+wins. Inserting a real 12-frame blackout at output 45–56 outside the
+grounded anchor frames demonstrates that hard technical safety still
+selects the clean fallback. It remains deliverable, not mislabeled as
+verified narrative. Actual out-of-range and wrong-shot nominal anchor
+rows cannot gain required-evidence credit.
+
+New acknowledged /review receipts optionally retain only numeric/enum
+required narrative evidence and chronology status, separate from legacy
+measured warnings, with no source identifiers, prompt or model prose.
+Previously stored receipt shape and report text remain unchanged.
+Explicit fallback reports the requested structure as unverified, for
+example 0/3 editor anchor checks, rather than inventing lost identities
+or claiming successful story construction. These checks do not prove
+semantic narrative quality, factual event dates, learned-model competence
+or human preference. No external media or non-silent audio was used.

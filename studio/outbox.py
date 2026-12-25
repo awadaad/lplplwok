@@ -50,11 +50,41 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
+def valid_required_story(data):
+    """Optional numeric evidence for new acknowledgements, with no brief text."""
+    fields={"narrative_requested","chronology_requested","status","anchors_required","anchors_verified",
+            "unverified_checks","impulses_required","impulses_verified","chronology_status"}
+    if not isinstance(data,dict) or set(data)!=fields:
+        return False
+    if (type(data["narrative_requested"]) is not bool or type(data["chronology_requested"]) is not bool
+            or not (data["narrative_requested"] or data["chronology_requested"])):
+        return False
+    if data["status"] not in ("not_applicable","not_directed","unverified","partial","retained"):
+        return False
+    if data["chronology_status"] not in ("not_requested","unverified","consistent","violation"):
+        return False
+    if (data["chronology_status"]!="not_requested")!=data["chronology_requested"]:
+        return False
+    for key in ("anchors_required","anchors_verified","unverified_checks","impulses_required","impulses_verified"):
+        if type(data[key]) is not int or not 0<=data[key]<=3:return False
+    if (data["anchors_required"]!=(3 if data["narrative_requested"] else 0)
+            or data["anchors_verified"]>data["anchors_required"] or data["impulses_required"]>data["anchors_required"]
+            or data["impulses_verified"]>data["impulses_required"] or data["impulses_verified"]>data["anchors_verified"]):
+        return False
+    if data["unverified_checks"]!=max(data["anchors_required"]-data["anchors_verified"],
+                                     data["impulses_required"]-data["impulses_verified"]):
+        return False
+    if not data["narrative_requested"]:return data["status"]=="not_applicable"
+    return data["status"]!="not_applicable" and (data["status"]=="retained")==(data["unverified_checks"]==0)
+
+
 def valid_review(data):
     """Only compact allowlisted evidence; no titles, paths, prompts, model prose or tokens."""
     keys = {"bot", "chat", "job", "trial", "master_sha", "preview_sha", "winner", "trials",
             "counts", "flags", "faults", "references", "av_gap_s"}
-    if not isinstance(data, dict) or set(data) != keys:
+    if not isinstance(data, dict) or set(data) not in (keys,keys|{"required_story"}):
+        return False
+    if "required_story" in data and not valid_required_story(data["required_story"]):
         return False
     if not isinstance(data["bot"], str) or not _BOT.fullmatch(data["bot"]):
         return False
@@ -99,6 +129,8 @@ def build_review(bot, chat, job, result, roots):
                 faults={k: _count(len(faults[k])) if isinstance(faults.get(k), list) else None for k in _FAULTS},
                 references={k: _count(research.get(k)) for k in _REFS},
                 av_gap_s=_number(metrics.get("av_length_gap_s")))
+    if "required_story_evidence" in metrics:
+        data["required_story"]=metrics["required_story_evidence"]
     if not valid_review(data):
         raise ValueError("Invalid delivery review evidence")
     return data

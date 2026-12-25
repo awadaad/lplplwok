@@ -296,6 +296,53 @@ def explicit_chronology(brief):
     return _chronology_requested(t)
 
 
+def _story_instruction_text(brief):
+    # Quoted subject names, hooks and the final verbatim song field are
+    # not instructions to construct a story merely because their words
+    # happen to resemble one. Style instructions precede song: in this UI.
+    text=str(brief or "").casefold().replace("’","'")
+    text=re.split(r"(?<!\S)song\s*:",text,maxsplit=1)[0]
+    text=re.sub(r'(?<!\S)subject\s*:\s*"[^"\n]*"'," ",text)
+    text=re.sub(r"(?<!\S)subject\s*:\s*'[^'\n]*'"," ",text)
+    text=re.sub(r'"[^"\n]*"'," ",text)
+    # An unquoted explicit subject field is ambiguous until a separator;
+    # do not interpret an imperative-looking subject name as a brief.
+    return re.sub(r"(?<!\S)subject\s*:[^,;\n]*"," ",text)
+
+
+def story_brief_requirements(brief):
+    text=_story_instruction_text(brief)
+    return dict(narrative=explicit_story_request(text),chronology=explicit_chronology(text))
+
+
+def explicit_story_request(brief):
+    """Only positive instructions to construct a narrative/arc.
+
+    A genre, subject, generic montage or bare flashback does not impose
+    a three-beat evidence requirement. A non-linear story can still ask
+    for narrative structure, without imposing chronology.
+    """
+    t=_story_instruction_text(brief)
+    negative=r"(?:no need to|no|without|avoid|skip|omit|not|never|don't|do not)"
+    noun=r"(?:storytelling|story(?: arc)?|narrative)"
+    if re.search(rf"\b{negative}\s+(?:(?:tell|build|create|use|include|make|show|want|turn|craft|to|into|it|a|an|the|this|coherent|clear|short|long|original|visual|emotional|(?:non[ -]?)?linear|three[ -]beat|three[ -]act)\s+){{0,8}}{noun}\b",t):
+        return False
+    if explicit_chronology(t):
+        return True
+    if re.search(r"\b(?:tell|show|build|craft|create|present|structure|make|turn)\s+"
+                 r"(?:(?:it|into|a|an|the|this|coherent|clear|short|emotional|original|visual|non[ -]?linear|three[ -]beat|three[ -]act)\s+){0,6}"
+                 +noun+r"\b",t):
+        return True
+    # Deliberate narrative stages, including the actual native
+    # "establish action then resolution" brief. Mere ordered camera
+    # instructions like "start wide then finish close-up" do not qualify.
+    start=r"(?:establish|set up|build (?:anticipation|tension)|start|begin|open)"
+    if re.search(rf"\b{negative}\s+{start}\b",t):
+        return False
+    return bool(re.search(rf"\b{start}\b[^.,;!?]{{0,80}}\b(?:then|followed by|before|and\s+(?:deliver|reveal|resolve|conclude))\b"
+                          r"[^.,;!?]{0,55}\b(?:resolution|payoff|reveal|conclusion|climax)\b",t))
+
+
 def _chronology_requested(t):
     import re
     return bool(re.search(

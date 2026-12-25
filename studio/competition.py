@@ -200,7 +200,12 @@ def inspect_render(result):
             result["_color_review_sheet"]=result["_color_review"]=None
     faults = {key:[result['timeline'][i]['t0'] for i in qc.get(key, [])]
               for key in ('black','frozen','flashcut','soft','repeat')}
-    return dict(watch=critic.watch(frames,samples,fps,result['timeline']),
+    anchor_losses=sum(not r.get("retained") or r.get("measured_impulse_retained") is False
+                      for r in (result.get("story_alignment") or []))
+    chronology=result.get("chronology")
+    chronology_warning=int(bool(chronology) and chronology["status"]!="consistent")
+    required_story=creative_status.required_story_measurement(result,len(frames))
+    measured=dict(watch=critic.watch(frames,samples,fps,result['timeline']),
                 soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2),
                     exact=(result.get('sound') or {}).get('section_reason')=='requested timestamp'),
                 audio_hash=hashlib.sha256(audio).hexdigest(),
@@ -211,10 +216,19 @@ def inspect_render(result):
                 black_flicker_counts=critic.black_flicker_counts(qc),
                 silent=bool(abs(samples).max()<1e-5), intentional_silence=bool(result.get("intentional_silence")),
                 freeze_duration=round(sum(critic.freeze_lengths(qc).values()),2),
-                story_lost=sum(not r.get("retained") or r.get("measured_impulse_retained") is False
-                               for r in (result.get("story_alignment") or []))
-                    + int(bool(result.get("chronology")) and result["chronology"]["status"]!="consistent"),
+                story_lost=anchor_losses+chronology_warning,
                 lufs=qc.get('lufs'), true_peak=qc.get('tp'))
+    if required_story is not None:
+        explicit_order=required_story["chronology_requested"]
+        # The separate explicit chronology tier avoids rewarding verified
+        # backwards stage order just because its anchors are better
+        # evidenced. No double-counting of the same missing anchor.
+        measured.update(required_story_evidence=required_story,
+                        required_story_rank=max(anchor_losses,required_story["unverified_checks"])
+                                            +(0 if explicit_order else chronology_warning),
+                        chronology_tier=({"consistent":0,"unverified":1,"violation":2}[
+                                         required_story["chronology_status"]] if explicit_order else 0))
+    return measured
 
 
 SOUNDTRACK_MIN_LUFS = -30.0  # existing almost-silent warning threshold, not a mastering target
@@ -237,8 +251,26 @@ def rank(m):
     audio_fault=int(bool(m['silent']) != bool(m.get('intentional_silence')))
     return (audio_fault + int(m['av_length_gap_s']>.08) + int(m['video_error_s']>.08),
             len(f['black']) + len(f['frozen']), int(m['over_full_scale']>0),
-            int(m.get("story_lost",0)), len(f['flashcut']) + len(f['repeat']), len(f['soft']),
+            int(m.get("chronology_tier",0)),
+            int(m.get("required_story_rank",m.get("story_lost",0))), len(f['flashcut']) + len(f['repeat']), len(f['soft']),
             float(m.get("freeze_duration",0.)), round(sum(b-a for a,b in m['near_static_s']),2))
+
+
+def preserves_required_story(before, after):
+    """A repair cannot trade actual required evidence for missing evidence."""
+    old=before.get("required_story_evidence")
+    if not isinstance(old,dict):
+        return True
+    new=after.get("required_story_evidence")
+    if (not isinstance(new,dict) or any(new.get(k)!=old.get(k) for k in
+                                      ("narrative_requested","chronology_requested","anchors_required"))
+            or new.get("unverified_checks",4)>old.get("unverified_checks",0)
+            or after.get("chronology_tier",0)>before.get("chronology_tier",0)):
+        return False
+    # In a repair of this exact candidate, losing a known chronology
+    # observation is not the same as correcting that observation.
+    return not (old.get("chronology_status") in ("consistent","violation") and
+                new.get("chronology_status")=="unverified")
 
 
 def within_comparison_window(technical_rank, candidate_rank):
@@ -468,6 +500,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     intent = opts.get("intent", "")
     brief = dict(subject=opts.get("topic") or meta_title, intent=intent,
                  instructions=opts.get("_music_brief", "")[:500])
+    requirement=director.story_brief_requirements(brief["instructions"])
     enabled = opts.get("ai", True) and os.getenv("EDITOR_AI") != "off"
     count = int(os.getenv('EDITOR_CANDIDATES','2'))
     if not 1 <= count <= 4:
@@ -537,6 +570,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 if restored:
                     result,proposal=restored
                     try:
+                        result["_story_requirement"]=dict(requirement)
                         metrics=inspect_render(result)
                         if locked_clock is not None and verified_excerpt_clock(result,metrics)!=locked_clock:
                             restored=None
@@ -558,6 +592,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                                 identity=result.get("identity"))
                     if locked and not same_locked_excerpt(best, result):
                         raise ValueError('Candidate soundtrack recording or exact excerpt changed')
+                    result["_story_requirement"]=dict(requirement)
                     metrics = inspect_render(result)
                     if locked_clock is not None and verified_excerpt_clock(result,metrics)!=locked_clock:
                         raise ValueError('Candidate verified soundtrack/picture duration changed')
@@ -677,7 +712,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 new=inspect_render(revised_result)
                 issue=required_soundtrack_issue(new) if old['soundtrack_required'] else None
                 new=dict(new,soundtrack_required=old['soundtrack_required'],soundtrack_quality_issue=issue)
-                accepted=not issue and critic.accept(old,new,index) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
+                accepted=not issue and critic.accept(old,new,index) and preserves_required_story(old,new) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
                     best.get("story_alignment"),revised_result.get("story_alignment")) and anchor_repair_recovered(
                     weak,revised_result.get("story_alignment"))
                 record.update(accepted=accepted,before=old,after=new)
@@ -750,7 +785,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                     raise PreviewUnavailable(f"Telegram preview failed verification. HQ edit saved locally: {dest}") from None
             with db:
                 db.execute("UPDATE trials SET report=? WHERE job=? AND trial=?",(json.dumps(info,default=float),job,winner))
-        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet','_sequence_sheet','_sequence_review','_color_review_sheet','_color_review'):
+        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet','_sequence_sheet','_sequence_review','_color_review_sheet','_color_review','_story_requirement'):
             best.pop(key,None)
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
                     metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,

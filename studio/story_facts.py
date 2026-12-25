@@ -27,10 +27,19 @@ _THEN = re.compile(r"(?:^|[.!?]\s+)(?:first\s+(?:show\s+)?|(?:start|open|begin)\
                    r"(?P<c>[^.,;!?\n]{2,120})(?=[.,;!?\n]|$)", re.I)
 _BRIEF_PROMPTS = ("Extract literal chronological requirements:", "Independently check the original chronology:")
 _FACT_PROMPTS = ("Observe this one source picture:", "Independently re-observe this one picture:")
+# Cues describe observable incompatible evidence, not the mere failure
+# to see a desired subject. Actual same-image model calls used absence-led
+# phrases such as "There is no newborn baby visible" and "not visibly
+# enlarged". These are uncertainty, even when both calls repeat them.
 _UNCERTAIN_CUE = re.compile(r"\b(?:unknown|uncertain|unclear|unobservable|not visible|not shown|not seen|not depicted|not present|"
-                            r"cannot (?:see|tell|determine|verify)|can't (?:see|tell|determine|verify)|no clear|no evidence|no sign|"
-                            r"not enough|indeterminate|not applicable|absent|absence)\b", re.I)
-_ABSENCE_CUE = re.compile(r"^\s*(?:no|not|without|none|nil)\b|\bdoes not (?:show|depict|appear)\b",re.I)
+                            r"not visibly|not clearly visible|"
+                            r"(?:cannot|can not|can't|unable to) (?:see|tell|determine|verify|confirm|establish|identify)|"
+                            r"no clear|no evidence|no sign|not enough|indeterminate|not applicable|absent|absence)\b", re.I)
+_ABSENCE_CUE = re.compile(r"^\s*(?:no|not|without|none|nil)\b"
+                          r"|\bthere\s+(?:is|are|was|were)\s+no\b|\bthere['’]s\s+no\b"
+                          r"|\b(?:do|does|did)\s+not\s+(?:show|depict|appear|suggest|indicate|reveal)\b"
+                          r"|\bno\s+(?:visible|observable)\b"
+                          r"|\bno(?:\s+[\w’'-]+){0,6}\s+(?:visible|present|shown|seen|depicted)\b",re.I)
 
 
 def literal_stages(brief):
@@ -65,7 +74,8 @@ def _valid_brief(answer):
             and answer["verdict"] in ("complete", "incomplete", "uncertain"))
 
 
-def _facts_valid(answer, fields):
+def _facts_shape_valid(answer, fields):
+    """Transport/schema validity is separate from evidentiary sufficiency."""
     if not isinstance(answer, dict) or set(answer) != set(fields):
         return False
     for row in answer.values():
@@ -73,14 +83,52 @@ def _facts_valid(answer, fields):
                 or row["verdict"] not in ("visible", "contradicted", "uncertain")
                 or not isinstance(row["cue"], str) or len(row["cue"]) > 120):
             return False
-        cue=row["cue"].strip()
-        if row["verdict"] != "uncertain" and (len(re.findall(r"[A-Za-z]{2,}",cue))<2
-                or _UNCERTAIN_CUE.search(cue) or _ABSENCE_CUE.search(cue)):
-            # Non-observation, uncertainty or absence alone cannot support
-            # a positive match or disqualify an otherwise possible card.
-            return False
     return True
 
+
+def _effective_fact(row):
+    """Downgrade only unsupported fields; never turn uncertainty into truth.
+
+    A cue check is a conservative evidence floor, not independent
+    verification of what pixels or a whole literal state actually mean.
+    """
+    verdict=row["verdict"]
+    if verdict=="uncertain":
+        return verdict,None
+    cue=row["cue"].strip()
+    if len(re.findall(r"[A-Za-z]{2,}",cue))<2:
+        return "uncertain","non_observational_cue"
+    if _UNCERTAIN_CUE.search(cue):
+        return "uncertain","invisible_or_uncertain_cue"
+    if _ABSENCE_CUE.search(cue):
+        return "uncertain","absence_led_cue"
+    return verdict,None
+
+
+def _facts_valid(answer, fields):
+    """Strict all-field cue check retained for independent diagnostics.
+
+    The production adapter instead accepts a structurally valid original
+    response and applies the same floor individually to each condition.
+    One unsupported cue must not discard a distinct supported condition.
+    """
+    return _facts_shape_valid(answer,fields) and all(_effective_fact(row)[0]==row["verdict"] for row in answer.values())
+
+
+def _fact_receipt(card_id,keys,a,first,b,second,requested_repeat):
+    """Retain original reported verdicts/digests and effective verdicts.
+
+    No raw free-text cues are retained. The transport-valid request digest
+    continues to bind the actual reply; the deterministic downgrade is
+    explicitly reported and cannot corroborate a definite claim.
+    """
+    missing2="invalid" if requested_repeat else "not_requested"
+    return dict(card_id=card_id,rounds=2 if requested_repeat else 1,
+        fields={k:(first[k][0] if a else "invalid",second[k][0] if b else missing2) for k in keys},
+        reported_fields={k:(a[k]["verdict"] if a else "invalid",b[k]["verdict"] if b else missing2) for k in keys},
+        cue_normalization={k:(first[k][1] if a else None,second[k][1] if b else None) for k in keys},
+        cue_sha256={k:(hashlib.sha256(a[k]["cue"].encode()).hexdigest() if a else None,
+                      hashlib.sha256(b[k]["cue"].encode()).hexdigest() if b else None) for k in keys})
 
 def _receipt_digest(r):
     return r if isinstance(r, str) and _SHA.fullmatch(r) else None
@@ -97,6 +145,7 @@ def assemble_story(brief, candidates, model, ask, audit, *, clock=time.monotonic
     """
     audit.update(route="explicit_literal_facts", status="abstain", reason="not_ready",
                  verification_scope="separate blind requests to same weights; correlated, not independent models",
+                 cue_validation_scope="typed request validity; individual unsupported cues downgraded to uncertain, not semantic truth",
                  requests=[], verified_cards=[], fact_receipts=[], brief_receipts=[],
                  scope="shortlisted eligible cards only")
     def abstain(reason):
@@ -197,20 +246,22 @@ def assemble_story(brief, candidates, model, ask, audit, *, clock=time.monotonic
         text2 = (_FACT_PROMPTS[1] + " Inspect only these actual pixels. For each whole condition independently give verdict and concrete visible cue. "
                  "Use contradicted only for positively visible incompatible evidence, visible only when the whole state is clearly present. "
                  "For omissions, invisible facts, uncertain identities or implied chronology use uncertain. Return the exact fields; no ranking. Conditions: " + second_data)
-        check = lambda a: _facts_valid(a, keys)
+        # Parse a structurally complete actual reply without treating
+        # its every reported label as grounded. A bad cue in one field
+        # cannot throw away the other observable facts in that picture.
+        check = lambda a: _facts_shape_valid(a, keys)
         a, ha = request("picture", 1, text1, obs_schema, check, [jpeg], sample)
-        if not a or all(a[k]["verdict"] == "uncertain" for k in keys):
-            audit["fact_receipts"].append(dict(card_id=sample.card_id,rounds=1,fields={k:(a[k]["verdict"] if a else "invalid", "not_requested") for k in keys}))
+        first={k:_effective_fact(a[k]) for k in keys} if a else {}
+        if not a or all(first[k][0] == "uncertain" for k in keys):
+            audit["fact_receipts"].append(_fact_receipt(sample.card_id,keys,a,first,None,{},False))
             continue
         b, hb = request("picture", 2, text2, obs_schema, check, [jpeg], sample)
-        audit["fact_receipts"].append(dict(card_id=sample.card_id,rounds=2,
-            fields={k:(a[k]["verdict"],b[k]["verdict"] if b else "invalid") for k in keys},
-            cue_sha256={k:(hashlib.sha256(a[k]["cue"].encode()).hexdigest(),
-                hashlib.sha256(b[k]["cue"].encode()).hexdigest() if b else None) for k in keys}))
+        second={k:_effective_fact(b[k]) for k in keys} if b else {}
+        audit["fact_receipts"].append(_fact_receipt(sample.card_id,keys,a,first,b,second,True))
         if not b:
             continue
         for k in keys:
-            va, vb = a[k]["verdict"], b[k]["verdict"]
+            va, vb = first[k][0], second[k][0]
             if va != vb or va == "uncertain":
                 continue
             value = requirements[k] if va == "visible" else "contradicted by visible evidence"

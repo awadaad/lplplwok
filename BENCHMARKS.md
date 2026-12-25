@@ -1611,3 +1611,45 @@ Only complete final content is parsed, with independent caller validation.
 No model defaults, installation, reference or rendering policy was changed.
 Eight new offline request regressions and 66 existing targeted checks passed;
 full native same-pipeline replay remains a separate validation gate.
+
+### Native production story request: paired compact equivalent
+
+An isolated actual two-alternative 9 s silent production replay on source
+checkpoint `670e1abf` (integrated `ab8f3c7` plus typed request and installed
+model readiness reviews) produced two clean NVENC renders at 480×854/30 fps.
+Four of ten model calls returned complete final JSON, two of six explicitly
+typed calls passed their validators; sixteen actual requests included twelve
+length stops. Both story requests failed after bounded 3000/5800 budgets,
+although initial footage labeling and style selection succeeded on retries.
+No global pause occurred. Comparative review was unavailable; the chosen
+270-frame silent master won technical QC only. Both story treatments
+honestly fell back. This replay used the same three constructed silent clips
+as the earlier 3/10 baseline, but not a proven identical earlier brief/seed;
+no strictly matched end-to-end preference or speed claim is made.
+
+A fresh paired native story probe recreated the failed second-trial setup
+(seed43, cinematic/slow), its observed empty label/temporal/effect/title
+outcomes, and actual production card generation. The original and compact
+instructions used the exact same three cards (all six feasible arcs), image
+and Data hashes, structured schema and independent validator. No candidate
+or measured evidence was removed. Original instructions 918 chars / 1495
+prompt tokens, compact 608 chars / 1443 prompt tokens:
+
+| Tested request | First cap3000 | Retry cap5800 | Total |
+|---|---|---|---:|
+| Original | length, 0 final chars | length, 0 final chars | 85.05s, invalid |
+| Compact | length, 0 final chars | stop at3860 completion tokens, valid final | 68.94s, valid |
+
+Only the instruction text is changed; exact source-card metadata, image,
+eligibility, distinctness, within-source order and final-response validation
+remain authoritative. The real accepted compact reply selected hook source1
+at .875s, payoff source2 at1.125s, resolution source0 at2.125s. Actual render
+source order [1,2,0], all270 frames, silent and clean decoded QC. However the
+first two planned source windows started at1.632986s and1.852743s,
+respectively, already excluding the chosen events. Independent source-reader
+checks therefore retained only the resolution (2.132136s, output frame231,
+.007136s error). This is a separate downstream planning loss on that earlier
+base, not proof of successfully realized narrative. The compact response is
+one actual paired success, not general model reliability or human quality.
+The model was unloaded after the isolated test. No raw internal reasoning,
+private media, weights, or soundtrack was retained or downloaded.

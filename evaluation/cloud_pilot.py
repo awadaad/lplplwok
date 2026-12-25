@@ -126,7 +126,7 @@ def run(root, model, require_clean_opener=False):
         failures.append("Incorrect frames, unintended sound or degraded output")
     if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:
         failures.append("Decoded audio/video integrity failure")
-    if result["ai"]!=model or not any(c["valid"] and "creative director" in c["prompt_head"].lower() for c in calls):
+    if result["ai"]!=model or not any(c["valid"] and editor.director.is_story_prompt(c["prompt_head"]) for c in calls):
         failures.append("No genuine response from the creative director")
     if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
         failures.append("Missing output")

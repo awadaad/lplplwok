@@ -4551,3 +4551,109 @@ decoder-close exception. The large-control peak is intentionally unchanged:
 useful active work still has full resources. This verifies redundant retention
 only, not Windows system RAM or human creative preference. No actual or generated
 non-silent audio, external media, optional model downloads, or owner PC access.
+
+### Early anticipation must preserve supported accents and phrases (numeric + silent visual controls)
+
+The alternate montage treatment previously deleted the cut immediately before
+its highest early scheduler weight. This could delete another observed strong
+hit, an existing phrase/section boundary, or simply delete a cut from an
+unsupported regular grid. The subsequent contrast pass could not restore a
+boundary already removed. The early pickup now uses the same independent
+source-clock / output-frame / known-RMS evidence used for final-render accent
+validation. It needs a measured kick/snare or independently measured excerpt
+attack for its payoff; a prior strong measured attack or exact source-matched
+beat, phrase/section/drop edge, protected intro or build cannot be discarded.
+A quieter legitimate pickup is still possible. The pickup does not move any
+cut timestamp, change the selected recording or change the locked excerpt.
+Template, retained dialogue and intentional flicker timings are not modified
+by this pickup. No scheduling-derived strength or inferred structural label
+creates a measured payoff.
+
+An eight-second numeric analyzer control uses exact source offset 10.125 s and
+measured percussion strengths .85 at edit time 2.0 s and 1.0 at 2.5 s, with
+an existing phrase/section start at 2.0. The actual montage cut generator
+contains both. The previous optional pickup deletes 2.0, losing one of two
+supported accents. The revised production path retains both and instead
+holds through the weaker 1.0 s cut into the first measured accent. With only
+the 2.5 s measured payoff, the existing legitimate pickup through 1.5 s is
+unchanged. With only a scheduled grid, a wrong source-time event, an event
+several output frames away, an unsupported hi-hat/weak event, or a known silent
+source bin, the optional pickup abstains. Existing phrase/section boundaries
+and strong exact source-matched prior beats are independently protected.
+
+Full silent visual control: three locally constructed 12-second 192×108
+landscape source files, actual raw analysis, ordinary montage planner and
+FFmpeg frame writer (audio mux disabled for this visual-only test; no soundtrack
+samples). At 30 fps the old writer's first joins are 0, 15, 30, 75; revised joins
+are 0, 15, 60, 75. Both encode exactly 240 frames and all other join frames match.
+The real measured phrase/attack cut frame 60 is now present along with frame 75;
+actual source reader observations exist for all frames. Source offset 10.125 s,
+locked state and 8-second output clock remain unchanged. Actual visual BGR byte
+hashes differ intentionally because the shot boundaries differ (prior
+`53b3e77c73996c613d355361422d2cf95895a91a47356956f7f0abd13e64faba`, revised
+`d1422037684c8dd8ddf4fd92384c686a6262e9abc62fda6703c1ce759a7d7759`).
+These are timing/visual writer controls, not audible music, actual genre
+matching, human preference or a guarantee of elite creative quality. A true
+listening and matched-human acceptance run needs independently authorized
+recordings and actual human viewers; no external protected music, user PC,
+recordings or generated non-silent audio was used here.
+
+
+### Creative craft: preserve the observed reveal through a safe linear source-cut repair
+
+A technically clean replacement is not necessarily a good edit. On three
+authored silent 640×360/30fps sources the actual grounded director sheet
+contains distinct red opening, gold reveal and blue resolving pictures.
+Deterministic, independently checked visual control selections (not a real
+model or preference score) select source1 at 2.625s for the gold payoff.
+Actual dense source decoding finds a cut at 2.100s. The original clean
+nominal card [2.125,3.125] is eligible, but the existing action-fast
+treatment expands its linear source span to 1.3s, centered
+[1.975,3.275]. This crosses the source cut. The generic hard source-cut
+repair ranked other moments and considered the invalid old window
+occupied, moving the payoff to source0 at 2.60s: another red shot.
+A nearby actual [2.100,3.400] clean same-source window with quality
+penalty0 still contained the physically observed gold event and supported
+measured local visual impulse; no replacement was needed.
+
+The narrowly grounded first opportunity now seeks the *nearest* clean
+same-scene window of the existing linear duration/speed/span on the
+existing source, bounded by actual cut/identity/quality and occupied
+non-overlap constraints. Only already retained exact story/visual
+impulse times qualify; a generic score cannot substitute different
+content. The invalid current window cannot obstruct its own repair.
+No timeline slots, speed, duration, audio, deliberate chronology or
+other shots change. Unsupported nonlinear/time-effect clocks
+(ramp/pulse/rewind/stutter/loop/ref-still), missing/ambiguous support and
+impossible safe windows do not authorize a nominal-span shift or unsafe
+retention. The existing hard-safe fallback remains honest about lost
+creative evidence when no feasible anchored repair exists.
+
+Actual matched neutral 90-frame/3-second silent landscape renders
+demonstrate the meaningful difference independently of technical
+self-scores. Old generic repair retained 2/3 actual reader-observed
+anchors and had **zero** gold payoff pixels (red share .0781) even
+though decoded technical QC reported no defects. New clean anchored
+repair retains all3, with gold payoff pixel share .049283, and the same
+no-defect QC. The selected source reader sampled 2.633333s for
+target2.625 (error .008333s); independently matched decoded source
+frame79/expected79 (normalized image similarity .970244).
+The actual independently measured source-local visual impulse at
+2.458333s also remains displayed; matched independent decoded source
+frame74/expected74. Output cut clocks and unchanged other shot fields
+agree, source cut and quality constraints pass in the actual repaired
+span. This is measured retention of real supporting visual content,
+not an assertion that the rendering is aesthetically better than humans.
+
+Two actual failure controls ensure the hard gate wins. A second real
+cut at3.300 leaves only the 1.2s gold scene: no legal 1.3s anchored
+window. The original hard-safe alternative is used, all windows clean,
+actual output has no gold reveal and correctly reports 2/3 retained.
+An independent synthetic identity-marker stamp is visibly present only
+in actual 4fps bins9,10,11: nominal card identity share .60 qualifies,
+but no expanded window can achieve .60 (the proposed same-scene span
+has .50). The anchored repair abstains, alternative confirmed footage
+passes the identity gate and actual rendered story again honestly
+reports 2/3. Both actual fallback renders remain technically clean.
+No real face recognition, music/model generation, external media,
+new dependency, or human preference comparison was performed.

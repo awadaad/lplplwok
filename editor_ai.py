@@ -4435,12 +4435,69 @@ def shot_is_clean(an, s, e):
     return not (i1 > i0 and float(np.max(sc[i0:i1])) > 0)
 
 
+def _retained_anchor_repair(p, ans, occupied):
+    """Nearest genuinely safe same-scene window for an already grounded event.
+
+    The director selected a clean nominal window, but velocity/timing or
+    occupancy can expand it across a source cut. Generic replacement must
+    not lose that visible payoff/reaction when the same actual anchor and
+    its observed impulse can fit the required span elsewhere in that shot.
+    An impossible or unverified anchor never authorizes an unsafe cut,
+    wrong identity, low-quality stretch or newly overlapping source use.
+    """
+    points=director.retained_story_points(p)
+    si=p["src"]
+    if not points or not 0<=si<len(ans) or not all(math.isfinite(t) for t in points):
+        return None
+    an=ans[si];span=float(p["span"])
+    dur,speed=p.get("dur"),p.get("speed")
+    # Proven here for the linear writer/source span. Do not silently shift
+    # a deliberate nonlinear time-map, musical pulse or local rewind using
+    # a nominal span that may not describe its actual read clock.
+    def numeric(v):
+        return (isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_))
+                and math.isfinite(v))
+    if (not math.isfinite(span) or span<=0 or not numeric(dur) or not numeric(speed)
+            or dur<=0 or speed<=0 or abs(span-dur*speed)>1e-6
+            or p.get("ramp") or p.get("pulse") or p.get("loop_tail") or p.get("ref_still")
+            or any(not isinstance(h,(list,tuple)) or len(h)<2 or h[1] in ("stutter","rewind")
+                   for h in (p.get("hits") or ()))):
+        return None
+    scope=_source_shot_scope(an,points[0])
+    if scope is None or any(_source_shot_scope(an,t)!=scope for t in points[1:]):
+        return None
+    left,right=scope
+    # Stay entirely inside the actual observed continuous source shot,
+    # even when ordinary clean-cut tolerance would permit a few frames
+    # from the previous picture. Leave the observed point inside the
+    # half-open rendered span, not merely at its unrendered end.
+    limit=min(float(an["dur"]),float(an.get("dead_from",an["dur"])))-.05
+    margin=min(.04,span/4)
+    lo=max(left,max(points)-span+margin)
+    hi=min(right-span,limit-span,min(points))
+    if hi<lo:return None
+    old=float(p["s"])
+    steps=min(201,max(2,int(math.ceil((hi-lo)/.05))+1))
+    candidates=sorted(set([lo,hi,float(clamp(old,lo,hi)),*map(float,np.linspace(lo,hi,steps))]),
+                      key=lambda x:(abs(x-old),x))
+    for start in candidates:
+        end=start+span
+        if not all(start<=t<end for t in points):continue
+        if any(other==si and start<other_end-1e-6 and end>other_start+1e-6
+               for other,other_start,other_end in occupied):
+            continue
+        if (shot_is_them(an,start,end)[0] and shot_is_clean(an,start,end)
+                and window_penalty(an,start,end,False)<1.5):
+            return start
+    return None
+
+
 def enforce_identity(plan, ans, progress=None, allow_merge=True):
     """Hard final pass (v9.12): every shot of a person edit must show THEM. A shot that fails is moved to a confirmed
     stretch of the same length (another moment, any clip, never a stretch already used); if there is none, the
     previous shot is held longer over its slot. Nothing that fails is ever left in the edit."""
     used = [(p["src"], p["s"], p["s"] + p["span"]) for p in plan]
-    fixed = merged = 0
+    fixed = merged = anchor_fixed = 0
     cutfix_ = [0]
     i = 0
     while i < len(plan):
@@ -4455,6 +4512,19 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
         if ok:
             i += 1
             continue
+        # The invalid window itself cannot reserve its old position against
+        # a safe anchored repair. All other actual source uses stay reserved.
+        start=_retained_anchor_repair(p,ans,[u for j,u in enumerate(used) if j!=i])
+        if start is not None:
+            si=p["src"];end=start+p["span"]
+            cx,cy,face=crop_center(ans[si],start,end)
+            p.update(s=start,cx=cx,cy=cy,face=face,hit_sync=None)
+            used[i]=(si,start,end)
+            fixed+=1;anchor_fixed+=1;i+=1
+            continue
+        # No feasible anchored window: retain the existing hard-safe
+        # replacement/merge/failure policy, never pretend a lost anchor is
+        # still present or keep an unsafe source to rescue its label.
         best, best_v = None, -1e9
         for si, an in enumerate(ans):
             usable = min(an["dur"], an.get("dead_from", an["dur"])) - p["span"] - 0.05
@@ -4535,7 +4605,7 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
         progress(f"🪪 Identity check per shot: {fixed} shot(s) moved to confirmed footage"
                  + (f", {merged} merged into a neighbour (no confirmed footage left)" if merged else "") + ".")
     log(f"identity per shot: {fixed} replaced, {merged} merged, {len(plan)} shots "
-        f"({cutfix_[0]} had a cut of the source video inside them)")
+        f"({cutfix_[0]} had a cut of the source video inside them; {anchor_fixed} grounded moment(s) preserved in clean windows)")
     return fixed, merged
 
 
@@ -6112,6 +6182,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                            and abs(music["drop"] - intro_end) < 0.3) else slow_until
     tmpl = st.get("_tmpl")
     t_idx = []
+    events = []
     if tmpl:                                       # TEMPLATE: the reference edit's own cuts (or its beat positions)
         slow_until = 0.0
         cuts, t_idx = template_cut_times(tmpl, music, L)
@@ -6130,14 +6201,9 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if events and st.get("fast_flow"):
                 st["_attacks"] = events
                 cuts, strengths = momentum.refine(cuts, strengths, events, music["period"], slow_until, FPS)
-    if st.get("anticipate") and music and not music.get("_unmetered_excerpt") and len(cuts)>5:
-        # Let a single angle breathe through the pickup, then reveal on the strongest early hit.
-        options = [i for i in range(2,len(cuts)-2) if cuts[i] <= L*.65
-                   and cuts[i]-cuts[i-2] <= 1.8 and cuts[i-1]>slow_until]
-        if options:
-            payoff = max(options,key=lambda i: strengths[i]-.2*strengths[i-1])
-            cuts.pop(payoff-1)
-            strengths.pop(payoff-1)
+    if (not tmpl and not dialogue and st.get("anticipate") and music
+            and not music.get("_unmetered_excerpt") and not st.get("flicker")):
+        cuts,strengths=momentum.anticipation_pickup(cuts,strengths,music,L,slow_until,FPS,events)
     # The alternative can deliberately breathe through one or two regular
     # beats; the original cut treatment remains available for comparison.
     if not tmpl and not dialogue and music and not music.get("_unmetered_excerpt") and st.get("anticipate") and not st.get("flicker") and st.get("rhythm")!="even":

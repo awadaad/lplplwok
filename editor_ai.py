@@ -10105,11 +10105,14 @@ def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=(), prefer_motion=Fal
 def make_preview(master, out, total, max_mb=45, size=None):
     """Smaller copy for Telegram (bots can send at most 50 MB)."""
     width, height = size or (W, H)
-    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 180, 700, 7000))
-    sh([FFMPEG, "-y", "-v", "error", "-i", master, "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
+    # HQ already contains mastered AAC at up to 320 kbps. Copy that exact
+    # verified stream, including its sample clock; only re-encode picture.
+    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 340, 700, 7000))
+    r = sh([FFMPEG, "-y", "-v", "error", "-i", master, "-map", "0:v:0", "-map", "0:a:0",
+        "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
         "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",
-        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
-    if not Path(out).exists() or Path(out).stat().st_size == 0:
+        "-c:a", "copy", "-movflags", "+faststart", out])
+    if r.returncode != 0 or not Path(out).exists() or Path(out).stat().st_size == 0:
         raise RuntimeError("could not make the Telegram preview")
     return out
 
@@ -16324,7 +16327,7 @@ class Bot:
                 self.call("deleteMessage", chat_id=chat, message_id=mid)
         except Cancelled:
             self.send(chat, "🛑 Edit cancelled.")
-        except UserError as e:
+        except (UserError, competition.PreviewUnavailable) as e:
             self.send(chat, f"❌ {e}")
         except Exception as e:
             log("edit failed:\n" + traceback.format_exc())
@@ -17458,7 +17461,7 @@ def main():
             opts.update(song_from="time",song_at=a.song_start)
         res = make_edit(srcs, opts, progress, wd, seed=a.seed, meta_title=Path(srcs[0]).stem,
                         music_path=a.music, out_path=a.out)
-    except UserError as e:
+    except (UserError, competition.PreviewUnavailable) as e:
         print("Error:", e)
         return 1
     finally:

@@ -1247,3 +1247,32 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Final Telegram preview preserves the selected master audio and clock
+
+The 5263a74 competition verified the selected HQ master, then accepted the
+Telegram preview without independently checking its audio or timeline. A
+silent/black 1.03 s control encoded 31 picture frames and decoded 50,176
+stereo samples from both files. The old preview's second AAC encode
+changed its declared audio duration from 1.030 to 1.045 s (15 ms), even
+though decoded all-zero PCM bytes coincidentally matched. Explicit first
+video/audio stream mapping and AAC stream copy preserve the original
+clock, 31 frames and exact decoded sample hash and count. The preview
+reserves the already-mastered audio bitrate rather than cheaply
+re-encoding it. Before delivery, an independent decoder and container
+clock check now compare the actual preview with the selected HQ: decoded
+audio hash (including sample length), picture frame count, relative
+audio-video start and both declared durations. Clock tolerance is one
+48 kHz sample. Mock negative controls for missing/short audio, truncated
+picture, a 50 ms audio start shift and 15 ms duration drift previously
+inherited successful master status; none can be delivered now. A failed
+preview retains the selected HQ before the optional encode. If it is
+within a conservative 45 MiB delivery budget and independently passes the
+same checks, send that unchanged HQ; otherwise report that the HQ remains
+saved without delivering unchecked preview bytes. Intentional silence is
+accepted when present on both verified streams, not when the stream is
+missing. Four focused cases and the existing winner-only preview test
+pass. The only actual encoded control is silence and black picture; no
+non-silent audio, song, recording, protected media or model was used.
+This establishes transport integrity, not real song alignment accuracy or
+creative/human preference superiority.

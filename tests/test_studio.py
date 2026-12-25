@@ -291,11 +291,13 @@ class CreativeTests(unittest.TestCase):
                         pace=.5,_preview=preview)
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
              mock.patch.object(competition,'inspect_render',return_value=metrics), \
+             mock.patch.object(competition,'verify_preview') as validate, \
              mock.patch.object(competition,'refresh'):
             root=Path(d)
             result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
             self.assertEqual(result["preview"],"preview.mp4")
             preview.assert_called_once_with(root/'trial_0'/'candidate.mp4')
+            validate.assert_called_once_with(Path(result['path']),"preview.mp4",metrics)
 
 
 class BlindReviewTests(unittest.TestCase):
@@ -357,6 +359,7 @@ class CandidateFailureTests(unittest.TestCase):
         def exercise(error):
             with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
                  mock.patch.object(competition,'inspect_render',return_value=metrics), \
+                 mock.patch.object(competition,'verify_preview') as validate, \
                  mock.patch.object(competition,'refresh'):
                 root = Path(d)
                 def render(srcs,settings,progress,work,**kw):
@@ -369,8 +372,10 @@ class CandidateFailureTests(unittest.TestCase):
                 if isinstance(error, Cancelled):
                     with self.assertRaises(Cancelled):
                         competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                    validate.assert_not_called()
                     return
                 result = competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                validate.assert_called_once()
                 self.assertEqual(Path(result['path']).read_bytes(),b'first candidate')
                 self.assertEqual(result['competition']['failed_trial'],dict(trial=2,error_type='OSError'))
                 import sqlite3

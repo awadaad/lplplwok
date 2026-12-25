@@ -711,6 +711,93 @@ class CommandAuditTests(unittest.TestCase):
                     self.assertIsNotNone(plan.call_args.args[3])
                     prepare.assert_called_once_with(str(ref),8.)
 
+    def test_original_single_source_keeps_sound_on_picture_clock(self):
+        # Loud source sound is not permission to promote it to a soundtrack.
+        # The source classification and detector output are metadata only.
+        import numpy as np
+        import random
+        import subprocess
+        from unittest.mock import call
+        e = self.e
+        source=self.folder/'source.mp4'; picture_only=self.folder/'picture.mp4'
+        # Actual source has only a silent audio stream; the production
+        # branch receives scripted classification/loudness metadata.
+        subprocess.run([e.FFMPEG,'-v','error','-nostdin',
+            '-f','lavfi','-i','testsrc2=size=96x54:rate=30',
+            '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','15',
+            '-c:v','libx264','-threads','1','-c:a','aac',str(source)],check=True)
+        subprocess.run([e.FFMPEG,'-v','error','-nostdin','-i',str(source),
+            '-an','-c:v','copy',str(picture_only)],check=True)
+        sourceinfo=e.media_info(str(source)); pictureinfo=e.media_info(str(picture_only))
+        self.assertTrue(sourceinfo['has_audio'])
+        self.assertFalse(pictureinfo['has_audio'])
+        beats=np.arange(0.,8.,.5)
+        metadata=dict(L=8.,dur=15.,period=.5,bpm=120.,start=4.,drop=None,
+                      beats=beats,strength=np.full(len(beats),.01),
+                      rms=np.full(30,-16.),acc=dict(events=[]),path=str(source))
+        analysis=dict(dur=15.,words=[],sents=[],lang=None,motion=np.zeros(4),loud=-16.)
+        scenarios=[
+            ('crowd','8s no music',True), ('ambience','8s original',True),
+            ('music','8s ownsound',True), ('silence','8s no music',False),
+            ('silence','8s original',True), ('music','8s no music use clip music',True),
+            ('music','8s use clip music',True),
+        ]
+        for kind,request,audible in scenarios:
+            with self.subTest(kind=kind,request=request):
+                path=source if audible else picture_only
+                info=dict(sourceinfo if audible else pictureinfo,
+                          audio_kind=dict(kind=kind,parts={kind:1.}))
+                opts=dict(e.parse_opts(request),ai=False,inspire=False,mode='montage',pace='normal')
+                observed={}
+                def plan_stop(ans,style,length,music,rng,dialogue):
+                    twin=random.Random()
+                    twin.setstate(rng.getstate())
+                    observed.update(music=music,
+                        actual=e.montage_cuts(length,style,music,rng)[0],
+                        untimed=e.montage_cuts(length,style,None,twin)[0])
+                    raise e.UserError('controlled planning stop')
+                with patch.multiple(e,AI_MODE='off',set_format=Mock(),media_info=Mock(return_value=dict(info)),
+                        analyze=Mock(return_value=dict(analysis,loud=-100. if kind=='silence' else -16.)),
+                        transcribe=Mock(return_value=([],[],None)),local_brief=Mock(return_value={}),reference_style=Mock(return_value=None),
+                        subject_evidence=Mock(return_value=('other','fixture')),
+                        make_style=Mock(return_value=dict(shot=1.1,slowmo=False)),
+                        choose_edit_style=Mock(return_value='fixture'),
+                        load_ref_db=Mock(return_value=Mock(ok=False)),
+                        fetch_song=Mock(side_effect=AssertionError('unexpected named song')),
+                        automatic_music=Mock(side_effect=AssertionError('unexpected automatic song'))), \
+                     patch.dict(e.AI,{'ok':False}), patch.dict(e.AUDIO_EXTRAS), \
+                     patch.object(e,'prepare_music',return_value=dict(metadata)) as prepare, \
+                     patch.object(e,'choose_music',return_value=(dict(metadata),dict(
+                         path=str(source),source='music in your video',title='fixture'),[])) as choose, \
+                     patch.object(e,'plan_montage',side_effect=plan_stop):
+                    with self.assertRaisesRegex(e.UserError,'controlled planning stop'):
+                        e.render_candidate([str(path)],opts,None,self.folder/'render',seed=7)
+                    if opts.get('original'):
+                        self.assertTrue(observed['music'] is None,
+                            f"Original sound promoted to soundtrack; cuts {observed['actual']} vs unmetered {observed['untimed']}")
+                        self.assertEqual(observed['actual'],observed['untimed'])
+                        choose.assert_not_called()
+                        # Read precisely the two selected source windows
+                        # with the real local decoder, never a separate
+                        # continuous soundtrack [4,12]. Actual PCM is zero.
+                        timeline=[dict(src=0,s=9.,span=1.,dur=1.,t0=0.),
+                                  dict(src=0,s=2.,span=.8,dur=.8,t0=1.)]
+                        with patch.object(e,'load_audio',wraps=e.load_audio) as decode:
+                            mix=e.build_audio(timeline,[str(path)],[info],None,'montage',1.8,
+                                              np.random.default_rng(7))
+                        if audible:
+                            self.assertEqual(decode.call_args_list,[
+                                call(str(path),e.SR,2,9.,1.+.02),call(str(path),e.SR,2,2.,.8+.02)])
+                        else:
+                            decode.assert_not_called()
+                        self.assertEqual(mix.shape,(round(1.8*e.SR),2))
+                        self.assertFalse(np.any(mix))
+                    else:
+                        choose.assert_called_once()
+                        self.assertTrue(observed['music']['from_source'])
+                        self.assertNotEqual(observed['actual'],observed['untimed'])
+                    prepare.assert_not_called()
+
     def test_source_only_precedence_preserves_admission_snapshot_and_saved_upload(self):
         import hashlib,threading,time
         e=self.e

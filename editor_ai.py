@@ -14181,13 +14181,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if s2.get("source") == "music in your video":
                     music["from_source"] = True
                 log(f"music chosen: [{s2['source']}] {s2['title'][:50]}")
-    if o.get("original") and music is None and mode == "montage" and len(srcs) == 1 and infos[0]["has_audio"] and speech_ratio < 0.25 \
-            and ans[0]["loud"] > -32 and ans[0]["dur"] >= min(L, 12):
-        progress("🎵 Finding the beat in the video's own music…", stage=True)
-        music = prepare_music(srcs[0], min(L, ans[0]["dur"]))
-        if music:
-            music["from_source"] = True
-            sound = {"title": "original sound", "source": "video"}
+    # "Original" keeps the selected source windows' sound, including
+    # music already in those windows. Loudness or scarce speech cannot turn
+    # crowd, ambience or even embedded music into an independent soundtrack
+    # on a different clock. Only the explicit clip_music route above may
+    # select a recording from the source as an independent soundtrack.
 
     style_name = choose_edit_style(o, insp, music, rng) if mode == "montage" else "talk"
     if style_name == "esdee":

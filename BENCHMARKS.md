@@ -2808,3 +2808,31 @@ Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
 intro timing, soundtrack landmarks, hard identity/quality gates and cut
 constraints are not changed. This establishes real influence on unmetered
 planning, not better artistic preference or music synchronization.
+
+### Explicit original sound retains source-window pacing and audio
+
+On 80f0d01, a single 15-second, loud source with little/no reported speech
+could be promoted to an independent soundtrack even when the brief was
+"no music", "original", or "ownsound". The promotion ignored the classified
+crowd/ambience/music type. A mocked detector offering an unsupported
+0.5-second grid and a four-second excerpt caused the actual cut scheduler
+to make 16 uniform half-second shots instead of eight variable untimed
+shots (seed 7, eight-second edit, 1.1-second nominal visual pace).
+This was not measured musical structure. The independent soundtrack also
+bypassed the selected source windows in the original-only mixer.
+
+The implicit promotion is removed. Original sound, including any music
+already within the source footage, stays on the selected source intervals,
+and the existing unmetered planner is used. A separately requested
+"use clip music" still takes the existing soundtrack selection path;
+an explicit no-music instruction wins if both options appear.
+Metadata-only crowd, ambience and music controls now reach the actual
+unmetered scheduler; a silent-stream and a no-stream control remain
+unmetered. The actual decoder reads the two selected silent source
+windows at offsets 9 and 2 seconds, rather than a continuous excerpt
+beginning at 4 seconds. The 1.8-second mix contains 86,400 stereo samples,
+all zero; absent source audio is not read. This verifies source selection
+and cut/mix-clock behavior for these controls, not audible synchronization
+under nonlinear visual retiming, real music recognition, or viewer
+preference. No non-silent audio, protected recordings or models were
+generated, downloaded or accessed.

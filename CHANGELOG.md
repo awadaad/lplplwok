@@ -377,3 +377,12 @@ Added start_v10.bat for running the extracted development source without GitHub 
 ## v10 development checkpoint: keep connective shots in intended order
 
 For explicitly chronological silent requests, use the three grounded model anchor sources to constrain the entire edit, not just its three named moments. The editor keeps the cut schedule and anchors, moves only eligible filler, and leaves nonlinear briefs alone. Render verification records compact source-reader measurements for every shot. Unknown evidence is not a pass.
+
+## v10 development checkpoint: optional semantic reference review
+
+- Compare exact lexical and locally embedded metadata on fixed paraphrase
+  and absent-subject queries. Preserve measured-vs-discovery separation and
+  explicit abstention.
+- Supply a review-only command with validated model/tokenizer hashes and
+  read-only measured-index access. No automatic style changes or weights
+  bundled. Benchmark exact vector search before choosing dependencies.

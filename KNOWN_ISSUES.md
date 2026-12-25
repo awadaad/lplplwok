@@ -316,3 +316,16 @@ visual occlusion by effects and creative preference remain unverified.
 ## Explicit chronology is a bounded continuity check
 
 The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
+
+## Semantic reference retrieval is review-only
+
+Textual similarity can find previously missed synonyms but also mistakes
+related subject areas for specific unseen events. The independent small
+holdout admits one unsupported wildlife brief and misses half the positive
+requests at the conservative threshold. No automatic trust, media retrieval,
+reference-profile promotion, style decision, identity assertion, or model
+training follows from a review candidate. The same 22 works appear in both
+query splits, and a larger independently annotated corpus, different
+creators, languages and absent-subject controls are needed. The review
+utility has a 10,000-record exact search limit, batches document encoding,
+and does not maintain or validate a persistent vector cache yet.

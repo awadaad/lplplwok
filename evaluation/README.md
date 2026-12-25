@@ -308,3 +308,35 @@ and fine details still need separate inspection. Unavailable geometry metadata
 or unsupported rotation omits only the optional temporal sheet. This does not
 test Qwen/Ollama, Windows GPU, subjective transition quality or blind viewer
 preference; those remain independent gates.
+
+## Reproduce the text-only semantic reference review (optional)
+
+In a fresh Python 3.12 x64 CPU virtual environment outside the editor (Linux
+verified; native Windows not yet verified), install for this evaluation:
+
+    python -m pip install --only-binary=:all: numpy==2.2.6 onnxruntime==1.20.1 tokenizers==0.21.1 faiss-cpu==1.11.0
+
+FAISS is used only with the benchmark's `--scale` flag; it is not needed for
+review. Fetch the exact upstream `onnx/model_quint8_avx2.onnx` (rename to
+`minilm.onnx`) and `tokenizer.json` from the pinned
+[model revision](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41) (public model revision, pragma: allowlist secret)
+into a separate local model directory. The script refuses mismatched hashes
+locally; it never downloads any asset itself.
+
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python evaluation/semantic_retrieval.py --model-dir /path/to/verified/model --scale
+
+The calibration/query split is fixed in source, the 22-text fixture digest
+is checked, and calibration must reproduce the fixed threshold and margin.
+The scale experiment is seeded random *vectors only* to compare exact search;
+its match rates are not semantic relevance or editing quality.
+
+For an intentionally requested review against an already existing measured
+metadata index (no auto-discovery, no files accessed except database and
+model artifacts):
+
+    python -m studio.semantic_retrieval --index /path/to/reference_index.sqlite3 --model-dir /path/to/verified/model --query "beauty product application routine"
+
+Output is a JSON candidate with provenance or explicit abstention/unavailable,
+not a new edit instruction. Inspect it before using it. It reads a closed
+SQLite index without writing to it; do not send its output from a private
+index to third parties. This tool is not invoked by normal planner operation.

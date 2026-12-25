@@ -66,3 +66,40 @@ just successful import. No candidate becomes a mandatory dependency on this
 evidence. Measure peak host RAM/VRAM, runtime, model provenance and native
 Windows compatibility separately. Missing audio, stems or model availability
 must never trigger invented music or claims of listening.
+
+## Optional semantic metadata review
+
+- [Sentence Transformers all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2):
+  Apache-2.0, text only, 384-dimensional sentence embeddings. Exact tested
+  [upstream ONNX revision](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/onnx) (public revision, pragma: allowlist secret)
+  supplies the 23,046,789-byte `model_quint8_avx2.onnx` plus `tokenizer.json`.
+  The reviewed SHA-256 values are embedded in studio/semantic_retrieval.py;
+  all files must match before the CPU session starts. No auto-downloads,
+  pickle weights, media, API key, or GPU requirement. This is a separate
+  opt-in evaluation process, not a required editor model.
+- [FAISS](https://github.com/facebookresearch/faiss) is MIT-licensed;
+  normalized inner product supports cosine search. The tested CPU flat
+  index is exact, with no meaningful production latency gain at this scale.
+  GPU FAISS is unnecessary; no new runtime index dependency.
+- [OpenCLIP](https://github.com/mlfoundations/open_clip/blob/main/LICENSE)
+  and [OpenAI CLIP](https://github.com/openai/CLIP/blob/main/LICENSE) code
+  use MIT licensing; each weight checkpoint and dataset has separate
+  provenance. CLIP's [model card](https://github.com/openai/CLIP/blob/main/model-card.md)
+  describes intended research use and domain-validation limitations.
+  Existing CLIP ViT-L/14 is an optional aesthetic input. Don't add another
+  large runtime or infer quality from cosine similarity.
+- The [Google SigLIP base checkpoint](https://huggingface.co/google/siglip-base-patch16-224)
+  is tagged Apache-2.0 and matches the existing optional frame path.
+  Neither its native Windows GPU memory use nor actual clip retrieval
+  was tested here. Compare existing SigLIP/CLIP before considering
+  OpenCLIP; freeze exact checkpoint, preprocessing, source allowlist and
+  annotated frames, use the same held-out queries and quality controls.
+  Existing library-managed weight downloads still require provenance
+  validation. License metadata is not media-use or dataset clearance.
+
+Target Windows uses CUDA 12.4 Torch 2.6 and GPU ORT 1.20.2. Keep the CPU
+review process in a separate environment so its ORT package cannot replace
+the editor's GPU package. Windows binary-wheel availability verified for
+the pinned evaluation packages only; require native startup, peak RAM/VRAM
+with Ollama unloaded or sequentially scheduled, and no loss of CPU/GPU
+rendering reliability before any automatic integration.

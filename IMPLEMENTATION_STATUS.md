@@ -596,3 +596,13 @@ claims. See DISCOVERY.md for operation and limits.
 ## Whole-timeline anchor-source progression
 
 After the grounded model plan and first edit review, the silent-montage path can choose an ordered set of nonoverlapping source windows near observed story-sheet pictures. The original source presentation order is irrelevant. Story anchors and output timings are immutable. Reader evidence from the actual render is checked after later repairs, and the trial report distinguishes a complete consistent sequence from a violation or missing evidence. No model or dependency changed.
+
+## Optional semantic reference review
+
+A real CPU text model improves first-match relevance and abstains on most
+unsupported genre requests in a separate measured-metadata holdout. The
+read-only explicit reviewer returns one provenance-bearing candidate or
+abstains/unavailable. Discovery-only rows never enter its search; no model,
+dependency, automatic style prior or media payload is added to the engine.
+The FAISS scale comparison does not justify a runtime dependency. Separate
+native Windows and true visual-semantic holdouts remain open.

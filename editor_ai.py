@@ -14843,7 +14843,52 @@ class Bot:
         except (OSError,sqlite3.Error,TypeError,ValueError,KeyError) as exc:
             raise AlbumPersistenceError("Unable to persist the album queue; restart to resume.") from exc
 
-    def build_job(self,chat,items,text,paths=None,seed=None,use_pending=True):
+    @staticmethod
+    def saved_recording_key(chat, saved):
+        """Persist only an editor-managed upload basename, never a new private path."""
+        if not saved:
+            return None
+        try:
+            path=Path(saved)
+            allowed=re.fullmatch(rf"music_{chat}(?:_[0-9a-f]{{16}})?"+r"\.[A-Za-z0-9]+",path.name,re.I)
+            if (allowed and path.suffix.lower() in AUDIO_EXT and path.parent.samefile(CACHE) and
+                    not path.is_symlink() and not path.is_junction()):
+                return path.name
+        except (OSError,ValueError,TypeError):
+            pass
+        return None
+
+    def snapshot_settings(self,chat):
+        """Freeze only creative choices; do not capture credentials, history or arbitrary config."""
+        from contextlib import nullcontext
+        def scalar(value,default=None):
+            return value if type(value) in (str,int,float,bool) or value is None else default
+        with getattr(self,"lock",None) or nullcontext():
+            c=self.chat_cfg(chat)
+            prefs={k:scalar(c.get(k,DEFAULTS[k]),DEFAULTS[k]) for k in DEFAULTS}
+            for k in ("song","song_at","style_profile","template","watermark"):
+                prefs[k]=scalar(c.get(k))
+            prefs["ai"]=c.get("ai",True) is not False
+            style=c.get("ref_style")
+            if isinstance(style,dict):
+                prefs["ref_style"]={k:scalar(style[k]) for k in
+                                    ("shot","hits","bw","lum","palette","learned") if k in style}
+            else:
+                prefs["ref_style"]=None
+            prefs["music_upload"]=self.saved_recording_key(chat,c.get("music"))
+            prefs["music_unavailable"]=bool(c.get("music") and not prefs["music_upload"])
+        # Uploads are short, already authorized local files. Keep only the
+        # digest and basename, not a copy of the recording or its full path.
+        prefs["music_upload_sha256"]=None
+        if prefs["music_upload"]:
+            try:
+                prefs["music_upload_sha256"]=checkpoints.file_record(
+                    CACHE/prefs["music_upload"],roots=(CACHE,))["sha256"]
+            except (OSError,ValueError,TypeError):
+                prefs["music_unavailable"]=True
+        return dict(v=1,**prefs)
+
+    def build_job(self,chat,items,text,paths=None,seed=None,use_pending=True,remake=None):
         # Album promotion consumes one-off settings only after its transaction.
         pend=self.pending_opts.get(chat) if use_pending else None
         current=parse_opts(text)
@@ -14853,11 +14898,19 @@ class Bot:
                 saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
             if not current.get("song"):
                 text=((text or "")+" "+saved).strip()
-        return dict(chat=chat,items=items,text=text or "",paths=paths,
-                    seed=seed if seed is not None else random.randint(0,10**6))
+        job=dict(chat=chat,items=items,text=text or "",paths=list(paths) if paths is not None else None,
+                 seed=seed if seed is not None else random.randint(0,10**6),
+                 settings_snapshot=self.snapshot_settings(chat))
+        if paths is not None:
+            # The caller captured the actual previous edit before enqueuing.
+            context=remake or {}
+            job["remake_context"]={
+                "title":context.get("title","") if isinstance(context.get("title",""),str) else "",
+                "name":context.get("name") if isinstance(context.get("name"),str) else None}
+        return job
 
-    def enqueue(self, chat, items, text, paths=None, seed=None):
-        job=self.build_job(chat,items,text,paths,seed)
+    def enqueue(self, chat, items, text, paths=None, seed=None, remake=None):
+        job=self.build_job(chat,items,text,paths,seed,remake=remake)
         pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
@@ -15127,7 +15180,7 @@ class Bot:
                           text="Those source files are no longer verified for this edit. Use /again for the latest edit or resend its sources.")
                 return
             self.call("answerCallbackQuery",callback_query_id=q["id"],text="🔁 Making another version…")
-            self.enqueue(chat,[],last.get("text") or "",paths=last["paths"],seed=random.randint(0,10**6))
+            self.enqueue(chat,[],last.get("text") or "",paths=last["paths"],seed=random.randint(0,10**6),remake=last)
             return
         path = Path(rec["path"])
         if action == "link":
@@ -15633,7 +15686,7 @@ class Bot:
                 self.send(chat, "There is no previous edit to remake.")
                 return
             self.enqueue(chat, [], (last.get("text") or "") + " " + " ".join(parts[1:]),
-                         paths=last["paths"], seed=random.randint(0, 10 ** 6))
+                         paths=last["paths"], seed=random.randint(0, 10 ** 6), remake=last)
         elif cmd == "/local":
             files = sorted([f for f in INBOX.iterdir() if f.suffix.lower() in VIDEO_EXT], key=lambda f: f.name.lower())
             if not files:
@@ -15920,7 +15973,24 @@ class Bot:
                 job["album_done"]=i+1
                 self.journal.update(job)
             return
-        c = self.chat_cfg(chat)
+        c = self.chat_cfg(chat)  # Live settings are still updated for history and diagnostics.
+        snapshot=job.get("settings_snapshot")
+        if "settings_snapshot" in job:
+            if (not isinstance(snapshot,dict) or snapshot.get("v")!=1 or
+                    not set(DEFAULTS).issubset(snapshot)):
+                self.send(chat,"❌ Saved job settings could not be verified. Send a new request with your desired settings.")
+                return
+            prefs=dict(snapshot)
+            if isinstance(prefs.get("ref_style"),dict):
+                prefs["ref_style"]=dict(prefs["ref_style"])
+        else:
+            prefs=c  # Legacy queued jobs did not have an admission snapshot.
+        remake=job.get("remake_context")
+        if "remake_context" in job and not isinstance(remake,dict):
+            self.send(chat,"❌ Saved remake identity could not be verified. Resend the original sources.")
+            return
+        if remake is None:
+            remake=self.cfg.get("last",{}).get(str(chat),{})  # Legacy job fallback.
         job["stage"] = "Checking input and saved footage"
         st = self.send(chat, "🎬 Checking input and saved footage… /status shows the current step.")
         mid = st["message_id"] if st else None
@@ -16005,7 +16075,7 @@ class Bot:
                 progress("Reusing verified acquired footage.",stage=True)
             elif job.get("paths"):
                 paths = job["paths"]
-                title = self.cfg.get("last", {}).get(str(chat), {}).get("title", "")
+                title = remake.get("title", "")
             else:
                 if cp:
                     shutil.rmtree(wd/"src",ignore_errors=True)
@@ -16029,7 +16099,7 @@ class Bot:
                         if (it.get("brief") and len(it["name"].split()) >= 2
                                 and re.search(r"(?i)\bedit\b", it["brief"])
                                 and not re.search(r'(?i)\bsubject\s*:\s*"', it["brief"])
-                                and c.get("ai", True) is not False and AI_MODE != "off"
+                                and prefs.get("ai", True) is not False and AI_MODE != "off"
                                 and ai_ready(progress)):
                             refined = director.refine_subject(it["brief"], it["name"], ai_json)
                             if refined:
@@ -16080,14 +16150,14 @@ class Bot:
                     self.journal.update(job)
                 except (OSError,ValueError,TypeError,sqlite3.Error):
                     log("Source checkpoint unavailable; rendering can continue.")
-            opts = {k: c.get(k) for k in DEFAULTS}
+            opts = {k: prefs.get(k) for k in DEFAULTS}
             opts.update(parse_opts(job["text"]))
             person = next((it["name"] for it in job["items"] if it["kind"] == "person"), None)
             if local_subject:
                 person = None
                 opts["topic"] = title
             if job.get("paths"):
-                person = self.cfg.get("last", {}).get(str(chat), {}).get("name")
+                person = remake.get("name")
             if not person:                 # your own videos: who is the edit about? "focus: Name" or a saved face
                 person = focus_from_text(job["text"])
                 if person:
@@ -16097,27 +16167,42 @@ class Bot:
                 opts["topic"] = person
                 opts["name"] = person
                 opts.pop("hook", None) if opts.get("hook") == person else None
-            if not opts.get("song") and c.get("song") and not opts.get("original"):
-                opts["song"] = c["song"]                     # the song you set with /song
-                if c.get("song_at") is not None and "song_from" not in opts:
-                    opts.update(song_from="time",song_at=c["song_at"])
-            opts["ai"] = c.get("ai", True) is not False
+            if not opts.get("song") and prefs.get("song") and not opts.get("original"):
+                opts["song"] = prefs["song"]                     # the song you set with /song
+                if prefs.get("song_at") is not None and "song_from" not in opts:
+                    opts.update(song_from="time",song_at=prefs["song_at"])
+            opts["ai"] = prefs.get("ai", True) is not False
             opts["_music_brief"] = job["text"][:500]
             opts["avoid_sounds"] = c.get("recent_sounds", [])
             opts["avoid_songs"] = c.get("recent_songs", [])
-            if c.get("ref_style"):
-                opts["ref_style"] = c["ref_style"]
-            if c.get("style_profile") and not c.get("template"):
-                opts["style_profile"] = c["style_profile"]
-            if c.get("template") and not re.search(r"(?i)\bno ?template\b", job["text"]):
-                opts["template"] = c["template"]
+            if prefs.get("ref_style"):
+                opts["ref_style"] = prefs["ref_style"]
+            if prefs.get("style_profile") and not prefs.get("template"):
+                opts["style_profile"] = prefs["style_profile"]
+            if prefs.get("template") and not re.search(r"(?i)\bno ?template\b", job["text"]):
+                opts["template"] = prefs["template"]
                 if parse_opts(job["text"]).get("length"):
                     opts["length_set"] = True
-            if c.get("watermark"):
-                opts["watermark"] = c["watermark"]
-            music = c.get("music") if c.get("music") and Path(c["music"]).exists() else None
-            if parse_opts(job["text"]).get("song"):
-                music = None                                 # a song named in the message wins over a saved file
+            if prefs.get("watermark"):
+                opts["watermark"] = prefs["watermark"]
+            if completed or parse_opts(job["text"]).get("song") or opts.get("original"):
+                music = None  # Verified completed render or explicit brief takes precedence.
+            elif snapshot is None:
+                music = c.get("music") if c.get("music") and Path(c["music"]).exists() else None
+            else:
+                upload=prefs.get("music_upload")
+                music=None
+                if prefs.get("music_unavailable") or upload is not None:
+                    try:
+                        if (prefs.get("music_unavailable") or not isinstance(upload,str) or not upload or
+                                Path(upload).name!=upload or self.saved_recording_key(chat,CACHE/upload)!=upload):
+                            raise ValueError("Invalid saved recording key")
+                        saved=checkpoints.file_record(CACHE/upload,roots=(CACHE,))
+                        if saved["sha256"]!=prefs.get("music_upload_sha256"):
+                            raise ValueError("Saved recording changed")
+                        music=str(CACHE/upload)
+                    except (OSError,ValueError,TypeError):
+                        raise UserError("The recording saved for this queued edit is unavailable or changed. Re-upload it or send a new request with an authorized song.") from None
             opts["src_meta"] = job.get("src_meta") or {}
             if not isinstance(c.get("last_style"), str):
                 c.pop("last_style", None)                 # an old version saved the wrong thing here

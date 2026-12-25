@@ -146,6 +146,94 @@ class CommandAuditTests(unittest.TestCase):
             self.assertEqual(command['items'],plain['items'])
             self.assertEqual(command['text'],plain['text'])
 
+    def test_queued_remake_keeps_admitted_settings_and_source_identity(self):
+        import threading
+        from studio.jobs import JobJournal
+        original=self.folder/'original.mp4';original.touch()
+        later=self.folder/'later.mp4';later.touch()
+        self.c['ai']=False
+        self.c['ref_style']={'shot':1.2,'palette':'warm'}
+        self.b.cfg['last']={'1':dict(paths=[str(original)],text='cinematic edit',title='Original title',name='Original person')}
+        self.b.cancel_flag=threading.Event()
+        self.b.edit=Mock()
+        self.message('/length 12')
+        self.message('/pace slow')
+        self.message('/song Fixture A from 0:02.500')
+        self.message('/watermark first')
+        self.message('/again')
+        self.message('/length 45')
+        self.message('/pace fast')
+        self.message('/song Fixture B from 0:08.000')
+        self.message('/watermark second')
+        self.message('/style reset')
+        self.b.cfg['last']['1']=dict(paths=[str(later)],text='later edit',title='Later title',name='Later person')
+        job=JobJournal(self.folder/'jobs.sqlite3').pending()[0]
+        with patch.multiple(self.e,WORK=self.folder/'work',LAST=self.folder/'last',
+                            INBOX=self.folder,LIBRARY_DIR=self.folder,OUT_DIR=self.folder/'out'), \
+             patch.object(self.e,'make_edit',side_effect=self.e.UserError('controlled stop')) as render:
+            self.b.run_job(job)
+        render.assert_called_once()
+        opts=render.call_args.args[1]
+        self.assertEqual(opts['length'],12)
+        self.assertEqual(opts['pace'],'slow')
+        self.assertEqual(opts['song'],'Fixture A')
+        self.assertEqual(opts['song_at'],2.5)
+        self.assertEqual(opts['watermark'],'first')
+        self.assertEqual(opts['ref_style']['palette'],'warm')
+        self.assertEqual(opts['name'],'Original person')
+        self.assertEqual(render.call_args.kwargs['meta_title'],'Original title')
+        self.assertTrue(original.samefile(render.call_args.args[0][0]))
+
+    def test_saved_recording_is_bound_to_cache_key_and_bytes_not_new_defaults(self):
+        import threading
+        import hashlib
+        local=self.folder/'local.mp4';local.touch()  # no actual media decoding
+        old=self.folder/'music_1_0123456789abcdef.ogg';old.write_bytes(b'old marker')
+        new=self.folder/'music_1_abcdef0123456789.ogg';new.write_bytes(b'new marker')
+        self.b.cancel_flag=threading.Event()
+        self.c.update(ai=False,music=str(old),secret='not for job storage',other_path='/unrelated/private/path')
+        self.b.enqueue(1,[dict(kind='local',path=str(local))],'10s',seed=2)
+        self.c['music']=str(new)
+        job=self.b.journal.pending()[0]
+        snap=job['settings_snapshot']
+        self.assertEqual(snap['music_upload'],old.name)
+        self.assertEqual(snap['music_upload_sha256'],hashlib.sha256(b'old marker').hexdigest())
+        self.assertNotIn('secret',snap)
+        self.assertNotIn('other_path',snap)
+        self.assertNotIn(str(old),str(snap))
+        with patch.multiple(self.e,WORK=self.folder/'work',LAST=self.folder/'last',
+                            INBOX=self.folder,LIBRARY_DIR=self.folder,OUT_DIR=self.folder/'out'), \
+             patch.object(self.e,'make_edit',side_effect=self.e.UserError('controlled stop')) as render:
+            self.b.run_job(job)
+            render.assert_called_once()
+            self.assertTrue(old.samefile(render.call_args.kwargs['music_path']))
+            render.reset_mock()
+            old.write_bytes(b'changed marker')
+            self.b.run_job(job)
+            render.assert_not_called()
+            self.assertIn('unavailable or changed',str(self.b.send.call_args_list))
+            old.unlink()
+            self.c['music']=str(old)
+            self.b.enqueue(1,[dict(kind='local',path=str(local))],'10s song: Explicit Fixture',seed=3)
+            explicit=self.b.journal.pending()[-1]
+            self.b.run_job(explicit)
+            render.assert_called_once()
+            self.assertIsNone(render.call_args.kwargs['music_path'])
+            self.assertEqual(render.call_args.args[1]['song'],'Explicit Fixture')
+
+    def test_preview_remake_origin_context_remains_bound(self):
+        source=self.folder/'source.mp4';source.touch()
+        self.b.cfg.update(last={'1':dict(paths=[str(source)],text='10s fast',output_id='bound',
+                                        title='Origin',name='Original subject')},
+                          outputs={'bound':dict(chat=1,path=str(source))})
+        self.b.on_button({'id':'cb','data':'again:bound','from':{'id':1},'message':{'chat':{'id':1}}})
+        self.assertEqual(self.b.jobs.qsize(),1)
+        self.b.cfg['last']['1']['name']='Different subject'
+        self.b.cfg['last']['1']['title']='Different title'
+        job=self.b.journal.pending()[0]
+        self.assertEqual(job['remake_context'],{'title':'Origin','name':'Original subject'})
+        self.assertTrue(source.samefile(job['paths'][0]))
+
     def test_length_must_be_whole_and_in_range(self):
         self.c['length']=27
         for arg in ('-12','30.5','abc40xyz','4','181','20 40',''):

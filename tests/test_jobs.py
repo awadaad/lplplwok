@@ -573,6 +573,26 @@ class DurableAlbumTests(unittest.TestCase):
         self.assertEqual(third.jobs.qsize(),1)
         self.assertEqual(third.jobs.get_nowait(),job)
 
+    def test_promoted_album_retains_snapshot_after_setting_change_and_restart(self):
+        first=self.bot()
+        first.chat_cfg(1)['length']=16
+        first.dispatch_update(self.update(1,'fast'))
+        first.dispatch_update(self.update(2))
+        first.flush_albums(force=True)
+        admitted=first.jobs.get_nowait()
+        self.assertEqual(admitted['settings_snapshot']['length'],16)
+        first.chat_cfg(1)['length']=45
+        cold=self.bot()
+        cold.chat_cfg(1)['length']=45
+        cold.restore_jobs()
+        cold.dispatch_update(self.update(1,'fast'))
+        cold.dispatch_update(self.update(2))
+        cold.flush_albums(force=True)
+        self.assertEqual(cold.jobs.qsize(),1)
+        self.assertEqual(cold.jobs.get_nowait(),admitted)
+        fresh=cold.build_job(1,[],'new edit',seed=3)
+        self.assertEqual(fresh['settings_snapshot']['length'],45)
+
     def test_process_kill_after_durable_admission(self):
         script="""import queue
 from pathlib import Path

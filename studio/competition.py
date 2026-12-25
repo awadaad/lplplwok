@@ -391,6 +391,35 @@ def same_locked_excerpt(leader, candidate):
     return chosen is not None and chosen == _excerpt_identity(candidate)
 
 
+def verified_excerpt_clock(result, metrics):
+    """Only a measured, audible, full-length excerpt can set a replay length.
+
+    The selected source sample count must match both its declared duration
+    and its independently decoded picture-frame count. Short/padded tracks,
+    missing or silent audio, or an incomplete render prove no such clock.
+    """
+    identity=_excerpt_identity(result)
+    if (identity is None or metrics.get("silent") is not False
+            or (metrics.get("soundtrack") or {}).get("verified") is not True
+            or required_soundtrack_issue(metrics)):
+        return None
+    samples=identity[2]
+    frames=metrics.get("frames")
+    fps=result.get("fps")
+    duration=result.get("duration")
+    gap=metrics.get("av_length_gap_s")
+    if (type(frames) is not int or frames<2
+            or any(not isinstance(v,(int,float)) or isinstance(v,bool) or not math.isfinite(v)
+                   for v in (fps,duration,gap))
+            or fps<=0 or duration<=0 or not 0<=gap<=.08):
+        return None
+    decoded=frames/fps
+    if (abs(decoded-duration)>.5/48000 or round(decoded*48000)!=samples
+            or round(duration*48000)!=samples):
+        return None
+    return (frames,fps,samples)
+
+
 def anchor_transition_repair(result, metrics, attempted=()):
     """Prioritize a real, fully clipped grounded region over optional taste advice."""
     joins={j['index']:j for j in metrics['watch']['joins']}
@@ -494,13 +523,24 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 settings["_text_attempted"] = True
                 settings["_text_suggestion"] = best.get("_text_suggestion")
             locked = best and best.get('_music_path') and best['excerpt']
+            locked_clock=None
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
+                locked_clock=verified_excerpt_clock(best,report[winner]["metrics"])
+                if locked_clock is not None:
+                    # Footage availability can shorten the first master.
+                    # Revalidate and compare the actual source interval,
+                    # not a longer pre-cap request that was never rendered.
+                    settings["length"]=locked_clock[0]/locked_clock[1]
             try:
                 if restored:
                     result,proposal=restored
                     try:
                         metrics=inspect_render(result)
+                        if locked_clock is not None and verified_excerpt_clock(result,metrics)!=locked_clock:
+                            restored=None
+                        elif locked_clock is not None:
+                            proposal["locked_excerpt_clock"]=dict(frames=locked_clock[0],fps=locked_clock[1],samples=locked_clock[2])
                     except Cancelled:
                         raise
                     except Exception:
@@ -518,6 +558,10 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                     if locked and not same_locked_excerpt(best, result):
                         raise ValueError('Candidate soundtrack recording or exact excerpt changed')
                     metrics = inspect_render(result)
+                    if locked_clock is not None and verified_excerpt_clock(result,metrics)!=locked_clock:
+                        raise ValueError('Candidate verified soundtrack/picture duration changed')
+                    if locked_clock is not None:
+                        proposal["locked_excerpt_clock"]=dict(frames=locked_clock[0],fps=locked_clock[1],samples=locked_clock[2])
                     if candidate_store is not None:
                         try:candidate_store.save(i,result,proposal)
                         except (OSError,ValueError,TypeError,KeyError,AttributeError):

@@ -289,6 +289,26 @@ editor and its matching development supervisor: an older legacy engine may
 otherwise ignore the ID argument to /cancel. Do not use /cancel JOB_ID with a
 legacy launcher that has not acquired the compatibility guard.
 
+### Interrupting the current job's native media subprocesses
+
+After a running cancellation is durably recorded, the worker's exact
+configured FFmpeg/ffprobe child handles can be signaled to unblock native
+reads or encode waits, rather than waiting for the ordinary process timeout.
+Only handles created in that active job's worker thread are admitted: no
+global kill, process-tree/PID-wide command, alternate executable, shell,
+background process, Ollama service or other model is targeted. Queued-job
+cancellation still does not signal the current worker. A process created
+while cancellation is committing is checked again at registration; the
+worker verifies canceled owned children are reaped before advancing to
+other jobs, and fails closed with the waiting journal preserved if exit
+cannot be verified. Cancelled reads do not masquerade as EOF/held frames
+and a native failure after accepted cancellation is reported as cancellation.
+A cancelled learning album does not continue to its next member. Existing
+local AI request wait/cancel behavior remains cooperative; external child
+trees, arbitrary long model calls and other work are not forcibly stopped.
+Tests use harmless sleeping native substitutes and local SQLite; no live
+Telegram, user process or native GPU inference is exercised.
+
 ## Development pilot album recovery
 
 When recovering a durable job after interruption, the saved SQLite job payload

@@ -92,10 +92,95 @@ LIVE = weakref.WeakSet()
 CANCEL = threading.Event()
 
 
-class _TrackedPopen(subprocess.Popen):          # every ffmpeg / yt-dlp is remembered so /cancel can kill it
+def _native_media_activity(cmd, *, shell=False, executable=None):
+    """Only exact configured native FFmpeg/ffprobe commands in this job thread."""
+    activity=getattr(globals().get("_WORKER_AI"),"activity",None)
+    if activity is None or shell or executable is not None or not isinstance(cmd,(list,tuple)) or not cmd:
+        return None
+    try:
+        name=os.path.normcase(os.fspath(cmd[0]))
+        if name in (os.path.normcase(os.fspath(FFMPEG)),os.path.normcase(os.fspath(FFPROBE))):
+            return activity
+    except (TypeError,ValueError):
+        pass
+    return None
+
+
+def _raise_native_cancelled(activity):
+    if activity is not None and activity["cancel"].is_set():
+        raise Cancelled()
+
+
+def _signal_native_child(process):
+    """Use only the exact Popen handle, never a global or PID-tree kill."""
+    try:
+        if process.poll() is None:
+            process.kill()
+    except (OSError,ValueError):
+        pass  # the worker verifies actual exit/reap before moving on
+
+
+def _reap_cancelled_native(activity):
+    if not activity:
+        return True
+    with activity["lock"]:
+        children=tuple(activity.get("media_children",()))
+        if not activity["cancel"].is_set():
+            # Normal completion retains the original caller-owned lifecycle.
+            # Release any lingering registry refs without signaling a child.
+            for child in children:
+                child._editor_media_activity=None
+            activity.get("media_children",set()).clear()
+            return True
+    for child in children:
+        _signal_native_child(child)
+    deadline=time.monotonic()+5
+    ok=True
+    for child in children:
+        try:
+            child.wait(timeout=max(0.0,deadline-time.monotonic()))
+        except (OSError,ValueError,subprocess.TimeoutExpired):
+            ok=False
+    return ok
+
+
+class _TrackedPopen(subprocess.Popen):
     def __init__(self, *a, **k):
+        self._editor_media_activity=None
+        # Native call sites pass one argument vector; never infer ownership
+        # from a shell/alternate executable or an arbitrary command string.
+        cmd=a[0] if len(a)==1 else k.get("args") if not a else None
+        activity=_native_media_activity(cmd,shell=k.get("shell",False),executable=k.get("executable"))
+        _raise_native_cancelled(activity)
         super().__init__(*a, **k)
         LIVE.add(self)
+        if activity is not None:
+            with activity["lock"]:
+                self._editor_media_activity=activity
+                activity.setdefault("media_children",set()).add(self)
+                cancelled=activity["cancel"].is_set()
+            # Cancellation may have committed between process creation and
+            # handle registration. Signal this exact child after the lock.
+            if cancelled:
+                _signal_native_child(self)
+
+    def _forget_native(self):
+        activity=getattr(self,"_editor_media_activity",None)
+        if activity is not None:
+            with activity["lock"]:
+                activity.get("media_children",set()).discard(self)
+                self._editor_media_activity=None
+
+    def poll(self):
+        result=super().poll()
+        if result is not None:
+            self._forget_native()
+        return result
+
+    def wait(self,*a,**k):
+        result=super().wait(*a,**k)
+        self._forget_native()
+        return result
 
 
 subprocess.Popen = _TrackedPopen
@@ -136,8 +221,11 @@ def log(*a):
 
 
 def sh(cmd, timeout=None, cwd=None):
-    return subprocess.run([str(c) for c in cmd], capture_output=True, creationflags=NO_WIN,
-                          timeout=timeout, cwd=cwd)
+    cmd=[str(c) for c in cmd]
+    activity=_native_media_activity(cmd)
+    result=subprocess.run(cmd,capture_output=True,creationflags=NO_WIN,timeout=timeout,cwd=cwd)
+    _raise_native_cancelled(activity)
+    return result
 
 
 def disable_quickedit():
@@ -281,12 +369,15 @@ def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None):
         vf.append(f"fps={fps}")
     vf.append(f"scale={w}:{h}:flags=bicubic")
     cmd += ["-vf", ",".join(vf), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    cmd=[str(c) for c in cmd]
+    activity=_native_media_activity(cmd)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          creationflags=NO_WIN, bufsize=w * h * 3 * 2)
     size = w * h * 3
     try:
         while True:
             buf = p.stdout.read(size)
+            _raise_native_cancelled(activity)
             if len(buf) < size:
                 break
             yield np.frombuffer(buf, np.uint8).reshape(h, w, 3)
@@ -17085,6 +17176,8 @@ class Bot:
         try:
             self.download(item["file_id"], dest)
             t = deconstruct_reference(dest, nm)
+        except Cancelled:
+            raise
         except Exception as e:
             self.send(chat, f"❌ Couldn't take that edit apart: {e}")
             return
@@ -17097,8 +17190,11 @@ class Bot:
             if mus_ is not None and mus_.get("acc") is not None:
                 train_style(f"ed_{nm}", [(t, mus_)])
                 prof_ok = True
+        except Cancelled:
+            raise
         except Exception as e_:
             log("editor style profile failed:", e_)
+        _raise_native_cancelled(getattr(_WORKER_AI,"activity",None))
         with self.lock:
             c["template"] = nm
             save_cfg(self.cfg)
@@ -17115,6 +17211,8 @@ class Bot:
                            "this one timeline." if prof_ok else ""))
         try:                                               # every edit you send also teaches the reference database
             build_ref_db([str(dest)])
+        except Cancelled:
+            raise
         except Exception as e_db:
             log("reference database:", e_db)
 
@@ -17125,6 +17223,8 @@ class Bot:
         try:
             self.download(item["file_id"], dest)
             st = measure_clip(dest, max_sec=90)
+        except Cancelled:
+            raise
         except Exception as e:
             self.send(chat, f"❌ Couldn't study that reference: {e}")
             return
@@ -17133,6 +17233,7 @@ class Bot:
         if not st:
             self.send(chat, "❌ Couldn't read that reference video.")
             return
+        _raise_native_cancelled(getattr(_WORKER_AI,"activity",None))
         self.absorb_ref(chat, st)
 
     def absorb_ref(self, chat, st, quiet=False):
@@ -17301,6 +17402,7 @@ class Bot:
         if arg and not checkpoints.valid_id(arg):
             self.send(chat, "Use the full job ID from /jobs (32 hexadecimal characters), or plain /cancel.")
             return
+        children=()
         try:
             with self.job_lock():
                 current = self.current if self.current and self.current.get("chat") == chat else None
@@ -17313,6 +17415,9 @@ class Bot:
                     if getattr(self, "_job_finalizing", None) is current:
                         reply = f"Job {job_id} is already finalizing output or delivery. Nothing else was cancelled."
                     elif getattr(self, "_cancel_requested", None) is current:
+                        activity=getattr(self,"_worker_ai_activity",None)
+                        if activity and activity.get("job") is current:
+                            children=tuple(activity.get("media_children",()))
                         reply = f"Cancellation already requested for {job_id}; waiting for the next safe checkpoint."
                     elif not self.journal.cancel_exact(job_id, chat, "running"):
                         reply = "Running job state could not be verified. No cancellation performed; retry /jobs."
@@ -17323,6 +17428,9 @@ class Bot:
                         self._cancel_requested = current
                         self.cancel_flag.set()
                         CANCEL.set()
+                        activity=getattr(self,"_worker_ai_activity",None)
+                        if activity and activity.get("job") is current:
+                            children=tuple(activity.get("media_children",()))
                         reply = (f"Cancellation requested for {job_id}. It will stop at the next safe checkpoint "
                                  "and will not restart. Completed work is kept.")
                 elif self.journal.cancel_exact(job_id, chat, "queued"):
@@ -17331,6 +17439,10 @@ class Bot:
                     reply = "No matching cancellable job of yours. It may have finished. Send /jobs."
         except (OSError, sqlite3.Error, TypeError, ValueError):
             reply = "Queue state unavailable. No cancellation confirmed; check storage and /jobs."
+        # No waiting/joining in the Telegram handler. The worker reaps only
+        # these job-owned native handles before accepting another job.
+        for child in children:
+            _signal_native_child(child)
         self.send(chat, reply)
 
     def seal_job(self, job):
@@ -17668,7 +17780,7 @@ class Bot:
                 self.cancel_flag.clear()
                 CANCEL.clear()
                 self._worker_ai_activity={"job":job,"cancel":self.cancel_flag,"request":None,
-                                          "lock":self.job_lock()}
+                                          "lock":self.job_lock(),"media_children":set()}
                 self.mark_running(job, "Starting")
             _WORKER_AI.activity=self._worker_ai_activity
             try:
@@ -17678,10 +17790,23 @@ class Bot:
             except Cancelled:
                 self.send(job["chat"], "🛑 Job cancelled.")
             except Exception:
-                log("job crashed:\n" + traceback.format_exc())
-                self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
+                if self.cancel_flag.is_set():
+                    self.send(job["chat"], "🛑 Job cancelled.")
+                else:
+                    log("job crashed:\n" + traceback.format_exc())
+                    self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
+                # Close the cancellation admission boundary before a normal
+                # job releases its native registry. A cancellation that won
+                # earlier still owns and reaps only this job's children.
+                with self.job_lock():
+                    if not self.cancel_flag.is_set():self._job_finalizing=job
+                reaped=_reap_cancelled_native(self._worker_ai_activity)
                 _WORKER_AI.activity=None
+                if not reaped:
+                    log("Cancelled job's native child could not be verified stopped; preserving the remaining queue.")
+                    self.send(job["chat"],"⚠️ Cancellation is saved, but a native media process could not be verified stopped. Restart the editor; waiting jobs are preserved.")
+                    raise RuntimeError("Cancelled native media child not reaped")
                 with self.job_lock():
                     self._worker_ai_activity=None
                     if job_id:
@@ -17849,6 +17974,7 @@ class Bot:
                     # Each uploaded edit gets its own named template.
                     caption=f"template {i+1} {job['text']}" if len(items)>1 else job["text"]
                     self.learn_template(chat,item,caption)
+                _raise_native_cancelled(getattr(_WORKER_AI,"activity",None))
                 job["album_done"]=i+1
                 self.journal.update(job)
             return
@@ -18356,15 +18482,18 @@ class Bot:
         except Cancelled:
             self.send(chat, "🛑 Edit cancelled.")
         except (UserError, competition.PreviewUnavailable) as e:
-            self.send(chat, f"❌ {e}")
+            self.send(chat, "🛑 Edit cancelled." if self.cancel_flag.is_set() else f"❌ {e}")
         except Exception as e:
-            log("edit failed:\n" + traceback.format_exc())
-            c["error_site"] = error_site(e)
-            self.send(chat, f"❌ EditorAI {VERSION} · {c['error_site']} during {job.get('stage','startup')[:160]}. Edit stopped.")
-            try:
-                save_cfg(self.cfg)
-            except OSError:
-                pass
+            if self.cancel_flag.is_set():
+                self.send(chat, "🛑 Edit cancelled.")
+            else:
+                log("edit failed:\n" + traceback.format_exc())
+                c["error_site"] = error_site(e)
+                self.send(chat, f"❌ EditorAI {VERSION} · {c['error_site']} during {job.get('stage','startup')[:160]}. Edit stopped.")
+                try:
+                    save_cfg(self.cfg)
+                except OSError:
+                    pass
         finally:
             stop.set()
             # The worker owns durable workspace disposal after journal.finish.

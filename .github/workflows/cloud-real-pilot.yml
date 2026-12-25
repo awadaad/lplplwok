@@ -1,4 +1,4 @@
-name: Independent narrative pilot (development only)
+name: Diagnose narrative card coverage and model rejection
 on:
   push:
     branches:
@@ -138,6 +138,9 @@ jobs:
                   reply=actual(prompt,*a,**k)
                   elapsed=round(time.monotonic()-now,2)
                   log(f"Qwen end: {head}: {elapsed}s; "+("parsed JSON" if reply else "no valid response"))
+                  if prompt.startswith("You are the creative director of an original short edit."):
+                      data=json.loads(prompt.split("Data: ",1)[1])
+                      log("STORY CARD AUDIT "+json.dumps(dict(cards=data["cards"],brief=data["context"].get("brief"),slots=data["slots"],reply=reply,validated=bool(editor.director.story_cards_reply(reply,data["cards"]))),default=str))
                   calls.append(dict(prompt_head=head,seconds=elapsed,valid=bool(reply)))
                   write("model-calls.json",calls)
                   return reply
@@ -155,7 +158,39 @@ jobs:
               assert len(srcs)==3
               for p in srcs:
                   assert not editor.media_info(p)["has_audio"], "Pilot expects silent input"
+              planner=editor.plan_by_roles
+              def inspect_pool(*args,**kwargs):
+                  ans,cands=args[:2]
+                  rows=[]
+                  for i,x in enumerate(ans):
+                      times=sorted(set(round(float(c["t"]),4) for c in cands if c["si"]==i))
+                      rows.append(dict(input=i,duration=x["dur"],dead_from=x.get("dead_from"),
+                                      times=times,cut_times=x.get("cut_times"),broll=x.get("broll")))
+                  log("SOURCE POOL AUDIT "+json.dumps(rows,default=str))
+                  return planner(*args,**kwargs)
+              editor.plan_by_roles=inspect_pool
               result=editor.make_edit(srcs,opts,log,root/"render-work",seed=919,out_path=root/"family-editorai.mp4")
+              # Independent single-frame factual descriptions, no answer in prompt.
+              import requests
+              observations=[]
+              for i,t in ((0,8.582),(1,5.535),(2,6.452)):
+                  frame=editor.grab_frame(srcs[i],t)
+                  assert frame is not None
+                  body=dict(model=model,messages=[dict(role="user",content="Describe only the people, important visible objects and visible actions in this one image. Do not infer identity or unseen events. Return JSON with exactly description, one concise factual sentence.",images=[editor.grid_jpeg([frame],cols=1,tw=640,annotate=False)])],stream=False,think=False,format={"type":"object","properties":{"description":{"type":"string"}},"required":["description"],"additionalProperties":False},options=dict(temperature=0,num_ctx=4096,num_predict=180),keep_alive="15m")
+                  try:
+                      resp=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=180,allow_redirects=False)
+                      resp.raise_for_status()
+                      answer=editor._json_from(resp.json().get("message",{}).get("content"))
+                  except Exception as exc:
+                      answer=None
+                  observations.append(dict(input=i,at=t,reply=answer))
+              log("INDEPENDENT FRAME OBSERVATIONS "+json.dumps(observations,ensure_ascii=True))
+              # Same three facts, separate text-only reasoning, IDs shuffled.
+              if all(isinstance(x["reply"],dict) and isinstance(x["reply"].get("description"),str) for x in observations):
+                  facts=[dict(id=x["input"]+1,description=x["reply"]["description"]) for x in observations]
+                  request="Arrange three observed images for this brief: early pregnancy, progressing pregnancy and ending with parents holding their newborn. Use only visible observations, not the IDs. Return exactly JSON keys hook, payoff, resolution with distinct integer IDs from data, or -1 if not supported. Data: "+json.dumps(facts)
+                  answer=actual(request)
+                  log("INDEPENDENT TEXT ORDER "+json.dumps(dict(facts=facts,reply=answer),ensure_ascii=True))
               metrics=result["competition"]["metrics"]
               with closing(sqlite3.connect(editor.CACHE/"trials.sqlite3")) as db:
                   records=db.execute("select report,chosen from trials where job=? order by trial",

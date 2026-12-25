@@ -1,0 +1,242 @@
+name: Windows exact final candidate install and eligible suite (review only)
+on:
+  push:
+    branches:
+      - review/windows-final-fcf8e99f
+    paths:
+      - .github/workflows/windows-final-fcf8e99f.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      EDITOR_AI: 'off'
+      EDITOR_OFFLINE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PYTHONUTF8: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Extract exact public pilot ZIP in a path with spaces
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/c4ecaef49afe8f97091bf7f98eb08398a86f66be.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
+          $dir = $folders[0].FullName
+          if (!(Test-Path -LiteralPath (Join-Path $dir 'SHA256SUMS')) -or !(Test-Path -LiteralPath (Join-Path $dir 'pilot.py'))) { throw 'Incomplete pilot' }
+          $manifest=(Get-FileHash -LiteralPath (Join-Path $dir 'SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifest -ne '925e2575228f7b5d5e6520f7a7311374912c87a3c2fbe47e20b4f21f2a3a067d') { throw 'Unexpected exact source manifest' }
+          Write-Host 'SOURCE COMMIT c4ecaef49afe8f97091bf7f98eb08398a86f66be TREE fcf8e99f681108772ad7be9e26bccad1e97a17f4'
+          Write-Host ('SOURCE MANIFEST SHA256 '+$manifest)
+          $records = @(Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS'))
+          if ($records.Count -ne 255) { throw 'Unexpected exact manifest file count' }
+          $verified = @{}
+          foreach ($line in $records) {
+            if ($line -notmatch '^(?<digest>[a-f0-9]{64})  (?<path>[A-Za-z0-9_./-]+)$') { throw 'Malformed checksum entry' }
+            $name=$Matches.path; $expected=$Matches.digest
+            if ($name.StartsWith('/') -or ($name.Split('/') -contains '..') -or $verified.ContainsKey($name)) { throw 'Invalid checksum path' }
+            $item=Get-Item -LiteralPath (Join-Path $dir $name)
+            if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected file type' }
+            if ((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source file hash mismatch' }
+            $verified[$name]=$true
+          }
+          $sourceFiles=@(Get-ChildItem -LiteralPath $dir -File -Recurse -Force)
+          if ($sourceFiles.Count -ne 256 -or $sourceFiles.Count -gt 256) { throw 'Unexpected or oversized archive file set' }
+          $sourceBytes=($sourceFiles | Measure-Object -Property Length -Sum).Sum
+          if ($sourceBytes -gt 16000000 -or $sourceBytes -ne 5395811) { throw 'Unexpected or oversized archive bytes' }
+          $cfg=Get-Content -LiteralPath (Join-Path $dir 'compatibility.json') -Raw | ConvertFrom-Json
+          if ($cfg.version -ne '10.0-dev' -or $cfg.bootstrap -ne 3 -or $cfg.data_schema -ne 1 -or $cfg.python -ne '3.12') { throw 'Unexpected managed compatibility/version' }
+          Write-Host ('MANAGED VERSION '+$cfg.version+' FILES '+$sourceFiles.Count+' BYTES '+$sourceBytes)
+          Write-Host 'All 255 manifest file digests and complete archive file count verified before running source.'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('PILOT_DIR=' + $dir) -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('EDITOR_DATA=' + (Join-Path $env:RUNNER_TEMP 'bootstrap-test-data')) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host ('Temporary drive free GiB: ' + [math]::Round((Get-Item $env:RUNNER_TEMP).PSDrive.Free / 1GB, 2))
+      - name: Inventory before setup and run existing prerequisite tests
+        run: |
+          foreach ($n in 'winget','py','git','gh','ffmpeg','ffprobe','deno','ollama') {
+            $available = $null -ne (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue)
+            Write-Host "$n present before setup: $available"
+          }
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version }
+          Set-Location -LiteralPath $env:PILOT_DIR
+          py -3.12 -B -m unittest discover -s tests -p test_prerequisites.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          py -3.12 -B -m unittest discover -s tests -p test_pilot.py
+          exit $LASTEXITCODE
+      - name: Actual prerequisite batch
+        shell: cmd
+        run: |
+          pushd "%PILOT_DIR%"
+          if errorlevel 1 exit /b 1
+          call install_prerequisites.bat <nul > "%RUNNER_TEMP%\pilot-prereq.log" 2>&1
+          set "smoke_rc=%errorlevel%"
+          popd
+          findstr /B /C:"Installing " /C:"Still unavailable:" /C:"External programs are available." /C:"Windows Package Manager is unavailable." /C:"Python 3.12 64-bit could not be located." "%RUNNER_TEMP%\pilot-prereq.log"
+          echo Installer exit: %smoke_rc%
+          exit /b %smoke_rc%
+      - name: Compare ordinary shell resolution
+        if: always()
+        run: |
+          foreach ($n in 'ffmpeg','ffprobe') {
+            $command = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($command) { Write-Host "$n ordinary shell: found" } else { Write-Host "$n ordinary shell: missing" }
+          }
+          exit 0
+      - name: Exact Gyan FFmpeg 9.1 native pair and process PATH
+        run: |
+          $bin = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin'
+          $ffmpeg = Join-Path $bin 'ffmpeg.exe'
+          $ffprobe = Join-Path $bin 'ffprobe.exe'
+          if (!(Test-Path -LiteralPath $ffmpeg -PathType Leaf) -or !(Test-Path -LiteralPath $ffprobe -PathType Leaf)) {
+            winget install --id Gyan.FFmpeg --exact --version 9.1 --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+            if ($LASTEXITCODE -ne 0) { throw 'Exact Gyan 9.1 install failed' }
+          }
+          foreach ($item in @($bin,$ffmpeg,$ffprobe)) {
+            $entry=Get-Item -LiteralPath $item
+            if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point' }
+          }
+          if ((Get-FileHash -LiteralPath $ffmpeg -Algorithm SHA256).Hash.ToLowerInvariant() -ne '3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf') { throw 'Exact native ffmpeg fingerprint mismatch' }
+          if ((Get-FileHash -LiteralPath $ffprobe -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed') { throw 'Exact native ffprobe fingerprint mismatch' }
+          $env:PATH = "$bin;$env:PATH"
+          if ((Get-Command ffmpeg -CommandType Application | Select-Object -First 1).Source -ne $ffmpeg -or (Get-Command ffprobe -CommandType Application | Select-Object -First 1).Source -ne $ffprobe) { throw 'Native pair did not resolve exactly' }
+          $v = @(& $ffmpeg -version)
+          if ($LASTEXITCODE -ne 0 -or $v[0] -notmatch '^ffmpeg version 9\.1(?:\D|$)') { throw 'FFmpeg version mismatch' }
+          $p = @(& $ffprobe -version)
+          if ($LASTEXITCODE -ne 0 -or $p[0] -notmatch '^ffprobe version 9\.1(?:\D|$)') { throw 'FFprobe version mismatch' }
+          Write-Host ('EXACT NATIVE '+$v[0])
+          Write-Host ('EXACT NATIVE '+$p[0])
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('NATIVE_FFMPEG_BIN='+$bin) -Encoding utf8
+          py -3.12 -B -c "import sys,struct; assert sys.version_info[:3]==(3,12,10) and struct.calcsize('P')==8; print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact Python 3.12.10 x64 required' }
+      - name: Silent video-only round trip with exact launcher PATH (no global PATH change)
+        shell: cmd
+        run: |
+          set "PATH=%NATIVE_FFMPEG_BIN%;%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Python312;%PATH%"
+          where ffmpeg
+          set "media_ffmpeg=%errorlevel%"
+          where ffprobe
+          set "media_ffprobe=%errorlevel%"
+          echo Launcher PATH ffmpeg exit=%media_ffmpeg% ffprobe exit=%media_ffprobe%
+          if not "%media_ffmpeg%"=="0" exit /b 1
+          if not "%media_ffprobe%"=="0" exit /b 1
+          ffmpeg -hide_banner -loglevel error -nostdin -y -f lavfi -i "color=c=blue:s=160x90:r=30" -t 1 -c:v mpeg4 -an "%RUNNER_TEMP%\pilot-smoke.mp4"
+          if errorlevel 1 exit /b 1
+          ffmpeg -hide_banner -loglevel error -xerror -nostdin -i "%RUNNER_TEMP%\pilot-smoke.mp4" -f null NUL
+          if errorlevel 1 exit /b 1
+          ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "%RUNNER_TEMP%\pilot-smoke.mp4" > "%RUNNER_TEMP%\pilot-streams.txt"
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"video" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"audio" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if not errorlevel 1 exit /b 1
+          echo Encoded and decoded the silent video-only fixture using launcher PATH.
+          exit /b 0
+      - name: Exact snapshot install and health check without generated soundtrack
+        shell: cmd
+        run: |
+          pushd "%PILOT_DIR%"
+          if errorlevel 1 exit /b 1
+          set "PATH=%NATIVE_FFMPEG_BIN%;%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Python312;%PATH%"
+          set "LOCALAPPDATA=%RUNNER_TEMP%\pilot-home"
+          set "EDITOR_DATA=%RUNNER_TEMP%\pilot-data"
+          set "TELEGRAM_BOT_TOKEN="
+          set "GH_TOKEN="
+          set "GITHUB_TOKEN="
+          set "EDITOR_AI=off"
+          set "EDITOR_OFFLINE=1"
+          set "HF_HUB_OFFLINE=1"
+          set "TRANSFORMERS_OFFLINE=1"
+          set "PYTHONDONTWRITEBYTECODE=1"
+          set "OMP_NUM_THREADS=1"
+          set "OPENBLAS_NUM_THREADS=1"
+          if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
+          if not exist "%EDITOR_DATA%" mkdir "%EDITOR_DATA%"
+          py -3.12 -I -c "import struct,sys; sys.exit(struct.calcsize('P') != 8 or sys.version_info[:3] != (3,12,10))"
+          if errorlevel 1 exit /b 1
+          py -3.12 -I -B -c "import os,sys; from pathlib import Path; sys.path.insert(0,str(Path.cwd())); import pilot; root=Path(os.environ['LOCALAPPDATA']).resolve()/'EditorAI-versions'; root.mkdir(parents=True,exist_ok=True); snapshot=pilot.Snapshot(Path.cwd()); assert snapshot.version=='10.0-dev' and pilot.u.LAUNCHER=='10.0-dev'; print('Exact verified snapshot',snapshot.version,snapshot.digest,flush=True); slot=snapshot.install(root); pilot.u.health(slot)"
+          set "pilot_rc=%errorlevel%"
+          popd
+          echo Offline pilot exit: %pilot_rc%
+          exit /b %pilot_rc%
+      - name: Full eligible offline suite, exact native proof, landscape/portrait and pinned optional scene detector
+        run: |
+          $env:PATH = "$env:NATIVE_FFMPEG_BIN;$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:LOCALAPPDATA\Programs\Ollama;$env:LOCALAPPDATA\Programs\Python\Python312;$env:PATH"
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pilot-home'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'director-test-data'
+          $env:EDITOR_AI = 'off'
+          $env:EDITOR_OFFLINE = '1'; $env:HF_HUB_OFFLINE = '1'; $env:TRANSFORMERS_OFFLINE = '1'
+          $env:PYTHONDONTWRITEBYTECODE='1'; $env:OMP_NUM_THREADS='1'; $env:OPENBLAS_NUM_THREADS='1'
+          $env:TELEGRAM_BOT_TOKEN = ''; $env:GH_TOKEN = ''; $env:GITHUB_TOKEN = ''
+          $root = Join-Path $env:LOCALAPPDATA 'EditorAI-versions'
+          $markers = @(Get-ChildItem -LiteralPath $root -File -Filter 'pilot-*.json')
+          if ($markers.Count -ne 1) { throw 'Pilot runtime unavailable' }
+          $key = (Get-Content -LiteralPath $markers[0].FullName -Raw | ConvertFrom-Json)[1]
+          if ($key -notmatch '^[a-f0-9]{40}$') { throw 'Unexpected snapshot key' }
+          $slot = Join-Path $root $key
+          Set-Location -LiteralPath (Join-Path $slot 'app')
+          @'
+          import sys,unittest,importlib.metadata,locale,struct,shutil,os,hashlib,pathlib
+          assert sys.version_info[:3]==(3,12,10) and struct.calcsize('P')==8
+          assert sys.flags.utf8_mode==0 and locale.getpreferredencoding(False).lower()=='cp1252'
+          print('EXACT WINDOWS PYTHON',sys.version_info[:3],locale.getpreferredencoding(False),flush=True)
+          binary=pathlib.Path(os.environ['NATIVE_FFMPEG_BIN'])
+          for name,digest in (('ffmpeg','3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf'),('ffprobe','ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed')):
+              actual=pathlib.Path(shutil.which(name)); assert actual.samefile(binary/(name+'.exe'))
+              with actual.open('rb') as f: assert hashlib.file_digest(f,'sha256').hexdigest()==digest
+          print('EXACT NATIVE PAIR VERIFIED IN INSTALLED RUNTIME',flush=True)
+          forbidden={'socket.connect','socket.connect_ex','socket.getaddrinfo','socket.gethostbyname','socket.gethostbyname_ex','socket.sendto'}
+          def no_network(event,args):
+              if event in forbidden:
+                  raise RuntimeError('No network during the offline test suite')
+          sys.addaudithook(no_network)
+          psd=importlib.metadata.version('scenedetect')
+          assert psd=='0.6.7.1', ('Unexpected pinned Windows PySceneDetect',psd)
+          from scenedetect.detectors import AdaptiveDetector
+          assert AdaptiveDetector() is not None
+          print('PINNED_SCENEDETECT',psd,flush=True)
+          skip={"test_av.TimingProbe.test_encoded_marker","test_critic.CriticTests.test_selected_excerpt_not_just_any_sound","test_critic.CriticTests.test_visible_washout","test_critic.TemporalEvidenceTests.test_motion_peak_offset_and_cut_not_counted_as_action","test_momentum.MomentumTests.test_subdivision_and_window_offset","test_momentum.AccentTests.test_sustained_harmonics_and_drum_attacks","test_picker.Picker.test_local_recording_selection_and_no_fabricated_fallback"}
+          def collect(item):
+              if isinstance(item,unittest.TestSuite):
+                  for sub in item: yield from collect(sub)
+              else: yield item
+          suite=list(collect(unittest.defaultTestLoader.discover("tests")))
+          ids={t.id() for t in suite}
+          format_ids={"test_landscape_default.ActualSilentFormatTests.test_landscape_default_and_explicit_portrait_decoded_60fps","test_landscape_default.FormatPolicyTests.test_cli_explicit_and_default_format","test_landscape_default.FormatPolicyTests.test_explicit_and_auto_template_geometry","test_landscape_default.FormatPolicyTests.test_one_message_options_and_subject","test_landscape_default.FormatPolicyTests.test_saved_settings_command_and_admission_snapshot"}
+          footage_prefix='test_footage_download.SectionDownload.'
+          native_ids={footage_prefix+n for n in ('test_changed_bytes_after_actual_decode_do_not_get_verified_receipt','test_changed_bytes_during_commit_reject_only_new_file_not_prior_clip','test_explicit_link_accepts_complete_selected_receipt_even_if_exit_not_zero','test_explicit_link_rebuilds_no_playlist_and_no_simulate_after_js_refresh','test_access_restriction_stops_retry_but_preserves_finished_sections','test_broll_duplicate_first_result_does_not_discard_next_unused','test_broll_retry_uses_fresh_section_receipt_and_committed_video_only_digest','test_cancel_after_first_verified_section_stops_retry_and_keeps_completed_clip','test_completed_timeout_receipt_is_retained_and_only_missing_sections_retry','test_duplicate_or_invalid_video_ids_cannot_repeat_transport_or_poison_later_sources','test_no_whole_fallback_merely_to_fill_partial_success','test_partial_group_retries_only_missing_exact_receipts_and_preserves_good_sections','test_short_whole_fallback_once_only_after_no_sections_verified','test_source_specific_access_denial_does_not_retry_it_or_block_other_sources','test_native_unchanged_clip_has_bound_handle_and_path_and_survives_rename','test_windows_view_matching_only_normalizes_ctime_not_missing_or_different_identity','test_windows_ctime_views_stable_independently_across_hash_decode_and_rename','test_changed_handle_ctime_during_decode_even_with_stable_path_and_bytes_is_rejected','test_same_bytes_different_native_identity_and_changed_handle_metadata_before_commit_rejected')}
+          scene_ids={'test_cut_evidence.ActualPinnedDetectorControls.test_actual_fixed_cfr_vfr_replay_and_baseline_preserved','test_cut_evidence.CacheAndNativeClockControls.test_exact_cache_config_incomplete_and_mutated_source_fail_closed','test_cut_evidence.CacheAndNativeClockControls.test_native_clock_contiguous_count_zero_origin_and_tail_in_range_only','test_cut_evidence.CacheAndNativeClockControls.test_actual_same_size_same_ns_cache_replacement_fresh','test_cut_evidence.CacheAndNativeClockControls.test_short_gate_and_explicit_disable_remain_unchanged'}
+          reg_ids={'test_critic_color_shots.ActualShortColorShotTests.test_equal_actual_luminance_missing_entire_color_shot_now_visible','test_transition_direction.ReferenceInteriorEffectsTests.test_histogram_short_intervals_do_not_identify_authored_flash'}
+          required=format_ids|native_ids|scene_ids|reg_ids
+          assert len(suite)==1021 and len(ids)==1021 and len(skip)==7 and skip<=ids and required<=ids and not required&skip
+          print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip),"REQUIRED FORMAT",len(format_ids),"REQUIRED NATIVE",len(native_ids),"REQUIRED SCENE",len(scene_ids),flush=True)
+          result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
+          print("ELIGIBLE",result.testsRun,"SKIPPED",len(result.skipped),"FAILED",len(result.failures),"ERRORS",len(result.errors),flush=True)
+          for test,reason in result.skipped:print('OPTIONAL_SKIP',test.id(),reason,flush=True)
+          expected_skips={'test_audio_models.OptionalAnalyzerTests.test_actual_librosa_numeric_onset_path','test_gpu_compositor.CompositorTests.test_real_gl_context_against_independent_reference'}
+          assert result.wasSuccessful() and result.testsRun==1014 and len(result.skipped)==2 and {t.id() for t,_ in result.skipped}==expected_skips and not required&expected_skips and not result.expectedFailures and not result.unexpectedSuccesses
+          '@ | & (Join-Path $slot 'runtime\Scripts\python.exe') -B -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m evaluation.review_geometry_probe
+          exit $LASTEXITCODE
+      - name: Verify no live pairing or managed selection was used
+        if: always()
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pilot-home\EditorAI-versions'
+          foreach ($n in 'telegram.json','selection.json') {
+            if (Test-Path -LiteralPath (Join-Path $root $n)) { throw "Unexpected managed state: $n" }
+          }
+          Write-Host 'No Telegram binding or managed selection created in the disposable profile.'

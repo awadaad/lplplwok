@@ -14120,7 +14120,9 @@ I search relevant footage and research, plan, render and compare alternatives wh
 
 *Everyday commands*
 /status — current stage, elapsed time, queue, pending preview uploads
-/cancel — stop the active queued edit or study; it does not clear the waiting queue
+/jobs [page] — private owner: exact IDs and states of your active/waiting jobs
+/cancel JOB_ID — cancel that exact job. /cancel alone requests cancellation of your active job.
+Running jobs stop at their next safe checkpoint; finalizing uploads cannot be cancelled. Other jobs are untouched.
 /again [options] — another version of the latest edit
 /local — list PC input files; e.g. /local 1 3 20s fast
 /person NAME (aliases /edit, /make) — submit a brief
@@ -14321,6 +14323,8 @@ def save_cfg(cfg):
 
 
 class Bot:
+    JOB_ID_CANCEL = True  # Scoped durable cancellation; older managed engines must fail closed.
+
     def __init__(self, token):
         import requests
         self.rq = requests.Session()
@@ -14713,7 +14717,7 @@ class Bot:
         os._exit(code)
 
     def handle(self, msg):
-        if not msg:
+        if not msg or self.dispatch_job_control(msg):
             return
         chat = msg["chat"]["id"]
         uid = (msg.get("from") or {}).get("id")
@@ -15088,6 +15092,145 @@ class Bot:
                         f"{c['format']}. These edits also count strongly in every future research. /style reset forgets it.")
         threading.Thread(target=run, daemon=True).start()
 
+    def queue_owner(self, chat):
+        return (type(chat) is int and chat > 0 and
+                self.cfg.get("owner") == chat == self.cfg.get("owner_chat"))
+
+    def dispatch_job_control(self, msg):
+        """Process queue controls only from unforwarded private owner text."""
+        text = msg.get("text") or msg.get("caption") or ""
+        parts = text.split()
+        if not parts or parts[0].split("@")[0].lower() not in ("/jobs", "/cancel"):
+            return False
+        chat = msg.get("chat") or {}
+        sender = msg.get("from") or {}
+        uid = sender.get("id")
+        if (not self.queue_owner(chat.get("id")) or type(uid) is not int or
+                uid != chat["id"] or sender.get("is_bot") is not False or
+                chat.get("type") != "private" or not msg.get("text") or
+                any(k in msg for k in ("forward_origin", "forward_date", "forward_from",
+                        "forward_sender_name", "sender_chat", "via_bot", "business_connection_id",
+                        "edit_date", "caption", "document", "audio", "video", "photo", "voice",
+                        "animation", "sticker", "video_note"))):
+            return True
+        if "@" in parts[0]:
+            self.send(uid, "Send /jobs or /cancel JOB_ID without @ in this private chat.")
+            return True
+        self.command(uid, self.chat_cfg(uid), " ".join(parts))
+        return True
+
+    def job_lock(self):
+        # A single per-instance lock, also used by the worker at claim/finish
+        # and the publication boundary. setdefault supports old test fixtures.
+        return self.__dict__.setdefault("_job_control_lock", threading.Lock())
+
+    @staticmethod
+    def job_label(job):
+        if job.get("study") or job.get("album_action") in ("reference", "template"):
+            return "Reference study"
+        for item in job.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("kind") == "person":
+                raw = item.get("name")
+                if isinstance(raw, str) and not re.search(r"[\\/]", raw):
+                    label = " ".join("".join(ch if ch.isprintable() else " " for ch in raw).split())[:60]
+                    if label:
+                        return "Subject: " + label
+            if item.get("kind") == "local":
+                return "Local footage"
+            if item.get("kind") == "url":
+                return "Linked footage"
+            if item.get("kind") in ("upload", "video"):
+                return "Uploaded footage"
+        return "Edit"
+
+    def show_jobs(self, chat, arg):
+        if not self.queue_owner(chat):
+            self.send(chat, "Job controls are for the paired private owner.")
+            return
+        if arg and not re.fullmatch(r"[1-9][0-9]{0,3}", arg):
+            self.send(chat, "Use /jobs or /jobs 2 for the next page.")
+            return
+        page = int(arg or "1")
+        try:
+            with self.job_lock():
+                rows = self.journal.jobs_for_chat(chat)
+                current = self.current if self.current and self.current.get("chat") == chat else None
+                if current is not None:
+                    if getattr(self, "_cancel_requested", None) is current:
+                        # Its durable row is already deleted, but the worker
+                        # has not yet reached a safe cancellation checkpoint.
+                        rows.insert(0, (current, "cancelling"))
+                    elif getattr(self, "_job_finalizing", None) is current:
+                        rows = [(job, "finalizing" if job.get("_queue_id") == current.get("_queue_id")
+                                 else state) for job, state in rows]
+                count = len(rows)
+                pages = max(1, (count+19)//20)
+                if page > pages:
+                    result = f"Only {pages} job page(s) available. Send /jobs."
+                else:
+                    lines = [f"Your jobs: {count} · page {page}/{pages}"]
+                    for job, state in rows[(page-1)*20:page*20]:
+                        job_id = job.get("_queue_id")
+                        if not checkpoints.valid_id(job_id):
+                            raise ValueError("Invalid queued job ID")
+                        lines.append(f"{state.capitalize()} · {self.job_label(job)}\n{job_id}")
+                    if page < pages:
+                        lines.append(f"More: /jobs {page+1}")
+                    lines.append("Use /cancel JOB_ID for exactly one job, or /cancel for your active job.")
+                    result = "\n".join(lines)
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            result = "Job list unavailable. Check local queue storage and retry /jobs."
+        self.send(chat, result)
+
+    def cancel_job(self, chat, arg):
+        if not self.queue_owner(chat):
+            self.send(chat, "Job controls are for the paired private owner.")
+            return
+        if arg and not checkpoints.valid_id(arg):
+            self.send(chat, "Use the full job ID from /jobs (32 hexadecimal characters), or plain /cancel.")
+            return
+        try:
+            with self.job_lock():
+                current = self.current if self.current and self.current.get("chat") == chat else None
+                job_id = arg or (current.get("_queue_id") if current else None)
+                if not job_id:
+                    reply = "No running job of yours to cancel. Send /jobs to see waiting jobs."
+                elif not checkpoints.valid_id(job_id):
+                    reply = "This running job has no durable ID; it cannot be cancelled safely."
+                elif current and current.get("_queue_id") == job_id:
+                    if getattr(self, "_job_finalizing", None) is current:
+                        reply = f"Job {job_id} is already finalizing output or delivery. Nothing else was cancelled."
+                    elif getattr(self, "_cancel_requested", None) is current:
+                        reply = f"Cancellation already requested for {job_id}; waiting for the next safe checkpoint."
+                    elif not self.journal.cancel_exact(job_id, chat, "running"):
+                        reply = "Running job state could not be verified. No cancellation performed; retry /jobs."
+                    else:
+                        # Persist the cancellation first. Holding the same lock
+                        # as the worker's claim/finish prevents setting a flag
+                        # for its next job, and no global subprocess kill occurs.
+                        self._cancel_requested = current
+                        self.cancel_flag.set()
+                        CANCEL.set()
+                        reply = (f"Cancellation requested for {job_id}. It will stop at the next safe checkpoint "
+                                 "and will not restart. Completed work is kept.")
+                elif self.journal.cancel_exact(job_id, chat, "queued"):
+                    reply = f"Queued job {job_id} cancelled. The running edit and other jobs are untouched."
+                else:
+                    reply = "No matching cancellable job of yours. It may have finished. Send /jobs."
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            reply = "Queue state unavailable. No cancellation confirmed; check storage and /jobs."
+        self.send(chat, reply)
+
+    def seal_job(self, job):
+        """Commit to finalization or delivery only if cancellation has not won."""
+        with self.job_lock():
+            if self.cancel_flag.is_set() or CANCEL.is_set():
+                raise Cancelled()
+            if getattr(self,"current",None) is job:
+                self._job_finalizing = job
+
     def command(self, chat, c, text):
         parts = text.split()
         cmd = parts[0].split("@")[0].lower()
@@ -15289,24 +15432,30 @@ class Bot:
                 self.send(chat, "Use /local 1 (number from the list).")
                 return
             self.enqueue(chat, [{"kind": "local", "path": str(p)} for p in picks], " ".join(rest))
+        elif cmd == "/jobs":
+            self.show_jobs(chat, arg)
         elif cmd == "/status":
-            cur = self.current
-            elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+            with self.job_lock():
+                cur = self.current if self.current and self.current.get("chat") == chat else None
+                elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+                state = ("Cancellation requested" if cur and getattr(self,"_cancel_requested",None) is cur
+                         else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
+                activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
+                            if cur else "💤 No active job of yours.")
+                try:
+                    queue_count = sum(st=="queued" for job,st in self.journal.jobs_for_chat(chat)
+                                      if not cur or job.get("_queue_id") != cur.get("_queue_id"))
+                except (OSError, sqlite3.Error, TypeError, ValueError, AttributeError):
+                    queue_count = "unavailable"
             pending = 0
             try:
-                pending = self.outbox.count() if getattr(self, "outbox", None) else 0
+                pending = self.outbox.count() if self.queue_owner(chat) and getattr(self, "outbox", None) else 0
             except (OSError, sqlite3.Error):
                 pass
-            self.send(chat, (f"⏳ Working {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}" if cur else "💤 Idle.") +
-                      f"\nQueue: {self.jobs.qsize()}" + (f" · Previews awaiting upload: {pending}" if pending else ""))
+            self.send(chat, activity + f"\nQueue: {queue_count}" +
+                      (f" · Previews awaiting upload: {pending}" if pending else ""))
         elif cmd == "/cancel":
-            if self.current:
-                self.cancel_flag.set()
-                CANCEL.set()
-                kill_all()
-                self.send(chat, "🛑 Cancelling the current edit…")
-            else:
-                self.send(chat, "Nothing is running.")
+            self.cancel_job(chat, arg)
         elif cmd == "/feedback":
             rows_ = feedback_rows()
             rated_ = [r for r in rows_ if isinstance(r.get("rating"), (int, float))]
@@ -15366,27 +15515,39 @@ class Bot:
             if job is None:
                 return
             job_id = job.get("_queue_id")
-            if job_id and not self.journal.claim(job_id):
-                log("queued job missing from journal; skipped")
-                continue
-            self.current = job
-            job["started_at"] = time.time()
-            self.cancel_flag.clear()
-            CANCEL.clear()
-            self.mark_running(job, "Starting")
+            with self.job_lock():
+                if job_id and not self.journal.claim(job_id):
+                    log("queued job missing from journal; skipped")
+                    continue
+                self.current = job
+                self._cancel_requested = None
+                self._job_finalizing = None
+                job["started_at"] = time.time()
+                self.cancel_flag.clear()
+                CANCEL.clear()
+                self.mark_running(job, "Starting")
             try:
+                if self.cancel_flag.is_set() or CANCEL.is_set():
+                    raise Cancelled()
                 self.run_job(job)
+            except Cancelled:
+                self.send(job["chat"], "🛑 Job cancelled.")
             except Exception:
                 log("job crashed:\n" + traceback.format_exc())
                 self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
-                self.current = None
-                if job_id:
-                    self.journal.finish(job_id)
-                try:
-                    RUNNING_JOB.unlink(missing_ok=True)
-                except OSError:
-                    log("Could not clear the job marker.")
+                with self.job_lock():
+                    if job_id:
+                        self.journal.finish(job_id)
+                    try:
+                        RUNNING_JOB.unlink(missing_ok=True)
+                    except OSError:
+                        log("Could not clear the job marker.")
+                    self.current = None
+                    self._cancel_requested = None
+                    self._job_finalizing = None
+                    self.cancel_flag.clear()
+                    CANCEL.clear()
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -15493,6 +15654,7 @@ class Bot:
                 self.edit(chat, mid, state["stage"] + bar)
         try:
             path, sm = learn_run(job["study"], progress)
+            self.seal_job(job)
         except Cancelled:
             self.send(chat, "⏹ Learning stopped. What was studied is kept in the learning folder; send the same "
                             "/study again to continue.")
@@ -15732,6 +15894,8 @@ class Bot:
                                 [res[k] for k in ("path","preview","sheet") if res.get(k)],roots=(OUT_DIR,wd))
                     except (OSError,ValueError,TypeError):
                         log("Render checkpoint unavailable; delivery can continue.")
+            progress("Finalizing verified output…", stage=True)
+            self.seal_job(job)
             # Keep original user and verified library footage in place. Copy
             # only our temporary acquisitions before marking delivery.
             if not job.get("paths") and paths:

@@ -62,7 +62,7 @@ Send `/versions` or `/version` to see the running build, mode, previous activati
 
 The development supervisor also accepts a command addressed to its verified Telegram username (for example `/versions@YourBot`), uppercase command names and ordinary whitespace. It checks the bot's real identity before accepting addressed controls; if identity verification is unavailable, the plain command in your paired private chat still works. If the version-state lookup fails, it revokes old codes and reports the error without stopping ongoing edits. For long version catalogs the reply shows the latest 30 candidates and always keeps the confirmation commands visible; an exact older published version can still be requested. These supervisor fixes require the new extracted launcher.
 
-Only direct text from the paired private owner can request these changes. Edit permissions do not grant version access. The supervisor handles the same commands with older engines, including previously installed healthy 9.27 and 9.28 versions. It accepts no custom sources, file-based updates or callback buttons for releases. Wait for the verified activation message. A request can pause message processing while downloading, checking and waiting for running edits, queued jobs and pending media albums to finish. Telegram buffers new messages during that time. A stalled job can delay switching indefinitely. Process restart and shutdown commands are disabled in managed sessions.
+Only direct text from the paired private owner can request these changes. Edit permissions do not grant version access. The supervisor handles the same commands with older engines, including previously installed healthy 9.27 and 9.28 versions. It accepts no custom sources, file-based updates or callback buttons for releases. Wait for the verified activation message. The development launcher can pause message processing while downloading and checking a candidate; Telegram buffers new messages at those stages. Once the candidate is prepared, the supervisor keeps polling through the queue drain. /status and /cancel continue to reach the current worker; /jobs and job-ID cancellation also work on editors that implement those commands. New edit requests are accepted by the current worker and may delay switching. Version and stop requests received during a pending switch receive an explanation; retry them after the switch reports its result. The old worker only closes when its one consumer finishes work and the album queue is clear. If pending work cannot be inspected, the switch fails without committing the candidate. A stalled edit can still delay switching indefinitely; no edit is killed to force an upgrade. Commands can still wait for a slow synchronous handler or network availability. This does not make the download phase or /stopbot drain interactive. The bridge and launcher must be replaced together to obtain this development behavior. Process restart and shutdown commands are disabled in managed sessions.
 
 ## Storage and recovery
 
@@ -112,5 +112,32 @@ The Another version button is bound to the latest output and its saved
 sources, rather than silently remaking an unrelated edit from older buttons.
 If the button's sources can no longer be verified, resend them; /again
 always refers to the latest saved edit. HQ file transfer and deletion buttons
-also check the originating chat. This does not add replay history, durable
-album ingestion or cancellation of queued individual jobs.
+also check the originating chat. This does not add replay history or durable album ingestion by itself. A legacy engine never interprets /cancel ID as a cancellation of its active edit: the managed development bridge rejects job-ID cancellation unless the selected engine explicitly declares support. Plain /cancel remains available for the current edit.
+
+
+## Development private job controls
+
+Send /jobs in the paired owner's private Telegram chat to see your durable
+queued and active jobs, and /jobs 2 (or another page number) for longer queues.
+Copy the complete 32-character ID into /cancel JOB_ID. A cancelled waiting
+job is removed from the persistent queue; the worker skips its old in-memory
+entry, and replay or restart cannot re-enqueue the same accepted Telegram
+event. Other jobs and other recipients are untouched. /status reports the
+durable waiting count, not the physical queue's stale cancelled entries.
+
+Plain /cancel requests cancellation of your current job only. Both forms
+cooperatively stop running work at its next safe progress checkpoint; they
+do not force-kill unrelated subprocesses. A native operation or network call
+can delay cancellation. Once finalizing output or delivery starts, the
+request is refused rather than falsely reporting an interrupted upload.
+Previously completed renders and learned evidence stay available. Cancellation
+of a running job removes its durable restart entry before setting its stop
+flag. A failed storage transaction is not reported as a successful cancellation.
+
+Only direct text from the paired private owner may use these controls; neither
+forwarded messages nor media captions may cancel work. Use the plain command,
+without an @bot suffix, in that private chat. A different chat's job ID reveals
+no details and is not cancellable here. Job-ID cancellation requires a capable
+editor and its matching development supervisor: an older legacy engine may
+otherwise ignore the ID argument to /cancel. Do not use /cancel JOB_ID with a
+legacy launcher that has not acquired the compatibility guard.

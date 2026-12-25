@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch, Mock
 
@@ -385,6 +386,171 @@ class Bot:
         t.join(5)
         self.assertEqual(self.state()['active'],'9.27-dev')
         self.assertIn('Verified.',self.api.sent[-1][1])
+
+    def test_switch_keeps_serving_jobs_status_and_cancel_until_idle(self):
+        self.bot.switch('run')
+        old=self.bot.engine
+        code=self.code(1)
+        new=Mock()
+        self.engine.side_effect=[new]
+        updates=[message(3,'/status'),message(4,'/jobs'),message(5,'A new creative brief'),
+                 message(6,'/rollback '+code),message(7,'/cancel exact-job-id')]
+        self.api.inbox=updates.copy()
+        old.idle.side_effect=[False]*len(updates)+[True]
+        events=[]
+        def exchange(request):
+            self.assertEqual(self.state()['active'],'9.28-dev')
+            self.assertEqual(self.bot.drain_target,'9.27-dev')
+            events.append(request['updates'][0])
+        def close():
+            self.assertEqual(events,[updates[0],updates[1],updates[2],updates[4]])
+            self.assertEqual(self.info['offset'],8)
+            return 0
+        old.exchange.side_effect=exchange
+        old.close.side_effect=close
+        self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        self.assertEqual(self.state()['active'],'9.27-dev')
+        self.assertIs(self.bot.engine,new)
+        self.assertIsNone(self.bot.drain_target)
+        self.assertIsNone(self.bot.challenge)
+        self.assertTrue(any('already pending' in text for _,text in self.api.sent))
+        new.exchange.assert_not_called()
+        old.close.assert_called_once()
+
+    def test_unknown_queue_state_cannot_switch_or_close_old_worker(self):
+        self.bot.switch('run')
+        before=self.state()
+        code=self.code(1)
+        old=self.bot.engine
+        old.idle.side_effect=u.Failure('Worker queue could not be verified.')
+        self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        self.assertIs(self.bot.engine,old)
+        self.assertEqual(self.state(),before)
+        self.assertIsNone(self.bot.drain_target)
+        old.close.assert_not_called()
+
+    def test_failed_busy_handoff_retries_from_unacknowledged_offset(self):
+        self.bot.switch('run')
+        before=self.state()
+        code=self.code(1)
+        old=self.bot.engine
+        old.idle.return_value=False
+        old.exchange.side_effect=u.WorkerUnavailable('lost worker acknowledgement')
+        restored=Mock()
+        self.engine.side_effect=[restored]
+        self.api.inbox=[message(3,'A durable new edit')]
+        self.bot.dispatch(message(2,'/pin 9.27-dev '+code))
+        self.assertEqual(self.info['offset'],3)
+        self.assertEqual(self.state(),before)
+        self.assertIs(self.bot.engine,restored)
+        self.bot.dispatch(message(3,'A durable new edit'))
+        restored.exchange.assert_called_once()
+        self.assertEqual(self.info['offset'],4)
+
+    def test_real_worker_idle_means_completed_job_and_no_pending_album(self):
+        slot=self.root/'idle-fixture'
+        app=slot/'app'
+        app.mkdir(parents=True)
+        (app/'editor_ai.py').write_text("""
+import threading
+from pathlib import Path
+class Bot:
+    def __init__(self, token):
+        self.cfg={'owner':7,'owner_chat':7}
+        self.rq=type('Session',(),{'close':lambda _:None})()
+        self.released=threading.Event()
+        self.pending=False
+        self.unknown=False
+    def worker(self):
+        while True:
+            self.jobs.get()
+            Path('started').touch()
+            self.released.wait(5)
+            Path('completed').touch()
+    def album_pending(self):
+        if self.unknown:
+            raise OSError('fixture')
+        return self.pending
+    def run(self):
+        self.call('getMe')
+        self.jobs.put(1)
+        threading.Thread(target=self.worker,daemon=True).start()
+        while True:
+            for update in self.call('getUpdates'):
+                action=update['action']
+                if action=='status':
+                    Path('status').touch()
+                elif action=='release':
+                    self.released.set()
+                elif action=='album':
+                    self.pending=True
+                elif action=='unknown':
+                    self.unknown=True
+                elif action=='clear':
+                    self.pending=self.unknown=False
+    def flush_albums(self,force):
+        pass
+""")
+        with patch.object(u,'python',return_value=Path(sys.executable)):
+            worker=real_engine(slot,self.data,'dummy',7)
+        try:
+            until=time.monotonic()+3
+            while not (app/'started').exists() and time.monotonic()<until:
+                time.sleep(.01)
+            self.assertTrue((app/'started').exists())
+            self.assertFalse(worker.idle()) # dequeued, but still processing
+            worker.exchange({'updates':[{'action':'status'}]})
+            self.assertTrue((app/'status').exists())
+            worker.exchange({'updates':[{'action':'release'}]})
+            until=time.monotonic()+3
+            while not worker.idle() and time.monotonic()<until:
+                time.sleep(.01)
+            self.assertTrue(worker.idle())
+            self.assertTrue((app/'completed').exists())
+            worker.exchange({'updates':[{'action':'album'}]})
+            self.assertFalse(worker.idle())
+            worker.exchange({'updates':[{'action':'unknown'}]})
+            with self.assertRaisesRegex(u.Failure,'queue could not be verified'):
+                worker.idle()
+            worker.exchange({'updates':[{'action':'clear'}]})
+            self.assertTrue(worker.idle())
+        finally:
+            self.assertEqual(worker.close(),0)
+
+    def test_job_id_cancel_is_fail_closed_for_legacy_workers(self):
+        received=[]
+        replies=[]
+        class Bot:
+            def __init__(self,token):
+                self.cfg={'owner':7,'owner_chat':7}
+                self.rq=Mock()
+            def handle(self,msg):
+                received.append(msg['text'])
+            def run(self):
+                for update in self.call('getUpdates'):
+                    self.handle(update['message'])
+                self.call('getUpdates')
+            def send(self,*args):
+                replies.append(args)
+            def flush_albums(self,force):
+                self.jobs.drained.set()
+        updates=[message(1,'/cancel 123'),message(2,'/cancel'),message(3,'/cancel@bot 456',8)]
+        for capable in [False,True]:
+            received.clear()
+            replies.clear()
+            Bot.JOB_ID_CANCEL=capable
+            boot=dict(token='dummy',owner=7)
+            packet=json.dumps({'updates':updates}).encode()+b'\n'
+            with self.assertRaises(SystemExit):
+                engine_bridge.run(Mock(Bot=Bot),boot,io.BytesIO(packet),io.BytesIO())
+            if capable:
+                self.assertEqual(received,['/cancel 123','/cancel','/cancel@bot 456'])
+                self.assertEqual(replies,[])
+            else:
+                self.assertEqual(received,['/cancel'])
+                self.assertEqual(len(replies),1)
+                self.assertEqual(replies[0][0],7)
+                self.assertIn('cannot cancel by job ID',replies[0][1])
 
     def test_bridge_drains_real_queue_and_never_polls(self):
         started,done=threading.Event(),threading.Event()

@@ -69,6 +69,40 @@ class JobJournal:
             rows = db.execute("SELECT id,payload FROM jobs ORDER BY seq").fetchall()
         return self._decode(rows)
 
+    def jobs_for_chat(self, chat):
+        """One FIFO snapshot scoped to an exact private recipient."""
+        if type(chat) is not int or chat <= 0:
+            raise ValueError("Invalid job recipient")
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT id,payload,state FROM jobs ORDER BY seq").fetchall()
+        found = []
+        for job_id, raw, state in rows:
+            job, = self._decode([(job_id, raw)])
+            if type(job.get("chat")) is int and job["chat"] == chat:
+                if state not in ("queued", "running"):
+                    raise ValueError("Invalid job state")
+                found.append((job, state))
+        return found
+
+    def cancel_exact(self, job_id, chat, expected):
+        """Atomically remove only the scoped job in the expected state.
+        Keep accepted Telegram event records so replay cannot resurrect it.
+        Removing a running row also makes its crash marker non-recoverable.
+        """
+        if (type(job_id) is not str or len(job_id) != 32 or
+                any(ch not in "0123456789abcdef" for ch in job_id) or
+                type(chat) is not int or chat <= 0 or expected not in ("queued", "running")):
+            raise ValueError("Invalid cancellation scope")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload,state FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if row is None or row[1] != expected:
+                return False
+            job, = self._decode([(job_id, row[0])])
+            if type(job.get("chat")) is not int or job["chat"] != chat:
+                return False
+            return db.execute("DELETE FROM jobs WHERE id=? AND state=?", (job_id, expected)).rowcount == 1
+
     def recover(self):
         """Requeue jobs left in progress after the previous process exited."""
         with closing(self.connect()) as db, db:

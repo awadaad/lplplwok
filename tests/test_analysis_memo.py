@@ -700,3 +700,68 @@ class RawQualityMemoryTests(unittest.TestCase):
         self.assertEqual(samples,240)
         self.assertEqual(len(result["q_p95"]),482)
         self.assertGreater(result["q_content"],.5)
+
+
+class FlowGridMemoryTests(unittest.TestCase):
+    def setUp(self):
+        import editor_ai as editor
+        self.editor=editor
+        self.cv2=editor.cv2
+        self.threads=self.cv2.getNumThreads()
+        self.cv2.setNumThreads(1)
+        editor._flow_axes.cache_clear()
+
+    def tearDown(self):
+        self.editor._flow_axes.cache_clear()
+        self.cv2.setNumThreads(self.threads)
+
+    def test_exact_broadcast_coordinates_and_bounded_cache(self):
+        import weakref
+        import numpy as np
+        axes=self.editor._flow_axes
+        x,y=axes(3840,2160)
+        self.assertEqual((x.shape,y.shape),((1,3840),(2160,1)))
+        self.assertEqual(x.nbytes+y.nbytes,24000)
+        self.assertEqual((x.dtype,y.dtype),(np.float32,np.float32))
+        self.assertFalse(x.flags.writeable or y.flags.writeable)
+        self.assertIs(axes(3840,2160)[0],x)
+        # Dense remap operations retain every original float coordinate.
+        fullx,fully=np.meshgrid(np.arange(53,dtype=np.float32),np.arange(71,dtype=np.float32))
+        rx,ry=axes(53,71)
+        flow=np.random.default_rng(42).standard_normal((71,53,2),dtype=np.float32)
+        for a,b in ((rx-flow[...,0],fullx-flow[...,0]),(ry+flow[...,1],fully+flow[...,1])):
+            self.assertEqual(a.dtype,b.dtype)
+            np.testing.assert_array_equal(a,b)
+        old=weakref.ref(x);del x,y
+        for i in range(20):axes(100+i,200+i)
+        self.assertEqual(axes.cache_info().currsize,16)
+        self.assertIsNone(old())
+
+    def test_actual_optical_flow_remap_same_pixels_both_methods(self):
+        import numpy as np
+        from unittest.mock import patch
+        e=self.editor
+        def dense(w,h):
+            return np.meshgrid(np.arange(w,dtype=np.float32),np.arange(h,dtype=np.float32))
+        # Actual visual geometry and motion, with no soundtrack or external input.
+        for w,h in ((128,72),(80,142),(210,112)):
+            a=np.random.default_rng(w+h).integers(18,225,(h,w,3),dtype=np.uint8)
+            a=self.cv2.GaussianBlur(a,(5,5),0)
+            self.cv2.rectangle(a,(w//4,h//4),(w//2,h//2),(4,245,80),-1)
+            b=self.cv2.warpAffine(a,np.float32([[1,0,3.2],[0,1,-1.7]]),(w,h),
+                                  borderMode=self.cv2.BORDER_REPLICATE)
+            for fn,model_key,holder_key in ((e.flow_interp,'_DIS','flow'),(e.flow_interp2,'_DIS2','flow2')):
+                with self.subTest(w=w,h=h,method=fn.__name__):
+                    # Start each algorithm with a fresh actual OpenCV flow object.
+                    with patch.object(e,model_key,None),patch.object(e,'_flow_axes',dense):
+                        old_hold={};old=[fn(a,b,t,old_hold) for t in (.23,.61,.89)]
+                    with patch.object(e,model_key,None):
+                        new_hold={};new=[fn(a,b,t,new_hold) for t in (.23,.61,.89)]
+                    self.assertIn(holder_key,new_hold)  # real flow, not the scene-cut fallback
+                    self.assertIn(holder_key,old_hold)
+                    for prev,now in zip(old_hold[holder_key],new_hold[holder_key]):
+                        np.testing.assert_array_equal(prev,now)
+                    for prev,now in zip(old,new):
+                        self.assertEqual(now.shape,a.shape)
+                        self.assertEqual(now.dtype,a.dtype)
+                        np.testing.assert_array_equal(prev,now)

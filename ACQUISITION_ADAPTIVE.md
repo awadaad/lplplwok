@@ -114,3 +114,40 @@ mocked for these orchestration controls; no real media/audio or model
 downloads. Actual generated-silent local window evidence is validated by
 the separate window-receipt branch and requires integration with actual
 transport receipts before claiming verified end-to-end stopping.
+
+
+## Direct visual reupload coverage
+
+Exact file hashes and canonical video IDs do not identify a re-encoded
+or cropped copy of the same action. Within one acquisition, the optional
+bounded local observer reviews **only already qualified immutable silent
+returned files**. It compares exact matching local receipt windows on a
+complete fixed-30fps sampled playback clock, and discounts a duplicate
+window only with dense matching appearance plus independently substantial
+matching spatial/directed temporal motion. A fixed horizontal crop needs
+unique registration throughout the local interval and no significant
+independent movement outside the crop. Stills, conflicting/unknown or
+higher declared nominal frame rates, partial decode, short intervals,
+unsupported crops, time shifts, different action and uncertain evidence
+abstain. This is measured sampled visual overlap, not exact native-frame
+identity, semantic relevance, verified remote PTS or artistic quality.
+
+The proof is a direct SHA-bound window edge, not a guessed whole-source
+group. Count only direct matches to a retained observed anchor; never
+collapse a transitive chain, infer duplicate status from provider metadata
+or reject a candidate outright. Fully matched windows need no additional
+cached pixels, preventing duplicate reuploads from evicting their own
+actual anchor. All candidates remain for later editor selection, including
+alternative crops; only the acquisition stop/headroom accounting changes.
+The ephemeral cache is bounded (8 retained packets, 48 MiB retained
+pixel data, 256 direct edges/reviewed packets, at most 12 s per packet),
+with no persistent pictures, thumbnails or media. If it cannot establish
+a direct edge, normal conservative coverage accounting applies.
+
+Actual independent silent local controls verify an initial re-encoded
+duplicate batch cannot satisfy diverse coverage by itself; gather acquires
+a genuine distinct action next while retaining every candidate. A single
+changed frame and extra motion outside an otherwise matching crop remain
+independent. Provider discovery/transport and literal fixture relevance
+are controlled; no claim of external real-world semantic recognition or
+human preference.

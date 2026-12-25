@@ -173,7 +173,12 @@ with tempfile.TemporaryDirectory() as root:
     else:
         assert len(records)==2
     if os.getenv('EDITOR_REPLAY_AUTOFORMAT') == '1':
-        assert editor.W < editor.H, "Automatic short-form output must be portrait"
+        # The imported checkout defines its own format policy. Older pinned
+        # historical checkouts (without DEFAULT_FORMAT) used portrait Auto.
+        expected = editor.FORMATS[getattr(editor, 'DEFAULT_FORMAT', 'vertical')]
+        master = editor.media_info(str(dest / 'edit.mp4'))
+        assert (master['w'], master['h']) == tuple(expected), "Auto master does not match the checkout's standard"
+        assert (editor.W, editor.H) == tuple(expected), "Auto renderer aspect does not match the checkout's standard"
     if subject_case:
         assert bool(identity_calls) == (subject_case == 'unknown')
         assert all(r['proposal']['identity']['verified'] is False for r in records)

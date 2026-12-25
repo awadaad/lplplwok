@@ -65,8 +65,15 @@ Generated titles are optional. The editor asks the local model to avoid
 unsupported factual claims, checks their length and rejects numbers absent
 from the subject and transcript. This cannot verify every claim.
 
-Automatic format now defaults to portrait. Explicit landscape settings still
-take precedence. When the local model is available, it can suggest a preset,
+The standard is **landscape 1920×1080 (16:9), 60 fps**. New jobs default
+to landscape, including Auto without a selected portrait template. Use
+`/format vertical` to save a portrait preference or add `vertical` (or
+`9:16`) to one brief. An explicit saved or per-job landscape/vertical
+choice takes precedence over templates. `/format auto` allows an explicitly
+selected portrait template to supply the portrait aspect; ordinary inspiration
+and learned style profiles cannot change it. Existing saved vertical choices
+are preserved. The CLI accepts `--format landscape|vertical|auto`.
+When the local model is available, it can suggest a preset,
 pace and palette from the brief and observed footage. Explicit style, pace and
 effect exclusions remain in control. A model suggestion uses only supported
 settings and is reused across candidate renders.

@@ -3,13 +3,13 @@
 """
 AI Short Edit bot
 =================
-Makes fast-paced vertical edits (TikTok / Reels / Shorts) completely on its own,
+Makes polished edits in landscape by default (portrait on request) completely on its own,
 controlled from Telegram. Start it with start_editor_bot.bat.
 
   python editor_ai.py --bot                    run the Telegram bot
   python editor_ai.py clip.mp4 [more.mp4]      make one edit from the command line
         [--music song.mp3] [--mode auto|talk|montage] [--length 30]
-        [--pace auto|slow|normal|fast|insane] [--layout crop|fit] [--nocaps]
+        [--pace auto|slow|normal|fast|insane] [--layout crop|fit] [--format landscape|vertical|auto] [--nocaps]
         [--noinspo] [--topic "words"] [--out edit.mp4]
 
 What it does for every edit
@@ -21,10 +21,11 @@ What it does for every edit
                                   shake, RGB split, slow-mo, whooshes
                        talk     = best moment, silences cut out, hook teaser, zoom cuts,
                                   word-by-word animated captions
-  5. renders 1080x1920 30fps with a colour grade and loudness normalisation, and sends it back
+  5. renders 1920x1080 60fps by default with a colour grade and loudness normalisation, and sends it back
 """
 import os, sys, re, json, tempfile, time, math, wave, random, shutil, threading, subprocess, traceback, queue, argparse, glob, hashlib
 from pathlib import Path
+from functools import lru_cache
 
 if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
@@ -34,7 +35,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence, creative_status, acquisition
+from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -60,13 +61,29 @@ VERSION = "9.40.0-dev"                      # shown by /version and in the "onli
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
+DEFAULT_FORMAT = "landscape"
 TITLE_FONT = os.environ.get("EDITOR_TITLE_FONT", "Impact")
 WATERMARK = os.environ.get("EDITOR_WATERMARK", "").strip()
 
 
 def set_format(fmt):
     global W, H
-    W, H = FORMATS.get(fmt, FORMATS["landscape"])
+    W, H = FORMATS.get(fmt, FORMATS[DEFAULT_FORMAT])
+
+
+def output_format(opts=None, template=None):
+    """Only explicit portrait or an intentionally selected portrait template in Auto."""
+    opts = opts or {}
+    fmt = opts.get("format")
+    if fmt in FORMATS:
+        return fmt
+    if (fmt == "auto" and opts.get("template") and isinstance(template, dict)
+            and not template.get("generated")):
+        w, h = template.get("w"), template.get("h")
+        if (type(w) in (int, float) and type(h) in (int, float)
+                and math.isfinite(w) and math.isfinite(h) and 0 < w < h):
+            return "vertical"
+    return DEFAULT_FORMAT
 
 
 def crop_box(fw, fh):
@@ -84,7 +101,7 @@ NO_WIN = 0x08000000 if os.name == "nt" else 0
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".flv", ".ts", ".wmv", ".3gp"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wma"}
 DEFAULTS = {"mode": "auto", "length": 30, "pace": "auto", "captions": True, "layout": "crop", "inspire": True,
-            "automusic": True, "format": "auto"}
+            "automusic": True, "format": DEFAULT_FORMAT}
 
 
 import weakref
@@ -336,16 +353,22 @@ def media_info(path):
         if abs(rot) % 180 == 90:
             w, h = h, w
             native_w, native_h = native_h, native_w
-        fps = 30.0
+        rates=[]
         for key in ("avg_frame_rate", "r_frame_rate"):
             try:
                 n, d = (v.get(key) or "0/0").split("/")
                 if float(d) and 1 < float(n) / float(d) < 241:
-                    fps = float(n) / float(d)
-                    break
+                    rates.append(float(n) / float(d))
             except Exception:
                 pass
+        fps=rates[0] if rates else 30.
         info.update(w=w, h=h, fps=fps, native_w=native_w, native_h=native_h)
+        # Ordinary rendering retains its established fps fallback. The
+        # optional near-duplicate observer must abstain on unknown, higher
+        # or conflicting nominal source rates; this metadata hint does not
+        # prove native PTS/cadence or full-resolution image identity.
+        if len(rates)==2 and max(rates)<=30.5 and abs(rates[0]-rates[1])<=.1:
+            info["_duplicate_clock_rate"]=rates[0]
         if w <= 0 or h <= 0:
             info["has_video"] = False
     return info
@@ -357,7 +380,7 @@ def _source_probe_config(memo,refresh=False):
         tool=memo.tool_identity(shutil.which(str(FFPROBE)) or str(FFPROBE),refresh=refresh)
     except (OSError,ValueError):
         return None
-    return ("ffprobe-native-display-metadata-v1",tool,
+    return ("ffprobe-native-display-metadata-v2",tool,
             ("-v","error","-show_streams","-show_format","-of","json"),60)
 
 
@@ -2575,7 +2598,9 @@ def _dl_error(stderr):
         log("download error:", lines[-1].strip()[:220])
 
 
-def _search(query, n=20, site="yt"):
+def _search(query, n=20, site="yt", *, deadline=None):
+    if _remote_deadline_expired(deadline):
+        return []
     if site == "tiktok":
         tag = re.sub(r"[^a-z0-9]", "", query.lower())
         target = f"https://www.tiktok.com/tag/{tag}"
@@ -2584,8 +2609,15 @@ def _search(query, n=20, site="yt"):
         target = f"ytsearch{n}:{query}"
         extra = []
     try:
-        p = sh(_ytdlp() + ["--flat-playlist", "-J", *extra, target], timeout=120)
+        prefix=_ytdlp()
+        if deadline is not None:
+            _remote_cancel_check()
+            if _remote_deadline_expired(deadline):
+                return []  # Local setup consumed the remaining acquisition budget.
+        p = sh(prefix + ["--flat-playlist", "-J", *extra, target], timeout=120)
         j = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
+    except Cancelled:
+        raise
     except Exception:
         return []
     if not isinstance(j, dict):
@@ -5362,7 +5394,10 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
             # the observed absolute PTS must still equal the indexed tick.
             seek_us=max(0,int(time_base*(tick-origin)*1000000)-1)
             prefix+=['-ss',f'{seek_us//1000000}.{seek_us%1000000:06d}']
-        vf=f"showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
+        # FFmpeg 6.1 may run showinfo on decoder lookahead despite
+        # -frames:v 1 at the encoder. Trim in the filter graph *before*
+        # showinfo, so the verified PTS is the one actual output image.
+        vf=f"trim=end_frame=1,showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
         proc=sh(prefix+['-copyts','-i',str(path),'-map','0:v:0',
                  '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
                  '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
@@ -8502,7 +8537,21 @@ def camera(p, t, T, pi):
 
 
 _DIS = None
-_GRID = {}
+
+
+@lru_cache(maxsize=16)
+def _flow_axes(w, h):
+    """Broadcast exact float32 pixel coordinates, not two persistent full grids.
+
+    Remap expressions add/subtract dense flow and still produce the same
+    dense maps. Arbitrary decoded source sizes cannot accumulate full-frame
+    coordinate buffers across shots, candidates or jobs.
+    """
+    gx = np.arange(w, dtype=np.float32)[None, :]
+    gy = np.arange(h, dtype=np.float32)[:, None]
+    gx.flags.writeable = False
+    gy.flags.writeable = False
+    return gx, gy
 
 
 def _same_temporal_scene(a, b):
@@ -8554,10 +8603,7 @@ def flow_interp(a, b, alpha, holder):
             fba = cv2.resize(fba, (w, h)) / sc
         holder["flow"] = (fab, fba)
     fab, fba = holder["flow"]
-    if (w, h) not in _GRID:
-        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-        _GRID[(w, h)] = (gx, gy)
-    gx, gy = _GRID[(w, h)]
+    gx, gy = _flow_axes(w, h)
     wa = cv2.remap(a, gx - alpha * fab[..., 0], gy - alpha * fab[..., 1], cv2.INTER_LINEAR,
                    borderMode=cv2.BORDER_REPLICATE)
     wb = cv2.remap(b, gx - (1 - alpha) * fba[..., 0], gy - (1 - alpha) * fba[..., 1], cv2.INTER_LINEAR,
@@ -9093,7 +9139,7 @@ def flow_interp2(a, b, alpha, holder):
         f01 = _DIS2.calc(ga, gb, None)
         f10 = _DIS2.calc(gb, ga, None)
         hh, ww = ga.shape
-        gx, gy = np.meshgrid(np.arange(ww, dtype=np.float32), np.arange(hh, dtype=np.float32))
+        gx, gy = _flow_axes(ww, hh)
         # consistency: following f01 then f10 should come back to the start
         back = cv2.remap(f10, gx + f01[..., 0], gy + f01[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         e0 = np.linalg.norm(f01 + back, axis=2)
@@ -9110,10 +9156,7 @@ def flow_interp2(a, b, alpha, holder):
             v1 = cv2.resize(v1, (w, h))
         holder["flow2"] = (f01, f10, v0, v1)
     f01, f10, v0, v1 = holder["flow2"]
-    if (w, h) not in _GRID:
-        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-        _GRID[(w, h)] = (gx, gy)
-    gx, gy = _GRID[(w, h)]
+    gx, gy = _flow_axes(w, h)
     t = float(alpha)
     ft0 = -(1 - t) * t * f01 + t * t * f10                 # flow from the in-between frame to a / to b
     ft1 = (1 - t) * (1 - t) * f01 - t * (1 - t) * f10
@@ -14106,7 +14149,7 @@ def style_template(prof, mus, L, rng, name="style"):
     if prof.get("typo_refs"):
         tr = prof["typo_refs"][int(rng.integers(len(prof["typo_refs"])))]
         typo_st = tr["style"]
-        typo_ar = tr.get("ar", 9 / 16)
+        typo_ar = tr.get("ar", 16 / 9)
         # text moments where vocal phrases start (else strong accents), at that editor's rate, with its blocks
         score = F[:, 11] * 1.0 + 0.3 * F[:, 3] * (F[:, 10] < 0.2)
         want = max(1, int(round(typo_st.get("per_s", 0.3) * L)))
@@ -14130,7 +14173,7 @@ def style_template(prof, mus, L, rng, name="style"):
                 typo.append(dict(e, t0=round(e["t0"] + sh_, 2), t1=round(min(e["t1"] + sh_, L), 2)))
     return {"name": name, "source": str(mus.get("path")), "dur": round(L, 3), "fps": 30.0,
             "typo": typo, "typo_style": typo_st, "typo_ar": typo_ar if typo else None,
-            "w": 1080 if prof.get("portrait", 1) >= 0.5 else 1920, "h": 1920 if prof.get("portrait", 1) >= 0.5 else 1080,
+            "w": 1080 if prof.get("portrait", 0) >= 0.5 else 1920, "h": 1920 if prof.get("portrait", 0) >= 0.5 else 1080,
             "bpm": mus.get("bpm"), "beats": [], "drop": None, "shots": shots, "look": prof.get("look", {}),
             "version": 1, "style": prof["name"], "generated": True}
 
@@ -14156,8 +14199,10 @@ def template_look(style, tmpl, o=None):
         # reference gets a negative amount (a slight blur), like soft / compressed footage of real edits
         style["sharpen"] = round(clamp(0.55 - (11.7 - sh_m) / 3.7, -1.0, 1.2), 2)
         style["noise_s"] = round(clamp((gr_m - 1.0) * 6.0, 0.0, 12.0), 1)
-    if tmpl.get("w") and tmpl.get("h") and not (o or {}).get("format_set"):
-        set_format("landscape" if tmpl["w"] > tmpl["h"] else "vertical")
+    # A style-derived synthetic template is not an explicit portrait request.
+    # Honor both saved and per-job explicit formats; only selected templates
+    # are allowed to supply a portrait aspect when format is Auto.
+    set_format(output_format(o, tmpl))
 
 
 
@@ -14610,7 +14655,7 @@ def typo_events_for_edit(tmpl, words, L, music=None):
     out = []
     wi = 0
     phrase = [w.upper() for w in words]
-    ref_ar = float(tmpl.get("typo_ar") or (float(tmpl.get("w") or 1080) / float(tmpl.get("h") or 1920)))
+    ref_ar = float(tmpl.get("typo_ar") or (float(tmpl.get("w") or 1920) / float(tmpl.get("h") or 1080)))
     for blk in blocks:
         lines = sorted(blk["lines"], key=lambda l_: l_["cy"])
         tot_n = sum(l_["n"] for l_ in lines)
@@ -15426,7 +15471,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     o.update({k: v for k, v in (opts or {}).items() if v is not None})
     memo=o.pop("_analysis_memo",None)
     progress = progress or (lambda *a, **k: None)
-    set_format(o.get("format") if o.get("format") in FORMATS else "vertical")
+    set_format(output_format(o))
 
     progress("Checking source video metadata…",stage=True)
     pairs = []
@@ -15628,10 +15673,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             for an, label in zip(ans, cls_):
                 source_review[an["source_index"]]["identity_evidence"] = label
             log("identity per clip:", ", ".join(f"{Path(sp).name[:30]}={c}" for sp, c in zip(srcs, cls_)))
-            progress(f"🪪 {o['name']}: {cls_.count('confirmed')} clip(s) CONFIRMED ({secs_:.0f}s of footage where it is "
-                     f"really them), {cls_.count('rejected')} rejected (someone else), "
-                     f"{len(cls_) - cls_.count('confirmed') - cls_.count('rejected')} unverified. Only confirmed "
-                     "moments are used.")
+            progress(f"🪪 {o['name']}: {cls_.count('confirmed')} input clip(s) had bound-reference matches "
+                     f"({secs_:.0f}s of sampled-bin coverage), {cls_.count('rejected')} rejected, "
+                     f"{len(cls_) - cls_.count('confirmed') - cls_.count('rejected')} unverified. "
+                     "Only subject windows passing the identity check are used.")
             if secs_ < 2.0:
                 raise UserError(f"I couldn't confirm {o['name']} in any of the {len(srcs)} videos I found, so I won't make "
                                 f"an edit full of other people. Send a clear photo of {o['name']} with their name as the "
@@ -15808,8 +15853,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     style["flicker"] = bool(o.get("flicker")) or bool(o.get("template"))
     if not o.get("fx3d_on") and not o.get("template"):
         style["fx3d"] = 0.0                            # one-off 3D cards broke the look of the edit: opt-in ("3d")
-    if o.get("format") not in FORMATS:
-        set_format("vertical")                # short-form default, unless the user chose another format
+    set_format(output_format(o))              # reset before an explicitly selected template is applied
     log("style:", {k: (round(v, 2) if isinstance(v, float) else v) for k, v in style.items()})
 
     L = float(o["length"])
@@ -16585,16 +16629,17 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         extra.add("quotes over the beat")
     if title_words:
         extra.add("big intro words")
+    chosen_identity,identity_rows=identity_evidence.selected_checks(plan,ans,o.get("name"),o.get("_ident"),shot_is_them)
+    identity_report=dict(o.get("_identity_report") or {}) if chosen_identity is not None else o.get("_identity_report")
+    if chosen_identity is not None:
+        identity_report["selected"]=chosen_identity
+        if chosen_identity["status"]!="reference_match":identity_report["verified"]=False
     sheet_ = None
     try:                                                # contact sheet of the FINISHED video: one frame per shot
         entries=[]
         meta_s=o.get("src_meta") or {}
-        for p in [p for p in plan if not p.get("card")][:40]:
-            an_ = ans[p["src"]] if p.get("src") is not None and p["src"] < len(ans) else {}
-            idt = ""
-            if an_.get("main") is not None:
-                ok_s, sh_s = shot_is_them(an_, p["s"], p["s"] + p["span"])
-                idt = (f"CONFIRMED {sh_s:.0%}" if ok_s else f"NOT HIM/HER ({sh_s:.0%})")
+        for i,p in [(i,p) for i,p in enumerate(plan) if not p.get("card")][:40]:
+            idt=identity_evidence.sheet_label(identity_rows[i])
             src_t = (meta_s.get(srcs[p["src"]]) or {}).get("title") or Path(srcs[p["src"]]).stem
             entries.append(dict(t0=p["t0"],dur=p["dur"],status=idt,
                                 source=re.sub(r"[^\x20-\x7e]", "", src_t)[:46]))
@@ -16603,13 +16648,17 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception as e_s:
         log("contact sheet:", e_s)
     timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
-    for entry, shot in zip(timeline, plan):
+    for i,(entry,shot) in enumerate(zip(timeline,plan)):
+        if chosen_identity is not None:entry["selected_identity_check"]=identity_rows[i]
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]
             entry["input"] = source_index
             record = source_review[source_index]
             record["status"] = "selected"
             record["selected_shots"] = record.get("selected_shots", 0) + 1
+            if chosen_identity is not None:
+                key="selected_identity_"+identity_rows[i]["status"]+"_shots"
+                record[key]=record.get(key,0)+1
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
     for record in source_review:
@@ -16621,7 +16670,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "_source_audio_proof":source_audio_proof,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
-            "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
+            "sheet": str(sheet_) if sheet_ else None, "identity": identity_report,
             "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
             "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
@@ -16750,6 +16799,13 @@ def parse_opts(text):
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
+    # Explicit format syntax may reset a saved portrait preference to Auto.
+    # A negative portrait request is an explicit landscape request, not
+    # permission for the bare positive token to re-enable portrait.
+    low = re.sub(r"(?i)\b(?:no|without|not|zonder)\s+(?:vertical|portrait|9:16)\b",
+                 "format:landscape", low)
+    low = re.sub(r"(?i)\bformat(?:\s*[:=]\s*|\s+)(auto|landscape|horizontal|vertical|portrait|16:9|9:16)\b",
+                 lambda m_: "format:" + m_.group(1).lower(), low)
     low, brief = momentum.parse_brief(low)
     o.update(brief)
     rest = []
@@ -16802,10 +16858,14 @@ def parse_opts(text):
             o["captions"] = True
         elif l in ("fit", "blur", "full"):
             o["layout"] = "fit"
-        elif l in ("landscape", "horizontal", "16:9", "wide", "cinematic"):
+        elif l in ("landscape", "horizontal", "16:9", "wide", "format:landscape", "format:horizontal", "format:16:9"):
             o["format"] = "landscape"
-        elif l in ("vertical", "portrait", "9:16", "reels", "shorts"):
+        elif l in ("vertical", "portrait", "9:16", "reels", "shorts", "format:vertical", "format:portrait", "format:9:16"):
             o["format"] = "vertical"
+        elif l == "format:auto":
+            o["format"] = "auto"
+        elif l == "cinematic":
+            o["cinematic"] = True                       # a look, not an aspect ratio
         elif l.startswith("preset:") and len(l) > 7:
             o["preset"] = PRESET_ALIASES.get(l[7:], l[7:])
         elif l in ("underground", "ukunderground"):
@@ -16892,7 +16952,7 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /pace auto|slow|normal|fast|insane
 /captions on|off
 /layout crop|fit
-/format auto|landscape|vertical
+/format landscape|vertical|auto — 1920×1080 at 60 fps by default; Auto follows an explicitly selected portrait template only
 /inspire on|off (alias /research)
 /song Artist - Title [from 1:05.125] · /song off
 /nomusic · /music · /automusic on|off
@@ -16914,7 +16974,7 @@ TELEGRAM_COMMANDS = (
     ("person", "Make an edit: /person LeBron James"), ("again", "Another version of the last saved sources"),
     ("local", "List or select authorized input videos"), ("status", "Current progress and queue"),
     ("jobs", "Owner: list exact waiting and active job IDs"), ("cancel", "Request cancellation of your active job; use /cancel JOB_ID for one job"),
-    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "auto, landscape or vertical"),
+    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "Landscape default; vertical or template Auto"),
     ("length", "Length: whole number from 5 to 180 seconds"), ("pace", "auto, slow, normal, fast or insane"),
     ("captions", "Captions on or off"), ("layout", "crop or fit"), ("research", "Reference research on or off"),
     ("song", "Set exact authorized recording title"), ("music", "Current saved music"),
@@ -18263,7 +18323,11 @@ class Bot:
                 AI["tried"] = 0
             setting("ai", ["on", "off"], arg)
         elif cmd == "/format":
-            setting("format", ["auto", "landscape", "vertical"], arg)
+            if not arg:
+                self.send(chat, f"Format: {c.get('format', DEFAULT_FORMAT)} · default landscape 1920×1080 at {FPS} fps. "
+                                "Use /format landscape|vertical|auto. Auto follows only an explicitly selected portrait template.")
+            else:
+                setting("format", ["landscape", "vertical", "auto"], arg)
         elif cmd == "/study":
             raw_ = " ".join(text.split()[1:]).strip()
             if not raw_:
@@ -18429,6 +18493,9 @@ class Bot:
                          else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
                 activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
                             if cur else "💤 No active job of yours.")
+                acquisition_note=self.acquisition_note(cur) if cur else ""
+                if acquisition_note:
+                    activity+="\n"+acquisition_note
                 waiting=self.local_ai_wait(cur) if cur else ""
                 if waiting:
                     activity+="\n"+waiting
@@ -18562,6 +18629,11 @@ class Bot:
                 # before DELETE commits leaves the verified workspace intact.
                 if checkpoints.valid_id(job_id):
                     shutil.rmtree(WORK/("job_"+job_id),ignore_errors=True)
+
+    def acquisition_note(self, job):
+        """Transient, exact current-job coverage milestone; never another job's."""
+        rec=getattr(self,"_acquisition_milestone",None)
+        return rec[1] if rec and rec[0] is job else ""
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -18783,18 +18855,19 @@ class Bot:
                     waiting+="\nWaiting for the in-flight model request to return or time out; no retry will start."
                 # The request identity changes the heartbeat, but its elapsed
                 # clock alone must not trigger a message every four seconds.
-                signature=(label,waiting.partition(" · waited ")[0])
+                acquisition_note=self.acquisition_note(job)
+                signature=(label,waiting.partition(" · waited ")[0],acquisition_note)
                 if signature == last and now-sent < 20:
                     continue
                 elapsed = int(time.time()-t_start)
-                message = label+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
+                message = label+("\n"+acquisition_note if acquisition_note else "")+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
                 last, sent = signature, now
                 if mid and self.edit(chat,mid,message):
                     failures = 0
                 else:
                     failures += 1
                     if failures == 2 and not stop.is_set():
-                        self.send(chat,"Live updates unavailable. Use /status. Last step: "+label)
+                        self.send(chat,"Live updates unavailable. Use /status. Last step: "+label+("\n"+acquisition_note if acquisition_note else ""))
 
         reporter = threading.Thread(target=report,daemon=True)
 
@@ -18898,24 +18971,33 @@ class Bot:
                         library_sources=[(x["path"], {"vid":x.get("vid"),"title":x.get("title",""),"channel":x.get("channel",""),
                                                      "official":False,"library":True,"legacy_channel_hint":bool(x.get("official"))})
                                          for x in lib_]
+                        # Optional symbolic B-roll shares this subject's soft
+                        # acquisition budget; it must not restart remote work.
+                        acquisition_deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
+                        acquisition_outcome={}
                         try:
                             got = gather_footage(it["name"], wd / "src", progress,
                                 n_videos=max(4, 8-min(4,len(lib_vids))), exclude=lib_vids,
                                 brief=it.get("brief") or job.get("text") or it["name"],
                                 target_length=source_opts.get("length",prefs.get("length",DEFAULTS["length"])),
-                                pace=source_opts.get("pace",prefs.get("pace","auto")),existing=library_sources,analysis_memo=acquisition_memo)
+                                pace=source_opts.get("pace",prefs.get("pace","auto")),existing=library_sources,analysis_memo=acquisition_memo,
+                                deadline=acquisition_deadline,outcome=acquisition_outcome)
                         except UserError:
                             if not lib_:
                                 raise
                             progress("No new footage available. Using the verified local collection.")
                             got = []
+                        coverage_note=acquisition_outcome.get("coverage_summary")
+                        if isinstance(coverage_note,str) and coverage_note:
+                            self._acquisition_milestone=(job,f"Source request {i+1}/{len(job['items'])}: {coverage_note[:300]}")
                         got = library_sources + got
-                        if got and not YT_BLOCK["bot"] and not re.search(r"(?i)\bnobroll\b", job["text"] or ""):
+                        if (got and not YT_BLOCK["bot"] and not _remote_deadline_expired(acquisition_deadline)
+                                and not re.search(r"(?i)\bnobroll\b", job["text"] or "")):
                             cat_ = subject_category({"name": it["name"], "topic": job.get("text")},
                                                     [g[1].get("title", "") for g in got if isinstance(g[1], dict)])
                             log(f"subject world: {cat_}")
                             got += gather_broll(wd / "src" / "broll", progress, rng=random.Random(job["seed"]),
-                                                category=cat_)
+                                                category=cat_,deadline=acquisition_deadline)
                         paths += [g[0] for g in got]
                         job.setdefault("src_meta", {}).update({g[0]: g[1] for g in got})
                         title = it["name"]
@@ -19065,8 +19147,7 @@ class Bot:
                                row.get("speech_evidence")=="unavailable")
             if missing_speech:
                 lines.append(f"⚠️ Speech-derived timing unverified on {missing_speech} input(s); local speech recognition unavailable or failed.")
-            if (res.get("identity") or {}).get("verified") is False:
-                lines.append("⚠️ The subject's identity or visual match could not be verified automatically.")
+            lines.extend(identity_evidence.delivery_notice(res.get("identity")))
             if res["title"]:
                 lines.append(res["title"])
             lines.append(" ".join(res["hashtags"]))
@@ -19209,17 +19290,14 @@ class Bot:
                 c["rate_edit"] = eid
                 save_cfg(self.cfg)
                 if sent_now:
-                    self.send(chat, "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
+                    acquisition_note=self.acquisition_note(job)
+                    self.send(chat, (acquisition_note+"\n\n" if acquisition_note else "")+
+                                    "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
                                     "(e.g. “3 too slow”, “5 great transitions”, “2 wrong person”).")
             except Exception as e_fb:
                 log("feedback:", e_fb)
             if res.get("sheet") and Path(res["sheet"]).exists():
-                idr = res.get("identity") or {}
-                cap_txt = "🧾 Every shot of the finished edit (time · source · identity)"
-                if idr:
-                    cap_txt += (f"\n🪪 clips: {idr.get('confirmed', 0)} confirmed, {idr.get('rejected', 0)} rejected, "
-                                f"{idr.get('probable_or_unverified', 0)} unverified · {idr.get('confirmed_seconds', 0)}s "
-                                "of confirmed footage")
+                cap_txt=identity_evidence.sheet_caption(res.get("identity"))
                 try:
                     with open(res["sheet"], "rb") as f:
                         self.call("sendPhoto", files={"photo": ("shots.jpg", f, "image/jpeg")}, timeout=120,
@@ -19247,6 +19325,8 @@ class Bot:
         finally:
             if acquisition_memo is not None:acquisition_memo.clear()
             stop.set()
+            if self.acquisition_note(job):
+                self._acquisition_milestone=None
             # The worker owns durable workspace disposal after journal.finish.
             # A local/non-journal replay still owns its temporary workspace.
             if not checkpoints.valid_id(durable_id):
@@ -19434,7 +19514,7 @@ BROLL_QUERIES = {   # symbolic inserts seen in the reference edits (never other 
 }
 
 
-def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=None):
+def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=None, *, deadline=None):
     """A few short symbolic shots (animal / luxury object / night city) like the reference edits cut in.
     Short, few, and never on the drop: the edit stays about the person. The shots fit the subject's world: a gym
     creator gets barbells and chalk, not gold grillz."""
@@ -19450,15 +19530,20 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
     out=[];seen=set()
     for q in qs:
         _remote_cancel_check()
-        if YT_BLOCK["bot"]:
+        if YT_BLOCK["bot"] or _remote_deadline_expired(deadline):
             break
         try:
             if progress:
                 progress(f"🎞 Getting a symbolic shot: “{q}”…")
             _remote_cancel_check()
-            res=[e for e in _search(q,6,"yt") if 20<=(e["duration"] or 0)<=900
+            if _remote_deadline_expired(deadline):
+                break
+            found=_search(q,6,"yt",deadline=deadline) if deadline is not None else _search(q,6,"yt")
+            res=[e for e in found if 20<=(e["duration"] or 0)<=900
                  and not re.search(r"(?i)compilation|#shorts|tutorial|edit",e["title"])]
             _remote_cancel_check()
+            if _remote_deadline_expired(deadline):
+                break
             if not res:
                 continue
             # Keep the query's ranking and take the first valid unused result;
@@ -19476,11 +19561,11 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
             url=f"https://www.youtube.com/watch?v={ident}"
             for attempt in range(2):
                 _remote_cancel_check()
-                if YT_BLOCK["bot"]:
+                if YT_BLOCK["bot"] or _remote_deadline_expired(deadline):
                     break
                 with tempfile.TemporaryDirectory(prefix=".footage-broll-",dir=dest_dir.resolve(),ignore_cleanup_errors=True) as folder:
                     stage=Path(folder)
-                    terminal=_remote_video_attempt(stage,url,{a:b},min(300,max(90,60+int(5*(b-a)))))
+                    terminal=_remote_video_attempt(stage,url,{a:b},min(300,max(90,60+int(5*(b-a)))),deadline=deadline)
                     path=_remote_receipts(stage,ident,{a:b}).get(a)
                     proof=_remote_clip_proof(path,b-a) if path is not None else None
                     committed=_remote_clip_commit(path,dest_dir.resolve(),"broll_"+ident,a,proof) if proof else None
@@ -19945,7 +20030,8 @@ def _unverified_acquisition_receipt(meta, reason):
             "windows":[],"proof_scope":str(reason)[:160]}
 
 
-def review_acquired_footage(rows, name, ref, human, name_only, progress=None, deadline=None, memo=None):
+def review_acquired_footage(rows, name, ref, human, name_only, progress=None, deadline=None, memo=None,
+                            *,duplicate_index=None):
     """Actual source-local preflight, never a title/thumbnail-derived receipt.
     Retain every acquired candidate for later planner/window review. Unknown
     proof cannot count toward early stopping. No audio-bearing remote material
@@ -20014,6 +20100,20 @@ def review_acquired_footage(rows, name, ref, human, name_only, progress=None, de
                 # ranges, not first-frame/source-clock PTS correspondence.
                 # Never turn caller metadata or preview timing into that proof.
                 r.pop("section_start",None);r.pop("section_end",None);r["section_clock_verified"]=False
+                if duplicate_index is not None and r.get("windows"):
+                    # Coverage-only review of the exact admitted local file.
+                    # Never use a preview/metadata group, alter its receipt,
+                    # or remove a candidate because it resembles another.
+                    try:
+                        duplicate_index.observe(source,info,r,ffmpeg_frames,deadline=deadline)
+                    except Cancelled:
+                        raise
+                    except acquisition.VisualDuplicateSourceChanged:
+                        raise  # actual bytes changed: original receipt is stale too
+                    except Exception as ex:
+                        log("optional visual duplicate observation unavailable:",type(ex).__name__)
+                    if stat_signature(source)!=before or Path(path).resolve(strict=True)!=source:
+                        raise ValueError("Source changed during visual duplicate observation")
         except Cancelled:
             raise
         except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError) as ex:
@@ -20024,14 +20124,15 @@ def review_acquired_footage(rows, name, ref, human, name_only, progress=None, de
 
 
 def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_len=8.0, exclude=(),
-                   *, brief="",target_length=30.,pace=None,existing=(),analysis_memo=None):
+                   *, brief="",target_length=30.,pace=None,existing=(),analysis_memo=None,deadline=None,outcome=None):
     """Adaptive acquisition of subject footage. Stop only on verified usable
     coverage, actual no-improvement/exhaustion, restricted source, or explicit
     work/time ceiling. Metadata and preview hints never prove identity.
     Every acquired candidate remains available for final source review."""
     dest_dir=Path(dest_dir);dest_dir.mkdir(parents=True,exist_ok=True)
     DL_ERRORS.clear();YT_BLOCK.update(bot=False,login=False)
-    deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
+    if deadline is None:
+        deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
     notify=progress or (lambda *a,**k:None)
     notify(f"Checking public subject information for {name}…",stage=True)
     subject=acquisition_subject_context(name)
@@ -20048,8 +20149,18 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     pool={};deferred={};excluded=set(exclude or ())
     searched=set();query_count=0;preview_count=0;screened=set();attempted=set();done_ids=set()
     out=[];receipts=[];loc=None;widened=False;format_retry=False
+    # Bounded ephemeral visual evidence for this acquisition only. A
+    # missing optional observer preserves ordinary coverage/candidates.
+    try:
+        from studio.acquisition_visual import DuplicateWindowIndex
+        duplicate_index=DuplicateWindowIndex()
+    except (ImportError,RuntimeError,MemoryError):
+        duplicate_index=None
+    def measured_coverage():
+        return acquisition.verified_coverage(receipts,target_length,clip_len,pace,
+                   duplicate_edges=duplicate_index.edges if duplicate_index is not None else ())
     stop_reason="no improving eligible search results"
-    coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+    coverage=measured_coverage()
     budget=acquisition.work_budget(coverage,0,n_videos,clip_len)
 
     def alive():return time.monotonic()<deadline and not YT_BLOCK["bot"]
@@ -20169,8 +20280,9 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     # Existing verified library clips are still authoritative inputs, but
     # count only fresh exact window receipts, not an old raw duration label.
     if existing:
-        receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo)
-        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+        receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo,
+                                           duplicate_index=duplicate_index)
+        coverage=measured_coverage()
     initial_verified_seconds=coverage["seconds"]
     no_gain=0
     for round_index in range(acquisition.MAX_ROUNDS):
@@ -20236,18 +20348,22 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
             notify(f"Acquiring {len(picks)} candidate source(s) · verified {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s from {coverage['sources']}/{coverage['target_sources']} source IDs")
         log_prescreen(candidates,picks,name)
         attempted.update(e["id"] for e in picks)
-        downloaded=_download_moments(picks,dest_dir,name,per_video,clip_len,notify,done_ids)
+        downloaded=_download_moments(picks,dest_dir,name,per_video,clip_len,notify,done_ids,deadline=deadline)
         out+=downloaded
         if subject.get("entity_id"):
             for _,m_ in downloaded:
                 if isinstance(m_,dict):m_["acquisition_entity_id"]=subject["entity_id"]
         before=coverage
-        receipts+=review_acquired_footage(downloaded,name,ref,human,name_only,notify,deadline,analysis_memo)
-        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+        receipts+=review_acquired_footage(downloaded,name,ref,human,name_only,notify,deadline,analysis_memo,
+                                           duplicate_index=duplicate_index)
+        coverage=measured_coverage()
+        if coverage.get("visual_duplicate_windows",0)>before.get("visual_duplicate_windows",0):
+            notify(f"Verified {coverage['visual_duplicate_windows']} directly matching visual windows; kept their candidate clips but not counted as independent footage coverage.")
         gained=coverage["seconds"]>before["seconds"]+.01 or coverage["sources"]>before["sources"]
         no_gain=0 if gained else no_gain+1
         notify(f"Reviewed {len(out)} acquired candidate clips; verified usable {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s from {coverage['sources']}/{coverage['target_sources']} source IDs")
         if coverage["met"]:stop_reason="verified usable coverage target reached";break
+        if not alive():stop_reason="source restricted access" if YT_BLOCK["bot"] else "acquisition time safety ceiling";break
         if not gained and not widened:
             widen()
             search_set(plan,limit=3)
@@ -20272,7 +20388,10 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
         elif _YT_SETUP.get("note"):hint=" "+_YT_SETUP["note"]
         raise UserError(f"I couldn't acquire usable video sources for {name}. Reason: {why}. {stop_reason}.{hint} You can also send authorized links or videos.")
     status="verified coverage target reached" if coverage["met"] else "verified coverage incomplete/unavailable; retaining candidates"
-    notify(f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}.",stage=True)
+    summary=f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}."
+    if outcome is not None:
+        outcome["coverage_summary"]=summary
+    notify(summary,stage=True)
     log(f"footage of {name}: {len(out)} clips from {len(done_ids)} videos; {status}; {stop_reason}")
     return out
 
@@ -20540,7 +20659,14 @@ def _remote_transport_command(stage,pattern,receipt_template,prefix=None):
                  "-o",pattern,"--print-to-file",receipt_template,str(stage/"receipts.tsv").replace("%","%%")]
 
 
-def _remote_video_attempt(stage,url,requested,timeout):
+def _remote_deadline_expired(deadline):
+    return deadline is not None and time.monotonic()>=deadline
+
+
+def _remote_video_attempt(stage,url,requested,timeout,*,deadline=None):
+    _remote_cancel_check()
+    if _remote_deadline_expired(deadline):
+        return True  # No new remote work; caller preserves prior receipts.
     whole=requested is None
     pattern="whole.%(ext)s" if whole else "moment_%(section_start).1f.%(ext)s"
     cmd=_remote_transport_command(stage,pattern,_REMOTE_WHOLE_PRINT if whole else _REMOTE_SECTION_PRINT)
@@ -20548,6 +20674,11 @@ def _remote_video_attempt(stage,url,requested,timeout):
         for a,b in requested.items():
             cmd += ["--download-sections",f"*{a:.1f}-{b:.1f}"]
     _remote_cancel_check()
+    # Local downloader setup can itself consume the remaining soft budget.
+    # An already started native process keeps its normal timeout; never kill
+    # it or let a late setup initiate another remote request.
+    if _remote_deadline_expired(deadline):
+        return True
     try:
         result=sh(cmd+["--",url],timeout=timeout)
         terminal=_remote_attempt_error(result.stderr,failed=bool(result.returncode))
@@ -20595,17 +20726,28 @@ def _requested_moments(e,m,dur,per_video,clip_len):
     return requested
 
 
-def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids):
-    """Preserve every verified successful requested moment; retry only missing ones."""
+def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids, *, deadline=None):
+    """Preserve verified moments; launch no new remote work after soft deadline."""
     from urllib.parse import urlsplit
     dest=Path(dest_dir).resolve()
     dest.mkdir(parents=True,exist_ok=True)
     if type(per_video) is not int or per_video<1 or not math.isfinite(clip_len) or clip_len<=0:
         return []
     out=[]
+    announced_deadline=False
+    def deadline_stop():
+        nonlocal announced_deadline
+        if not _remote_deadline_expired(deadline):
+            return False
+        if not announced_deadline:
+            announced_deadline=True
+            message="Acquisition time ceiling reached; no further remote requests. Keeping completed verified clips."
+            DL_ERRORS.append(message);log("download:",message)
+            if progress:progress(message,stage=True)
+        return True
     for vi,e in enumerate(picks):
         _remote_cancel_check()
-        if YT_BLOCK["bot"]:
+        if YT_BLOCK["bot"] or deadline_stop():
             break
         ident=e.get("id") if isinstance(e,dict) else None
         if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident):
@@ -20626,6 +20768,8 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
         except (ValueError,TypeError,OverflowError,AttributeError):
             DL_ERRORS.append("Source identity or duration is unavailable; no unbounded download attempted.")
             continue
+        if deadline_stop():
+            break
         requested=_requested_moments(e,m,dur,per_video,clip_len)
         if not requested:
             continue
@@ -20646,21 +20790,27 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
         for attempt in range(2):
             _remote_cancel_check()
             missing={a:b for a,b in requested.items() if a not in accepted}
-            if not missing or terminal or YT_BLOCK["bot"]:
+            if not missing or terminal or YT_BLOCK["bot"] or deadline_stop():
                 break
             if progress:
                 label="Getting" if attempt==0 else "Retrying only"
                 progress(f"📥 {label} {len(missing)} moment(s) of “{str(meta['title'])[:50]}” "
                          f"({vi+1}/{len(picks)} videos, {len(accepted)}/{len(requested)} verified)…",stage=True)
+            if deadline_stop():
+                break
             with tempfile.TemporaryDirectory(prefix=".footage-",dir=dest,ignore_cleanup_errors=True) as folder:
                 stage=Path(folder)
                 timeout=min(300,max(90,60+int(5*sum(b-a for a,b in missing.items()))))
-                terminal=_remote_video_attempt(stage,url,missing,timeout)
+                terminal=_remote_video_attempt(stage,url,missing,timeout,deadline=deadline)
                 for a,path in _remote_receipts(stage,ident,missing).items():
                     _remote_cancel_check()
                     proof=_remote_clip_proof(path,missing[a]-a)
                     if proof is not None:
                         retain(path,a,missing[a],proof,"section_receipt")
+            # Always admit valid receipts from the in-flight attempt first.
+            # The soft deadline only prevents *new* remote retrieval.
+            if not YT_BLOCK["bot"] and deadline_stop():
+                break
             if len(accepted)<len(requested):
                 message=f"Only {len(accepted)}/{len(requested)} requested moments verified."
                 if not terminal:
@@ -20671,13 +20821,13 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
         # Preserve the old bounded short-video fallback only when no section
         # succeeded, and only through the same video-only, nonblocked route.
         # Never download a full video merely to top up a partial success.
-        if not accepted and not terminal and dur<=420 and not YT_BLOCK["bot"]:
+        if not accepted and not terminal and dur<=420 and not YT_BLOCK["bot"] and not deadline_stop():
             _remote_cancel_check()
             if progress:
                 progress("📥 Section delivery failed. Trying one short video-only source, then cutting locally…",stage=True)
             with tempfile.TemporaryDirectory(prefix=".footage-",dir=dest,ignore_cleanup_errors=True) as folder:
                 stage=Path(folder)
-                _remote_video_attempt(stage,url,None,min(360,max(90,60+int(2*dur))))
+                _remote_video_attempt(stage,url,None,min(360,max(90,60+int(2*dur))),deadline=deadline)
                 full=_remote_receipts(stage,ident).get(None)
                 full_proof=_remote_clip_proof(full) if full is not None else None
                 if full_proof is not None and full_proof[0]<=422:
@@ -20703,6 +20853,8 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                             retain(clip,a,b,proof,"whole_local_cut")
         out.extend(accepted[a] for a in sorted(accepted))
         _remote_cancel_check()
+        if not YT_BLOCK["bot"] and deadline_stop():
+            break
     return out
 
 
@@ -21020,6 +21172,8 @@ def main():
     ap.add_argument("--length", type=int, default=30)
     ap.add_argument("--pace", default="auto")
     ap.add_argument("--layout", default="crop", choices=["crop", "fit"])
+    ap.add_argument("--format", default=DEFAULT_FORMAT, choices=[*FORMATS, "auto"],
+                    help="1920x1080 landscape by default; vertical for portrait")
     ap.add_argument("--nocaps", action="store_true")
     ap.add_argument("--noinspo", action="store_true")
     ap.add_argument("--topic")
@@ -21056,7 +21210,7 @@ def main():
         if text:
             log(text)
     opts = {"mode": a.mode, "length": a.length, "pace": a.pace, "layout": a.layout, "captions": not a.nocaps,
-            "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook}
+            "inspire": not a.noinspo, "topic": a.topic, "hook": a.hook, "format": a.format}
     try:
         if a.topic:
             subject, brief = momentum.parse_brief(a.topic)

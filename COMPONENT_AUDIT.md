@@ -3,7 +3,7 @@
 This complements PIPELINE_AUDIT.md: inventory every directly used program and
 model, question whether it improves the final edit, and verify its boundaries,
 cost and fallback. "Installed" or "import succeeds" is not "quality validated."
-The original candidate stack is preserved in SOFTWARE_STACK.md; optional
+The owner explicitly requires landscape 1920×1080 at 60 fps by default, with portrait opt-in. Quality takes priority over resource savings: use all justified processing and memory, remove only demonstrably redundant work. The original candidate stack is preserved in SOFTWARE_STACK.md; optional
 research alternatives are not silently enabled. Evidence below is scoped to
 the stated experiment, not the whole editor or all human-quality cases.
 

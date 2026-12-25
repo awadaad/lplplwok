@@ -68,7 +68,7 @@ class SectionDownload(unittest.TestCase):
     def result(self,code=0,stderr=b''):
         return SimpleNamespace(returncode=code,stdout=b'',stderr=stderr)
 
-    def run_download(self,transport,picks=None,per_video=3,clip_len=8,progress=None):
+    def run_download(self,transport,picks=None,per_video=3,clip_len=8,progress=None,deadline=None,prefix=None):
         def sh(cmd,**kwargs):
             if cmd[0]!='mock-yt-dlp':
                 return self.real_sh(cmd,**kwargs)
@@ -84,8 +84,8 @@ class SectionDownload(unittest.TestCase):
             self.notes.append((text,kwargs))
             if progress is not None:progress(text,**kwargs)
         done=set()
-        with patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=sh):
-            out=e._download_moments(picks or [self.item()],self.dest,'Fixture',per_video,clip_len,observe,done)
+        with patch.object(e,'_ytdlp',side_effect=prefix or (lambda:['mock-yt-dlp','--ignore-config'])),patch.object(e,'sh',side_effect=sh):
+            out=e._download_moments(picks or [self.item()],self.dest,'Fixture',per_video,clip_len,observe,done,deadline=deadline)
         return out,done
 
     def test_partial_group_retries_only_missing_exact_receipts_and_preserves_good_sections(self):
@@ -400,3 +400,73 @@ class SectionDownload(unittest.TestCase):
         self.assertEqual(len(self.attempts),2)
         self.assertEqual([meta['vid'] for _,meta in out],['broll_fixtureID','broll_secondID'])
         self.assertTrue(all(meta['sha256']==hashlib.sha256(Path(path).read_bytes()).hexdigest() for path,meta in out))
+
+    def test_broll_deadline_keeps_inflight_verified_receipt_but_launches_no_next_query(self):
+        video=self.clip('valid.mp4',5);clock=[0.]
+        row=dict(id='fixtureID',title='Symbolic fixture',duration=60)
+        def native(cmd,**kw):
+            if cmd[0]!='mock-yt-dlp':return self.real_sh(cmd,**kw)
+            self.attempts.append((cmd,kw));lo,hi=map(float,self.requested(cmd)[0][1:].split('-'))
+            self.section(cmd,'fixtureID',lo,hi,video);clock[0]=11.
+            return self.result(1,b'fixture completed before next request')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_search',return_value=[row]) as search, \
+             patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=native):
+            out=e.gather_broll(self.dest,n=3,clip_len=5,rng=random.Random(9),category='gym',deadline=10.)
+        search.assert_called_once();self.assertEqual(search.call_args.kwargs['deadline'],10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(len(out),1)
+        self.assertEqual(out[0][1]['sha256'],hashlib.sha256(Path(out[0][0]).read_bytes()).hexdigest())
+
+    def test_broll_deadline_expiring_in_discovery_never_starts_native_transfer(self):
+        clock=[0.];row=dict(id='fixtureID',title='Symbolic fixture',duration=60)
+        def search(*args,**kw):clock[0]=11.;return [row]
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_search',side_effect=search) as queried, \
+             patch.object(e,'sh',side_effect=AssertionError('transfer after discovery consumed ceiling')):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(9),category='gym',deadline=10.),[])
+        queried.assert_called_once()
+
+    def test_broll_discovery_does_not_launch_search_after_local_setup_consumes_deadline(self):
+        clock=[0.]
+        def setup():clock[0]=11.;return ['mock-yt-dlp']
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_ytdlp',side_effect=setup) as prepared, \
+             patch.object(e,'sh',side_effect=AssertionError('search after local setup consumed ceiling')):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(9),category='gym',deadline=10.),[])
+        prepared.assert_called_once()
+
+    def test_soft_deadline_retains_inflight_partial_receipt_no_later_source_or_retry(self):
+        video=self.clip('valid.mp4',8);clock=[0.]
+        def transport(cmd,**kw):
+            self.section(cmd,'fixtureID',5,13,video)
+            clock[0]=11.  # First in-flight transport completes after ceiling.
+            return self.result(1,b'fixture incomplete group')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(transport,picks=[self.item(),self.item('secondID')],deadline=10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(done,{'fixtureID'})
+        self.assertEqual(len(out),1)
+        self.assertEqual(out[0][1]['sha256'],hashlib.sha256(Path(out[0][0]).read_bytes()).hexdigest())
+        self.assertTrue(any('time ceiling reached' in str(text) for text,_ in self.notes))
+
+    def test_soft_deadline_zero_deliveries_never_starts_whole_source_fallback(self):
+        clock=[0.]
+        def transport(cmd,**kw):
+            self.assertTrue(self.requested(cmd));clock[0]=11.;return self.result(1,b'fixture failure')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(transport,deadline=10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(done,{'fixtureID'});self.assertEqual(out,[])
+        self.assertIn('time ceiling reached',e.DL_ERRORS[-1])
+
+    def test_soft_deadline_expiring_during_local_downloader_setup_starts_no_remote_request(self):
+        clock=[0.]
+        def setup():clock[0]=11.;return ['mock-yt-dlp','--ignore-config']
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(lambda *a,**kw:self.fail('remote request after deadline'),deadline=10.,prefix=setup)
+        self.assertEqual(self.attempts,[]);self.assertEqual(out,[])
+        self.assertIn('time ceiling reached',e.DL_ERRORS[-1])
+
+    def test_already_expired_soft_deadline_does_not_inspect_or_download_candidate(self):
+        with patch.object(e.time,'monotonic',return_value=11.),patch.object(e,'yt_meta',side_effect=AssertionError('metadata after ceiling')):
+            out,done=self.run_download(lambda *a,**kw:self.fail('remote request after deadline'),deadline=10.,
+                                       prefix=lambda:self.fail('downloader setup after deadline'))
+        self.assertEqual(out,[]);self.assertEqual(done,set());self.assertEqual(self.attempts,[])

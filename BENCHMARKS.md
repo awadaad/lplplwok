@@ -4341,3 +4341,120 @@ These tests used synthetic silent/visual inputs only; no model,
 recording, external footage or non-silent audio was acquired.
 Memory measurements describe the isolated local process, not the
 owner's machine or universal editing quality.
+
+
+### Acquired footage: exact direct dense visual overlap without discarding candidates
+
+Two independently authored, silent visual control families each contained
+distinct file SHA values and source IDs, 6 s/180 decoded 30fps frames per
+source, one original and the same action re-encoded/resized and cropped.
+The original development control had actual strict clean receipt [0,6]
+for all variants, with minimum qbins .944/.8425/.8425. Exact SHA/ID-only
+coverage incorrectly reported 12 s from two sources and reached the
+12 s/2-source stop target for both duplicate pairs. A same-background,
+same-object but genuinely different motion sequence and exact reverse
+sequence also gave valid clean receipts, so broad perceptual similarity
+or a static thumbnail was not a safe filter.
+
+Frozen conservative dense thresholds were fixed from the development
+proof: every compared sampled frame mean absolute color difference ≤3
+and 99th-percentile max-channel difference ≤28; substantial changing
+pixels need ≥90% localized symmetric motion support, normalized directed
+motion delta error ≤0.35 and dynamic appearance error ≤10, with motion
+distributed across the interval. A fixed horizontal crop requires unique
+registration correlation ≥.985 and alternative margin ≥.025, and
+abstains on significant movement outside the shared picture. Matching
+intervals must be at least 2 s, use the same local sample clock and
+qualified bounds, and bind exact acquired bytes before/after decode.
+The nominal avg/r frame-rate metadata must be present, agree and be
+≤30.5; default/unknown or higher rates abstain. The actual complete 30fps
+sample clock is **not** a proof of all native frames or remote source PTS.
+No time-shift, dynamic crop, extreme crop, static/ambiguous motion, or
+partial/unknown observation is promoted to a duplicate.
+
+Development re-encode min motion support .986, normalized delta max .060,
+dynamic error max1.60; fixed crop correlation .9993, unique margin .268,
+outside motion0, support min .963, delta max .293, dynamic error max8.73.
+Genuine different-action and reverse controls had support min0, delta
+≈2, dynamic error 75/78, p99 diff154/152 vs duplicate≤23. All true
+duplicate pairs matched, neither genuine temporal negative did.
+
+On an independently held-out authored rotating object, different
+background/trajectory/crop x314, all five actual local sources had
+qualified [0,6], min qbin≥.79 and clean strict penalty0. Both original
+direct re-encode/crop edges matched (re-encode support .990196, delta
+.044024, dynamic error1.48; crop support .971963, delta .153371, dynamic
+error5.29, unique crop margin .111); a **single changed frame** and a
+separate moving event outside the matching crop produced *zero* edges.
+A+B and A+crop now count 6s/1 source, not 12s/2; A+the genuine distinct
+source counts 12s/2. All five receipts remain qualified and all five
+candidates are kept, with 18s/3 independent source IDs after duplicate
+window discount. A cache capacity of one still retains the actual
+original anchor rather than caching/evicting it for reuploads; later
+matching crops are individually proved against that same anchor. A
+reupload's lexical source ID cannot displace it. An explicit actual
+A-B/B-C edge chain without A-C preserves C: no indirect inference.
+Stale bytes/windows, untrusted metadata group, missing rate/probe and
+truncated samples do not qualify. Only direct exact local window edges
+are counted, not whole files/genres.
+
+The real adaptive gather with controlled provider search/transport and
+author-supplied literal fixture relevance initially acquired two actual
+silent same-action files. It retained both but did not stop at the old
+false 12s/2 target; it acquired the genuinely distinct third file and
+then reached the actual 12s/2 independent target, all three returned.
+On the held-out five-source cost probe, actual observer time per packet
+0.29–0.46s, total 2.21s including local metadata/digest binding; only
+three independent packets retained 18.98 MiB pixel data (48 MiB retained
+cap, additional bounded transient decode/work buffers). No pictures
+persisted. This is concrete duplicate diversity and adaptive route
+evidence, not real provider/media availability, semantic model accuracy
+or human editing superiority. No remote media, protected music, audio,
+model downloads or new dependency was used.
+
+### Process-lifetime optical-flow coordinate retention (visual-only)
+
+The original flow interpolators retained two dense float32 coordinate arrays
+for every decoded source geometry in a global, unbounded dictionary. The
+renderer derives decode dimensions from each input crop, not just the two
+output formats. A single 3840×2160 pair occupies 63.28 MiB and remains live
+between shots, candidate renders and jobs. Both interpolation methods now
+cache at most 16 immutable pairs of broadcast row/column coordinates. For the
+same 3840×2160 shape this is exactly 24,000 bytes. The coordinate arithmetic
+against dense flow still yields the same dense float32 remap maps; each actual
+optical-flow, occlusion consistency, image sampler, alpha and resolution is
+unchanged. The reduced-resolution consistency calculation uses these same
+axes rather than allocating another dense coordinate pair.
+
+Measured two independent Linux CPU processes using NumPy 2.2.6, OpenCV 4.12.0,
+1 OpenCV/OMP/BLAS thread and deterministic visual-only images. For each of
+1280×720, 1920×1080, 1080×1920, 1600×900, 3840×2160 and 1440×1080, a seeded
+low-resolution texture is bilinearly resized, given a colored rectangle and
+translated (+3.2, −1.7 pixels) with a replicated border. Both production
+interpolators compute actual DIS flow and remap at alpha .29 and .68, retaining
+only the live application's caches between shapes. All 24 full RGB SHA-256
+results are identical (same shapes and uint8 dtype); no scene-change fallback
+was used. Python GC and Linux `malloc_trim(0)` separate live retention from
+allocator reserve after each geometry; RSS was sampled from `/proc/self/status`,
+and the process high-water mark was read from `getrusage`:
+
+| Local control | Prior dense cache | Broadcast bounded cache |
+|---|---:|---:|
+| Exact live coordinate arrays across the measured dimensions | 124.80469 MiB | 0.09644 MiB |
+| Initial RSS | 57.04 MiB | 57.04 MiB |
+| Final retained RSS after collection/trim | 197.48 MiB | 72.54 MiB |
+| Process peak RSS | 1217.38 MiB | 1085.46 MiB |
+| Actual flow/remap/digest time (single run, same operations) | 3.664 s | 2.622 s |
+
+Regression controls compare all actual flow intermediates and remapped output
+pixels for both methods on three smaller aspect ratios and three interpolation
+fractions; the full-size axes test also proves eviction, immutability and exact
+float32 map arithmetic. This is measured process/cache behavior, not a claim of
+Windows allocator behavior, model RAM, total PC RAM, or improved creative
+quality. In particular, Ollama's 15-minute keepalive is deliberate model reuse,
+managed Windows Whisper runs in an isolated child that exits, optional vision
+and ONNX/MediaPipe models are lazily retained for reuse, and per-render RVM
+recurrence resets per shot. YuNet is currently cached per input dimension;
+actual model weights are not provisioned in this control, so no measured model
+RAM savings or detector replacement is claimed. No protected media, actual
+music, generated non-silent audio or optional model downloads were used.

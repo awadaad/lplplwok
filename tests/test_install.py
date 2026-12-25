@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch, Mock
+from unittest.mock import patch, Mock, ANY
 
 import updater as u
 from studio import speech, runtime_smoke
@@ -230,7 +230,7 @@ class WindowsElevation(unittest.TestCase):
              patch.object(u,'watch',return_value=0) as view:
             self.assertEqual(u.startup([]),0)
             run.assert_not_called()
-            view.assert_called_once_with(u.status_path(folder))
+            view.assert_called_once_with(u.status_path(folder),launched_after=ANY)
             args=request.call_args.args[0]
             self.assertEqual(args[:4],['-I','-B',str(Path(u.__file__).resolve()),'--admin-launch'])
             self.assertEqual(u.startup(args[3:]),1)
@@ -515,6 +515,24 @@ class StatusWindowTests(unittest.TestCase):
         self.assertIn('No status from the background process',self.text())
         self.assertNotIn('EditorAI stopped',self.text())
 
+    def test_new_viewer_ignores_recent_prior_terminal_without_deleting_it(self):
+        clock=[time.time()]
+        previous=u.StatusFeed(self.path)
+        previous.fields['started']=clock[0]-.5
+        previous.set(state='stopped');previous.record('Prior terminal fixture\n');previous.write()
+        before=self.path.read_bytes()
+        fresh=u.StatusFeed(self.path)
+        launch_time=clock[0]
+        fresh.fields['started']=launch_time+.1
+        def new_run():
+            # The viewer has not removed or mutated the competing status.
+            self.assertEqual(self.path.read_bytes(),before)
+            clock[0]+=.2;fresh.set(state='running',summary='New supervisor');fresh.write()
+        self.assertEqual(self.view([new_run,self.step(fresh,state='stopped')],now=lambda:clock[0],
+                                   launched_after=launch_time),0)
+        self.assertIn('Running · New supervisor',self.text())
+        self.assertNotIn('Prior terminal fixture',self.text())
+
     def test_attached_viewer_explains_an_older_launcher(self):
         clock=[time.time()]
         def later():
@@ -558,8 +576,9 @@ class StatusWindowTests(unittest.TestCase):
             started=Mock(return_value=True)
             self.assertEqual(u.show_or_start(self.folder,started),0)
             started.assert_called_once_with()
-            self.assertFalse(self.path.exists())
-            view.assert_called_once_with(self.path)
+            # A second launch cannot clear an existing status snapshot.
+            self.assertEqual(self.path.read_text(),'old')
+            view.assert_called_once_with(self.path,launched_after=ANY)
             started.reset_mock()
             view.reset_mock()
             with u.locked(root):
@@ -569,6 +588,24 @@ class StatusWindowTests(unittest.TestCase):
             view.reset_mock()
             self.assertIsNone(u.show_or_start(self.folder,Mock(return_value=False)))
             view.assert_not_called()
+
+    def test_preflight_race_cannot_clear_first_supervisors_status(self):
+        root=self.path.parent;root.mkdir(parents=True)
+        seen=[];real_check=u.supervisor_running
+        with contextlib.ExitStack() as owner:
+            def inspect(path):
+                self.assertFalse(real_check(path))
+                # Another supervisor claims the actual lock immediately
+                # after the first viewer inspected it, then writes status.
+                owner.enter_context(u.locked(path))
+                feed=u.StatusFeed(self.path);feed.set(state='running');feed.record('First owner progress\n');feed.write()
+                seen.append(self.path.read_bytes())
+                return False
+            with patch.object(u,'supervisor_running',side_effect=inspect),patch.object(u,'watch',return_value=0) as view:
+                self.assertEqual(u.show_or_start(self.folder,Mock(return_value=True)),0)
+            view.assert_called_once_with(self.path,launched_after=ANY)
+            self.assertEqual(self.path.read_bytes(),seen[0])
+            self.assertTrue(real_check(root))
 
     def test_windows_lock_is_released_explicitly(self):
         fake=Mock(LK_NBLCK=2,LK_UNLCK=0)
@@ -590,15 +627,58 @@ class StatusWindowTests(unittest.TestCase):
         self.assertFalse(u.supervisor_running(missing))
         self.assertFalse(missing.exists())
 
+    def test_duplicate_background_cannot_overwrite_live_supervisor_status(self):
+        import ctypes
+        # A separate real process holds the launcher lock and publishes a
+        # healthy status snapshot. No real bot, media, or installer is run.
+        ready=self.folder/'owner-ready';release=self.folder/'owner-release'
+        code="""import sys,time
+from pathlib import Path
+import updater as u
+root,ready,release=map(Path,sys.argv[1:])
+with u.locked(root):
+    feed=u.StatusFeed(root/u.STATUS)
+    feed.set(state='running',summary='Healthy first supervisor')
+    feed.record('Existing dependency progress'+chr(13))
+    feed.write();ready.touch()
+    while not release.exists():time.sleep(.01)
+"""
+        owner=subprocess.Popen([sys.executable,'-B','-c',code,str(self.path.parent),str(ready),str(release)],
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            until=time.monotonic()+5
+            while not ready.exists() and owner.poll() is None and time.monotonic()<until:time.sleep(.01)
+            self.assertTrue(ready.exists(),'owner fixture failed to acquire launcher lock')
+            before=self.path.read_bytes()
+            self.assertEqual(u.read_status(self.path)['state'],'running')
+            self.assertIsNone(owner.poll())
+            with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder)),patch.object(u,'WINDOWS',True), \
+                 patch.object(u,'is_admin',return_value=True),patch.object(ctypes,'windll',create=True) as win:
+                self.assertEqual(u.background(),0)
+            win.user32.MessageBoxW.assert_not_called()
+            self.assertEqual(self.path.read_bytes(),before)
+            self.assertIsNone(owner.poll())
+            self.assertIsNone(u._status);self.assertIsNone(u._display)
+        finally:
+            release.touch()
+            try:owner.wait(timeout=5)
+            except subprocess.TimeoutExpired:owner.kill();owner.wait(timeout=5)
+
     def test_background_publishes_and_never_prints(self):
         import ctypes
-        def work(argv):
+        def work(action,source,root,data):
+            self.assertEqual(action,'run')
+            self.assertTrue(u.supervisor_running(root))
             u.announce('[1/7] 9.40-dev | Check | 00:00 starting')
             u.publish(state='running')
             return 0
+        close=u.StatusFeed.close
+        def close_while_owned(feed,state):
+            self.assertTrue(u.supervisor_running(self.path.parent))
+            return close(feed,state)
         with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder)),patch.object(u,'WINDOWS',True), \
-             patch.object(u,'is_admin',return_value=True),patch.object(u,'main',side_effect=work), \
-             contextlib.redirect_stdout(io.StringIO()) as out:
+             patch.object(u,'is_admin',return_value=True),patch.object(u,'_main_locked',side_effect=work), \
+             patch.object(u.StatusFeed,'close',close_while_owned),contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(u.background(),0)
         self.assertEqual(out.getvalue(),'')
         snap=u.read_status(self.path)
@@ -607,13 +687,24 @@ class StatusWindowTests(unittest.TestCase):
         self.assertIsNone(u._status)
         self.assertIsNone(u._display)
         with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder)),patch.object(u,'WINDOWS',True), \
-             patch.object(u,'is_admin',return_value=True),patch.object(u,'main',side_effect=RuntimeError), \
+             patch.object(u,'is_admin',return_value=True),patch.object(u,'_main_locked',side_effect=RuntimeError), \
              patch.object(ctypes,'windll',create=True) as win:
             self.assertEqual(u.background(),1)
         win.user32.MessageBoxW.assert_called_once()
         snap=u.read_status(self.path)
         self.assertEqual(snap['state'],'failed')
         self.assertIn('Launcher stopped: RuntimeError',[t for _,t in snap['lines']])
+
+    def test_background_reports_invalid_data_once_real_lock_is_owned(self):
+        import ctypes
+        with patch.dict(u.os.environ,LOCALAPPDATA=str(self.folder),EDITOR_DATA=str(self.path.parent/'bad')), \
+             patch.object(u,'WINDOWS',True),patch.object(u,'is_admin',return_value=True), \
+             patch.object(u,'_main_locked') as work,patch.object(ctypes,'windll',create=True) as win:
+            self.assertEqual(u.background(),1)
+        work.assert_not_called();win.user32.MessageBoxW.assert_called_once()
+        snap=u.read_status(self.path)
+        self.assertEqual(snap['state'],'failed')
+        self.assertIn('Keep data and versions separate',[t for _,t in snap['lines']])
 
 
 class LocalVisionAdmission(unittest.TestCase):

@@ -18,7 +18,10 @@ _UNKNOWN = {"unknown", "unspecified", "uncertain", "not visible", "not-visible",
             "not_visible", "unobservable", "unverified", "n/a", "none", "null"}
 _CONNECTOR = re.compile(r"(?:and )?(?:then|next|finally|after that|followed by)"
                         r"(?: (?:show|include|cut to))?(?: (?:the|a|an))?")
-_NONLINEAR = re.compile(r"\b(?:out of order|any order|either order|no particular order|"
+_FROM = re.compile(r"\bfrom(?: (?:the|a|an))?$")
+_THROUGH = re.compile(r"through(?: (?:the|a|an))?")
+_TO = re.compile(r"to(?: (?:the|a|an))?")
+_NONLINEAR = re.compile(r"\b(?:out of order|any order|either order|no particular order|not from|"
                         r"not in (?:that |this )?order|not necessarily|reverse order|"
                         r"nonlinear|non-linear|flashback|intercut)\b")
 
@@ -150,7 +153,8 @@ def _brief_ok(brief, proposal, confirmation, trusted):
             or not _text(proposal.producer) or not _sha(proposal.request_sha256)
             or _NONLINEAR.search(_norm(brief))):
         return False
-    last_end = None
+    last_end = first_start = None
+    gaps = []
     for stage in proposal.stages:
         if (type(stage) is not Stage or not _text(stage.quote, 512)
                 or not _tuple(stage.required, 1, MAX_FIELDS)
@@ -162,12 +166,12 @@ def _brief_ok(brief, proposal, confirmation, trusted):
         if len(spans) != 1:
             return False
         start, end = spans[0].span()
-        if last_end is not None:
+        if last_end is None:
+            first_start = start
+        else:
             if start <= last_end:
                 return False
-            gap = _norm(brief[last_end:start]).strip(" ,;:.!?–—-")
-            if not _CONNECTOR.fullmatch(gap):
-                return False
+            gaps.append(_norm(brief[last_end:start]).strip(" ,;:.!?–—-"))
         last_end = end
         fields = set()
         for req in stage.required:
@@ -178,6 +182,15 @@ def _brief_ok(brief, proposal, confirmation, trusted):
                     or req.field in fields or req.field in stage.unspecified):
                 return False
             fields.add(req.field)
+    # A second narrowly explicit sequence syntax is one complete literal
+    # from → through (one or more) → to chain. "To" alone is not order.
+    ordinary = all(_CONNECTOR.fullmatch(g) for g in gaps)
+    prefix = _norm(brief[:first_start]).strip(" ,;:.!?–—-")
+    through_chain = (len(gaps) >= 2 and _FROM.search(prefix)
+                     and all(_THROUGH.fullmatch(g) for g in gaps[:-1])
+                     and _TO.fullmatch(gaps[-1]))
+    if not (ordinary or through_chain):
+        return False
     return (confirmation.proposal_sha256 == record_digest(proposal)
             and _independent(confirmation.verifier, confirmation.request_sha256,
                              proposal.producer, proposal.request_sha256, trusted))

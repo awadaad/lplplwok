@@ -1,0 +1,97 @@
+{
+  "kind": "synthetic contracts only, no real rap-positive examples or verified identity",
+  "cases": [
+    {
+      "id": "source_asserted_rap_concert",
+      "expected": true,
+      "actual": true,
+      "correct": true
+    },
+    {
+      "id": "licensed_source_explicit_vocal",
+      "expected": true,
+      "actual": true,
+      "correct": true
+    },
+    {
+      "id": "owner_explicit_label",
+      "expected": true,
+      "actual": true,
+      "correct": true
+    },
+    {
+      "id": "dance_is_not_vocal",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "soundtrack_only",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "metadata_only",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "mic_without_genre",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "untrusted_provider_alias",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "bad_sample_coordinates",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "source_soundtrack_clause",
+      "expected": false,
+      "actual": true,
+      "correct": false
+    },
+    {
+      "id": "source_negated_rap",
+      "expected": false,
+      "actual": true,
+      "correct": false
+    },
+    {
+      "id": "owner_soundtrack_not_subject",
+      "expected": false,
+      "actual": true,
+      "correct": false
+    },
+    {
+      "id": "interview_is_not_vocal_performance",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    },
+    {
+      "id": "visual_negation",
+      "expected": false,
+      "actual": true,
+      "correct": false
+    },
+    {
+      "id": "discovery_only_no_style_vote",
+      "expected": false,
+      "actual": false,
+      "correct": true
+    }
+  ],
+  "passed": 11,
+  "total": 15
+}

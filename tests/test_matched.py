@@ -248,6 +248,72 @@ class MatchedStudyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Freeze before"):
             self.frozen()
 
+    def test_null_build_and_exact_role_identifier_collisions_reject_before_freezing(self):
+        plan=self.crossed(m.PANEL)
+        self.assertEqual(m.validate(plan),plan)
+        self.assertTrue(m.panel_design(plan["cases"])["eligible"])
+        for defect,reason in (
+                ("null","Null Git object"),
+                ("ai_human","AI build identifier"),
+                ("ai_viewer","AI build identifier"),
+                ("human_viewer","Editors cannot be reviewers")):
+            with self.subTest(defect=defect):
+                bad=json.loads(json.dumps(plan))
+                if defect=="null":
+                    bad["build"]="0"*40
+                elif defect=="ai_human":
+                    for c in bad["cases"]:
+                        if c["human_editor"]=="editor0":c["human_editor"]=bad["build"]
+                elif defect=="ai_viewer":
+                    bad["cases"][0]["reviewers"][0]=bad["build"]
+                else:
+                    bad["cases"][0]["reviewers"][0]=bad["cases"][0]["human_editor"]
+                (self.study/"protocol.json").write_text(json.dumps(bad),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,reason):
+                    self.frozen()
+                self.assertFalse((self.study/"frozen-study.json").exists())
+        # Exact distinct identifiers remain usable without guessing aliases
+        # or claiming a real Git object or human has been authenticated.
+        (self.study/"protocol.json").write_text(json.dumps(plan),encoding="utf-8")
+        token,frozen=self.frozen();self.masters(frozen)
+        self.assertEqual(token,m.digest(frozen))
+        for c in frozen["protocol"]["cases"]:
+            folder=self.study/"cases"/c["id"]
+            self.assertEqual(m.read(folder/"ai.json")["author"],plan["build"])
+            human=m.read(folder/"human.json")["author"]
+            self.assertEqual(human,c["human_editor"])
+            self.assertNotEqual(human,plan["build"])
+            self.assertNotIn(human,c["reviewers"])
+            self.assertNotIn(plan["build"],c["reviewers"])
+
+    def test_invalid_frozen_role_declarations_cannot_authorize_synthetic_panel(self):
+        # A recorded digest alone cannot turn impossible role declarations
+        # into valid evidence. Simulate historically sealed invalid keys,
+        # not actual revised ballots or an authentic human panel.
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=self.vote("ai")
+        keypath=self.out/"private.json"
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(report["human_panel_preference_threshold_passed"])
+        for defect,reason in (("null","Null Git object"),
+                              ("ai_human","AI build identifier"),
+                              ("ai_viewer","AI build identifier")):
+            with self.subTest(defect=defect):
+                bad=json.loads(json.dumps(key));plan=bad["frozen"]["protocol"]
+                if defect=="null":
+                    plan["build"]="0"*40
+                elif defect=="ai_human":
+                    for c in plan["cases"]:
+                        if c["human_editor"]=="editor0":c["human_editor"]=plan["build"]
+                else:
+                    plan["cases"][0]["reviewers"][0]=plan["build"]
+                bad["preregistered"]=m.digest(bad["frozen"])
+                keypath.write_text(json.dumps(bad),encoding="utf-8")
+                with self.assertRaisesRegex(ValueError,reason):
+                    m.tally(keypath,self.ballots,m.digest(bad))
+
     def test_small_pilot_cannot_pass_even_all_ai_votes(self):
         self.prepare()
         token, frozen = self.frozen()
@@ -262,8 +328,11 @@ class MatchedStudyTests(unittest.TestCase):
             self.assertNotIn("human_editor", page)
             self.assertNotIn("AI-versus", page)
             self.assertIn(f'data.packet_code="{code}"', page)
+            self.assertEqual(key["packet_pages"]["schema"],m.PAGE_SCHEMA)
+            self.assertEqual(key["packet_pages"]["hashes"][code],m.filehash(self.out/code/"index.html"))
         report = m.tally(self.out / "private.json", self.ballots, key_digest)
         self.assertTrue(report["anonymous_ballot_binding_recorded"])
+        self.assertTrue(report["retained_packet_pages_verified"])
         self.assertEqual(report["case_wins"], 1)
         self.assertTrue(report["complete"])
         self.assertFalse(report["preference_threshold_passed"])
@@ -399,6 +468,70 @@ class MatchedStudyTests(unittest.TestCase):
         self.assertEqual(legacy["retained_packet_hashes"]["status"],
                          "sealed playback hash inventory missing or invalid")
         self.assertFalse(legacy["human_panel_preference_threshold_passed"])
+
+    def test_retained_page_mutation_blocks_blind_claim_with_valid_media_and_ballots(self):
+        # Synthetic panel bookkeeping and actual generated HTML pages;
+        # no actual reviewer or media used.
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=self.vote("ai")
+        keypath=self.out/"private.json"
+        clean=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(clean["retained_packet_pages_verified"])
+        self.assertEqual(clean["retained_packet_page_hashes"]["matching_pages"],72)
+        self.assertTrue(clean["human_panel_preference_threshold_passed"])
+        code,other=tuple(key["assignments"])[:2]
+        a=key["assignments"][code]
+        page=self.out/code/"index.html"
+        contents=page.read_bytes()
+        self.assertEqual(m.filehash(page),key["packet_pages"]["hashes"][code])
+        self.assertNotIn(a["reviewer"].encode(),contents)
+        # Keep the correct code and all A/B bytes, but reveal an author
+        # or replace the frozen brief in the actual retained page.
+        for change in (contents+f'<p>Entry A is {a["order"]["A"]}</p>'.encode(),
+                       contents.replace(f'Brief {int(a["case"][4:])}'.encode(),b'Unrelated task')):
+            self.assertNotEqual(change,contents)
+            page.write_bytes(change)
+            report=m.tally(keypath,self.ballots,kd)
+            self.assertTrue(report["complete"])
+            self.assertTrue(report["retained_packet_hashes_verified"])
+            self.assertTrue(report["anonymous_ballot_binding_recorded"])
+            self.assertEqual(report["case_wins"],12)
+            self.assertTrue(report["panel_numerical_threshold"])
+            self.assertFalse(report["retained_packet_pages_verified"])
+            self.assertEqual(report["retained_packet_page_hashes"]["matching_pages"],71)
+            self.assertEqual(report["retained_packet_page_hashes"]["mismatched_pages"],1)
+            self.assertFalse(report["human_panel_preference_threshold_passed"])
+            self.assertFalse(report["preference_threshold_passed"])
+        # A wrong packet page is not the right assigned brief/code merely
+        # because its filename is index.html and A/B media still match.
+        shutil.copyfile(self.out/other/"index.html",page)
+        self.assertFalse(m.tally(keypath,self.ballots,kd)["retained_packet_pages_verified"])
+        page.unlink()
+        missing=m.tally(keypath,self.ballots,kd)
+        self.assertEqual(missing["retained_packet_page_hashes"]["missing_or_unreadable"],1)
+        self.assertTrue(missing["panel_numerical_threshold"])
+        self.assertFalse(missing["human_panel_preference_threshold_passed"])
+        page.write_bytes(contents)
+        restored=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(restored["retained_packet_pages_verified"])
+        self.assertTrue(restored["human_panel_preference_threshold_passed"])
+        # Historical inventory absence cannot authorize a new claim even
+        # though the original numerical results remain reproducible.
+        pages=key.pop("packet_pages")
+        keypath.write_text(json.dumps(key),encoding="utf-8")
+        legacy=m.tally(keypath,self.ballots,m.digest(key))
+        self.assertTrue(legacy["panel_numerical_threshold"])
+        self.assertFalse(legacy["retained_packet_pages_verified"])
+        self.assertFalse(legacy["human_panel_preference_threshold_passed"])
+        key["packet_pages"]=pages
+        pages["hashes"][code]=pages["hashes"][other]
+        keypath.write_text(json.dumps(key),encoding="utf-8")
+        duplicate=m.tally(keypath,self.ballots,m.digest(key))
+        self.assertEqual(duplicate["retained_packet_page_hashes"]["status"],
+                         "sealed presentation page inventory repeats a page")
+        self.assertFalse(duplicate["human_panel_preference_threshold_passed"])
 
     def test_ties_count_against_gate(self):
         self.prepare(12, 6)

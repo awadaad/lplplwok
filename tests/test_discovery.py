@@ -199,3 +199,59 @@ class OfficialMetadataTests(unittest.TestCase):
             self.assertNotIn("fictional",conn.request.call_args.args[1])
             self.assertEqual(conn.request.call_count,1)
             conn.close.assert_called_once()
+
+
+class FootageThumbnailDiversityTests(unittest.TestCase):
+    """A shared promotional cover is not evidence that the underlying shots match."""
+
+    @staticmethod
+    def candidate(vid, thumb, rating, channel, **extra):
+        return dict(id=vid, title=f"Distinct public-source candidate {vid}",
+                    dhash=thumb, R=rating, Q=.9, cls="highly relevant",
+                    channel=channel, official=False, why=["subject in title"],
+                    qwhy=["1080p"], **extra)
+
+    def test_exact_shared_cover_is_not_a_hard_duplicate(self):
+        import numpy as np
+        import editor_ai as e
+        cover = np.tile(np.arange(72, dtype=np.uint8)[None, :, None], (72, 1, 3))
+        shared = e._dhash(cover)
+        # Two different video IDs/channels using the same authored cover.
+        a = self.candidate("id-a", shared, .95, "creator a")
+        b = self.candidate("id-b", shared, .9, "creator b")
+        picks = e.choose_candidates([a, b], 2, True)
+        self.assertEqual([x["id"] for x in picks], ["id-a", "id-b"])
+        self.assertNotIn("re-upload", b.get("skip_why", ""))
+
+    def test_prefer_distinct_covers_before_using_deferred_candidates(self):
+        import editor_ai as e
+        a = self.candidate("id-a", 0, .99, "a")
+        b = self.candidate("id-b", 1, .98, "b")
+        c = self.candidate("id-c", (1 << 64)-1, .90, "c")
+        self.assertEqual([x["id"] for x in e.choose_candidates([a,b,c], 2, True)],
+                         ["id-a", "id-c"])
+        self.assertEqual([x["id"] for x in e.choose_candidates([a,b,c], 3, True)],
+                         ["id-a", "id-c", "id-b"])
+        self.assertNotIn("re-upload", b.get("skip_why", ""))
+
+    def test_exact_video_identity_and_channel_quality_guards_preserved(self):
+        import editor_ai as e
+        a = self.candidate("same-id", 0, .99, "first")
+        duplicate = self.candidate("same-id", (1 << 64)-1, .97, "another")
+        b = self.candidate("id-b", 0, .96, "first")
+        c = self.candidate("id-c", 0, .95, "first")
+        bad = self.candidate("id-bad", (1 << 64)-1, .98, "bad")
+        bad["Q"] = .1
+        picks = e.choose_candidates([a,duplicate,b,c,bad], 8, True)
+        self.assertEqual([x["id"] for x in picks], ["same-id","id-b"])
+
+    def test_uncertain_fill_policy_and_relevance_tiers_stay_intact(self):
+        import editor_ai as e
+        high = [self.candidate(f"high-{i}", 1 << (i*8), .9, str(i)) for i in range(4)]
+        unknown = self.candidate("uncertain", (1 << 64)-1, .3, "other")
+        unknown["cls"] = "uncertain"
+        with mock.patch.object(e,"UNCERTAIN_MODE","fill"):
+            self.assertEqual({x["id"] for x in e.choose_candidates(high+[unknown], 8, True)},
+                             {x["id"] for x in high})
+        with mock.patch.object(e,"UNCERTAIN_MODE","skip"):
+            self.assertEqual(e.choose_candidates([unknown], 8, False), [])

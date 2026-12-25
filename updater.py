@@ -36,6 +36,10 @@ class Failure(Exception):
     pass
 
 
+class LauncherBusy(Failure):
+    """The real launcher/engine guard lock is already owned."""
+
+
 def check(ok, reason):
     if not ok:
         raise Failure(reason)
@@ -382,7 +386,7 @@ LABELS = dict(starting='Starting', running='Running', updating='Switching versio
 
 
 def watch(path, launched=True, wait=90, grace=8, poll=1.0, linger=5, now=time.time, sleep=time.sleep,
-          title=set_title, out=None):
+          title=set_title, out=None, launched_after=None):
     """Read-only status window. It never takes the launcher lock, touches the version store,
     starts processes or contacts Telegram, so nothing done to this window can reach the bot."""
     def emit(text):
@@ -397,12 +401,13 @@ def watch(path, launched=True, wait=90, grace=8, poll=1.0, linger=5, now=time.ti
     show('Waiting for the background process to report.' if launched else
          'EditorAI is already running. Connecting to it.')
     begin = seen = now()
+    earliest = begin - 5 if launched_after is None else launched_after
     run, last, shown, net, quiet, titled = None, 0, None, None, False, None
     try:
         while True:
             snap, at = read_status(path), now()
             fresh = (snap is not None and -60 < at - snap['updated'] <= FRESH and
-                     not (launched and run is None and snap['started'] < begin - 5))
+                     not (launched and run is None and snap['started'] < earliest))
             if fresh and snap['run'] != run:
                 if run is not None:
                     show('A new background process took over.')
@@ -478,12 +483,13 @@ def supervisor_running(root):
 def show_or_start(profile, start):
     """Show the running supervisor, or start one and show it. None if start() declined."""
     path = status_path(profile)
+    launched_after = time.time()
     if supervisor_running(path.parent):
         return watch(path, launched=False)
-    with contextlib.suppress(OSError, Failure):
-        safe(path).unlink(missing_ok=True)
+    # Another launcher can claim the lock between inspection and startup.
+    # Never unlink its status. A new viewer ignores earlier run timestamps.
     if start():
-        return watch(path)
+        return watch(path, launched_after=launched_after)
 
 
 @contextlib.contextmanager
@@ -676,7 +682,7 @@ def locked(root):
                 import fcntl
                 fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except OSError:
-            raise Failure('Editor or updater already running. Wait for it to exit.') from None
+            raise LauncherBusy('Editor or updater already running. Wait for it to exit.') from None
         try:
             yield
         finally:
@@ -967,29 +973,32 @@ def manage(action,version,source,root,data,activate=None):
     return state
 
 
-def main(argv=None,source=None,home=None):
-    argv=sys.argv[1:] if argv is None else argv
-    if len(argv)>1 or (argv and argv[0] not in ('run','setup','doctor','status')):
-        announce('Use setup, run, status or doctor. Version changes are available only in Telegram.')
-        return 1
-    action=argv[0] if argv else 'run'
+def _launch_paths(home=None):
+    check(sys.version_info[:2]==(3,12),'Python 3.12 required')
+    home=Path(home or os.getenv('LOCALAPPDATA') or Path.home()).resolve()
+    data=Path(os.getenv('EDITOR_DATA') or home/'EditorAI').resolve()
+    root=safe(home/'EditorAI-versions')
+    check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
+    return root,data
+
+
+def _main_locked(action,source,root,data):
+    """Shared CLI/background work. Caller owns the real launcher lock."""
+    if action in ('run','doctor'):
+        require_windows_media_tools()
+    if action in ('doctor','status'):
+        manage(action,None,source or Github(),root,data)
+        return 0
+    with locked(safe(root/'engine-guard')):
+        pass
+    if action=='setup':
+        return setup(root,data)
+    return serve(root,data,source or Github())
+
+
+def _main_result(invoke):
     try:
-        check(sys.version_info[:2]==(3,12),'Python 3.12 required')
-        home=Path(home or os.getenv('LOCALAPPDATA') or Path.home()).resolve()
-        data=Path(os.getenv('EDITOR_DATA') or home/'EditorAI').resolve()
-        root=safe(home/'EditorAI-versions')
-        check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
-        with locked(root):
-            if action in ('run','doctor'):
-                require_windows_media_tools()
-            if action in ('doctor','status'):
-                manage(action,None,source or Github(),root,data)
-                return 0
-            with locked(safe(root/'engine-guard')):
-                pass
-            if action=='setup':
-                return setup(root,data)
-            return serve(root,data,source or Github())
+        return invoke()
     except Failure as err:
         announce(err)
     except KeyboardInterrupt:
@@ -999,6 +1008,19 @@ def main(argv=None,source=None,home=None):
     except (ValueError,TypeError,KeyError,EOFError,IndexError) as err:
         announce('Could not verify local installation:',type(err).__name__)
     return 1
+
+
+def main(argv=None,source=None,home=None):
+    argv=sys.argv[1:] if argv is None else argv
+    if len(argv)>1 or (argv and argv[0] not in ('run','setup','doctor','status')):
+        announce('Use setup, run, status or doctor. Version changes are available only in Telegram.')
+        return 1
+    action=argv[0] if argv else 'run'
+    def invoke():
+        root,data=_launch_paths(home)
+        with locked(root):
+            return _main_locked(action,source,root,data)
+    return _main_result(invoke)
 
 
 # The supervisor owns the sole Telegram poll and the repository client.
@@ -1679,24 +1701,44 @@ def background():
         return 1
     os.environ['EDITOR_LAUNCHER_VERSION']=LAUNCHER
     recent=[]
-    feed=StatusFeed(status_path())
-    def record(line):
-        recent.append(line.strip())
-        del recent[:-6]
-        feed.record(line)
-    global _display, _status
-    _display, _status = record, feed
-    feed.start()
     result=1
+    global _display, _status
     try:
-        try:
-            result=main([])
-        except Exception as exc:
-            record('Launcher stopped: '+type(exc).__name__)
-            result=1
-    finally:
-        _display=_status=None
-        feed.close('failed' if result else 'stopped')
+        profile=Path(os.getenv('LOCALAPPDATA') or Path.home()).resolve()
+        root=safe(profile/'EditorAI-versions')
+        # Only the actual launcher-lock owner may publish the shared status.
+        # A concurrent consent/spawn can arrive after the viewer's preflight.
+        # A losing process must not replace the live owner's status or open
+        # an error dialog for an otherwise healthy editor.
+        with locked(root):
+            feed=StatusFeed(root/STATUS)
+            def record(line):
+                recent.append(line.strip())
+                del recent[:-6]
+                feed.record(line)
+            _display, _status = record, feed
+            try:
+                feed.start()
+                def invoke():
+                    checked_root,data=_launch_paths(profile)
+                    check(checked_root==root,'Launcher installation directory changed.')
+                    return _main_locked('run',None,root,data)
+                try:
+                    result=_main_result(invoke)
+                except Exception as exc:
+                    record('Launcher stopped: '+type(exc).__name__)
+                    result=1
+            finally:
+                _display=_status=None
+                feed.close('failed' if result else 'stopped')
+    except LauncherBusy:
+        return 0  # There is another real lock owner; the viewer can follow it.
+    except Failure as exc:
+        recent.append(str(exc));result=1
+    except OSError as exc:
+        recent.append(file_issue(exc));result=1
+    except Exception as exc:
+        recent.append('Launcher stopped: '+type(exc).__name__);result=1
     if result:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None,'\n'.join(recent)[-1600:] or 'Launch failed.',

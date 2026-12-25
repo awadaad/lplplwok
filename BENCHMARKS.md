@@ -3899,3 +3899,71 @@ This establishes the supported anchor-source/timestamp sequence, not
 independent factual event semantics, learned-model competence or human
 preference; stage annotations in this control are authored ground truth,
 not inference results. No external media or non-silent audio was used.
+
+### The blinded presentation page itself needs a sealed identity
+
+On 94eddd1, exact A/B playback hashes and anonymous ballot-code binding
+still allowed a retained packet's index.html to be edited without
+detection. In a synthetic complete crossed panel, adding a line
+revealing Entry A's author to an otherwise correct original packet
+left the A/B hashes, code and all ballots unchanged. Tally still
+reported complete evidence, 12 case wins and a true human-panel
+threshold, despite the altered presentation.
+
+Packing now seals the exact byte hash of every generated anonymous
+page (the frozen brief, neutral presentation and assigned-code export
+logic). Before authorizing a blind preference threshold, tally
+independently checks the retained index.html in every assigned packet
+against that key's externally recorded inventory. In synthetic arithmetic
+tests all 72 unchanged pages retain the calculated gate. Revealing
+an author or changing the frozen brief on one page leaves all 144
+media copies valid and the same complete 12/12 case-win arithmetic,
+but reports 71/72 matching pages and withholds human/generic
+authorization. Copying another packet's page, removing it, or
+supplying an absent/duplicated page inventory likewise abstains.
+Restoring the original exact page restores the calculated gate.
+The page contains no reviewer identity or author assignment; hashes
+do not establish what a person actually watched, independent reviewer
+identity or genuine editorial skill. All ratings were synthetic
+protocol controls; no real reviewers, music or protected media were
+acquired.
+
+### Impossible build and overlapping declared roles cannot enroll
+
+On b02625d, the matched-study intake accepted any 40 lowercase hex
+characters as its exact AI commit, including Git's null object
+(forty zeroes). It also allowed the same exact build identifier
+to be declared as a human editor or a reviewer. In the first role
+collision, both AI and human submission attestations could have the
+same author field. In separate synthetic crossed 12-case panels,
+each invalid declaration independently produced complete 12/12
+case-win arithmetic and a true human-panel threshold despite the
+sealed packet, page and ballot checks. The null object cannot name
+an actual commit; the identical role declarations are ambiguous.
+
+Validation now rejects the null Git object and exact AI-build/editor
+or AI-build/reviewer identifier collisions, in addition to the
+existing editor/reviewer exclusion, before freezing. Tally also
+validates the frozen protocol again: synthetic historically sealed
+keys with these invalid declarations cannot authorize a threshold.
+A consistent non-null build declaration, distinct human editors and
+reviewers, and distinct AI and human attestation author fields
+remain admissible. This does not verify existence of an arbitrary
+non-null Git SHA, that the AI engine actually executed that commit,
+or that different pseudonyms refer to distinct independent people.
+The organizer verifies those facts separately. All comparison votes
+and input identities were synthetic protocol controls; no actual
+human ratings, recordings or media were acquired.
+
+### Footage discovery: thumbnail similarity is not duplicate footage
+A bounded offline candidate-ranking reproduction used authored synthetic cover
+pixels and distinct fictitious video IDs/channels. The previous hard thumbnail
+dHash distance <=6 veto discarded a distinct candidate sharing a cover, could
+admit the same video ID twice if cover art differed, and could admit uncertain
+footage after prematurely losing higher-relevance sources. All four new targeted
+regressions failed before the change and passed after it. Within each existing
+relevance tier, prefer different cover hashes first, then consider deferred
+similar covers within the same download/channel budget. Exact repeated video
+IDs are excluded; shared cover art is only advisory. Actual downstream clip
+identity/content checks remain separate. This does not establish duplicate
+content from cover similarity, actual source availability or human-level quality.

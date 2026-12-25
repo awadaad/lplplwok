@@ -1830,7 +1830,21 @@ def grid_jpeg(frames, labels=None, cols=3, tw=320, annotate=True):
     rows = (len(frames) + cols - 1) // cols
     img = np.zeros((rows * th, cols * tw, 3), np.uint8)
     for k, f in enumerate(frames):
-        t = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
+        fh, fw = f.shape[:2]
+        if fh * w0 == h0 * fw:
+            # Preserve the identical raster/labels/JPEG for same-aspect batches.
+            t = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
+        else:
+            # Mixed sources must not stretch actual subjects into a different
+            # shape. Keep the existing grid canvas (and image-token budget),
+            # fit the entire display-aspect frame inside its numbered tile.
+            scale = min(tw / fw, th / fh)
+            fit_w = max(1, min(tw, int(round(fw * scale))))
+            fit_h = max(1, min(th, int(round(fh * scale))))
+            resized = cv2.resize(f, (fit_w, fit_h), interpolation=cv2.INTER_AREA)
+            t = np.full((th, tw, 3), 24, np.uint8)
+            x, y = (tw - fit_w) // 2, (th - fit_h) // 2
+            t[y:y + fit_h, x:x + fit_w] = resized
         lab = str(labels[k]) if labels else str(k + 1)
         if annotate:
             cv2.rectangle(t, (0, 0), (18 + 14 * len(lab), 30), (0, 0, 0), -1)
@@ -2587,7 +2601,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     def evidence(e, relevance, content_only=False):
         techniques=references.still_advice_profile(e["profile"])
         if content_only:
-            # Related sport/source context cannot become a numerical style vote
+            # Related source context cannot become a numerical style vote
             # when the actual requested scene is unestablished. Do not send
             # pace, color, effects, motion arc or any other numeric prior.
             observed=techniques.get("ai") or {}
@@ -2597,7 +2611,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         if p["techniques"].get("ai"):
             p["observation_scope"]="Advisory sampled-still descriptions only; not verified identity, temporal techniques, or human preference."
         if content_only:
-            p["scene_admission"]="Requested sports scene not established; lexical context only, no direct style or pace prior."
+            p["scene_admission"]="Requested specific visual scene not established; lexical context only, no direct style or pace prior."
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         group=references.measured_group(e,e.get("mode"),e.get("profile"))
@@ -19070,29 +19084,60 @@ def prescreen(cands, name, ref, progress=None, limit=16):
 
 
 def choose_candidates(done, n_videos, have_ref):
-    """Pick downloads: relevance class AND quality, re-uploads removed, the person's own channel not capped."""
+    """Pick relevant, high-quality candidates; similar cover art is a diversity hint, not a content match."""
     ok_q = [e for e in done if e["Q"] >= 0.5]
     ranked = sorted(ok_q, key=lambda e: (-{"highly relevant": 3, "probably relevant": 2, "uncertain": 1}.get(e["cls"], 0),
                                           -(e["R"] + 0.3 * e["Q"])))
-    picks, per_ch, hashes = [], {}, []
+    picks, per_ch, hashes, picked_ids = [], {}, [], set()
+    # A prior shortlist can be reconsidered on another search pass.
+    for e in done:
+        if e.get("skip_why") in ("re-upload of a video already picked",
+                                 "same source video ID already selected",
+                                 "thumbnail diversity preferred within the download budget"):
+            e.pop("skip_why", None)
+        e.pop("thumbnail_advisory", None)
+
+    def available(e):
+        vid = e.get("id")
+        if not vid or vid in picked_ids:
+            if vid in picked_ids:
+                e["skip_why"] = "same source video ID already selected"
+            return False
+        chn = _norm(e.get("channel"))
+        cap = n_videos if (e.get("official") or "channel proved" in " ".join(e["why"])) else 2
+        return len(picks) < n_videos and per_ch.get(chn, 0) < cap
+
+    def pick(e):
+        chn = _norm(e.get("channel"))
+        e.pop("skip_why", None)
+        picks.append(e)
+        picked_ids.add(e["id"])
+        per_ch[chn] = per_ch.get(chn, 0) + 1
+        if e.get("dhash") is not None:
+            hashes.append(e["dhash"])
+
     for tier in ("highly relevant", "probably relevant", "uncertain"):
         if tier == "uncertain":
             if UNCERTAIN_MODE == "skip" or (UNCERTAIN_MODE == "fill" and len(picks) >= 4 and have_ref):
                 break
+        deferred = []
         for e in ranked:
-            if e["cls"] != tier or e in picks or len(picks) >= n_videos:
+            if e["cls"] != tier or not available(e):
                 continue
             if e.get("dhash") is not None and any(bin(e["dhash"] ^ h).count("1") <= 6 for h in hashes):
-                e["skip_why"] = "re-upload of a video already picked"
+                # Promotional covers and thumbnails can be repeated across
+                # distinct videos. Prefer diversity first, but still audition
+                # the remaining relevant videos within this tier if budget
+                # allows. Actual clip identity/byte checks happen downstream.
+                e["thumbnail_advisory"] = "similar cover; underlying footage not yet compared"
+                deferred.append(e)
                 continue
-            chn = _norm(e.get("channel"))
-            cap = n_videos if (e.get("official") or "channel proved" in " ".join(e["why"])) else 2
-            if per_ch.get(chn, 0) >= cap:
-                continue
-            picks.append(e)
-            per_ch[chn] = per_ch.get(chn, 0) + 1
-            if e.get("dhash") is not None:
-                hashes.append(e["dhash"])
+            pick(e)
+        for e in deferred:
+            if available(e):
+                pick(e)
+            elif len(picks) >= n_videos and not e.get("skip_why"):
+                e["skip_why"] = "thumbnail diversity preferred within the download budget"
     return picks
 
 

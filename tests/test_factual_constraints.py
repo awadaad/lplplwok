@@ -222,6 +222,44 @@ class FactualAssemblyTests(unittest.TestCase):
             self.p, stages=(replace(STAGES[0], unspecified=("caption",)),) + STAGES[1:])).status,
                          "abstain")
 
+    def test_complete_literal_from_through_to_chain_and_negative_ordinary_to(self):
+        brief = "Follow from the runner ready through the runner airborne to the runner landing."
+        p, c = proposal_for(brief, STAGES)
+        self.assertEqual(self.run_case(brief=brief, proposal=p, brief_confirmation=c).arc, self.s)
+        negatives = (
+            "Show the runner ready through the runner airborne to the runner landing.",
+            "Follow from the runner ready to the runner airborne to the runner landing.",
+            "Follow from the runner ready through the runner airborne then the runner landing.",
+            "Do not from the runner ready through the runner airborne to the runner landing.",
+            "Follow from the runner ready through the runner airborne to the runner landing; any order.",
+        )
+        for text in negatives:
+            with self.subTest(text=text):
+                p, c = proposal_for(text, STAGES)
+                self.assertEqual(self.run_case(brief=text, proposal=p, brief_confirmation=c).reason,
+                                 "brief_not_independently_confirmed")
+        # No two-stage generic "to" acceptance.
+        text = "From the runner ready to the runner airborne."
+        p, c = proposal_for(text, STAGES[:2])
+        self.assertEqual(self.run_case(brief=text, proposal=p, brief_confirmation=c).reason,
+                         "brief_not_independently_confirmed")
+
+    def test_family_literal_chain_lexically_supported_but_no_visual_fact_inferred(self):
+        brief = ("Create an edit from early pregnancy through the growing belly "
+                 "to the two parents holding their newborn baby.")
+        stages = tuple(Stage(span, (Requirement("visible_state", phrase, phrase),))
+                       for span, phrase in (
+                           ("early pregnancy", "early pregnancy"),
+                           ("growing belly", "growing belly"),
+                           ("two parents holding their newborn baby", "holding their newborn baby")))
+        p, c = proposal_for(brief, stages)
+        result = self.run_case(brief=brief, proposal=p, brief_confirmation=c,
+                               observations=(), confirmations=())
+        # Lexical support only. No pregnancy, relationship, identity or
+        # chronology is inferred from appearances or invented facts.
+        self.assertEqual(result.status, "abstain")
+        self.assertNotEqual(result.reason, "brief_not_independently_confirmed")
+
     def test_same_source_forward_and_nonadjacent_backward(self):
         s = (sample(29, "source-Z", 5), sample(4, "source-A", 1), sample(2, "source-Z", 10))
         obs, conf = facts_for(s, ("ready", "airborne", "landing"))

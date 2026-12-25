@@ -612,5 +612,35 @@ class VerifiedReviewTests(unittest.TestCase):
                 self.assertNotIn("previous preview upload was attempted",str(bot.send.call_args_list))
 
 
+    def test_optional_required_story_receipt_preserves_old_shape_and_labels_unknown(self):
+        from studio.outbox import valid_review
+        old=self.result("a");legacy=self.evidence(old,"b"*32)
+        self.assertNotIn("required_story",legacy)
+        self.assertTrue(valid_review(legacy))
+        self.bot.call.return_value=self.ack(100)
+        self.assertTrue(self.send(old,legacy))
+        old_text=self.report()
+        self.assertNotIn("Requested narrative anchor evidence",old_text)
+        self.assertIn("story/chronology warnings 1",old_text)
+        new=self.result("c")
+        evidence=dict(narrative_requested=True,chronology_requested=True,status="not_directed",
+                      anchors_required=3,anchors_verified=0,unverified_checks=3,impulses_required=0,
+                      impulses_verified=0,chronology_status="unverified")
+        new["competition"]["metrics"].update(story_lost=0,required_story_evidence=evidence)
+        review=self.evidence(new,"d"*32)
+        self.assertEqual(review["required_story"],evidence)
+        self.assertTrue(valid_review(review))
+        self.assertFalse(valid_review(dict(review,required_story=dict(evidence,private_brief="must-not-save"))))
+        self.bot.call.return_value=self.ack(101)
+        self.assertTrue(self.send(new,review))
+        self.bot=self.new_bot()
+        report=self.report()
+        self.assertIn("story/chronology warnings 0",report)  # measured losses, not a success claim
+        self.assertIn("Requested narrative anchor evidence: 0/3 verified; 3 required checks unverified.",report)
+        self.assertIn("Requested chronology: unverified",report)
+        self.assertNotIn("should-not",report)
+        self.assertEqual(self.bot.outbox.latest_receipt(1,"123456")["review"],review)
+
+
 if __name__ == "__main__":
     unittest.main()

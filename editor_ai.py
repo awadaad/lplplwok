@@ -4879,6 +4879,145 @@ def closing_observation_candidates(ans, cands, span, blocked=(), typical=1.):
     return sorted(result,key=lambda c:-c["v"])[:2]
 
 
+# Experimental explicit-chronology route. Keep default and all nonlinear
+# or ordinary montage requests on the existing creative director.
+def _story_file_digest(path):
+    p=Path(path)
+    if not p.is_file() or not 0 < p.stat().st_size <= 512*1024*1024:
+        return None
+    h=hashlib.sha256()
+    with p.open('rb') as f:
+        while True:
+            block=f.read(1024*1024)
+            if not block: break
+            h.update(block)
+    return h.hexdigest()
+
+
+def _story_frame_index(path, duration):
+    """Ordinal and actual decoded presentation ticks, never FPS estimates.
+
+    This bounded experimental route supports zero-origin sources with strictly
+    increasing decoded PTS. Other sources remain eligible for ordinary editing.
+    """
+    from fractions import Fraction
+    if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
+        return None
+    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams',
+             '-show_entries','stream=time_base,start_pts:frame=best_effort_timestamp',
+             '-of','json',str(path)], timeout=25)
+    if proc.returncode or len(proc.stdout)>2*1024*1024:
+        return None
+    info=json.loads(proc.stdout)
+    streams=info.get('streams',[])
+    ticks=[f.get('best_effort_timestamp') for f in info.get('frames',[])]
+    if len(streams)!=1 or not 1<=len(ticks)<=7200 or any(type(t) is not int for t in ticks):
+        return None
+    if streams[0].get('start_pts')!=0 or ticks[0]!=0 or any(b<=a for a,b in zip(ticks,ticks[1:])):
+        return None
+    tb=Fraction(streams[0]['time_base'])
+    if tb<=0 or tb>1 or float(tb*ticks[-1])>120.1:
+        return None
+    return tb,ticks
+
+
+def _story_exact_jpeg(path, frame, tick, time_base):
+    """Decode the indexed frame and independently match actual FFmpeg PTS."""
+    import base64
+    from fractions import Fraction
+    width=320
+    height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({width}/dar/2)*2),-2)"
+    vf=f"select=eq(n\\,{frame}),showinfo,scale={width}:'{height}',setsar=1"
+    proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
+             '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
+             '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
+             '-f','image2pipe','-'],timeout=25)
+    raw=proc.stdout
+    if proc.returncode or not 4<=len(raw)<=1024*1024 or not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
+        return None
+    stderr=proc.stderr.decode('utf-8',errors='replace')
+    bases=re.findall(r'config in time_base:\s*(\d+/\d+)',stderr)
+    found=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',stderr)
+    if len(bases)!=1 or Fraction(bases[0])!=time_base or found!=[str(tick)]:
+        return None
+    return base64.b64encode(raw).decode('ascii'),hashlib.sha256(raw).hexdigest()
+
+
+def _decode_story_cards(cards, srcs, durations, fits_at):
+    """Keep every shortlisted card or abstain; re-check the real sample window."""
+    from studio import factual_constraints as fc, story_facts
+    if not 3<=len(cards)<=story_facts.MAX_CARDS:
+        return None
+    by_source={}; actual=[]; candidates=[]
+    for c in cards:
+        si=c['source']
+        if si not in by_source:
+            if not 0<=si<len(srcs):return None
+            digest=_story_file_digest(srcs[si]); frame_index=_story_frame_index(srcs[si],durations[si])
+            if not digest or frame_index is None:return None
+            by_source[si]=(digest,frame_index)
+        digest,(tb,ticks)=by_source[si]
+        frame=min(range(len(ticks)),key=lambda i:abs(float(tb*ticks[i])-c['at']))
+        us=round(tb*ticks[frame]*1000000); at=us/1000000
+        if abs(at-c['at'])>.075:return None
+        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb)
+        if not image:return None
+        b64,image_digest=image
+        phases=[phase for phase in director.STORY_PHASES if fits_at(c['n'],phase,at)]
+        sample=fc.Sample(c['n'],digest,frame,us,image_digest)
+        candidates.append((fc.Card(sample,tuple(director.STORY_PHASES.index(phase)+1 for phase in phases)),b64))
+        row=dict(c,at=at,fits=phases,source_sha256=digest,source_frame=frame,
+                 source_time_us=us,image_sha256=image_digest)
+        if abs(at-c['at'])>1e-6:row['temporal']=None
+        actual.append(row)
+    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return None
+    return tuple(candidates),actual,{si:digest for si,(digest,_) in by_source.items()}
+
+
+def _factual_story_treatment(cards, context, srcs, durations, fits_at, coverage, audit):
+    """Only a unique corroborated fact arc may become hard planner anchors."""
+    from studio import story_facts
+    brief=(context or {}).get('brief')
+    audit.update(route='explicit_literal_facts',status='abstain',reason='not_ready')
+    if not story_facts.literal_stages(brief):
+        audit['reason']='unsupported_literal_chain';return None
+    model=_verified_observation_model()
+    if not model:
+        audit['reason']='unverified_model';return None
+    try:
+        decoded=_decode_story_cards(cards,srcs,durations,fits_at)
+        if decoded is None:
+            audit['reason']='exact_sample_provenance_unavailable';return None
+        candidates,actual,digests=decoded
+        def ask(prompt,images,schema,accept,timeout):
+            # Both calls use the SAME pinned weights, but are independently
+            # issued without the other reply. No imaginary second model.
+            if _verified_observation_model()!=model:return None,None
+            receipt={}
+            answer=ai_json(prompt,images=images,timeout=timeout,schema=schema,accept=accept,
+                           optional=True,_request_evidence=receipt)
+            if _verified_observation_model()!=model:return None,None
+            return answer,receipt.get('accepted_request')
+        result=story_facts.assemble_story(brief,candidates,model,ask,audit)
+        if result.status!='unique':return None
+        if any(_story_file_digest(srcs[si])!=digest for si,digest in digests.items()):
+            audit.update(status='abstain',reason='source_changed_after_observation');return None
+        selected=dict(zip(director.STORY_PHASES,[a.card_id for a in result.arc]))
+        verified_coverage=director.chronological_coverage(actual,len(srcs),True)
+        if coverage and not verified_coverage:
+            audit.update(status='abstain',reason='actual_samples_no_longer_support_distinct_source_coverage');return None
+        reply=director.story_cards_reply(dict(selected,intent='Corroborated explicit literal visual progression'),
+                                         actual,verified_coverage,False)
+        if reply is None:
+            audit.update(status='abstain',reason='planner_phase_or_source_coverage_rejected');return None
+        return reply,actual,verified_coverage
+    except Cancelled:
+        raise
+    except Exception as exc:
+        log('explicit literal story evidence unavailable:',error_site(exc))
+        audit.update(status='abstain',reason='evidence_pipeline_failed');return None
+
+
 def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent="",
                   story=None, story_context=None, ask_story=None, temporal=False):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
@@ -5012,11 +5151,11 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
         role_for = {"hook": "establish", "payoff": "payoff", "resolution": "reaction"}
         cards, images, chosen_cols = [], [], []
         frame_by_col = dict(zip(idx_, frames_))
-        def fits(j, phase):
+        def fits(j, phase, actual_at=None):
             c = pool[j]
             an = ans[c["si"]]
             span = durs[slots[phase]]
-            start = max(0., c["t"] - span/2)
+            start = max(0., (c["t"] if actual_at is None else actual_at) - span/2)
             end = start + span
             return (not an.get("broll") and end <= min(an["dur"], an.get("dead_from", an["dur"])) - .05
                     and shot_is_them(an, start, end)[0] and shot_is_clean(an, start, end)
@@ -5057,8 +5196,28 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             def story_ask(prompt, images=None):
                 return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
                                accept=lambda answer: director.story_response_valid(answer,cards,coverage,nonlinear))
-        reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
-                                         grid_jpeg(images) if images else None, coverage=coverage)
+        if (os.getenv("EDITORAI_EXPLICIT_FACTUAL_STORY")=="1" and ask_story is ai_json
+                and director.explicit_chronology((story_context or {}).get("brief"))):
+            # Opt-in only. An ambiguous factual route must not be relabeled
+            # as a successful directed arc by the old ordinal model request.
+            # The normal built-in energy plan remains the fallback.
+            factual_audit={}
+            story["factual_audit"]=factual_audit
+            directed=_factual_story_treatment(cards,story_context,srcs,[a["dur"] for a in ans],
+                        lambda num,phase,at:fits(chosen_cols[num-1],phase,at),coverage,factual_audit)
+            if directed:
+                reply,cards,verified_coverage=directed
+                if verified_coverage:
+                    story["chronological_coverage"]=verified_coverage
+                # The forced choice and downstream reserved window share
+                # the actual observed presentation time, not the probe guess.
+                for anchor in reply["anchors"].values():
+                    pool[chosen_cols[anchor["n"]-1]]["t"]=anchor["at"]
+            else:
+                reply=None
+        else:
+            reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
+                                             grid_jpeg(images) if images else None, coverage=coverage)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
@@ -15369,7 +15528,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         style["intent"] = o.get("intent", "")
         # Reference statistics guide taste; never reuse their shots as a story.
         style["_story_context"] = dict(subject=topic[:60], intent=style["intent"],
-            brief=str(o.get("_music_brief") or "")[:300], category=category,
+            brief=str(o.get("_music_brief") or "")[:4097 if os.getenv("EDITORAI_EXPLICIT_FACTUAL_STORY")=="1" and director.explicit_chronology(o.get("_music_brief")) else 300], category=category,
             sequential=director.explicit_chronology(o.get("_music_brief")),
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
@@ -15968,6 +16127,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
             "chronology": director.source_progression(plan,style.get("_story"),rendered=True),
+            "_story_requirement": director.story_brief_requirements(o.get("_music_brief")),
             "story_before_repair": story_before_repair, "shot_repairs":repair_history,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),

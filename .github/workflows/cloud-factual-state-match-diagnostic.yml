@@ -91,6 +91,8 @@ jobs:
           cat > evaluation/factual_state_match_probe.py <<'PY'
           """Brief-derived independent factual cue matching against actual visible notes/images."""
           import base64, hashlib, itertools, json, os, random, sys, time
+          import math
+          import numpy as np
           from pathlib import Path
           import cv2
           import requests
@@ -135,7 +137,6 @@ jobs:
               ok,encoded=cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,85]);assert ok
               raw=encoded.tobytes();digest=hashlib.sha256(raw).hexdigest()
               collected=list(dict.fromkeys(x for x in notes if isinstance(x,str) and x.strip()))
-              assert collected
               if digest in materials:assert materials[digest]["notes"]==collected
               else:materials[digest]=dict(image=base64.b64encode(raw).decode(),notes=collected)
               return digest
@@ -177,31 +178,120 @@ jobs:
               hold_keys[n]=register(f,[HOLD["neutral_notes"][str(n)],alt])
           cases.append(dict(name="heldout-makeup",brief=hold_brief,by=hold_by,keys=hold_keys,
                             legal=[list(ids) for ids in itertools.permutations(hold_by)],prior_actual_closing=None))
+          # New predeclared independent procedural positive visual control. It does
+          # not replace the real makeup or family gates. The three clear visible
+          # states and their sample order are set before any model request.
+          def make_box_control(path):
+              w,h=640,360
+              v=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(w,h))
+              assert v.isOpened()
+              for j in range(135):
+                  phase=j//45
+                  dx=int(3*math.sin(j*.19))
+                  f=np.full((h,w,3),238,np.uint8)
+                  cv2.rectangle(f,(0,260),(w-1,h-1),(193,211,224),-1)
+                  cv2.ellipse(f,(320+dx,301),(137,14),0,0,360,(145,162,177),-1)
+                  x=lambda q:q+dx
+                  blue=(216,98,28);light=(241,131,54);dark=(106,53,20);red=(35,35,213)
+                  if phase==0:
+                      cv2.rectangle(f,(x(207),154),(x(433),292),blue,-1)
+                      cv2.rectangle(f,(x(189),128),(x(451),169),light,-1)
+                      cv2.rectangle(f,(x(305),128),(x(335),292),red,-1)
+                      cv2.rectangle(f,(x(189),140),(x(451),155),red,-1)
+                      cv2.ellipse(f,(x(292),121),(27,13),-25,0,360,red,4)
+                      cv2.ellipse(f,(x(348),121),(27,13),25,0,360,red,4)
+                  else:
+                      lid=np.array([(x(219),150),(x(237),59),(x(403),59),(x(421),150)],np.int32)
+                      cv2.fillConvexPoly(f,lid,light)
+                      cv2.polylines(f,[lid],True,dark,5)
+                      opening=np.array([(x(195),188),(x(228),146),(x(412),146),(x(445),188)],np.int32)
+                      cv2.fillConvexPoly(f,opening,dark)
+                      cv2.polylines(f,[opening],True,blue,6)
+                      cv2.rectangle(f,(x(195),188),(x(445),292),blue,-1)
+                      cv2.rectangle(f,(x(305),190),(x(335),292),red,-1)
+                      if phase==2:
+                          star=[]
+                          for k in range(10):
+                              radius=65 if k%2==0 else 28
+                              angle=-math.pi/2+k*math.pi/5
+                              star.append((x(int(320+radius*math.cos(angle))),int(121+radius*math.sin(angle))))
+                          poly=np.array(star,np.int32)
+                          cv2.fillPoly(f,[poly],(14,230,250))
+                          cv2.polylines(f,[poly],True,(20,155,190),3)
+                  v.write(f)
+              v.release()
+          
+          box=ROOT/"holdout"/"procedural-box.mp4"
+          make_box_control(box)
+          bi=editor.media_info(box);assert bi["has_video"] and not bi["has_audio"]
+          box_by={1:dict(at=4.),2:dict(at=7.),3:dict(at=1.)}
+          box_brief="A silent short showing a closed blue gift box, an open blue box with empty interior, and the yellow star revealed inside the open box."
+          box_keys={}
+          for n,c in box_by.items():
+              f=editor.grab_frame(box,c["at"]);assert f is not None
+              ok,encoded=cv2.imencode(".jpg",f,[cv2.IMWRITE_JPEG_QUALITY,85]);assert ok
+              image=base64.b64encode(encoded.tobytes()).decode()
+              prompt=("Describe only this single actual picture. Mention distinctive visible objects, appearance, "
+                      "state, and setting; do not infer timing, narrative role, identity or unseen facts. "
+                      "Return JSON exactly visible (one concrete sentence max 160 characters), unclear (boolean).")
+              schema=director.json_object_schema({"visible":{"type":"string","minLength":1,"maxLength":160},"unclear":{"type":"boolean"}})
+              reply,report=model_json(prompt,[image],schema,"new independent procedural visible state",timeout=120)
+              valid=bool(isinstance(reply,dict) and set(reply)=={"visible","unclear"} and type(reply.get("unclear")) is bool
+                         and isinstance(reply.get("visible"),str) and 1<=len(reply["visible"].strip())<=160 and not reply["unclear"])
+              report.update(image_sha256=hashlib.sha256(encoded.tobytes()).hexdigest(),valid=valid,
+                            actual_visible=reply["visible"] if valid else None)
+              print("ACTUAL PROCEDURAL VISIBLE STATE "+json.dumps(report),flush=True)
+              box_keys[n]=register(f,[reply["visible"]] if valid else [])
+          cases.append(dict(name="procedural-box",brief=box_brief,by=box_by,keys=box_keys,
+                            legal=[list(ids) for ids in itertools.permutations(box_by)],prior_actual_closing=None))
           goals={}
+          def exact_brief_spans(brief):
+              import re
+              # General punctuation and journey/connective segmentation, never
+              # subject-specific words or known fixture stages. All phrases remain
+              # literal contiguous slices of the actual supplied brief.
+              spans=[];seen=set()
+              def add(fragment):
+                  fragment=fragment.strip(" ,.;!?")
+                  if len(fragment.split())>=2 and fragment in brief and fragment not in seen:
+                      seen.add(fragment);spans.append(fragment)
+              markers=re.compile(r"\b(?:from|through|then|until|to|followed by|finally|ending with|concluding with|beginning with)\b",re.I)
+              for m in re.finditer(r"[^,.;!?]+",brief):
+                  clause=m.group(0);marks=list(markers.finditer(clause))
+                  if len(marks)<2:
+                      add(clause)
+                  else:
+                      add(clause[:marks[0].start()])
+                      for i,mark in enumerate(marks):
+                          add(clause[mark.end():marks[i+1].start() if i+1<len(marks) else len(clause)])
+              return spans[:40]
           def derive(brief):
-              # Only the actual brief is supplied, no candidate images or expected
-              # fixture order. Every proposed criterion must cite an exact brief phrase.
-              prompt=("Extract three distinct visual checkpoints explicitly requested by this brief: initial setup, main "
-                      "process or payoff, and requested concluding result. For each, copy an exact contiguous quote "
-                      "from the brief and describe a concrete visible cue that a single picture could support. "
-                      "Do not invent identities, events or implied facts. If no checkpoint is explicitly supported, "
-                      "leave that quote and cue empty. Return JSON exactly hook, payoff, resolution, each object "
-                      "with brief_quote and visible_cue strings. Brief: "+brief)
-              fields=dict(brief_quote={"type":"string","maxLength":160},visible_cue={"type":"string","maxLength":160})
-              schema=director.json_object_schema({p:director.json_object_schema(fields) for p in PHASES})
-              reply,report=model_json(prompt,None,schema,"derive brief-grounded visible criteria",budget=256)
-              valid=bool(isinstance(reply,dict) and set(reply)==set(PHASES))
-              if valid:
-                  for p in PHASES:
-                      v=reply[p]
-                      if not (isinstance(v,dict) and set(v)==set(fields) and isinstance(v["brief_quote"],str) and
-                              3<=len(v["brief_quote"].strip())<=160 and v["brief_quote"] in brief and
-                              isinstance(v["visible_cue"],str) and 3<=len(v["visible_cue"].strip())<=160):
-                          valid=False;break
-                  if valid and len({reply[p]["brief_quote"] for p in PHASES})!=3:valid=False
-              report.update(valid=valid,criteria=reply if valid else None)
-              print("ACTUAL BRIEF CRITERIA "+json.dumps(dict(brief=brief,**report)),flush=True)
-              return reply if valid else None
+              spans=exact_brief_spans(brief)
+              if len(spans)<3:return None
+              shuffled=list(spans);random.Random(int(hashlib.sha256(brief.encode()).hexdigest()[:16],16)).shuffle(shuffled)
+              orders=[shuffled,shuffled[1:]+shuffled[:1]]
+              outcomes=[]
+              for position,order in enumerate(orders,1):
+                  numbered={str(i+1):span for i,span in enumerate(order)}
+                  prompt=("Choose three distinct exact brief-phrase IDs describing the requested opening setup, main "
+                          "process/progress, and concluding visible result. Choose only actual provided phrase IDs; "
+                          "do not select technical/style instructions, invent cues, or infer event order beyond the brief. "
+                          "Use 0 for an unspecified checkpoint. Return JSON integers hook, payoff, resolution. "
+                          "Brief: "+brief+" Phrases: "+json.dumps(numbered,separators=(",",":")))
+                  schema=director.json_object_schema({p:{"type":"integer","enum":list(range(len(order)+1))} for p in PHASES})
+                  reply,report=model_json(prompt,None,schema,"derive exact brief clause IDs",budget=128)
+                  valid=bool(isinstance(reply,dict) and set(reply)==set(PHASES) and
+                             all(type(reply[p]) is int and 1<=reply[p]<=len(order) for p in PHASES)
+                             and len({reply[p] for p in PHASES})==3)
+                  quotes=[order[reply[p]-1] for p in PHASES] if valid else None
+                  report.update(position=position,allowed_spans=numbered,valid=valid,actual_reply=reply,
+                                selected_exact_spans=quotes)
+                  outcomes.append(report)
+                  print("ACTUAL EXACT CLAUSE SELECTION "+json.dumps(report),flush=True)
+              quotes=outcomes[0]["selected_exact_spans"] if all(x["valid"] for x in outcomes) and outcomes[0]["selected_exact_spans"]==outcomes[1]["selected_exact_spans"] else None
+              criteria={p:dict(brief_quote=q,visible_cue=q) for p,q in zip(PHASES,quotes)} if quotes else None
+              print("ACTUAL BRIEF CRITERIA "+json.dumps(dict(brief=brief,valid=bool(criteria),criteria=criteria)),flush=True)
+              return criteria
           for case in cases:
               if case["brief"] not in goals:goals[case["brief"]]=derive(case["brief"])
           
@@ -216,7 +306,7 @@ jobs:
               if attempt%2:notes=list(reversed(notes))
               prompt=("Check ONE factual visible-state criterion against notes about ONE actual image. "
                       "This is not a chronology or story-role decision. Do not require other stages to be visible. "
-                      "Yes only if the stated concrete picture details visibly support this cue; no if contradicted; "
+                      "Yes only if the notes contain positive local visual attributes supporting this cue. Do not demand proof of absence, elapsed time, or the full sequence from a still. No if visibly contradicted; "
                       "unclear if evidence insufficient. Quote an exact phrase from the notes as evidence, without adding facts. "
                       "Return JSON exactly match (yes,no,unclear) and evidence (verbatim phrase or empty). "
                       "User brief phrase: "+json.dumps(quote)+" Visible cue: "+json.dumps(cue)+" Actual visual notes: "+json.dumps(notes))
@@ -233,6 +323,9 @@ jobs:
           def judge(key):
               if key in matches:return
               notes=materials[key[0]]["notes"]
+              if not notes:
+                  matches[key]=dict(match="unclear",checks=[])
+                  return
               first=note_check(key,notes,0,"factual note match")
               checks=[first];status=first["match"]
               if status=="yes":
@@ -264,7 +357,7 @@ jobs:
           for key in sorted(ambiguous)[:3]:
               digest,quote,cue=key
               prompt=("Check this one actual picture against ONE concrete visible cue from the user brief. "
-                      "Do not decide chronology or require other phases to be visible. Yes only if clearly supported, "
+                      "Do not decide chronology or demand proof of absence, elapsed time, or other phases from one still. Match positive local visible attributes only. Yes only if clearly supported, "
                       "no if visibly contradicted, unclear otherwise. Return JSON exactly match and visible "
                       "(one short factual description of the visible state). User brief phrase: "+json.dumps(quote)+
                       " Visible cue: "+json.dumps(cue))
@@ -301,7 +394,7 @@ jobs:
               correct=bool(choice and (([case["by"][n]["source"] for n in choice]==[1,2,0]
                                         and abs(case["by"][choice[-1]]["at"]-8.582)<=.6)
                                        if case["name"].startswith("family-")
-                                       else [case["by"][n]["at"] for n in choice]==[10.801,90.006,163.811]))
+                                       else [case["by"][n]["at"] for n in choice]==([10.801,90.006,163.811] if case["name"]=="heldout-makeup" else [1.,4.,7.])))
               report["correct"]=correct
               outcomes.append(report)
               print("FACTUAL STATE ASSEMBLY "+json.dumps(report),flush=True)

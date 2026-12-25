@@ -174,3 +174,30 @@ age cleanup now uses the journal-aware job-directory pruner, retaining aged
 queued/running source files and checkpoint directories. This is simulated
 transport and local process-termination evidence, not a live Telegram or
 native-Windows validation.
+
+### Private Telegram command discovery and addressed routing
+
+The managed launcher now attempts to register the selected engine's declared
+command menu in the paired owner's private chat only, with the launcher-owned
+`/versions`, `/stopbot` and `/help` entries. It does not claim successful menu
+registration without the Telegram call. Registration is bounded and best effort;
+menu failure never prevents the editor starting, and `/help` still lists usage
+and aliases. Pinning an older engine keeps that engine's declared capabilities
+rather than advertising commands it cannot execute. `/versions` gives the
+argumented pin/latest/rollback instructions; the local pilot cannot switch.
+
+The supervisor verifies the actual bot username before forwarding any
+`/command@username` from the paired private owner, not merely version commands.
+Commands for a different bot, forwarded messages, and addressed media-command
+captions cannot accidentally change settings. Send addressed commands as
+separate text; ordinary album captions and upload events are unchanged. Invalid
+arguments to no-argument mutation commands such as `/nomusic` or `/learnrefs`
+are rejected without clearing preferences or starting work. A direct engine
+accepts an addressed command only when its `getMe` identity matches the token.
+
+This fixes the launcher (`updater.py` and `engine_bridge.py`) as well as the
+engine. Extract the updated verified launcher once after `/stopbot`; an
+engine-only switch cannot replace an already extracted older bootstrap. No
+change to stored Telegram credentials, pairing, versions or source footage is
+needed. The owner-scoped menu and actual dispatch were tested with fake
+transport; live Telegram registration has not yet been verified.

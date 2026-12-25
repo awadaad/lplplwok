@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import sys
 import threading
 
@@ -31,6 +32,38 @@ class DrainQueue(queue.Queue):
             self.drained.set()
             raise SystemExit
         return item
+
+
+def register_owner_menu(token, owner, commands):
+    """Use the selected engine's declared commands, with launcher-owned controls.
+
+    This is a bounded, best-effort Telegram call, never a polling or readiness
+    requirement. Scope is the paired private chat, not the global default menu.
+    """
+    if type(owner) is not int or owner <= 0 or not isinstance(commands, list):
+        return False
+    menu={}
+    for item in commands[:100]:
+        if not isinstance(item,dict):
+            continue
+        name,description=item.get('command'),item.get('description')
+        if (isinstance(name,str) and re.fullmatch(r'[a-z0-9_]{1,32}',name) and
+                isinstance(description,str) and 1<=len(description)<=256 and
+                name not in ('restart','shutdown','stopbot','versions','version','pin','latest','rollback')):
+            menu[name]={'command':name,'description':description}
+    for name,description in (('versions','Version info and owner controls (pin, latest or rollback when available)'),
+                             ('stopbot','Finish queued work and stop'),('help','Commands and usage')):
+        menu[name]={'command':name,'description':description}
+    # Telegram permits at most 100 commands. Keep explicit owner controls
+    # even if a future pinned worker publishes an oversized menu.
+    controls=('versions','stopbot','help')
+    ordinary=[v for k,v in menu.items() if k not in controls][:100-len(controls)]
+    try:
+        from updater import Telegram
+        return Telegram(token).call('setMyCommands',request_timeout=5,
+                     commands=ordinary+[menu[k] for k in controls],scope={'type':'chat','chat_id':owner}) is True
+    except Exception:
+        return False  # no secrets or untrusted service errors in user output
 
 
 def run(editor,boot,channel,reply):
@@ -84,7 +117,9 @@ def run(editor,boot,channel,reply):
                     accepted.set()
                 return {'username':'managed'}
             if method=='setMyCommands':
-                return True
+                if not accepted.is_set():
+                    return False
+                return register_owner_menu(boot['token'],boot['owner'],kwargs.get('commands'))
             if method=='getUpdates':
                 self.ready=True
                 reply.write(b'ready\n')

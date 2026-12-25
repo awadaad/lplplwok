@@ -901,11 +901,11 @@ class Telegram:
         self.bot=int(token.split(':')[0])
         self.client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
 
-    def call(self,method,**payload):
+    def call(self,method,*,request_timeout=35,**payload):
         req=urllib.request.Request('https://api.telegram.org/bot'+self.token+'/'+method,
             json.dumps(payload).encode(),{'Content-Type':'application/json'})
         try:
-            with self.client.open(req,timeout=35) as res:
+            with self.client.open(req,timeout=request_timeout) as res:
                 result=json.load(res)
                 if result.get('ok'):
                     return result['result']
@@ -936,7 +936,8 @@ def private_sender(msg):
     if (type(uid) is int and uid>0 and sender.get('is_bot') is False and
             chat.get('type')=='private' and chat.get('id')==uid and
             not any(k in msg for k in ('forward_origin','forward_date','forward_from','sender_chat',
-                     'via_bot','business_connection_id','edit_date','document','caption','photo','video','audio'))):
+                     'forward_sender_name','via_bot','business_connection_id','edit_date','document','caption','photo',
+                     'video','audio','voice','animation','sticker','video_note'))):
         return uid
 
 
@@ -1169,6 +1170,9 @@ class Control:
         if not parts:
             return None
         command,separator,name=parts[0].lower().partition('@')
+        if not re.fullmatch(r'/[a-z0-9_]{1,32}',command):
+            self.send('Invalid command. Send /help for valid commands.')
+            return None
         if separator:
             if not re.fullmatch(r'[a-z0-9_]{5,32}',name):
                 self.send('Invalid bot name in command. Send '+command+' without @.')
@@ -1279,6 +1283,24 @@ class Control:
                 return 'stop'
             self.controls(dict(msg,text=command))
             return
+        # No addressed ordinary command may bypass verified username routing
+        # into old workers that blindly strip @suffix. Preserve original media
+        # and brief handling for messages without an addressed command token.
+        if re.match(r'^/[^\s@]+@',text.strip()):
+            if not msg.get('text'):
+                sender=msg.get('from') or {};chat=msg.get('chat') or {}
+                if (sender.get('id')==self.owner and sender.get('is_bot') is False and
+                        chat.get('id')==self.owner and chat.get('type')=='private'):
+                    self.send('Addressed commands must be separate text messages. Resend the upload or album with an edit caption.')
+                advance()
+                return
+            command=self.normalize_owner_command(msg)
+            if command is None:
+                advance()
+                return
+            # Normalize only verified plain owner text; keep the original
+            # update ID for durable job admission and all other fields intact.
+            update=dict(update,message=dict(msg,text=command))
         if msg or update.get('callback_query'):
             self.engine.exchange({'updates':[update]})
         advance()
@@ -1304,7 +1326,7 @@ class Control:
                           'does not stop it. Checking updates and starting the editor…')
             state=self.switch('run')
             publish(state='running',summary=self.describe(state))
-            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
+            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot · /help (also works if the menu is outdated)')
             while True:
                 for update in self.poll_updates():
                     if self.dispatch(update)=='stop':

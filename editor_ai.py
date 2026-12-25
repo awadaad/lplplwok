@@ -14297,7 +14297,7 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /feedback — ratings and reference statistics
 /library [genre] [brief] — private measured vs discovery evidence inventory
 /review — private delivery review availability
-/help — these commands, even if the Telegram menu is out of date
+/help (or /start) — these commands, even if the Telegram menu is out of date
 
 *Defaults*
 /mode auto|talk|montage
@@ -14321,6 +14321,27 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 In the normal managed launcher, send /versions (alias /version) for installed releases and a temporary owner-only code for /pin, /latest or /rollback. The v10 pilot reports its snapshot but cannot switch releases. /stopbot finishes active and queued edits and exits; restart with the launcher. During a switch or stop, messages may wait. Direct engine process controls /restart and /shutdown are disabled by the supervisor. /vision reports the crash guard; /vision on clears it, and managed operation requires a restart from the launcher.
 
 Telegram bot downloads of uploaded files are limited to 20 MB in this setup. Put larger authorized files into the PC input folder and use /local."""
+
+
+TELEGRAM_COMMANDS = (
+    ("person", "Make an edit: /person LeBron James"), ("again", "Another version of the last saved sources"),
+    ("local", "List or select authorized input videos"), ("status", "Current progress and queue"),
+    ("jobs", "Owner: list exact waiting and active job IDs"), ("cancel", "Request cancellation of your active job; use /cancel JOB_ID for one job"),
+    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "auto, landscape or vertical"),
+    ("length", "Length: whole number from 5 to 180 seconds"), ("pace", "auto, slow, normal, fast or insane"),
+    ("captions", "Captions on or off"), ("layout", "crop or fit"), ("research", "Reference research on or off"),
+    ("song", "Set exact authorized recording title"), ("music", "Current saved music"),
+    ("nomusic", "Clear saved music and timing"), ("automusic", "Automatic authorized recording selection on or off"),
+    ("watermark", "Your watermark or off"), ("style", "Your reference style; /style reset"),
+    ("editstyle", "List or select a learned style"), ("template", "List or select a saved template"),
+    ("learn", "Index permitted reference links or reviewed seeds"), ("study", "Study authorized reference videos or links"),
+    ("learnrefs", "Analyze newly saved local references"), ("musicresearch", "Research soundtrack usage evidence"),
+    ("feedback", "Saved ratings and reference statistics"), ("library", "Owner: measured and discovery evidence inventory"),
+    ("review", "Owner: verified delivery review availability"), ("ai", "Local model on or off"),
+    ("diagnostics", "Model status and last error"), ("vision", "Vision crash guard status"),
+    ("version", "Current version"), ("stopbot", "Managed launcher: finish work and stop"),
+    ("help", "All commands, aliases and usage"),
+)
 
 
 # ----------------------------------------------------------------------------- HQ downloads straight from this PC
@@ -14523,7 +14544,7 @@ class Bot:
     # --- api
     def call(self, method, files=None, timeout=70, **params):
         params = {k: v for k, v in params.items() if v is not None}
-        transient = method == "editMessageText"
+        transient = method in ("editMessageText", "setMyCommands")
         rq = getattr(self._http_local, "session", self.rq)
         if transient:
             timeout = min(timeout, 6)
@@ -14539,7 +14560,8 @@ class Bot:
                     return j["result"]
                 if j.get("error_code") == 429:
                     if transient:
-                        self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
+                        if method == "editMessageText":
+                            self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
                         return None
                     time.sleep(int((j.get("parameters") or {}).get("retry_after", 3)) + 1)
                     continue
@@ -14710,16 +14732,20 @@ class Bot:
             return 1
         log(f"Telegram bot @{me.get('username')} is awake.")
 
-        self.call("setMyCommands", commands=[{"command": c_, "description": d_} for c_, d_ in [
-            ("person", "Make an edit of a person: /person LeBron James"), ("again", "Another version of the last edit"),
-            ("settings", "Your defaults"), ("format", "landscape or vertical"), ("length", "Length in seconds"),
-            ("pace", "slow / normal / fast / insane"), ("style", "Your learned style (/style reset)"),
-            ("song", "Use this song: /song Artist - Title"), ("automusic", "Use automatic song selection on/off"), ("research", "Research popular edits on/off"), ("learn", "Study viral edits (or send links)"),
-            ("study", "Learning mode: study reference edits"),
-            ("watermark", "Your name on the edits"), ("local", "Edit a file from the input folder"),
-            ("status", "What I'm doing"), ("cancel", "Stop the current edit"), 
-            ("version", "Which version is running"), ("diagnostics", "Model status and last error"), ("stopbot", "Finish edits and exit"),
-            ("help", "Everything I can do")]])
+        key=getattr(self,"bot_key",None)
+        username=me.get("username")
+        self.command_username=(username.lower() if isinstance(username,str) and
+                               re.fullmatch(r"[A-Za-z0-9_]{5,32}",username) and key and
+                               type(me.get("id")) is int and str(me["id"])==key else None)
+        owner=self.cfg.get("owner")
+        if telegram_evidence.owner_only(owner,self.cfg,getattr(self,"allowed",set())):
+            try:
+                ok=self.call("setMyCommands", commands=[{"command":c_,"description":d_} for c_,d_ in TELEGRAM_COMMANDS],
+                             scope={"type":"chat","chat_id":owner},timeout=5)
+                if ok is not True:
+                    log("Telegram owner command menu unavailable. /help remains available.")
+            except Exception:
+                log("Telegram owner command menu unavailable. /help remains available.")
         if self.pair_code:
             print("\n" + "=" * 60)
             print(f"  FIRST TIME: open Telegram, go to @{me.get('username')} and send:")
@@ -14987,8 +15013,8 @@ class Bot:
         except UserError as err:
             self.send(chat,str(err))
             return
-        if text.startswith("/"):
-            self.command(chat, c, text)
+        if text.lstrip().startswith("/"):
+            self.command(chat, c, text.lstrip())
             return
 
         # music
@@ -15327,7 +15353,7 @@ class Bot:
                         "edit_date", "caption", "document", "audio", "video", "photo", "voice",
                         "animation", "sticker", "video_note"))):
             return True
-        if "@" in parts[0]:
+        if not self.command_addressed_here(parts[0]):
             self.send(uid, "Send /jobs or /cancel JOB_ID without @ in this private chat.")
             return True
         self.command(uid, self.chat_cfg(uid), " ".join(parts))
@@ -15445,10 +15471,24 @@ class Bot:
             if getattr(self,"current",None) is job:
                 self._job_finalizing = job
 
+    def command_addressed_here(self, token):
+        command,separator,name=token.lower().partition("@")
+        return not separator or (bool(re.fullmatch(r"[a-z0-9_]{5,32}",name)) and
+                                 name==getattr(self,"command_username",None))
+
     def command(self, chat, c, text):
         parts = text.split()
+        if not parts:
+            return
+        if not self.command_addressed_here(parts[0]):
+            self.send(chat,"That addressed command is not verified for this bot. Send it without @ here.")
+            return
         cmd = parts[0].split("@")[0].lower()
         arg = " ".join(parts[1:]).strip().lower()
+        if arg and cmd in ("/nomusic","/music","/learnrefs","/settings","/status","/diagnostics",
+                          "/feedback","/review","/version","/stopbot","/restart","/shutdown","/help"):
+            self.send(chat,f"Use {cmd} without arguments. Nothing changed.")
+            return
 
         def setting(key, allowed, val):
             if val in allowed:
@@ -15520,8 +15560,10 @@ class Bot:
                 self.learn_links(chat, urls[:40])
             elif re.search(ESDEE_RE, arg):
                 self.learn_links(chat, ESDEE_EDITS)
-            else:
+            elif not arg:
                 self.learn_links(chat, VIRAL_EDITS + ESDEE_EDITS)
+            else:
+                self.send(chat,"Use /learn with authorized reference links, /learn alone for reviewed seeds, or /study SUBJECT.")
         elif cmd == "/research":
             setting("inspire", ["on", "off"], arg)
         elif cmd == "/watermark":

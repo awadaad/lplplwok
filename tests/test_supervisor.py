@@ -308,6 +308,114 @@ class Bot:
         self.engine.return_value.exchange.assert_not_called()
         self.assertTrue(all(recipient==7 for recipient,_ in self.api.sent))
 
+    def test_ordinary_addressed_command_cannot_mutate_another_bot_and_valid_owner_suffix_routes(self):
+        import editor_ai as editor
+        self.bot.switch('run')
+        self.engine.return_value.exchange.reset_mock()
+        worker=editor.Bot.__new__(editor.Bot)
+        worker.cfg={'owner':7,'owner_chat':7,'chats':{'7':{'song':'authorized title','music_name':'saved upload'}}}
+        worker.allowed=set();worker.pair_code=None;worker.pending_opts={7:('from 2s',0)}
+        worker.send=Mock();worker.show_jobs=Mock()
+        def exchange(request):
+            worker.handle(request['updates'][0]['message'])
+        self.engine.return_value.exchange.side_effect=exchange
+        c=worker.cfg['chats']['7']
+        with patch.object(editor,'save_cfg') as save:
+            self.bot.dispatch(message(1,'/nomusic@DifferentBot'))
+            self.assertEqual(c['song'],'authorized title')
+            save.assert_not_called();self.engine.return_value.exchange.assert_not_called()
+            self.bot.dispatch(message(2,'/nomusic@EditorAI_test_bot extra'))
+            self.assertEqual(c['song'],'authorized title');save.assert_not_called()
+            self.bot.dispatch(message(3,'/JOBS@EDITORAI_TEST_BOT'))
+            worker.show_jobs.assert_called_once_with(7,'')
+            self.bot.dispatch(message(4,'/NOMUSIC@EditorAI_test_bot'))
+            self.assertNotIn('song',c);self.assertNotIn('music_name',c);self.assertNotIn(7,worker.pending_opts)
+            save.assert_called_once()
+        self.assertEqual(self.info['offset'],5)
+
+    def test_addressed_person_command_replays_same_durable_job_after_handoff_loss(self):
+        import queue
+        import editor_ai as editor
+        from studio.jobs import JobJournal
+        self.bot.switch('run')
+        journal=JobJournal(self.home/'addressed-jobs.sqlite3')
+        worker=editor.Bot.__new__(editor.Bot)
+        worker.cfg={'owner':7,'owner_chat':7,'chats':{}};worker.allowed=set();worker.pair_code=None
+        worker.jobs=queue.Queue();worker.journal=journal;worker.bot_key=str(self.api.bot)
+        worker._incoming_event=None;worker.pending_opts={};worker.current=None;worker.send=Mock()
+        updates=[]
+        def exchange(request):
+            update=request['updates'][0];updates.append(update)
+            worker.dispatch_update(update)
+            if len(updates)==1:
+                raise u.Failure('fixture lost worker acknowledgement')
+        self.engine.return_value.exchange.side_effect=exchange
+        raw=message(4,' /PERSON@EDITORAI_TEST_BOT Mara Vale 20s ')
+        with self.assertRaises(u.Failure):
+            self.bot.dispatch(raw)
+        self.assertEqual(self.info['offset'],1)
+        self.bot.dispatch(raw)
+        self.assertEqual(self.info['offset'],5)
+        self.assertEqual(updates,[message(4,'/person Mara Vale 20s')]*2)
+        self.assertEqual(len(journal.pending()),1)
+        self.assertEqual(worker.jobs.qsize(),1)
+        self.assertEqual(journal.pending()[0]['items'][0]['name'],'Mara Vale')
+
+    def test_addressed_text_owner_gate_preserves_album_and_offset(self):
+        self.bot.switch('run')
+        self.engine.return_value.exchange.reset_mock()
+        for update in (message(1,'/nomusic@EditorAI_test_bot',8),
+                       message(2,'/nomusic@EditorAI_test_bot',7,'group'),
+                       message(3,'/nomusic@EditorAI_test_bot',forward_sender_name='someone'),
+                       message(4,'/nomusic@bad!'),message(5,'/nomusic@DifferentBot')):
+            self.bot.dispatch(update)
+        self.engine.return_value.exchange.assert_not_called()
+        self.assertEqual(self.info['offset'],6)
+        # An addressed command in an upload is not private command text.
+        caption={'update_id':6,'message':{'chat':{'id':7,'type':'private'},'from':{'id':7,'is_bot':False},
+                         'caption':'/nomusic@EditorAI_test_bot','video':{'file_id':'fixture'}}}
+        self.bot.dispatch(caption)
+        self.engine.return_value.exchange.assert_not_called()
+        self.assertIn('separate text messages',self.api.sent[-1][1])
+        # Ordinary album members and their captions are not normalized/dropped.
+        album=dict(caption,update_id=7,message=dict(caption['message'],caption='20s fast montage',media_group_id='fixture'))
+        self.bot.dispatch(album)
+        self.engine.return_value.exchange.assert_called_once_with({'updates':[album]})
+        self.assertTrue(all(recipient==7 for recipient,_ in self.api.sent))
+
+    def test_managed_menu_uses_active_declared_commands_and_private_scope_even_when_registration_fails(self):
+        records=[]
+        class Bot:
+            def __init__(self,token):
+                self.cfg={'owner':7,'owner_chat':7};self.rq=Mock()
+            def run(self):
+                self.call('getMe')
+                records.append(self.call('setMyCommands',commands=[
+                    {'command':'person','description':'Selected engine supported command'},
+                    {'command':'version','description':'Old description'},
+                    {'command':'shutdown','description':'Unsupported managed control'},
+                    {'command':'invalid@name','description':'Invalid command'}]))
+                self.call('getUpdates')
+            def flush_albums(self,force):
+                self.jobs.drained.set()
+        api=Mock();api.call.side_effect=[True,u.Failure('fixture registration unavailable')]
+        for success in (True,False):
+            reply=io.BytesIO()
+            with patch.object(u,'Telegram',return_value=api), self.assertRaises(SystemExit) as exc:
+                engine_bridge.run(Mock(Bot=Bot),dict(token='fixture',owner=7,cold_start=1),
+                                  io.BytesIO(b'{"start":true}\n'),reply)
+            self.assertEqual(exc.exception.code,0)
+            self.assertEqual(reply.getvalue(),b'initialized\nready\n')
+            self.assertIs(records[-1],success)
+        self.assertEqual(api.call.call_count,2)
+        for call in api.call.call_args_list:
+            self.assertEqual(call.args,('setMyCommands',))
+            self.assertEqual(call.kwargs['scope'],{'type':'chat','chat_id':7})
+            self.assertEqual(call.kwargs['request_timeout'],5)
+            menu={d['command']:d['description'] for d in call.kwargs['commands']}
+            self.assertEqual(set(menu),{'person','versions','stopbot','help'})
+            self.assertIn('pin, latest or rollback when available',menu['versions'])
+
     def test_failed_version_inspection_does_not_destroy_running_worker(self):
         self.bot.switch('run')
         self.code(1)

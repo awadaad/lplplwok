@@ -179,7 +179,12 @@ class StoryFactsTests(unittest.TestCase):
                 else:self.assertEqual(relative[:8],[0.,.1,.2,.3,.4,.5,.6,.7])
                 times=(.1,.5,.7);cards=[dict(n=i+1,source=0,at=t,fits=list(director.STORY_PHASES),temporal=None)
                                              for i,t in enumerate(times)]
-                diag={};decoded=e._decode_story_cards(cards,[path],[e.media_info(path)['duration']],lambda *a:True,diag)
+                diag={}
+                with mock.patch.object(e,'sh',wraps=e.sh) as native:
+                    decoded=e._decode_story_cards(cards,[path],[e.media_info(path)['duration']],lambda *a:True,diag)
+                probes=[c.args[0] for c in native.call_args_list if c.args and '-ss' in c.args[0] and '-vf' in c.args[0]]
+                self.assertEqual(len(probes),3)
+                self.assertTrue(all(cmd[cmd.index('-vf')+1].startswith('trim=end_frame=1,showinfo,') for cmd in probes))
                 self.assertEqual(diag['reason'],'exact_source_clocks_verified');self.assertIsNotNone(decoded)
                 samples,actual,_=decoded
                 self.assertEqual([x['source_time_us'] for x in actual],[100000,500000,700000])

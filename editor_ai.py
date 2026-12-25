@@ -4945,7 +4945,10 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
             # the observed absolute PTS must still equal the indexed tick.
             seek_us=max(0,int(time_base*(tick-origin)*1000000)-1)
             prefix+=['-ss',f'{seek_us//1000000}.{seek_us%1000000:06d}']
-        vf=f"showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
+        # FFmpeg 6.1 may run showinfo on decoder lookahead despite
+        # -frames:v 1 at the encoder. Trim in the filter graph *before*
+        # showinfo, so the verified PTS is the one actual output image.
+        vf=f"trim=end_frame=1,showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
         proc=sh(prefix+['-copyts','-i',str(path),'-map','0:v:0',
                  '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
                  '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',

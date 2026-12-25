@@ -1364,8 +1364,15 @@ def analyze(path, info, progress):
         cuts_ = [c_ for i_, c_ in enumerate(cuts_) if i_ == 0 or c_ - cuts_[i_ - 1] > 0.06]
         if cuts_ and len(scene):
             scene = np.array(scene, float)
+            exact_only = set()
             for c_ in cuts_:
-                scene[min(len(scene) - 1, int(c_ / STEP))] = 1.0
+                j=min(len(scene) - 1, int(c_ / STEP))
+                if scene[j]<=0:
+                    exact_only.add(j)
+                scene[j]=1.0
+            # Retain which coarse bins were added solely by exact timestamps.
+            # An independently observed coarse cut in that bin stays evidence.
+            an["exact_only_cut_bins"]=tuple(sorted(exact_only))
             an["cut_times"] = [float(c_) for c_ in cuts_]     # exact, for "no source cut inside a shot"
             log(f"scene cuts: {len(cuts_)} in {Path(path).name}")
     except Exception as e_:
@@ -3649,7 +3656,19 @@ def window_penalty(an, s, e, strict=True):
         pen += 1.0
     sc = an["scene"][i0 + 1:i1]
     if len(sc) and sc.max() > 0:
-        pen += 1.5
+        # A partial final 0.25s bin may have been marked solely because
+        # its known exact cut is AFTER this window. Do not charge a false
+        # interior cut. Keep genuine interior cuts and independent coarse
+        # observations (including uncertainty in old analysis without this
+        # provenance). A >=40ms gap guards exact detector/frame tolerance.
+        last=i1-1
+        exact=an.get("cut_times") or ()
+        outside=False
+        if (i1<=len(an["scene"]) and sc[-1]>0 and not np.any(sc[:-1]>0)
+                and last in an.get("exact_only_cut_bins",())):
+            tail=[c for c in exact if math.isfinite(c) and int(c/STEP)==last]
+            outside=bool(tail and min(tail)>=e+.04 and not any(s<c<e for c in exact))
+        if not outside:pen += 1.5
     cd_ = an.get("card")
     if cd_ is not None and len(cd_):
         j0 = int(i0 * len(cd_) / max(1, len(an["motion"])))
@@ -5458,6 +5477,11 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     p_.update(cx=cx_, cy=cy_, face=face_)
                     used_w[i] = (alt[0], alt[1], alt[1] + p_["span"])
         return plan, []
+    # The role assignment replaces the initial quota-aware selection. Restore
+    # its symbolic-insert budget on the realized, directed subject windows,
+    # before any deliberate callbacks or A/B motifs are added.
+    if narrative.get("status") == "directed" and any(a.get("broll") for a in ans):
+        narrative["insert_budget"] = limit_directed_inserts(plan, ans, bcap)
     # call-back: a 3-4 shot sequence from the drop comes back later (same moments, new timing), like the references
     if rng.random() < st.get("repeat", 0) and len(plan) >= 14:
         k0 = next((i for i, p in enumerate(plan) if p.get("is_drop")), None)
@@ -5593,22 +5617,39 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
     # seamless loop: the last shot is the source moment right before the first shot, so the replay continues the
     # motion instead of jumping (looping endings raise replays)
     if st.get("loop") and len(plan) >= 6:
-        f0, la = plan[0], plan[-1]
-        if not f0.get("dialogue") and not la.get("card"):
-            sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
-            span = la["dur"] * sp
-            an0 = ans[f0["src"]]
-            room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
-            if f0["s"] - span < 0.05 and room > span + 0.05:   # first moment too close to the start: move it on
-                f0["s"] = min(room, span + 0.1)
-            if f0["s"] - span >= 0.05:
-                for key in ("src", "cx", "cy", "face", "look", "base"):
-                    la[key] = f0[key]
-                la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
-                          rgb=False, tout=None, beats=[], loop_tail=True)
-                for k_ in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
-                    la.pop(k_, None)
+        # Propose both ends transactionally. A replay motif is optional; it
+        # must not erase a grounded hook, payoff or resolution at the longer
+        # edit's six-shot threshold. Keep the loop's audio/no-fade style.
+        try_visual_loop(plan, ans, st.get("_story"))
     return plan, breaks
+
+
+def try_visual_loop(plan, ans, story=None):
+    """Apply the existing source-continuity loop only if story evidence survives."""
+    if len(plan) < 6 or plan[0].get("dialogue") or plan[-1].get("card"):
+        return False
+    f0, la = dict(plan[0]), dict(plan[-1])
+    sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
+    span = la["dur"] * sp
+    an0 = ans[f0["src"]]
+    room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
+    if f0["s"] - span < 0.05 and room > span + 0.05:
+        f0["s"] = min(room, span + 0.1)
+    if f0["s"] - span < 0.05:
+        return False
+    for key in ("src", "cx", "cy", "face", "look", "base"):
+        la[key] = f0[key]
+    la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
+              rgb=False, tout=None, beats=[], loop_tail=True)
+    for key in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
+        la.pop(key, None)
+    proposal = [f0, *plan[1:-1], la]
+    if not director.preserves_story(director.story_alignment(plan, story), director.story_alignment(proposal, story)):
+        story["visual_loop"] = {"status": "withheld", "reason": "would lose retained story evidence"}
+        log("Seamless visual loop withheld: grounded story evidence takes priority")
+        return False
+    plan[0], plan[-1] = f0, la
+    return True
 
 
 FILLER = re.compile(r"^(e+h+m*|u+h+m*|u+m+|h+m+|m{2,}|e+u+h+|e+r+m+|ö+h+m*)$")
@@ -8999,8 +9040,6 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
                 if p.get("_audit_progression") and reader.sample_time is not None:
                     director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
-                if p.get("story_target") and reader.sample_time is not None:
-                    director.observe_rendered_anchor(p, float(p["s"])+reader.sample_time, done, FPS, sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
@@ -9220,6 +9259,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     out = cv2.addWeighted(out, 1 - a, white, a, 0)
                 elif p.get("flash") and t < 0.18:
                     out = exposure_flash(out, (1 - t / 0.18) ** 1.6, glow=False)
+                erased_anchor_by=None
                 for h in active:
                     if h[1] == "glitch":
                         out = glitch_fx(out, pi * 1000 + i, 1.0)
@@ -9227,6 +9267,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         out = (out * 0.05).astype(np.uint8)
                     elif h[1] == "strobe":
                         out = white.copy() if (i % 2 == 0) else np.zeros_like(out)
+                        # This effect replaces the entire sampled source
+                        # picture. Reader proof alone cannot credit its anchor.
+                        erased_anchor_by="strobe"
                 if p.get("rgb") and t < 0.22:
                     out = chroma_split(out, 0.011 * (1 - t / 0.22) ** 2)
                 if pfx is not None and (p.get("aura") or p.get("pop") or p.get("eyes")):
@@ -9289,6 +9332,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
+                if p.get("story_target") and reader.sample_time is not None:
+                    director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
+                                                       erased_by=erased_anchor_by)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))
@@ -9666,6 +9712,61 @@ def shot_quality(an, p):
     return q
 
 
+def limit_directed_inserts(plan, ans, budget):
+    """Keep the existing symbolic-insert allowance after role assignment.
+
+    Use only explicit b-roll metadata and genuinely confirmed, unused subject
+    windows. An uncertain subject, unavailable clean window, or intentional
+    timing is not grounds to discard a source or manufacture a replacement.
+    Called before optional callback/flicker motifs, not on templates.
+    """
+    inserts = [i for i, p in enumerate(plan) if not p.get("card") and ans[p["src"]].get("broll")]
+    result = dict(allowed=budget, before=len(inserts), replaced=[], remaining=len(inserts))
+    if len(inserts) <= budget:
+        return result
+    confirmed = [(si, an) for si, an in enumerate(ans)
+                 if not an.get("broll") and an.get("person_mode") and an.get("needs_id")
+                 and an.get("id_ref") and not an.get("own_footage") and "main" in an]
+    while len(inserts) > budget:
+        best = None
+        for i in inserts:
+            p = plan[i]
+            if p.get("story_target") or p.get("dialogue") or p.get("card"):
+                continue
+            need = p["span"]
+            target = win_feats(ans[p["src"]], p["s"], p["s"] + need)["mot_rel"]
+            quality = shot_quality(ans[p["src"]], p)
+            used = [(q["src"], q["s"], q["s"] + q["span"]) for j, q in enumerate(plan)
+                    if j != i and not q.get("card")]
+            for si, an in confirmed:
+                limit = min(an["dur"], an.get("dead_from", an["dur"])) - need - .05
+                for start in np.arange(0., limit + 1e-6, STEP):
+                    end = start + need
+                    if any(si == u and start < b and end > a for u, a, b in used):
+                        continue
+                    if (not shot_is_them(an, start, end)[0] or not shot_is_clean(an, start, end)
+                            or window_penalty(an, start, end, False) >= 1.5):
+                        continue
+                    f = win_feats(an, start, end)
+                    score = (shot_quality(an, dict(s=start, span=need)) - quality
+                             - .35 * abs(f["mot_rel"] - target))
+                    if best is None or score > best[0]:
+                        best = (score, i, si, float(start))
+        if best is None:
+            break  # honest shortage, not an excuse to reuse or show unconfirmed material
+        _, i, si, start = best
+        p = plan[i]
+        old = p["src"]
+        cx, cy, face = crop_center(ans[si], start, start + p["span"])
+        p.update(src=si, s=start, cx=cx, cy=cy, face=face, hit_sync=None)
+        inserts.remove(i)
+        result["replaced"].append(dict(shot=i, previous_source=old, source=si, start=start))
+    result["remaining"] = len(inserts)
+    log(f"directed inserts: {result['before']} planned, {result['remaining']} remain "
+        f"(allowance {budget}, {len(result['replaced'])} clean subject replacements)")
+    return result
+
+
 def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     """GLOBAL EDIT OPTIMIZER (v9.16; v9.18 montage-level). The complete edit is evaluated and improved before
     anything is rendered:
@@ -9917,15 +10018,22 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
 def plan_source_progression(plan, ans, story):
     """Bounded, atomic post-review pass for explicit untimed chronological montages.
 
-    Three distinct model-selected anchor sources establish intended progression,
+    Three distinct model-selected anchor sources, or three strictly increasing
+    observed anchors in the sole input, establish intended source progression,
     not objective event dates. Only offer windows near actual story-sheet cards
     inside the same continuous scene; preserve three exact rendered intentions,
     cut times, speeds, ramps and identity. Unknown sources are not thrown away.
     """
     sources=[(story.get("anchors") or {}).get(k,{}).get("source") for k in director.STORY_PHASES]
     policy=story["progression_policy"]=dict(reason="insufficient grounded anchors")
-    if (story.get("status")!="directed" or len(set(sources))!=3 or set(sources)!=set(range(len(ans)))
+    # A sole source has a factual local timestamp order even when all three
+    # story anchors use that source. Never expand this to mixed/repeated
+    # sources or infer chronology from filenames. Caller remains explicit-only.
+    single=len(ans)==1 and director.sole_source_anchors(story)
+    if (story.get("status")!="directed" or (not single and
+            (len(set(sources))!=3 or set(sources)!=set(range(len(ans)))))
             or len(plan)>16 or len(plan)<3 or not story.get("observed_cards")):return False
+    if single:sources=[0]
     if any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
            or any(p.get(k) for k in ("ref_still","censor","eyes","fx3d","loop_tail","echo","ref_dark",
                                       "aura","doodle","pop","reveal_s","layered_treatment","hit_sync"))
@@ -13154,7 +13262,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-evidence-v1",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-evidence-v2",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):

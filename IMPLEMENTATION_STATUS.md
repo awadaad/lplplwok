@@ -619,3 +619,25 @@ native Windows and true visual-semantic holdouts remain open.
 ## Additional numeric-only edited reference evidence
 
 A successful reviewed video-only batch measured 14 source editions. Ten with observed cuts in sampled windows enter the seed; four remain held out, not classified as unedited whole works. The current inventory is 59 distinct measured works, 39 prior verified model content descriptions, 10 adequately bounded pacing profiles, two declared cohorts over six works, and 55 potential style votes including 53 ungrouped works. New numeric-only profiles contain no model inference, audio timing, dialogue or popularity claims. The original 49 records and frozen original22 semantic benchmark are preserved.
+
+## Sole-source observed timestamp progression
+
+The narrow chronology pass now also handles a single input with three strictly increasing, observed model anchors. It does not infer factual event order inside an authored film, alter an anchor or impose progression on nonlinear briefs or mixed repeated-source timelines. The independent decoded time-marker control reproduces and fixes a three-second backwards filler move while preserving all anchor samples and timings and a clean technical render.
+
+## Boundary-aware source window eligibility
+
+An actual measured clean candidate was hidden by a coarse final scene bin
+marked solely for an exact cut after the window. The narrow fix preserves
+exact marker provenance and recovers that observed picture for the
+creative director; a matched actual interior-cut source, unknown evidence,
+bad windows, stillness and wrong identity remain excluded.
+
+## Known renderer-erased story anchors
+
+Directed source-time evidence now distinguishes an actual reader sample
+from the same sample replaced by a renderer strobe. The matched decoded
+marker test proves that previously retained payoff evidence can disappear
+entirely, and the corrected rank and repair guard no longer credit it.
+The original source clock remains recorded. Effects outside intentionally
+grounded moments are not suppressed, and visible in-tolerance neighbors
+can support the anchor. Arbitrary semantic visibility remains unverified.

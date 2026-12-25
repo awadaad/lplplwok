@@ -315,7 +315,7 @@ visual occlusion by effects and creative preference remain unverified.
 
 ## Explicit chronology is a bounded continuity check
 
-The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
+The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent montages with up to 16 shots enter the planner: either exactly three input sources with distinct grounded anchor sources or the sole input with three strictly increasing, actually observed anchor timestamps. Source timestamps are not independent evidence of factual event order in pre-edited footage. Conflicting nonlinear instructions, unseen material, mixed repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
 
 ## Reference cohorts are declared, not inferred
 
@@ -356,3 +356,21 @@ Time coordinates identify the selected decoder-grid samples. The original
 seed and existing indexed observations remain for audit/retrieval, while
 unobservable motion/effect guesses are excluded from director advice. No
 actual model quality gain or human preference has been demonstrated.
+
+## Source-cut provenance and time quantization
+
+The corrected window penalty bypasses only a trailing partial bin added
+solely by a sufficiently later exact cut. If coarse observations overlap,
+exact timing is missing or uncertain, or an actual cut lies inside the
+window, the prior conservative penalty remains. This does not certify
+that every scene transition is detected or that every good source moment
+is selected.
+
+## Partial rendered visibility evidence
+
+A known strobe that fully replaces the source picture cannot earn
+source-picture retention merely from its reader clock. Other renderer
+effects, grading, crop, foreground layers and subtitles can still obscure
+semantic details. Non-erasure is not a recognition or visibility guarantee.
+The audit neither bans intentional effects nor independently certifies that
+every source-time anchor is perceptually readable.

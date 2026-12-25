@@ -1568,3 +1568,175 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Sole-source timestamp continuity: decoded before/after and nonlinear control
+
+The recent hosted family pilot [run 51727945560](https://github.com/awadaad/lplplwok/actions/runs/51727945560/job/159909940351) rendered both trials cleanly. The selected source sequence was [1,2,0,0,0]; the selected final source windows started at 0, 2.75 and 7.8861358 seconds in the same late excerpt. All three named anchors were sampled, including the newborn at source 8.619469 seconds, output frame 338. Those observations support the existing three-source check, not an independent viewer preference result or proof that every model call succeeded.
+
+A remaining objective defect appears when the entire edit uses one source: even three valid increasing model anchor timestamps cause the three-distinct-source admission check to abstain. A clean filler rewind and a forward-order control both received the same unverified chronology penalty. A procedural 12-second silent visual contains an independently decoded moving timestamp marker. Both original five-shot controls had 75 output frames, identical silence, all three original anchor samples (output frames 7, 37, 67), and no black, frozen, flashcut, soft or repeat flags.
+
+| Actual decoded shot midpoint marker seconds | Chronology | Story penalty |
+|---|---|---:|
+| Original rewind: 1.429, 3.429, 5.429, 2.476, 10.476 | unverified | 1 |
+| Original forward control: 1.429, 3.429, 5.429, 7.429, 10.476 | unverified | 1 |
+| Bounded corrected edit: 1.429, 3.429, 5.429, 7.048, 10.476 | consistent | 0 |
+| Explicit nonlinear control: 1.429, 3.429, 5.429, 2.476, 10.476 | not requested | 0 |
+
+The new sole-source case requires three actual observed cards with strictly increasing timestamps in the only input and the existing explicit sequential, untimed silent brief gate. It keeps all anchors, shot clocks and fixed windows, and selects eligible nonoverlapping filler using the existing bounded global path. The corrected render again had 75 frames, identical silence, the same sampled anchors and no technical flags. The already ordered control remains unchanged, and the nonlinear control deliberately retains the rewind. Missing, duplicate, non-increasing, unobserved, extra-source and overlapping fixed-anchor inputs fail closed rather than invent chronology. The final gate verifies compact actual source-reader evidence, not just planned intervals. Reproduce in `tests/test_director.py`. No new Qwen inference, real media download, or expert preference claims accompany this test.
+
+### Prevent false exclusion from a coarse scene-bin boundary
+
+Matched 720p silent procedural sources contain the same visible red event
+at 1.625 seconds, in the intended [1.125, 2.125] source window. They differ
+only in hard full-picture cut timing. The actual dense decoder measures
+2.200 seconds for the cut wholly after the window and 2.067 for the cut
+inside the matched negative. Both candidate locations have per-step
+quality .944 and strong measured movement; the red event occupies about
+0.9% of the decoded observation frame. A separate complete decoded
+window confirms the large picture change occurs inside only the negative.
+
+| Source window | Actual cut time | Exact clean check | Prior penalty / storyboard | Corrected penalty / storyboard |
+|---|---:|---|---|---|
+| Cut wholly after window | 2.200 s | clean | 1.5 / excluded | 0 / observed, eligible |
+| Actual cut inside window | 2.067 s | not clean | 1.5 / excluded | 1.5 / excluded |
+
+Both exact timestamps were quantized into analysis bin 8. Previously the
+merged coarse-bin penalty contradicted the exact clean-window decision
+and hid the valid picture from all three grounded story phases. The
+corrected path records bins added solely by exact detections, and ignores
+only a marked final partial bin whose entire exact cut evidence is outside
+the queried window by at least 40 ms. Independently observed coarse flags,
+unverified provenance, near and interior cuts, bad windows, stillness and
+person identity exclusions remain conservative. The same actual card
+images and candidate set reach the story adapter; a bounded fixture reply
+can now choose the correct marker payoff, while the actual-cut control
+cannot. No new model inference, soundtrack, final creative preference,
+or population-level semantic accuracy is claimed.
+
+### Anchor source-time proof versus known renderer erasure
+
+A matched 90-frame silent procedural export contains a distinct observed
+payoff marker at source 1.5 s, output frame 45; the actual source marker
+contrast is 186.92. A bounded strobe replaces the full picture with
+black or white over the seven frames carrying that marker. Prior
+source-reader-only evidence still declared the payoff retained with exact
+source time and story penalty zero, despite decoded marker contrast of
+zero. This is separate from chronology, which may remain correct.
+
+| Actual decoded control | Marker contrast at reveal | Reader proof | Corrected retained / story penalty |
+|---|---:|---|---|
+| Visible marker | 187.95 | exact | true / 0 |
+| Full-picture replacement over marker | 0 in all seven marker frames | exact | false / 1 |
+| Strobe away from marker | 187.95 | exact | true / 0 |
+| One-frame strobe at exact anchor | zero at exact erased frame; visible adjacent in-tolerance frame | exact | true / 0 |
+
+All controls keep the same shot clocks, source windows, 90 decoded frames
+and identical intentional silence. The long strobe also independently
+flagged a flashcut; it is not claimed to be a technically clean render.
+The corrected audit retains the nearest raw source-reader sample and
+separately considers nearest non-erased and explicitly erased samples
+after the renderer's full-picture strobe branch. A payoff-erasing effect
+stays permitted but is no longer credited as source-picture retention;
+a visible in-tolerance adjacent sample can still pass. The measured
+impulse evidence has the same distinction. The existing candidate rank
+now charges the erased story phase and the repair guard rejects losing
+an already retained visible phase. The code only detects the known
+full-picture replacement, not arbitrary semantic occlusion, grading,
+caption or crop correctness. No model or real media was downloaded;
+this is a decoded pipeline regression, not expert creative preference.
+
+### Directed subject filler: symbolic insert allowance
+
+On exact baseline `5263a74`, a seven-second silent, non-looping marker montage
+with three independently decoded red subject sources and one clean blue
+symbolic-insert source had 15 confirmed clean one-second subject windows.
+The grounded hook/payoff/resolution selections survived identity enforcement,
+montage review and rendering, but two unanchored shots still used blue inserts
+despite an explicit zero insert allowance. The decoded output sequence was
+`[subject, insert, subject, subject, insert, subject, subject]`: technical
+QC notes were empty. The later role planner had bypassed the original
+quota-aware candidate selection.
+
+Restore that existing allowance on the realized source windows of directed
+subject edits, before intentional callbacks, A/B flicker and looping effects.
+Replace only excess explicitly labelled inserts, and only with independently
+confirmed non-b-roll footage passing full-window identity, cut, quality and
+non-overlap checks. Preserve the actual output durations, story targets, and
+allowed symbolic inserts. Leave any shortage visible in `story.insert_budget`
+without choosing unconfirmed, rejected or reused footage to fill it. This
+is not a generalized semantic relevance or motif detector; it does not claim
+a hard quota after subsequent deliberate motifs or independent repairs.
+
+The matched corrected seven-shot output decoded all red subject markers at
+zero allowance, and retained exactly one blue insert at allowance one. Each
+105-frame output retained all three rendered anchor observations (baseline
+and zero-allowance control: output frames 7, 52 and 97); QC notes were empty.
+Unknown identity and deliberately rejected windows correctly retained the
+existing inserts instead of inventing a substitute. Sources are retained,
+not removed from the candidate pool. The fixed cut grid and bounded known-card
+reply isolate selection from rhythm and unavailable vision inference; all
+motion, quality, source cuts, and red/blue marker identity come from actual
+decoded procedural visuals. No protected media, model downloads, or music
+were used, and this is not a human preference proof.
+
+### Longer directed edits: optional replay versus grounded resolution
+
+Exact baseline `5263a74` had a six-shot threshold in the optional seamless
+visual loop: it rewrote the last shot to precede the opening source window,
+possibly moving the opening too, without checking directed anchor evidence.
+The same decoded silent procedural inputs and grounded numbered-card choices
+(source 0 at 2.125 s, source 1 at 5.875 s, source 2 at 5.125 s) retained the
+three phases in a five-second loop-styled edit and a seven-second non-loop
+control. At seven seconds with the loop style, the optional splice erased the
+resolution. The subsequent ordinary identity/quality review merged the end
+into a two-second replacement and did not recover the selected event.
+Technical QC remained clean but actual `story_lost` was one.
+
+Independent full-picture texture fingerprint matching of the final 15 decoded
+output frames confirmed the failed long version displayed source 2 frames
+57–70, rather than the intended ending window frames 70–84 at 15 fps. The
+actual target frame 77 appeared earlier, at output frame 36, not in the
+resolution. The shorter control instead retained the selected resolution at
+output frame 67, and the longer non-loop control at frame 97.
+
+The visual loop now proposes both endpoint changes without mutating the plan,
+then applies the existing retained-story guard. A conflicting proposal is
+withheld and recorded in `story.visual_loop`; both grounded endpoints remain
+unchanged. Audio/no-fade loop styling, output duration, nonlinear shot choices
+and nondirected visual loops are unaffected. A transactional test confirms a
+would-be relocated hook is not partially changed on rejection. No restriction
+is added to the same loop in an ungrounded treatment.
+
+The corrected seven-second loop-styled render retained the exact non-loop
+control's timeline, decoded 105 frames and all three rendered anchor samples.
+Its last 15 decoded frames independently matched source frames 70–84 with
+minimum normalized texture correlation above 0.99; the selected resolution
+was observed at output frame 97, `story_lost=0`, QC notes empty. A nondirected
+control still rendered the source-continuity loop. Fixed cut slots and the
+bounded known-card reply isolate the allocation bug from model inference;
+source identity, visual motion, cut/quality features and source-frame matching
+are measured from actual decoded procedural pictures. No protected media,
+model downloads or music were used. This is a story-evidence regression test,
+not a claim of human preference.
+
+### Combined story integration on corrected 61-work snapshot
+
+The five prior source-window, chronology, rendered-anchor, insert-budget and
+visual-loop review patches were applied together on the exact corrected
+61-work base `0041a113d552b94002e07ca0e2fff8e7d3279577`. All original 61 seed
+records and all existing reference, contact-sheet, color, typography,
+transport and timing changes were preserved. Runtime hunks applied without
+conflicts; the independent appended test and documentation sections were
+combined, and the previous chronology scope paragraph was updated exactly.
+No protected media, model downloads or music were used.
+
+The combined local suite ran 487 eligible checks, with 485 passed and two
+optional-package checks skipped (Librosa and ModernGL). Seven historical
+non-silent audio-generating fixtures were excluded as in the earlier runs.
+The actual decoded controls all passed together: sole-input timestamp rewind,
+exact-cut boundary eligibility, strobe-replaced anchors, allowed versus
+excess symbolic inserts, and short/long optional replay source-time matching.
+The longer optional replay control retained one allowed insert in both
+matched treatments while preserving the exact resolution. This checks
+integration regressions, not elite human preference, model performance,
+Windows runtime readiness or live Telegram success.

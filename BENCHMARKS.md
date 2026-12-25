@@ -5178,3 +5178,45 @@ The new exact corrected hosted targeted gate remains required; no production
 reader/render code has changed and no human-preference claim is made. All
 sources are procedural video-only and audio all-zero; no external media,
 model or generated non-silent/protected music.
+
+
+### Exact c4 Telegram acceptance follow-up: automatic soundtrack outcome
+
+Parent: `c4ecaef49afe8f97091bf7f98eb08398a86f66be` (hermetic
+Telegram transport, actual native render/preview and restart-safe delivery).
+The parent fixture deliberately used an empty authorized local music folder.
+The ordinary automatic brief returned a degraded silent edit, correctly
+required a soundtrack, and never fabricated a recording. The owner-visible
+result did not report the actual empty eligible inventory or an actionable
+next step. An explicit source-only brief correctly accepted its proven
+intentional silence. Neither actual review measured human music preference.
+
+This review carries the existing narrowly scoped automatic-route correction
+from `3f3fb9b37882de35d4952be3b91452488f11eae3` into that exact parent.
+The existing first relevance/exploration batch remains unchanged when valid;
+if no eligible recording is found, the picker continues across the remaining
+distinct authorized local fingerprints until a completed eligible batch,
+actual indexed exhaustion, or explicit cancellation/deadline. An initial
+file-probe or inventory limit is not evidence that the full catalog failed.
+The candidate and persisted result retain an explicit search outcome. A
+missing folder, empty eligible inventory, unreadable catalog, exhausted
+recordings or failed/incomplete search report distinct reasons rather than
+a generic silent soundtrack warning. In particular, an empty existing
+configured folder reports `authorized soundtrack library has no eligible
+local audio files; add authorized recordings or upload an authorized
+recording`. Explicit source-only or automatic-music-off settings remain
+separate and intended silence is never mistaken for a successful automatic
+soundtrack. Optional public usage metadata research cannot prevent selection
+of actually available authorized local recordings.
+
+15 scoped pure metadata/numeric regression controls passed in 0.168 s,
+including a 32-hypothesis catalog with twenty failed early auditions and a
+valid later candidate, exact fingerprint alias/exclusion/ordinary-order
+controls, empty/missing/exhausted/read-error status, cancellation/deadline,
+optional metadata failure, original/off intent, required-default status
+and its persistence. These controls are inside the existing test_picker.py
+file so the 256 tracked-blob launcher package limit remains satisfied.
+No media generation, recording decode, external music or private PC access
+occurred in these focused tests. Whole-runtime and repeated exact Telegram
+hermetic acceptance were still required for this new review; actual local
+owner catalog and audible artistic quality remain unverified.

@@ -36,7 +36,7 @@ from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence, cut_evidence
-from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
+from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged, valid_preview_geometry, preview_payload_matches
 import secrets
 import sqlite3
 
@@ -15666,17 +15666,38 @@ def research_tracks(subject, category, wd, avoid=(), insp=None, research=True, n
 def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     subject=o.get("name") or topic
     category=style["_category"]
-    evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
-    trends=evidence["candidates"]
-    if o["inspire"]:
+    outcome={}
+    o["_soundtrack_search"]=outcome
+    # Public usage metadata is optional taste evidence, never a dependency
+    # for selecting from the owner's actual authorized local catalog.
+    try:
+        evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
+        trends=evidence["candidates"]
+        if not isinstance(trends,list):
+            raise ValueError("Invalid soundtrack metadata candidates")
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        trends=[]
+        outcome["research_status"]="unavailable"
+        progress("Music metadata research unavailable. Continuing with authorized local recordings.",stage=True)
+    if o["inspire"] and "research_status" not in outcome:
         progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking authorized local recordings.",stage=True)
     motion=[float(np.mean(a["motion"])) for a in ans if len(a.get("motion",[]))]
     energy=float(np.clip(np.mean(motion)/6,0,1)) if motion else .5
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
-    mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
-        o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
-        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
-        exclude_ids=o.get("_exclude_sound_ids",()))
+    try:
+        mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
+            o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
+            {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
+            exclude_ids=o.get("_exclude_sound_ids",()),
+            cancel_check=lambda:_raise_native_cancelled(_native_media_activity([FFMPEG])),outcome=outcome)
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as error:
+        outcome.update(status="error",error_type=type(error).__name__)
+        progress("Automatic local soundtrack analysis failed. No replacement was fabricated.",stage=True)
+        return None,None
     if mus:
         apply_ranked_music_window(mus,L,sound["section"],sound)
         sound["trend_matches"]=len(trends)
@@ -16236,6 +16257,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         music,sound=automatic_music(o,topic,style,ans,insp,L,wd,seed,progress)
     if (named or music_path or o.get("song")) and music is None:
         raise UserError("I couldn't load the requested recording. Send the audio file or choose another version.")
+    if music is None and (o.get("original") or not o.get("automusic",True)):
+        o.setdefault("_soundtrack_search",dict(status="source-only" if o.get("original") else "disabled"))
     if music is not None:
         if o.get("_locked_start") is None and (named or music_path):
             if o.get("song_from","best") == "best" and music.get("acc") is not None and music["dur"]>L+.5:
@@ -17033,7 +17056,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "transitions": {k_: sum(1 for p in plan if p.get("tin") == k_) for k_ in REF_TRANS if k_ != "hard"},
             "pace": round(float(np.median([p["dur"] for p in plan])), 2) if plan else None,
             "review": o.get("_review"), "qc": o.get("_qc"),
-            "music": bool(music), "sound": sound, "hook": hook, "language": lang,
+            "music": bool(music), "sound": sound, "soundtrack_search": o.get("_soundtrack_search"),
+            "hook": hook, "language": lang,
             "intentional_silence":bool(source_only and (not any(i.get("has_audio") for i in infos)
                 or (source_silence is not None and _selected_source_silence(plan,infos,source_silence)))),
             "effects": sorted({x for p in plan for x in (
@@ -17608,8 +17632,9 @@ class Bot:
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
             if review is not None and (not valid_review(review) or review["bot"] != getattr(self,"bot_key",None)
-                                       or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
-                self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
+                                       or review["chat"] != chat or not preview_payload_matches(payload,review)
+                                       or Path(source).is_symlink() or not preview_matches(f, review)):
+                self.send(chat, "⚠️ Preview file or delivery geometry changed after verification. Not uploaded; the HQ edit stays on the PC.")
                 return False
             if before_send is not None:
                 before_send()   # durable attempted state, after preview validation, before I/O
@@ -17640,7 +17665,8 @@ class Bot:
     def retry_deliveries(self, now=None):
         for item in self.outbox.due(now):
             data, review = item["payload"], item.get("review")
-            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"])):
+            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"]
+                                        or not preview_payload_matches(data,review))):
                 log("pending preview metadata is invalid")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
@@ -18289,15 +18315,58 @@ class Bot:
             if not path.exists():
                 self.call("answerCallbackQuery", callback_query_id=q["id"], text="The HQ file is not on the PC anymore.")
                 return
-            mb = path.stat().st_size / 1e6
+            try:
+                mb = path.stat().st_size / 1e6
+            except OSError:
+                self.call("answerCallbackQuery", callback_query_id=q["id"], text="The HQ file is unavailable. Check the edits folder.")
+                return
             if mb > 49:
                 self.call("answerCallbackQuery", callback_query_id=q["id"],
                           text=f"The HQ file is {mb:.0f} MB, Telegram bots can only send 50 MB. It's in the edits folder.")
                 return
-            self.call("answerCallbackQuery", callback_query_id=q["id"], text="Sending the HQ file…")
-            with open(path, "rb") as f:
-                self.call("sendDocument", files={"document": (path.name, f, "video/mp4")}, timeout=900,
-                          chat_id=chat, caption=f"📁 {path.name} ({mb:.0f} MB, full quality)")
+            expected=rec.get("master_sha")
+            if not isinstance(expected,str) or not re.fullmatch(r"[a-f0-9]{64}",expected):
+                self.call("answerCallbackQuery", callback_query_id=q["id"],
+                          text="This older HQ file has no saved checksum. It stays in the edits folder; no unverified file was uploaded.")
+                return
+            try:
+                file_record=checkpoints.file_record(path,roots=(OUT_DIR,))
+                if path.is_junction() or file_record["sha256"]!=expected or file_record["size"]>49_000_000:
+                    raise ValueError("HQ file changed")
+                f=open(file_record["path"],"rb")
+            except (OSError,ValueError,TypeError,KeyError):
+                self.call("answerCallbackQuery", callback_query_id=q["id"],
+                          text="The HQ file no longer matches the verified edit. Not uploaded; check the edits folder.")
+                return
+            with f:
+                proof={"preview_sha":expected}  # same exact opened-byte verifier as the preview
+                try:
+                    valid=not path.is_symlink() and not path.is_junction() and preview_matches(f,proof)
+                except (OSError,ValueError,TypeError):
+                    valid=False
+                if not valid:
+                    self.call("answerCallbackQuery", callback_query_id=q["id"],
+                              text="The HQ file changed before upload. No file was sent.")
+                    return
+                self.call("answerCallbackQuery", callback_query_id=q["id"], text="Sending the verified HQ file…")
+                try:
+                    ok=self.call("sendDocument", files={"document": (path.name, f, "video/mp4")}, timeout=900,
+                                 chat_id=chat, caption=f"📁 {path.name} ({mb:.0f} MB, full quality)")
+                    unchanged=preview_matches(f,proof)
+                except (OSError,ValueError,TypeError):
+                    unchanged=False;ok=None
+            if not unchanged:
+                self.send(chat,"⚠️ HQ file changed during upload; delivery was not verified. Check the file on the PC.")
+                return
+            # A real document Message, not a truthy response or another chat.
+            dst=ok.get("chat") if isinstance(ok,dict) else None
+            doc=ok.get("document") if isinstance(ok,dict) else None
+            if (isinstance(dst,dict) and type(dst.get("id")) is int and dst["id"]==chat and dst.get("type")=="private"
+                    and type(ok.get("message_id")) is int and ok["message_id"]>0 and type(ok.get("date")) is int and ok["date"]>0
+                    and isinstance(doc,dict) and isinstance(doc.get("file_id"),str) and doc["file_id"].strip()):
+                self.send(chat,"✅ HQ file acknowledged by Telegram.")
+            else:
+                self.send(chat,"⚠️ HQ upload was not confirmed. Check this chat before retrying; the file stays on the PC.")
         else:
             self.call("answerCallbackQuery", callback_query_id=q["id"])
 
@@ -19512,8 +19581,17 @@ class Bot:
             lines.append(creative_status.message(res))
             if comparison.get("visual_review_evidence")=="no_validated_pairwise_votes":
                 lines.append("No validated visual comparison; selected by technical QC.")
+            if not res["music"]:
+                status=(res.get("soundtrack_search") or {}).get("status")
+                if status=="disabled":
+                    lines.append("Automatic music is disabled. Use /automusic on to enable it.")
+                elif status=="source-only":
+                    lines.append("Source sound only, as requested.")
             if comparison["metrics"]["silent"]:
-                lines.append("Warning: the decoded soundtrack is silent.")
+                if comparison["metrics"].get("intentional_silence") and not res.get("degraded"):
+                    lines.append("The selected source sound is intentionally silent.")
+                else:
+                    lines.append("Warning: the decoded soundtrack is silent.")
             if res.get("language"):
                 lines.append(f"🗣 Language: {LANG_NAMES.get(res['language'], res['language'])}")
             if res.get("sound"):
@@ -19560,9 +19638,20 @@ class Bot:
             size = Path(res["path"]).stat().st_size / 1e6
             lines.append(f"💾 HQ saved on PC: {Path(res['path']).name} ({size:.0f} MB) · made in {took / 60:.1f} min")
             oid = f"{int(time.time()) % 10 ** 8}{random.randint(10, 99)}"
+            # Reuse the already verified selected master digest for the HQ
+            # button. If compact preview review is unavailable (legacy or
+            # incomplete diagnostics), independently bind only our local HQ.
+            if not completed:
+                evidence=self.preview_review(chat,durable_id,res,wd)
+            master_sha=evidence["master_sha"] if valid_review(evidence) else None
+            if master_sha is None:
+                try:
+                    master_sha=checkpoints.file_record(res["path"],roots=(OUT_DIR,))["sha256"]
+                except (OSError,ValueError,TypeError,KeyError):
+                    log("HQ checksum unavailable; HQ button will not send unverified bytes.")
             outs = self.cfg.setdefault("outputs", {})
             outs[oid] = {"path": res["path"], "chat": chat, "time": time.time(),
-                         "sound": (res.get("sound") or {}).get("id"),
+                         "master_sha":master_sha,"sound": (res.get("sound") or {}).get("id"),
                          "token": self.hq.add(res["path"]) if getattr(self, "hq", None) else None}
             # Bind the button to the actual latest verified source job.
             # Previous source folders may have been pruned; never substitute
@@ -19590,14 +19679,32 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            if not completed:
-                evidence=self.preview_review(chat,durable_id,res,wd)
             # Query pending before receipt: if retry completes between them,
             # the atomic receipt succeeds where the pending lookup no longer can.
             def handed_off():
                 return (self.outbox.contains_master(chat,res["path"]) or
                         (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
             already_queued=bool(completed and delivery_state is None and handed_off())
+            preview_w,preview_h=res.get("w",1280),res.get("h",720)
+            if not already_queued and "preview_geometry" in res:
+                geometry=res["preview_geometry"]
+                # New renders carry actual verified preview dimensions and
+                # its byte hash, including the unchanged HQ fallback. Never
+                # infer these from the larger selected master or send a
+                # stale new receipt as an unverified legacy upload.
+                try:
+                    if not valid_preview_geometry(geometry):raise ValueError("Invalid preview geometry")
+                    preview_w,preview_h=geometry["width"],geometry["height"]
+                    if evidence is not None:
+                        if (evidence.get("preview_dimensions")!=[preview_w,preview_h]
+                                or evidence.get("preview_sha")!=geometry["sha256"]):
+                            raise ValueError("Preview geometry not bound to delivery review")
+                    elif checkpoints.valid_id(durable_id) and bot_key:
+                        raise ValueError("Verified preview delivery review unavailable")
+                    elif checkpoints.file_record(res["preview"],(OUT_DIR,wd))["sha256"]!=geometry["sha256"]:
+                        raise ValueError("Preview changed")
+                except (OSError,ValueError,TypeError,KeyError):
+                    raise UserError("Preview delivery dimensions or file could not be verified. No preview was sent; the HQ edit stays on the PC.") from None
             send_kwargs={"review":evidence}
             if not already_queued and evidence is not None and checkpoints.valid_id(durable_id) and bot_key:
                 try:
@@ -19613,7 +19720,7 @@ class Bot:
                         raise UserError("Could not durably start the exact verified upload. No preview was sent; the HQ edit stays on the PC.") from None
                 send_kwargs["before_send"]=before_send
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
-                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
+                                         preview_w, preview_h, int(res["duration"]), kb, res["path"],
                                          **send_kwargs)
             if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())

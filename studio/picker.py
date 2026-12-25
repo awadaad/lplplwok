@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import random
+import time
 
 import numpy as np
 
@@ -57,17 +58,23 @@ def normal_name(value):
     return " ".join(re.findall(r"[^\W_]+",str(value).casefold()))
 
 
-def inventory(root):
+def inventory(root, *, check=None, errors=None):
+    """Enumerate eligible local files; never silently truncate the catalog."""
     root=Path(root)
     if not root.is_dir():
         return []
     media=[]
-    for base,dirs,files in os.walk(root,followlinks=False):
+    def note_error(error):
+        if errors is not None:
+            errors.append(type(error).__name__)
+    for base,dirs,files in os.walk(root,followlinks=False,onerror=note_error):
+        if check is not None and not check():
+            return media
         dirs[:]=sorted(d for d in dirs if not (Path(base)/d).is_symlink())
         for name in sorted(files):
-            path=Path(base)/name
-            if len(media)>=5000:
+            if check is not None and not check():
                 return media
+            path=Path(base)/name
             try:
                 if path.suffix.casefold() not in AUDIO_EXT or path.is_symlink() or not path.is_file():
                     continue
@@ -85,7 +92,8 @@ def inventory(root):
                         if isinstance(meta.get("tags"),list):
                             row["tags"] += [t[:80] for t in meta["tags"][:20] if isinstance(t,str)]
                 media.append((path,row))
-            except (OSError,ValueError,TypeError):
+            except (OSError,ValueError,TypeError) as error:
+                note_error(error)
                 continue
     return media
 
@@ -224,11 +232,15 @@ def measured_beat_support(mus,start,seconds):
     return bool(len(t)>=4 and t[-1]-t[0]>=.8 and np.all(np.diff(t)>=.1))
 
 
-def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
+def audition(items,profile,trends,seconds,avoid,prepare,fit,style,*,audit=None,check=None):
     best=None
     report=[]
     style=dict(style or {}, require_audible_excerpt=True)
     for path,item in items:
+        # Keep a finished valid candidate if a cooperative deadline expires;
+        # do not drop previously completed work. Cancellation propagates.
+        if check is not None and not check():
+            break
         try:
             mus=prepare(path,seconds)
             if not mus or mus['dur']<seconds:
@@ -264,24 +276,88 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
             if best is None or value>best[0]:
                 best=value,mus,dict(item,section=section['start'],why=section['why'],
                                     bpm=shown_bpm,fit_confidence=confidence,**evidence)
-        except (ValueError,KeyError,IndexError,TypeError,OSError,subprocess.SubprocessError) as error:
+        except (ValueError,KeyError,IndexError,TypeError,OSError,RuntimeError,subprocess.SubprocessError) as error:
             report.append(dict(title=item['title'],id=item['id'],status='rejected: '+type(error).__name__))
             continue
     if best:
         for record in report:
             record['selected']=record['id']==best[2]['id']
+    if audit is not None:
+        audit.extend(report)
+    if best:
         return best[1],dict(best[2],auditions=report,target=profile)
     return None,None
 
 
-def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,style,progress,seed,*,exclude_ids=()):
+def search_failure_reason(outcome):
+    """User-facing reason from observed authorized search evidence, never taste."""
+    if not isinstance(outcome,dict):
+        return None
+    status=outcome.get("status")
+    if status=="library-missing":
+        return "no authorized local soundtrack library available; add recordings to EDITOR_DATA/music-library or upload an authorized recording"
+    if status=="no-eligible-files":
+        return "authorized soundtrack library has no eligible local audio files; add authorized recordings or upload an authorized recording"
+    if status=="library-error":
+        return "authorized soundtrack library could not be completely read; check local access or upload an authorized recording"
+    if status=="exhausted":
+        tried=outcome.get("auditioned")
+        if type(tried) is int and tried>=0:
+            error_count=outcome.get("unreadable_entries",0)
+            incomplete=(f"; {error_count} catalog entries could not be read" if type(error_count) is int and error_count>0 else "")
+            return f"no eligible authorized soundtrack after {tried} distinct recording auditions{incomplete}; add an appropriate authorized recording or upload an authorized recording"
+    if status=="deadline":
+        return "automatic soundtrack search stopped at its deadline; authorized library search incomplete"
+    if status=="error":
+        return "automatic local soundtrack analysis failed; no replacement was fabricated"
+    return None
+
+
+def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,style,progress,seed,
+         *,exclude_ids=(),cancel_check=None,deadline=None,outcome=None):
     """Audition authorized existing recordings, using public metadata only for taste.
+
+    Retain the usual initial relevant/exploratory batch. If it contains no
+    eligible recording, continue across distinct, previously untried local
+    inputs until a batch succeeds, the indexed inventory is exhausted, or a
+    caller-provided cooperative monotonic deadline is reached. Cancellation
+    propagates; no arbitrary second total budget implies that music is absent.
     No external audio downloads, synthesis or substitution.
     """
+    if deadline is not None and (type(deadline) not in (int,float) or not math.isfinite(deadline)):
+        raise ValueError("Invalid soundtrack search deadline")
+    def keep_searching():
+        if cancel_check is not None:
+            cancel_check()
+        return deadline is None or time.monotonic()<deadline
+    unreadable=0
+    def record(status,indexed=0,checked=0,auditioned=0):
+        if outcome is not None:
+            outcome.update(status=status,indexed=indexed,checked=checked,auditioned=auditioned)
+            if unreadable:outcome["unreadable_entries"]=unreadable
+    if not keep_searching():
+        record("deadline")
+        progress("Soundtrack search deadline reached before catalog review. Search incomplete; no music fabricated.")
+        return None,None
     profile=direction(brief,motion,ref_bpm,trends)
-    rows=inventory(library_path(cache))
+    root=library_path(cache)
+    inventory_errors=[]
+    rows=inventory(root,check=keep_searching,errors=inventory_errors)
+    unreadable=len(inventory_errors)
+    if not keep_searching():
+        record("deadline",indexed=len(rows))
+        progress(f"Soundtrack search deadline reached during catalog review ({len(rows)} indexed files). Search incomplete; no music fabricated.")
+        return None,None
     if not rows:
-        progress("No authorized local soundtrack library available. No music fabricated.")
+        if unreadable:
+            record("library-error")
+            progress("Authorized local soundtrack library could not be completely read. No music fabricated.")
+        elif not root.is_dir():
+            record("library-missing")
+            progress("No authorized local soundtrack library available. Add authorized recordings or upload one. No music fabricated.")
+        else:
+            record("no-eligible-files")
+            progress("No eligible files in the authorized local soundtrack library. No music fabricated.")
         return None,None
     def relevance(entry):
         _,row=entry
@@ -292,8 +368,9 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
     # Otherwise duplicate aliases of one recent/unusable recording can
     # occupy all twelve relevant and eight exploratory *file* slots.
     # Full content fingerprints preserve exact recording identity. Keep
-    # scanning bounded (96 ranked + 64 exploratory file probes, at most
-    # twenty actual decodes) so alias-heavy libraries cannot stall a job.
+    # the usual initial 96 ranked + 64 exploratory file probe budgets and
+    # up to twenty initial decodes. They are a first batch, not evidence
+    # that untried authorized recordings cannot work.
     progress(f"Finding distinct authorized recordings in {len(rows)} indexed files.")
     # Failed automatic output verification is not a recent-song taste
     # penalty. A retry may exclude only exact previously failed recording
@@ -301,21 +378,22 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
     excluded={x for x in (exclude_ids or ()) if isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x)}
     seen=set()
     checked=0
-    def collect(entries,target,scan_limit):
-        nonlocal checked
+    def collect(entries,target,scan_limit=None):
+        nonlocal checked,unreadable
         result=[]
-        for _ in range(scan_limit):
-            if len(result)>=target:
-                break
+        probes=0
+        while len(result)<target and (scan_limit is None or probes<scan_limit) and keep_searching():
             try:
                 path,row=next(entries)
             except StopIteration:
                 break
-            checked+=1
+            probes+=1;checked+=1
             if checked%24==0:
                 progress(f"Checked {checked} local files; {len(seen)} distinct recording candidates found.")
             try: digest=fingerprint(path)
-            except OSError: continue
+            except OSError:
+                unreadable+=1
+                continue
             if digest in seen or digest in excluded: continue
             seen.add(digest)
             result.append((path,dict(row,id=digest)))
@@ -328,8 +406,35 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
     top=collect(remaining,12,96)
     rest=list(remaining)
     random.Random(seed).shuffle(rest)
-    shortlist=top+collect(iter(rest),20-len(top),64)
-    cap_note="; scan bound reached with other files not checked" if len(shortlist)<20 and checked<len(rows) else ""
+    remaining=iter(rest)
+    shortlist=top+collect(remaining,20-len(top),64)
+    cap_note="; initial scan bound reached with other files not checked" if len(shortlist)<20 and checked<len(rows) else ""
     progress(f"Auditioning {len(shortlist)} distinct authorized recordings ({checked} indexed files checked{cap_note}).")
     style=dict(style or {},target_energy=profile['energy'])
-    return audition(shortlist,profile,trends,seconds,avoid,prepare,fit,style)
+    audit=[]
+    mus,sound=audition(shortlist,profile,trends,seconds,avoid,prepare,fit,style,
+                       audit=audit,check=keep_searching)
+    while mus is None and keep_searching() and checked<len(rows):
+        progress(f"No eligible soundtrack in {len(audit)} auditions. Checking other authorized local files ({checked}/{len(rows)} checked).")
+        additional=collect(remaining,20)
+        if not additional:
+            break
+        progress(f"Auditioning {len(additional)} previously untried distinct recordings ({checked}/{len(rows)} files checked).")
+        mus,sound=audition(additional,profile,trends,seconds,avoid,prepare,fit,style,
+                           audit=audit,check=keep_searching)
+    finished=keep_searching()
+    if mus is not None:
+        sound["auditions"]=audit
+        record("selected",len(rows),checked,len(audit))
+        if outcome is not None:outcome["deadline_reached"]=not finished
+        if not finished:
+            progress(f"Soundtrack search deadline reached after {len(audit)} auditions. Retaining the best completed eligible recording; search incomplete.")
+        return mus,sound
+    if not finished:
+        record("deadline",len(rows),checked,len(audit))
+        progress(f"Soundtrack search deadline reached ({checked}/{len(rows)} files checked; {len(audit)} auditions). Search incomplete; no music fabricated.")
+    else:
+        record("exhausted",len(rows),checked,len(audit))
+        partial=f" ({unreadable} catalog entries could not be read)" if unreadable else ""
+        progress(f"No eligible soundtrack after exhausting {checked} indexed files and {len(audit)} distinct recording auditions{partial}. No music fabricated.")
+    return None,None

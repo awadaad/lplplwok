@@ -10,7 +10,7 @@ import uuid
 STAGES=frozenset(("sources","rendered","delivered",*(f"candidate_{i}" for i in range(4))))
 RESULT_FIELDS=frozenset(("ai","ai_notes","competition","degraded","creative_evidence","duration","effects","excerpt","extra",
     "footage","h","hashtags","identity","language","mode","moments","music","pace","palette","path",
-    "preview","qc","research","review","sheet","shots","sound","style_name","title","transitions",
+    "preview","preview_geometry","qc","research","review","sheet","shots","sound","soundtrack_search","style_name","title","transitions",
     "videos_used","viewers","w","story","story_alignment","chronology","source_review","effect_plan"))
 
 

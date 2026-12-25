@@ -132,8 +132,36 @@ def stream_clock(path):
     return aus-vs, ad, vd
 
 
+def preview_video_geometry(path):
+    """Header-only actual encoded raster of our single-video MP4 artifact.
+
+    Never advertise the planned HQ size for a differently encoded preview.
+    No frame decode, nominal layout assumption or second render.
+    """
+    packet=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(path)],timeout=15))
+    videos=[s for s in packet['streams'] if s.get('codec_type')=='video']
+    if len(videos)!=1:raise ValueError('Invalid preview video stream count')
+    stream=videos[0];w,h=stream.get('width'),stream.get('height')
+    if ((stream.get('disposition') or {}).get('attached_pic') or type(w) is not int or type(h) is not int
+            or not 1<=w<=10000 or not 1<=h<=10000):raise ValueError('Invalid preview video geometry')
+    angles=[float(s['rotation']) for s in (stream.get('side_data_list') or ()) if 'rotation' in s]
+    if not angles and 'rotate' in (stream.get('tags') or {}):angles=[float(stream['tags']['rotate'])]
+    if any(not math.isfinite(a) or abs(a-360*round(a/360))>.01 for a in angles):
+        raise ValueError('Unexpected rotated preview')
+    return w,h
+
+
 def verify_preview(master, preview, expected):
-    """The Telegram-bound copy cannot inherit an untested HQ audio result."""
+    """Verify actual audio, frame count, stream clock and delivery raster.
+
+    Return dimensions bound to the exact verified preview bytes. This is
+    not a claim that the lossy preview has identical pixels to the master.
+    """
+    mp,pp=Path(master),Path(preview)
+    if mp.is_symlink() or pp.is_symlink() or not mp.is_file() or not pp.is_file():
+        raise ValueError('Invalid preview artifact')
+    signatures=(_master_stat_signature(mp.stat()),_master_stat_signature(pp.stat()))
+    with pp.open('rb') as f:initial_sha=hashlib.file_digest(f,'sha256').hexdigest()
     if hashlib.sha256(decode_audio(preview)).hexdigest() != expected['audio_hash']:
         raise ValueError('Preview decoded audio differs from the selected master')
     if len(decode_video(str(preview))) != expected['frames']*96*54:
@@ -141,6 +169,18 @@ def verify_preview(master, preview, expected):
     before, after = stream_clock(master), stream_clock(preview)
     if any(abs(a-b) > Fraction(1,48000) for a,b in zip(before,after)):
         raise ValueError('Preview stream clock differs from the selected master')
+    mw,mh=preview_video_geometry(mp)
+    pw,ph=(mw,mh) if mp==pp else preview_video_geometry(pp)
+    # The existing preview encoder uses even(2/3 of the actual master
+    # raster); the unchanged HQ fallback is also allowed. Avoid silently
+    # delivering stretched/rotated or otherwise unexpected geometry.
+    scaled=tuple(max(2,2*round(v/3)) for v in (mw,mh))
+    if (pw,ph) not in ((mw,mh),scaled):raise ValueError('Preview raster differs from expected delivery geometry')
+    with pp.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()
+    if (digest!=initial_sha or signatures!=(_master_stat_signature(mp.stat()),_master_stat_signature(pp.stat()))
+            or mp.is_symlink() or pp.is_symlink()):
+        raise ValueError('Artifact changed during preview verification')
+    return dict(width=pw,height=ph,sha256=digest)
 
 
 PREVIEW_SAFE_BYTES = 45 * 1024 * 1024
@@ -784,6 +824,12 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
             reference_loader=None, preview_factory=None, analysis_memo=None):
     opts = opts or {}
+    # render_candidate overlays only non-None options on DEFAULTS. A
+    # restored/older settings snapshot lacking automusic must mean the same
+    # enabled default here, or an unintended silent montage loses its
+    # required-soundtrack/degraded gate.
+    if opts.get("automusic") is None:
+        opts=dict(opts,automusic=True)
     intent = opts.get("intent", "")
     brief = dict(subject=opts.get("topic") or meta_title, intent=intent,
                  instructions=opts.get("_music_brief", "")[:500])
@@ -954,6 +1000,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
             issue = required_soundtrack_issue(metrics) if required else None
+            if issue and not result["music"]:
+                issue=picker.search_failure_reason(result.get("soundtrack_search")) or issue
             metrics = dict(metrics, soundtrack_required=required, soundtrack_quality_issue=issue)
             result['degraded'] = issue is not None
             if rescue_ids:
@@ -1109,7 +1157,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 progress("Making the selected Telegram preview…", stage=True)
             try:
                 preview = best["_preview"](best["path"])
-                verify_preview(dest, preview, old)
+                best["preview_geometry"]=verify_preview(dest, preview, old)
                 best["preview"] = str(preview)
                 info["preview_delivery"] = dict(status="preserved selected HQ audio and clock")
             except Cancelled:
@@ -1121,7 +1169,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 try:
                     if dest.stat().st_size > PREVIEW_SAFE_BYTES:
                         raise ValueError('HQ exceeds preview size budget')
-                    verify_preview(dest, dest, old)
+                    best["preview_geometry"]=verify_preview(dest, dest, old)
                     best["preview"] = str(dest)
                     info["preview_delivery"]["status"] = "verified HQ fallback"
                     if progress:

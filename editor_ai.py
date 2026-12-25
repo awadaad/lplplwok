@@ -2694,6 +2694,28 @@ def reference_style(user, inspiration):
     combined["learned"]=True
     return combined
 
+def learned_preset_pace(shot, reference, inspiration):
+    """Keep a bounded measured pacing prior when the preset is automatic.
+
+    A selected preset's cadence still dominates. Metadata-only or measured
+    works without supported shot lengths may not affect it. This is a soft
+    treatment prior, not evidence that the measured cadence is optimal.
+    """
+    def duration(v):
+        return type(v) in (float,int) and math.isfinite(v) and v>0.
+    if not (duration(shot) and inspiration and inspiration.get("learned")
+            and type(inspiration.get("watched")) is int and inspiration["watched"]>0
+            and any(duration(inspiration.get(k)) for k in ("shot_main","shot"))):
+        return shot
+    prior=next((reference[k] for k in ("shot_main","shot")
+                if duration((reference or {}).get(k))),None)
+    if prior is None:
+        return shot
+    # Favor the selected treatment (65%) and bound deviation from its
+    # nominal duration (25%). Do not change beat/window/identity constraints.
+    return clamp(.65*shot+.35*prior,.75*shot,1.25*shot)
+
+
 def make_style(mode, pace, insp, ref=None, rng=None):
     rng = rng or random.Random()
     ref = dict(CINEMATIC, **(ref or {}))
@@ -14007,6 +14029,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     direction = director.validate(o.get("_creative_direction"))
     direction_attempted = bool(o.get("_direction_attempted"))
     explicit_style = bool(o.get("preset") or o.get("intent"))
+    reference_pacing = (not explicit_style and o.get("pace") in (None,"auto")
+                        and not o.get("template") and not o.get("style_profile"))
     if mode == "montage" and not o.get("template") and not o.get("style_profile"):
         if (direction is None and not direction_attempted and AI.get("ok") and o.get("ai", True)
                 and (not explicit_style or o.get("pace") in (None, "auto"))):
@@ -14146,7 +14170,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     elif style_name in EDIT_STYLES and EDIT_STYLES[style_name]:
         upd = dict(EDIT_STYLES[style_name])
         style.update(upd)
-        style["shot"] = upd.get("shot", style["shot"]) * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
+        nominal = upd.get("shot", style["shot"])
+        target = learned_preset_pace(nominal,ref,insp) if reference_pacing and "shot" in upd else nominal
+        if target != nominal:
+            log(f"Measured reference pacing prior: {nominal:.2f}s → {target:.2f}s before speed adjustment")
+        style["shot"] = target * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
     style["name"] = style_name
     if direction and not explicit_style and not o.get("dark_grade") and not o.get("cinematic") and not o.get("template"):
         style["palette"] = direction["palette"]

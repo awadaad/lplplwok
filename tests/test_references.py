@@ -998,3 +998,97 @@ class ReferenceCohortTests(unittest.TestCase):
             self.assertEqual(matches[0]["title"],data["title"])
         self.assertNotIn("VOGUE DANCE SHOW - GOOD FOOT STUDIO 2016",
             {r["payload"]["title"] for r in manifest["records"]})
+
+
+class AutomaticPacingInfluenceTests(unittest.TestCase):
+    def test_exact_seed_pacing_reaches_unmetered_planning_only_when_automatic(self):
+        import random
+        import cv2
+        import numpy as np
+        import editor_ai as e
+        class PlanningReached(Exception): pass
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);path=root/'visual.mp4'
+            v=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*'mp4v'),15,(320,192))
+            self.assertTrue(v.isOpened())
+            gray=cv2.resize(np.random.default_rng(10).integers(30,145,(48,80),dtype=np.uint8),(320,192))
+            base=cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR)
+            for j in range(420):
+                frame=base.copy();x=55+int(35*np.sin(j*.14))
+                cv2.rectangle(frame,(x,30),(x+50,70),(18,25,240),-1);v.write(frame)
+            v.release()
+            self.assertFalse(e.media_info(path)['has_audio'])
+            actual_planner=e.plan_montage
+            with mock.patch.object(e,'AI_MODE','off'),mock.patch.dict(e.AI,{'ok':False}), \
+                 mock.patch.object(e,'CACHE',root),mock.patch.object(e,'DATA',root), \
+                 mock.patch.object(e,'_search',return_value=[]), \
+                 mock.patch.object(e,'face_detector',return_value=None), \
+                 mock.patch.object(e,'person_segmenter',return_value=None), \
+                 mock.patch.object(e,'person_size',return_value=None), \
+                 mock.patch.object(e,'vision_describe',return_value=None), \
+                 mock.patch.object(e,'aesthetic_scores',return_value=None), \
+                 mock.patch.object(e,'automatic_music',side_effect=AssertionError('silent control')), \
+                 mock.patch.dict(os.environ,{'EDITOR_REFERENCE_LIBRARY':str(root/'empty'),'EDITOR_SCENES':'off','EDITOR_RIFE':'off'}):
+                self.assertEqual(e.bootstrap_reference_knowledge(),61)
+                def probe(topic,**options):
+                    observed={}
+                    def planner(ans,st,L,music,rng,dialogue):
+                        self.assertEqual(L,24.)
+                        self.assertIsNone(music)
+                        self.assertEqual(len(ans),1)
+                        self.assertTrue(len(ans[0]['motion'])>20) # actual decoded silent footage
+                        cuts,_=e.montage_cuts(L,st,music,random.Random(1))
+                        plan,_=actual_planner(ans,st,L,music,random.Random(1),dialogue)
+                        self.assertTrue(plan)
+                        self.assertAlmostEqual(sum(x['dur'] for x in plan),L,delta=.1)
+                        observed.update(style=dict(st),cuts=cuts,median=float(np.median(np.diff(cuts))),
+                                        timeline=[(x['src'],round(x['s'],4),round(x['dur'],4)) for x in plan])
+                        raise PlanningReached
+                    opts=dict(topic=topic,mode='montage',pace='auto',ai=False,original=True,automusic=False,
+                              sfx=False,captions=False,crowd=False,length=24,research_depth=0,inspire=True)
+                    opts.update(options)
+                    with mock.patch.object(e,'plan_montage',side_effect=planner):
+                        with self.assertRaises(PlanningReached):
+                            e.render_candidate([str(path)],opts,None,root/'work',seed=2)
+                    return observed
+                nature='Nature montage Aberfeldy';luxury='Louis Vuitton Savoir-faire'
+                a,b=probe(nature),probe(luxury)
+                self.assertEqual([x['style']['name'] for x in (a,b)],['lyric','lyric'])
+                self.assertEqual(a['style']['_story_context']['reference']['shot'],2.5)
+                self.assertEqual(b['style']['_story_context']['reference']['shot'],1.15)
+                for x,title in ((a,'Nature montage around Aberfeldy'),(b,'Louis Vuitton Savoir-faire')):
+                    profile=x['style']['_story_context']['reference_profiles'][0]
+                    self.assertEqual(profile['title'],title)
+                    self.assertEqual(profile['mode'],'curated-visual-only')
+                    self.assertEqual(x['cuts'][0],0.)
+                    self.assertEqual(x['cuts'][-1],24.)
+                    self.assertEqual(x['style']['rhythm'],'even')
+                    self.assertEqual(x['style']['intro_shot'],2.8)
+                self.assertAlmostEqual(a['style']['shot'],2.695)
+                self.assertAlmostEqual(b['style']['shot'],2.2225)
+                self.assertGreater(a['median'],b['median'])
+                self.assertLess(len(a['cuts']),len(b['cuts']))
+                self.assertNotEqual(a['timeline'],b['timeline'])
+                # Explicit preset or pace remain authoritative, and a matched
+                # reference with no measured cadence does not invent one.
+                explicit=[probe(topic,preset='lyric') for topic in (nature,luxury)]
+                self.assertEqual([x['style']['shot'] for x in explicit],[2.8,2.8])
+                self.assertEqual(explicit[0]['cuts'],explicit[1]['cuts'])
+                fast=[probe(topic,pace='fast') for topic in (nature,luxury)]
+                self.assertEqual([x['style']['name'] for x in fast],['lyric','lyric'])
+                self.assertTrue(all(abs(x['style']['shot']-2.24)<1e-8 for x in fast))
+                self.assertEqual(fast[0]['cuts'],fast[1]['cuts'])
+                no_pace=probe('Daniel Murillo pregnancy')
+                self.assertNotIn('shot',no_pace['style']['_story_context']['reference'])
+                self.assertEqual(no_pace['style']['shot'],2.8)
+                self.assertEqual(no_pace['cuts'],explicit[0]['cuts'])
+
+    def test_metadata_only_and_invalid_values_cannot_influence_preset(self):
+        import editor_ai as e
+        for inspiration in (None,{'shot':.2},{'learned':True,'shot':.2,'watched':0},
+                            {'learned':True,'watched':1},
+                            {'learned':True,'watched':1,'shot':float('nan')},
+                            {'learned':True,'watched':1,'shot':True}):
+            self.assertEqual(e.learned_preset_pace(2.,{'shot':.2},inspiration),2.)
+        self.assertEqual(e.learned_preset_pace(2.,{'shot':.01},dict(learned=True,watched=1,shot=.01)),1.5)
+        self.assertEqual(e.learned_preset_pace(2.,{'shot':100.},dict(learned=True,watched=1,shot=100.)),2.5)

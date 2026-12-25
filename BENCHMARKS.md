@@ -2477,3 +2477,27 @@ compatibility retries never seed an initial-request memo entry. Failed and
 partial responses cannot seed it. The digest is transient and no image, prompt,
 or hidden reasoning is logged. Local replay covers the matching accepted body,
 changed prediction budget, failed/hidden-only responses, and a distinct retry.
+
+### Measured reference pacing survives automatic preset selection
+
+An actual seed-61 offline retrieval and decoded silent 28-second source control
+reproduced an ignored pacing input: Nature montage around Aberfeldy (measured
+4.0 seconds, existing retrieval bound 2.5) and Louis Vuitton Savoir-faire
+(measured 1.15 seconds) both selected the same automatic lyric fallback with
+seed 2. The old preset overwrote both inputs with 2.8 seconds: an identical
+24-second unmetered cut schedule of eight shots, median 3.247 seconds.
+When preset and original pace are automatic, the selected preset now retains
+35% of the existing learned pacing prior, bounded to ±25% of its nominal
+cadence. This is a conservative treatment choice, not a calibrated taste
+metric. The matched controls now reach the actual montage planner with
+2.695 and 2.2225 second targets; the deterministic cut generator schedules
+9 shots (median 3.028 seconds) and 10 (median 2.536). Complete planned
+24-second timelines differ. The exact reference titles, provenance, source
+analysis, automatic preset selection and cut generator are real; optional
+vision models are omitted and no media/model acquired. Explicit lyric preset
+or explicit fast pace retain their previous cadence; the measured pregnancy
+reference with no supported shot length retains the old 2.8-second target.
+Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
+intro timing, soundtrack landmarks, hard identity/quality gates and cut
+constraints are not changed. This establishes real influence on unmetered
+planning, not better artistic preference or music synchronization.

@@ -1032,3 +1032,50 @@ separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
 
 Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.
+
+### Ground-truth visual enlargement controls (December 25)
+
+Run `python evaluation/upscale.py` in the existing CPU environment.
+No external images, footage, weights, audio, or model code are requested.
+The original 512 x 384 visual control includes tiny glyphs, architecture
+lines, fine texture and a drawn face-like geometry with known contours.
+Input variants were independently downsampled by 2x and 4x with area
+sampling, either clean or blurred then JPEG-compressed at quality 55.
+OpenCV linear, bicubic and Lanczos4 received exactly the same inputs.
+These are interpolation controls; they do not replay the full moving-camera
+renderer or prove actual facial identity/OCR fidelity. No Real-ESRGAN
+candidate is measured or integrated.
+
+For the 4x area control, whole-image PSNR (dB) was 21.578 linear,
+21.802 bicubic and 21.792 Lanczos4. Text-edge F1 was respectively
+0.700, 0.676 and 0.640, showing how sharper interpolation can score nearly
+identically globally while losing local glyph shape. On 2x clean area,
+Lanczos4 had the highest whole PSNR (23.923), but text MAE was worse
+(7.417 versus 6.955 bicubic). For 4x blurred/JPEG, face-like region
+edge F1 was 0.755 linear, 0.639 bicubic, and 0.613 Lanczos4.
+These are drawn feature proxies; none measure a real person's identity.
+Do not globally select an upscaler from one score or this fixture.
+
+With identical Lanczos4 full-frame versus 32-pixel independently stitched
+LR tiles, seam-band MAE was 1.116 on the 4x clean control and 1.690 on
+4x blurred/JPEG. Four LR pixels of context produced exactly identical
+output to full-frame on all four tested controls; context requirements
+for neural models are still unknown. A deliberately altered glyph region
+and a shifted face-like geometry reveal localized errors even when the
+whole image otherwise matches. A flat reference with artificial edges
+does not receive an edge score of success.
+
+CPU whole-frame interpolation took approximately 0.10-0.30 ms linear
+or bicubic and 1.56-1.98 ms Lanczos4 in these small Linux/OpenCV controls;
+peak process RSS for the complete sequential comparison was 67.87 MiB.
+These are not full-HD render benchmarks or neural model timings.
+
+The evaluator accepts paired precomputed images and an optional same-method
+tiled result, and records dimensions/scale constraints and output SHA256,
+region-wise MAE, PSNR, luma SSIM, tolerant edge precision/recall/F1 and
+seam error, without model loaders or network access. The exact upstream
+Real-ESRGAN weight rights and SHA digest are unverified, and binary-only
+Windows resolution of BasicSR 1.4.2 failed. See MODEL_REGISTRY.md.
+Six focused visual tests passed. No actual upscaler improvement, real
+face-preservation, motion consistency or human preference claim was made.
+The existing editor remains unchanged.

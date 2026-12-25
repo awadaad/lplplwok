@@ -22,7 +22,7 @@ package must be installed regardless of quality, security, or hardware costs.
 | SAM 2 Tiny | Not integrated; optional existing MediaPipe, PP-HumanSeg, RVM | Trial annotated occlusion/edge stability/identity, temporal flicker, sequential VRAM use; choose best feasible mask model |
 | Depth Anything-class model | Not integrated | Compare genuine depth-aware transition/compositing against non-depth controls; measure occlusion and false depth, avoid hallucination |
 | RIFE | Optional trusted local executable + startup interpolation check; CPU DIS fallback | Real decimated-frame holdout, warped subject/text artifacts and GPU latency vs DIS |
-| Real-ESRGAN | Not integrated | Match low-resolution source against original held-out detail; measure distortion of faces/text and no invented genuine detail |
+| Real-ESRGAN | Visual-only ground-truth comparator implemented; exact weight rights/digest and Windows dependency compatibility unresolved, no model loaded | Match low-resolution source against original held-out detail; measure distortion of faces/text and no invented genuine detail |
 | ModernGL / GLSL | Existing bounded CPU OpenCV compositing/animation engine, no full GPU shader engine | Implement validated bounded shaders/layers where actual rendered craft improves; test equal durations, stable aspect, mask edges and GPU budget |
 | Blender | Not integrated | Optional controlled 3D compositions only where an objective visual limitation warrants it; test output, timing, memory and recovery |
 | FFmpeg + NVENC | FFmpeg real render/decoding and GPU encoder probing; CPU hosted pilots passed | Same-master NVENC vs libx264 comparison on the owner's RTX, 1080x1920/60fps frame count, quality, wall time and peak resources |

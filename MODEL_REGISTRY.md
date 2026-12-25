@@ -66,3 +66,51 @@ just successful import. No candidate becomes a mandatory dependency on this
 evidence. Measure peak host RAM/VRAM, runtime, model provenance and native
 Windows compatibility separately. Missing audio, stems or model availability
 must never trigger invented music or claims of listening.
+
+## Real-ESRGAN feasibility (no pretrained model admitted)
+
+The original [Real-ESRGAN code license](https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE)
+is BSD-3-Clause. This does not establish exact pretrained-weight rights.
+The author's public issue tracker still has unanswered requests about the
+weight terms for the released x2plus, x4plus and general-x4v3 checkpoints,
+including [issue 677](https://github.com/xinntao/Real-ESRGAN/issues/677),
+[1015](https://github.com/xinntao/Real-ESRGAN/issues/1015) and
+[1018](https://github.com/xinntao/Real-ESRGAN/issues/1018).
+Third-party license tags are not a clarification by the rights holder.
+Official GitHub release API metadata (December 25, metadata only, no
+asset file retrieved) reported:
+
+| Official asset | GitHub asset ID | Bytes | Official digest |
+|---|---:|---:|---|
+| v0.2.5.0 realesr-general-x4v3.pth | 76259217 | 4,885,111 | null |
+| v0.2.1 RealESRGAN_x2plus.pth | 42011922 | 67,061,725 | null |
+| v0.1.0 RealESRGAN_x4plus.pth | 40831506 | 67,040,989 | null |
+
+[Release metadata](https://api.github.com/repos/xinntao/Real-ESRGAN/releases/tags/v0.2.5.0),
+[x2 metadata](https://api.github.com/repos/xinntao/Real-ESRGAN/releases/tags/v0.2.1),
+[x4 metadata](https://api.github.com/repos/xinntao/Real-ESRGAN/releases/tags/v0.1.0).
+
+No weights, executable bundles or new dependencies were downloaded or
+installed. Native CPU/GPU model execution and weight license admission
+are blocked, not asserted impossible. A binary-only CPython 3.12 x64
+Windows resolver found the official Real-ESRGAN 0.3.0 wheel metadata but
+no BasicSR 1.4.2 wheel. Its tagged upstream source imports
+torchvision.transforms.functional_tensor, unavailable in the target
+TorchVision generation. The [Real-ESRGAN loader](https://github.com/xinntao/Real-ESRGAN/blob/master/realesrgan/utils.py)
+may download model paths and invokes torch.load without explicitly setting
+weights_only. Resolve source/dependency compatibility in isolated workers
+only after reviewing exact weight rights and digest; never disable
+weights-only loading or trust an arbitrary pickle or portable executable.
+[BasicSR tagged source](https://github.com/XPixelGroup/BasicSR/blob/v1.4.2/basicsr/data/degradations.py),
+[package metadata](https://pypi.org/project/basicsr/1.4.2/),
+[Torch serialization safety](https://docs.pytorch.org/docs/stable/notes/serialization.html).
+
+Future approved model trial: use vetted tensor-only weights or an explicitly
+weights-only load with a verified digest, fixed scale, bounded overlapping
+tiles and exact output dimensions. Do not synthesize plausible text,
+faces, identity, or detail as if it were authentic. Compare against
+independently held-out high-resolution authorized originals, with actual
+degradation controls, facial landmark/identity and OCR checks, time-series
+flicker, tile seams, decoded render quality, blind human preference and
+sequential host/GPU peak memory. A single-frame numerical control or a
+sharper output alone is insufficient. No default processing change.

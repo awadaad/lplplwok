@@ -2477,3 +2477,23 @@ compatibility retries never seed an initial-request memo entry. Failed and
 partial responses cannot seed it. The digest is transient and no image, prompt,
 or hidden reasoning is logged. Local replay covers the matching accepted body,
 changed prediction budget, failed/hidden-only responses, and a distinct retry.
+
+### Explicit multi-source chronological coverage
+
+Hosted family pilot run 51739350917/job 159946375331 retained its three
+selected source-time anchors, but the selected candidate repeated source 0
+for payoff and resolution despite a distinct, eligible source 2 contact-sheet
+card. Its observed timeline `[1,0,2,0,0]` failed the independent narrative gate;
+source progression had no complete three-source anchor order. For an explicit
+chronological brief with exactly three input sources, eligible displayed cards
+now enable a distinct-source assignment constraint only when feasible. The
+schema and independent validator reject repeated-source answers; all-zero IDs
+with `insufficient visual evidence` are a valid abstention but never a directed
+story. Feasible source permutations are not chronology evidence; the visual
+model must establish the meaning/order from pictures and brief. Nonlinear,
+sole-source, larger or ineligible source sets retain the ordinary validator.
+The recorded candidate's card/response control, local transport retry replay,
+and actual decoded silent three-source moving-marker controls cover repeated,
+valid distinct, abstained and nonlinear choices. These deterministic controls
+verify eligibility/assignment, not visual-model perception or human preference;
+the hosted real-family gate must be rerun before claiming creative improvement.

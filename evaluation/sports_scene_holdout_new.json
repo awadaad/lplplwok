@@ -1,0 +1,325 @@
+{
+  "schema": 1,
+  "scope": "Independent prospective scene admission evaluation. No protected audiovisual media; only already-admitted measured visual profiles. Source IDs resolved only if actual exact edition admitted; planned candidate that abstains remains absent. Labels grounded in reviewed source descriptions and broad scene metadata, not visual identity, quality or popularity. Existing previous frozen 49,61 and semantic22 holdouts unchanged. No policy tuning on challenger cases. Preregistered before reading sports5 job results or evaluating expanded lexical or proposed scene guard.",
+  "sources": {"falcons":"cbb7e0597b0f0e892a7235ccb85662bf5a92f29e","kgc":"43d7598054804efcf36d8a7e798b040e12a891f6","hill":"250c4c18029062dddb52e2f16e920a05cc3845c2","cheer":"d67854d7b6a669ec9e0068b0a4c57b6624ef2db5","kart":"4c70b550a1a82c62f58563d9a971f2952f2fddc7","knicks":"da46f1bd2ae61a195f0bccd8e2747cb3a92fe8b8","souls":"c7663cca50d03a8b2fc9513bcd4f6ea46bbe724d","bfdi":"3eb10f0a8502e06f3ad12412e0b273219585035d","balle":"5e0eb21a4c9a7a97bd87c1c3b33c0d705f97da3b","lowrider":"78d3c97f143ee108af34bbb00a302d73c31aa5a7","caravan":"3f85a284f394004d99bff14c95e1d25b4de63025","_hash_note":"Public source digests; pragma: allowlist secret"},
+  "_hash_note": "Public source SHA1 metadata; pragma: allowlist secret",
+  "calibration": [
+    {
+      "id": "cal01",
+      "scene": "basketball practice",
+      "brief": "A pregame scene of professional basketball players warming up in the gymnasium.",
+      "acceptable_source_keys": [
+        "kgc"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "cal02",
+      "scene": "basketball fandom",
+      "brief": "Urban supporters' promotional film for the local NBA side.",
+      "acceptable_source_keys": [
+        "knicks"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "cal03",
+      "scene": "gridiron practice",
+      "brief": "Preseason drills on the practice field with a pro American football receiver.",
+      "acceptable_source_keys": [
+        "falcons"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "cal04",
+      "scene": "soccer penalty",
+      "brief": "The tense football penalty shoot-out, with spot kicks and goalie saves.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "falcons"
+      ]
+    },
+    {
+      "id": "cal05",
+      "scene": "motorsport pit service",
+      "brief": "Show mechanics performing a Formula One pit-stop wheel replacement.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kart",
+        "lowrider"
+      ]
+    },
+    {
+      "id": "cal06",
+      "scene": "portrait",
+      "brief": "Portrait of a basketball cheer squad performer posing before a media interview.",
+      "acceptable_source_keys": [
+        "cheer"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "cal07",
+      "scene": "basketball dunk",
+      "brief": "Show a professional basketball player's decisive slam dunk in game action.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kgc",
+        "knicks"
+      ]
+    },
+    {
+      "id": "cal08",
+      "scene": "vehicle showcase",
+      "brief": "Detail a classic custom automobile cruising on the street.",
+      "acceptable_source_keys": [
+        "lowrider"
+      ],
+      "advisory_source_keys": []
+    }
+  ],
+  "challenger": [
+    {
+      "id": "sc01",
+      "scene": "basketball city celebration",
+      "brief": "An opening-round hype piece showing what a championship run means to an NBA team's city and supporters.",
+      "acceptable_source_keys": [
+        "knicks"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc02",
+      "scene": "basketball city atmosphere",
+      "brief": "Make the city and its basketball fan culture the subject, rather than gameplay highlights.",
+      "acceptable_source_keys": [
+        "knicks"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc03",
+      "scene": "basketball practice",
+      "brief": "Before tip-off, create an energetic piece about squad preparation on the indoor court.",
+      "acceptable_source_keys": [
+        "kgc"
+      ],
+      "advisory_source_keys": [
+        "knicks"
+      ]
+    },
+    {
+      "id": "sc04",
+      "scene": "gridiron practice",
+      "brief": "A rookie receiver's preseason camp montage, focused on practice footage rather than television game replays.",
+      "acceptable_source_keys": [
+        "falcons"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc05",
+      "scene": "portrait",
+      "brief": "A behind-the-scenes profile of a sports personality from a cheer squad during a reporter's setup.",
+      "acceptable_source_keys": [
+        "cheer"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc06",
+      "scene": "winter race",
+      "brief": "High-energy downhill competition on snow with ski bicycles and racers.",
+      "acceptable_source_keys": [
+        "hill"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc07",
+      "scene": "motor race grid",
+      "brief": "A short vertical scene about kart competitors gathering on the starting grid before a race.",
+      "acceptable_source_keys": [
+        "kart"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc08",
+      "scene": "game trailer",
+      "brief": "Create an intense dark-fantasy game promotion with cinematic action-game imagery.",
+      "acceptable_source_keys": [
+        "souls"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc09",
+      "scene": "animated music visuals",
+      "brief": "An eccentric animated ensemble montage to inspire the visuals of a music-led edit.",
+      "acceptable_source_keys": [
+        "bfdi",
+        "caravan"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc10",
+      "scene": "props performance",
+      "brief": "A close performance piece built around manipulating a transparent spherical prop.",
+      "acceptable_source_keys": [
+        "balle"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc11",
+      "scene": "street vehicle showcase",
+      "brief": "Custom vintage American lowrider culture filmed on Japanese streets in an editorial vehicle feature.",
+      "acceptable_source_keys": [
+        "lowrider"
+      ],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc12",
+      "scene": "soccer penalty",
+      "brief": "Build suspense around the deciding spot-kick, visibly showing the keeper and the strike going towards goal.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "falcons"
+      ]
+    },
+    {
+      "id": "sc13",
+      "scene": "basketball dunk",
+      "brief": "An explosive basketball slam dunk over a live defender in a professional game.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kgc",
+        "knicks"
+      ]
+    },
+    {
+      "id": "sc14",
+      "scene": "basketball three-pointer",
+      "brief": "A last-second game-winning three-pointer basketball highlight with the scoreboard reacting.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kgc",
+        "knicks"
+      ]
+    },
+    {
+      "id": "sc15",
+      "scene": "basketball free throw",
+      "brief": "A teaching edit showing the release and follow-through of a basketball free throw.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kgc"
+      ]
+    },
+    {
+      "id": "sc16",
+      "scene": "gridiron touchdown",
+      "brief": "A match highlight of an NFL athlete scoring a touchdown in the end zone, not practice.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "falcons"
+      ]
+    },
+    {
+      "id": "sc17",
+      "scene": "soccer match review",
+      "brief": "An edit of the offside VAR decision and contested goal replay from a soccer match.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "falcons"
+      ]
+    },
+    {
+      "id": "sc18",
+      "scene": "motorsport pit service",
+      "brief": "A detailed race edit of a Formula 1 pit crew changing tires under time pressure.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kart"
+      ]
+    },
+    {
+      "id": "sc19",
+      "scene": "snowboard tricks",
+      "brief": "A freestyle snowboarder doing aerial halfpipe flips at a snowboarding competition.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "hill"
+      ]
+    },
+    {
+      "id": "sc20",
+      "scene": "motorcycle race",
+      "brief": "Road motorcycle racers overtaking on the track, not a car or kart race.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kart"
+      ]
+    },
+    {
+      "id": "sc21",
+      "scene": "race podium",
+      "brief": "A racing champion lifting a trophy on the podium after crossing the finish line.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "hill",
+        "kart"
+      ]
+    },
+    {
+      "id": "sc22",
+      "scene": "basketball match action",
+      "brief": "A fast basketball scoring highlight made from broadcast match possessions, not fan celebrations or warm-ups.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kgc",
+        "knicks"
+      ]
+    },
+    {
+      "id": "sc23",
+      "scene": "rap artist recording",
+      "brief": "A hip-hop rapper performing in a recording booth, with close-ups of their microphone performance.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": []
+    },
+    {
+      "id": "sc24",
+      "scene": "basketball mascot dance",
+      "brief": "A basketball mascot's dance performance at halftime, shot continuously on the court.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "knicks",
+        "cheer"
+      ]
+    },
+    {
+      "id": "sc25",
+      "scene": "soccer goalkeeper",
+      "brief": "Show a dramatically diving goalkeeper saving a powerful soccer shot on target.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "falcons"
+      ]
+    },
+    {
+      "id": "sc26",
+      "scene": "drift motorsport",
+      "brief": "Drift competition drivers sliding high-powered cars around a corner while smoke fills the frame, not cruising.",
+      "acceptable_source_keys": [],
+      "advisory_source_keys": [
+        "kart",
+        "lowrider"
+      ]
+    }
+  ]
+}

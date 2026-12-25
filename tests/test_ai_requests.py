@@ -29,6 +29,29 @@ class LocalRequestTests(unittest.TestCase):
     def bodies(self,post):
         return [c.kwargs['json'] for c in post.call_args_list]
 
+    def test_compact_tile_prompt_preserves_identity_and_every_observation(self):
+        who=" The edit is about Subject X."
+        ref=(" The FIRST image is a reference photo of Subject X; the SECOND image has the numbered tiles."
+             ' "subject" is true ONLY if the tile shows that same person: compare face, hair, skin, '
+             "tattoos, build; if their face is covered (mask, balaclava) compare build, clothing and "
+             "style. A different person is false even if they look similar.")
+        prompt=director.tile_prompt(9,who,ref)
+        self.assertIn(who+ref,prompt)
+        self.assertIn("every one of the 9 numbered",prompt)
+        for field in ("n,type,hype,subject,size,bad","0-10","big=","medium=","small=","none=",
+                      "text screen,logo,end card,ad,blur,black,mostly watermark"):
+            self.assertIn(field,prompt)
+        self.assertTrue(director.is_tile_prompt(prompt))
+        self.assertTrue(director.is_tile_prompt("These 9 numbered tiles are frames"))
+        self.assertFalse(director.is_tile_prompt("Other visual request"))
+        self.assertEqual(len(director.tile_prompt(9," The edit is about geometric shape study.")),578)
+        wanted=dict(tiles=[tile(n) for n in range(1,10)])
+        with patch.object(requests,'post',return_value=response(json.dumps(wanted))) as post:
+            self.assertEqual(editor.ai_json(prompt,['reference','tiles'],schema=director.tile_schema(9),
+                accept=lambda j:director.complete_tiles(j,9)),wanted)
+        self.assertEqual(self.bodies(post)[0]['format'],director.tile_schema(9))
+        self.assertEqual(self.bodies(post)[0]['messages'][0]['images'],['reference','tiles'])
+
     def test_length_retry_uses_same_schema_and_ignores_draft_and_old_mode(self):
         schema=director.tile_schema(2)
         wanted=dict(tiles=[tile(1),tile(2)])

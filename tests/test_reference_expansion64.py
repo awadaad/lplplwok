@@ -20,8 +20,14 @@ class ReferenceExpansion64Tests(unittest.TestCase):
 
     def test_exact_actual_records_and_censored_pace(self):
         base,_,_=previous.build();raw=expansion.build()
-        self.assertEqual(raw,(expansion.ROOT/'studio'/'reference_seed.json').read_bytes())
-        self.assertEqual(hashlib.sha256(raw).hexdigest(),references.BUNDLED_REFERENCE_SHA256)
+        # Freeze the original exact 64-record measurement; runtime may append.
+        current=(expansion.ROOT/'studio'/'reference_seed.json').read_text(encoding='utf-8');old_text=raw.decode('utf-8')
+        frozen=previous.record_spans(old_text)
+        self.assertEqual(len(frozen),64)
+        self.assertEqual([old_text[a:b] for a,b in frozen],
+                         [current[a:b] for a,b in previous.record_spans(current)[:64]])
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         'a7e7340fb058d700a502824affe1d334e1a54864ffc25d6fd614f95868d020f9')  # pragma: allowlist secret
         old=json.loads(base)['records'];new=json.loads(raw)['records']
         self.assertEqual(new[:61],old);self.assertEqual(len(new),64)
         self.assertEqual(len({r['payload']['sha256'] for r in new}),64)

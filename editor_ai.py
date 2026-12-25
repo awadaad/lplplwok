@@ -2454,15 +2454,26 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except Cancelled: raise
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
-        measured=index.retrieve(lookup,limit=12,measured=True)
-        general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
+        measured,scene_advisory=index.route_measured_scene(lookup,limit=12,
+            scene_query=" ".join(x for x in (topic,query) if x))
+        general=index.general_profiles(exclude=[e["key"] for e in measured+scene_advisory],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
     # Do not let metadata-only records masquerade as observed editing techniques.
-    def evidence(e, relevance):
-        p=dict(title=e.get("title"),mode=e.get("mode"),techniques=references.still_advice_profile(e["profile"]),relevance=relevance)
+    def evidence(e, relevance, content_only=False):
+        techniques=references.still_advice_profile(e["profile"])
+        if content_only:
+            # Related sport/source context cannot become a numerical style vote
+            # when the actual requested scene is unestablished. Do not send
+            # pace, color, effects, motion arc or any other numeric prior.
+            observed=techniques.get("ai") or {}
+            visible={k:observed[k] for k in ("content","sample_times") if k in observed}
+            techniques={"ai":visible} if visible.get("content") else {}
+        p=dict(title=e.get("title"),mode=e.get("mode"),techniques=techniques,relevance=relevance)
         if p["techniques"].get("ai"):
             p["observation_scope"]="Advisory sampled-still descriptions only; not verified identity, temporal techniques, or human preference."
+        if content_only:
+            p["scene_admission"]="Requested sports scene not established; lexical context only, no direct style or pace prior."
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         group=references.measured_group(e,e.get("mode"),e.get("profile"))
@@ -2476,7 +2487,10 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
               measured_ungrouped_works=cohorts["ungrouped_works"],measured_vote_units=cohorts["vote_units"],
               refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
               reference_profiles=[evidence(e,"brief match") for e in measured[:4]]+
-                                  [evidence(e,"cross-style inspiration") for e in general])
+                                  [evidence(e,"scene-unestablished lexical advisory",content_only=True)
+                                   for e in scene_advisory if (e.get("profile") or {}).get("ai",{}).get("content")][:3]+
+                                  [evidence(e,"cross-style inspiration") for e in general],
+              scene_withheld=len(scene_advisory))
     prof["song_evidence"]=[dict(song=e["song"],url=e["url"],views=e.get("views") or 0,
                        uploaded=e.get("uploaded"),channel=e.get("channel",""),title=e.get("title",""))
                        for e in relevant if e.get("song") and e.get("url")]
@@ -3641,12 +3655,7 @@ def ai_label_footage(srcs, infos, ans, topic, name, progress, max_frames=180, re
                        f" \"subject\" is true ONLY if the tile shows that same person: compare face, hair, skin, "
                        f"tattoos, build; if their face is covered (mask, balaclava) compare build, clothing and "
                        f"style. A different person is false even if they look similar.")
-        j = ai_json(f"""These {len(batch)} numbered tiles are frames from source footage for a fast-paced short-form edit.{who}{ref_txt}
-For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|closeup|face|crowd|interview|broll|scenery|text|logo|black|blurry|other",
-"hype": 0-10 (how impressive / emotional / edit-worthy), "subject": true if it clearly shows {name or "the main subject"},
-"size": how big {name or "the main subject"} appears: "big" (face or upper body fills much of the picture),
-"medium" (whole person clearly visible), "small" (far away, tiny in the picture), "none" (not visible),
-"bad": true if unusable in an edit (text screen, logo, end card, ad, blurry, black, mostly watermark)}}]}}""",
+        j = ai_json(director.tile_prompt(len(batch), who, ref_txt),
                     imgs, timeout=240, schema=director.tile_schema(len(batch)),
                     accept=lambda answer: director.complete_tiles(answer, len(batch)),
                     partial_score=lambda answer: sum(len(row)-1 for row in director.valid_tiles(answer,len(batch))))
@@ -14274,13 +14283,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if s2.get("source") == "music in your video":
                     music["from_source"] = True
                 log(f"music chosen: [{s2['source']}] {s2['title'][:50]}")
-    if o.get("original") and music is None and mode == "montage" and len(srcs) == 1 and infos[0]["has_audio"] and speech_ratio < 0.25 \
-            and ans[0]["loud"] > -32 and ans[0]["dur"] >= min(L, 12):
-        progress("🎵 Finding the beat in the video's own music…", stage=True)
-        music = prepare_music(srcs[0], min(L, ans[0]["dur"]))
-        if music:
-            music["from_source"] = True
-            sound = {"title": "original sound", "source": "video"}
+    # "Original" keeps the selected source windows' sound, including
+    # music already in those windows. Loudness or scarce speech cannot turn
+    # crowd, ambience or even embedded music into an independent soundtrack
+    # on a different clock. Only the explicit clip_music route above may
+    # select a recording from the source as an independent soundtrack.
 
     style_name = choose_edit_style(o, insp, music, rng) if mode == "montage" else "talk"
     if style_name == "esdee":

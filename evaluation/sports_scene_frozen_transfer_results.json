@@ -1,0 +1,169 @@
+{
+  "frozen49_brief_limit3": {
+    "raw": {
+      "positive": 28,
+      "negative": 12,
+      "first": 16,
+      "top3": 19,
+      "abstains": 2,
+      "false": 10,
+      "correct_slots": 21,
+      "slots": 76
+    },
+    "gate": {
+      "positive": 28,
+      "negative": 12,
+      "first": 16,
+      "top3": 19,
+      "abstains": 2,
+      "false": 10,
+      "correct_slots": 21,
+      "slots": 76
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_numeric_transfer_expanded": {
+    "raw": {
+      "positive": 16,
+      "negative": 12,
+      "first": 14,
+      "top3": 15,
+      "abstains": 0,
+      "false": 11,
+      "correct_slots": 17,
+      "slots": 70
+    },
+    "gate": {
+      "positive": 16,
+      "negative": 12,
+      "first": 14,
+      "top3": 15,
+      "abstains": 0,
+      "false": 11,
+      "correct_slots": 17,
+      "slots": 70
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_numeric_transfer_topic": {
+    "raw": {
+      "positive": 16,
+      "negative": 12,
+      "first": 13,
+      "top3": 13,
+      "abstains": 0,
+      "false": 5,
+      "correct_slots": 16,
+      "slots": 38
+    },
+    "gate": {
+      "positive": 16,
+      "negative": 12,
+      "first": 13,
+      "top3": 13,
+      "abstains": 0,
+      "false": 5,
+      "correct_slots": 16,
+      "slots": 38
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_enriched_transfer_expanded": {
+    "raw": {
+      "positive": 16,
+      "negative": 12,
+      "first": 15,
+      "top3": 15,
+      "abstains": 0,
+      "false": 11,
+      "correct_slots": 17,
+      "slots": 62
+    },
+    "gate": {
+      "positive": 16,
+      "negative": 12,
+      "first": 15,
+      "top3": 15,
+      "abstains": 0,
+      "false": 11,
+      "correct_slots": 17,
+      "slots": 62
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_enriched_transfer_topic": {
+    "raw": {
+      "positive": 16,
+      "negative": 12,
+      "first": 14,
+      "top3": 14,
+      "abstains": 0,
+      "false": 5,
+      "correct_slots": 17,
+      "slots": 39
+    },
+    "gate": {
+      "positive": 16,
+      "negative": 12,
+      "first": 14,
+      "top3": 14,
+      "abstains": 0,
+      "false": 5,
+      "correct_slots": 17,
+      "slots": 39
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_enrichment_expanded": {
+    "raw": {
+      "positive": 14,
+      "negative": 12,
+      "first": 11,
+      "top3": 14,
+      "abstains": 0,
+      "false": 11,
+      "correct_slots": 14,
+      "slots": 70
+    },
+    "gate": {
+      "positive": 14,
+      "negative": 12,
+      "first": 11,
+      "top3": 14,
+      "abstains": 0,
+      "false": 10,
+      "correct_slots": 14,
+      "slots": 64
+    },
+    "removed_relevant_cases": []
+  },
+  "frozen61_enrichment_topic": {
+    "raw": {
+      "positive": 14,
+      "negative": 12,
+      "first": 6,
+      "top3": 7,
+      "abstains": 4,
+      "false": 1,
+      "correct_slots": 7,
+      "slots": 33
+    },
+    "gate": {
+      "positive": 14,
+      "negative": 12,
+      "first": 6,
+      "top3": 7,
+      "abstains": 4,
+      "false": 1,
+      "correct_slots": 7,
+      "slots": 33
+    },
+    "removed_relevant_cases": []
+  },
+  "football_penalty_68": {
+    "raw": [
+      "Minicamp day 1 highlights of WR Calvin Ridley"
+    ],
+    "scene_gate": []
+  }
+}

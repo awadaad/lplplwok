@@ -2968,3 +2968,56 @@ unconfirmed portions. This validates independent evidence accounting, not
 actual person recognition or certainty about a name. Visually similar but
 pixel-different re-encoded thumbnails remain a limitation and may still
 count separately; this change detects exact decoded-pixel duplicates.
+
+### Explicit original sound retains source-window pacing and audio
+
+On 80f0d01, a single 15-second, loud source with little/no reported speech
+could be promoted to an independent soundtrack even when the brief was
+"no music", "original", or "ownsound". The promotion ignored the classified
+crowd/ambience/music type. A mocked detector offering an unsupported
+0.5-second grid and a four-second excerpt caused the actual cut scheduler
+to make 16 uniform half-second shots instead of eight variable untimed
+shots (seed 7, eight-second edit, 1.1-second nominal visual pace).
+This was not measured musical structure. The independent soundtrack also
+bypassed the selected source windows in the original-only mixer.
+
+The implicit promotion is removed. Original sound, including any music
+already within the source footage, stays on the selected source intervals,
+and the existing unmetered planner is used. A separately requested
+"use clip music" still takes the existing soundtrack selection path;
+an explicit no-music instruction wins if both options appear.
+Metadata-only crowd, ambience and music controls now reach the actual
+unmetered scheduler; a silent-stream and a no-stream control remain
+unmetered. The actual decoder reads the two selected silent source
+windows at offsets 9 and 2 seconds, rather than a continuous excerpt
+beginning at 4 seconds. The 1.8-second mix contains 86,400 stereo samples,
+all zero; absent source audio is not read. This verifies source selection
+and cut/mix-clock behavior for these controls, not audible synchronization
+under nonlinear visual retiming, real music recognition, or viewer
+preference. No non-silent audio, protected recordings or models were
+generated, downloaded or accessed.
+
+### Compact full-coverage native footage labels
+
+The installed local Qwen3-VL:8B on RTX 3080 Ti was tested on the same nine
+actual sampled visual tiles from three authored, silent geometric source
+clips. The earlier full native production replay had a failed nine-tile
+request despite the schema and retry. A fresh matched request pair on
+checkpoint 65cc4070 demonstrates that shortening instructions can reduce
+local inference work without dropping any observation. The actual input
+image bytes were identical (SHA-256 of the base64 JPEG text
+f87aa3b14a4e1fdd57b319fcb7ddc71d2aae45fbc3e7c2e0179cb7a5a146f426).
+Both the existing and compact requests returned all nine numbered rows
+with all six validated fields, the same nine visible-subject, scene type,
+subject-size and usability classifications, and bounded hype values.
+Prompt length fell from 694 to 578 characters, prompt-evaluation tokens
+1230 to 1194, measured completion tokens 2921 to 1869, and local call
+time 27.12 to 14.97 seconds. Both completed on their first request; this
+is a single matched native timing observation, not a population-wide
+speed guarantee. The compact production prompt retains exact subject
+and reference-photo identity instructions, all tile numbers, types,
+hype range, size definitions and unusable-frame guidance; the image
+sampling, schema, independent validator, partial-evidence handling and
+downstream scoring are unchanged. No hidden thinking was used as
+evidence. Synthetic visible-subject agreement is not a calibrated
+identity, aesthetic quality or human viewer preference measure.

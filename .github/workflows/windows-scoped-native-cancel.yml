@@ -1,0 +1,73 @@
+name: Windows native job cancellation (review-only)
+on:
+  push:
+    branches:
+      - review/windows-scoped-native-cancel-a089f653
+    paths:
+      - .github/workflows/windows-scoped-native-cancel.yml
+permissions:
+  contents: read
+jobs:
+  cancel:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact public review source ZIP
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'native-cancel.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI native cancel review'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/c2cf4bcb7f013b042227d16828e2c7e8aa7636a7.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected public source archive structure' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('REVIEW_SOURCE=' + $folders[0].FullName) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host 'Exact source: c2cf4bcb7f013b042227d16828e2c7e8aa7636a7'
+      - name: Verify source hashes and Python
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          @'
+          from pathlib import Path
+          import hashlib, struct, sys
+          assert sys.platform == 'win32' and sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8, sys.version
+          print("Python:", sys.version)
+          for line in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+              expected, name = line.split("  ", 1)
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == expected, name
+          print("Exact archive SHA256 manifest verified.")
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE
+      - name: Install only public test import wheels
+        run: |
+          py -3.12 -m pip install --only-binary=:all: --disable-pip-version-check numpy==2.2.6 opencv-python-headless==4.12.0.88 requests==2.32.5
+          exit $LASTEXITCODE
+      - name: Verify actual Windows process handle cancellation and durable queue ordering
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          $env:EDITOR_AI = 'off'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'Disposable EditorAI cancellation data'
+          $env:PYTHONPATH = 'tests;.'
+          $env:OPENBLAS_NUM_THREADS = '1'
+          $env:OMP_NUM_THREADS = '1'
+          @'
+          import sys, unittest
+          def offline(event, args):
+              if event in {"socket.connect", "socket.connect_ex", "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.sendto"}:
+                  raise RuntimeError("Network forbidden during cancellation fixtures")
+          sys.addaudithook(offline)
+          names = [
+              'test_jobs.JournalTests',
+              'test_jobs.QueueControlJournalTests',
+              'test_jobs.QueueControlBotTests',
+          ]
+          print("Targeted Windows process and SQLite fixtures; no model, Telegram, media, or full production gate.")
+          suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+          assert suite.countTestCases() == 23, suite.countTestCases()
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful() or bool(result.skipped))
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE

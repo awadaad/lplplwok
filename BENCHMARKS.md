@@ -1247,3 +1247,37 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Decoded repeated-shot false-positive control
+
+The old repeat gate compared only one normalized grayscale midpoint. On
+actual silent decoded 45-frame shots, a fixed textured background and
+moving square traversing left-to-right versus right-to-left produced a
+midpoint correlation of .9998. The previous QC reported `(0,2)` as a
+repeat and the existing director targeted the genuinely distinct later
+shot for repair, despite no other faults. The identical A/B/A sequence was
+also (correctly) detected. A second, smaller six-pixel subject control
+produced whole-frame correlations .9785–.9998 at all five temporal samples,
+yet the signed motion residual correlations were only 0.000–.327. Thus
+checking additional stills alone would not distinguish that action.
+
+The corrected gate retains the .96 midpoint prefilter, then checks five
+bounded actual decoded samples using renderer frame allocation. All five
+picture comparisons must agree, and at least two meaningful signed motion
+residuals must match; static or short evidence abstains instead of silently
+ordering source replacement. The 16-pixel opposite-motion control has no
+other faults or repair target, the smaller control also abstains (all
+picture similarities exceed .96), and both true duplicate controls remain
+detected. A mildly regraded exact duplicate is also retained as a positive
+control. This is measured motion evidence only, not inferred actions or
+identity. No additional frame decode or model request.
+
+The existing planner's deliberate 3–4-shot musical callback now records
+its original anchor and actual source-window coordinates. A repeat is
+exempted only for that exact, still-valid pair; stale or duplicate markers
+do not authorize blanket exceptions. Actual decoded intentional callback,
+reassigned source window, duplicated provenance, and a corrupt callback
+with an unrelated true-black fault verify the intended distinction. Hard
+QC and story repair gates remain independent. Four visual-only regression
+tests passed. No source media, model inference, soundtrack generation,
+subjective editing-quality or human-preference claim.

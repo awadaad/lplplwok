@@ -54,6 +54,120 @@ class CriticTests(unittest.TestCase):
         self.assertGreater(report['weak']['accent'],.9)
 
 
+class DecodedRepeatQCTests(unittest.TestCase):
+    """Independently decoded visual controls; never render or fetch audio."""
+    def setUp(self):
+        from pathlib import Path
+        import tempfile
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30;self.n=45
+        rng=np.random.default_rng(42)
+        self.texture=rng.integers(30,200,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        other=rng.integers(30,225,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        self.middle=np.stack([np.roll(other,i*3,axis=1) for i in range(self.n)])
+
+    def movement(self,size):
+        frames=[]
+        for i in range(self.n):
+            fr=self.texture.copy();x=12+round(80*i/(self.n-1))
+            fr[56:56+size,x:x+size]=245
+            frames.append(fr)
+        return np.stack(frames)
+
+    def plan(self,count=3):
+        return [dict(t0=1.5*i,dur=1.5,src=i,s=0.,span=1.5,speed=1.) for i in range(count)]
+
+    def check(self,name,pictures,plan=None):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        combined=np.concatenate(pictures)
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=combined.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        decoded=np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                     "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"]),np.uint8).reshape(-1,42,24).astype(float)
+        self.assertEqual(len(decoded),len(combined))
+        plan=plan if plan is not None else self.plan(len(pictures))
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan,[],len(combined)/self.fps,ans=[dict(cut_times=[])]*len(pictures))
+        return decoded,qc,plan
+
+    @staticmethod
+    def cosine(a,b):
+        a=(a-a.mean()).ravel();b=(b-b.mean()).ravel()
+        return float(a@b/(np.linalg.norm(a)*np.linalg.norm(b)))
+
+    def test_decoded_same_midpoint_is_not_repeated_motion(self):
+        from studio import director
+        a=self.movement(16)
+        distinct,qc,plan=self.check("opposite-direction",[a,self.middle,a[::-1]])
+        self.assertGreater(self.cosine(distinct[22],distinct[112]),.999)
+        self.assertEqual(qc["repeat"],[])
+        self.assertEqual(qc["repeat_review"]["midpoint_candidates"],1)
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        self.assertEqual(director.repair_targets(qc,plan),[])
+        # True duplicate must still be detected, including a mild grade change.
+        for label,b in (("exact",a),("graded",(a.astype(float)*.8+20).astype(np.uint8))):
+            _,qc,plan=self.check(label,[a,self.middle,b])
+            self.assertEqual(qc["repeat_pairs"],[(0,2)])
+            self.assertEqual(director.repair_targets(qc,plan),[2])
+
+    def test_small_subject_motion_cannot_be_overruled_by_background(self):
+        a=self.movement(6)
+        frames,qc,_=self.check("small-opposite-direction",[a,self.middle,a[::-1]])
+        positions=np.array([round((self.n-1)*f) for f in (.1,.3,.5,.7,.9)])
+        first,second=frames[positions],frames[positions+2*self.n]
+        # Whole-picture similarity at every selected time is misleading.
+        self.assertTrue(all(self.cosine(x,y)>.96 for x,y in zip(first,second)))
+        self.assertTrue(all(self.cosine(x,y)<.4 for x,y in zip(np.diff(first,axis=0),np.diff(second,axis=0))))
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        _,same,_=self.check("small-true-repeat",[a,self.middle,a])
+        self.assertEqual(same["repeat_pairs"],[(0,2)])
+
+    def test_exact_planner_callback_exemption_and_hard_fault(self):
+        from studio import director
+        a=self.movement(16);plan=self.plan()
+        plan[2]["src"]=0
+        self.assertTrue(critic.mark_callback(plan[0],plan[2],0))
+        _,qc,plan=self.check("chosen-callback",[a,self.middle,a],plan)
+        self.assertEqual(qc["repeat"],[])
+        self.assertEqual(qc["repeat_review"]["intentional_callbacks"],[(0,2)])
+        self.assertEqual(director.repair_targets(qc,plan),[])
+        # A stale marker cannot exempt a reassigned source window.
+        stale=copy.deepcopy(plan);stale[2]["s"]=.2
+        _,bad,_=self.check("stale-callback",[a,self.middle,a],stale)
+        self.assertEqual(bad["repeat_pairs"],[(0,2)])
+        # An actually corrupted deliberate callback still enters hard repair.
+        broken=a.copy();broken[6:17]=0
+        _,fault,plan=self.check("broken-callback",[a,self.middle,broken],plan)
+        self.assertIn(2,fault["black"])
+        self.assertIn(2,director.repair_targets(fault,plan))
+
+    def test_ambiguous_stills_short_samples_and_duplicate_markers_abstain(self):
+        a=self.movement(16);static=np.repeat(a[22:23],self.n,axis=0)
+        _,qc,_=self.check("same-pose-hold",[static,self.middle,static])
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        short=[dict(t0=0.,dur=.1,src=0,s=0.,span=.1),dict(t0=.1,dur=1.5,src=1,s=0.,span=1.5),
+               dict(t0=1.6,dur=.1,src=2,s=0.,span=.1)]
+        _,qc,_=self.check("three-frame-hold",[static[:3],self.middle,static[:3]],short)
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        # Copied origin tokens cannot accidentally whitelist other repetitions.
+        plan=self.plan(4);plan[2]["src"]=plan[3]["src"]=0
+        self.assertTrue(critic.mark_callback(plan[0],plan[2],0))
+        plan[3]["_callback_origin"]=plan[2]["_callback_origin"]
+        _,qc,_=self.check("ambiguous-marker",[a,self.middle,a,a],plan)
+        self.assertEqual(qc["repeat_review"]["intentional_callbacks"],[])
+        self.assertIn((0,2),qc["repeat_pairs"])
+        self.assertIn((0,3),qc["repeat_pairs"])
+
+
 class ShotRepairTests(unittest.TestCase):
     def test_repair_must_improve_without_new_defects(self):
         from studio.critic import accept_shot_repair

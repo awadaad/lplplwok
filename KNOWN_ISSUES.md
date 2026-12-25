@@ -327,3 +327,14 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+### Repeated-shot evidence limits
+
+Five low-resolution decoded picture samples and signed motion residuals
+conservatively confirm near-duplicate sequences. Shared backgrounds, short
+or near-static shots, and insufficient motion abstain; the separate freeze
+check is unchanged. This may miss re-edited, mirrored, heavily graded or
+retimed duplicates. Exact planner callback provenance protects a single
+validated pair only, not unrelated repeats or corruption in that shot.
+No claim of semantic action recognition, intentionality in unmarked motifs,
+or real-model/human aesthetic calibration follows.

@@ -89,6 +89,97 @@ def freeze_lengths(qc):
     return lengths
 
 
+def mark_callback(origin, callback, slot):
+    """Record only an actual planner-created reuse of the same source start."""
+    try:
+        start=float(origin["s"]);span=float(origin["span"]);reprise=float(callback["span"])
+        if (type(slot) is not int or origin["src"]!=callback["src"] or start!=float(callback["s"])
+                or not all(np.isfinite(v) for v in (start,span,reprise)) or min(span,reprise)<=0):
+            return False
+        origin["_callback_anchor"]=slot
+        callback["_callback_origin"]=(slot,int(origin["src"]),start,span,reprise)
+        return True
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def _planned_callback(a,b,ka,kb,anchors,callbacks):
+    marker=b.get("_callback_origin")
+    if not isinstance(marker,(list,tuple)) or len(marker)!=5 or type(marker[0]) is not int:
+        return False
+    token,source,start,span,reprise=marker
+    if (anchors.get(token)!=[ka] or callbacks.get(token)!=[kb] or a.get("src")!=source
+            or b.get("src")!=source):
+        return False  # never exempt an ambiguous or reassigned origin
+    try:
+        return all(abs(float(x)-float(y))<=1e-6 for x,y in
+                   ((a["s"],start),(b["s"],start),(a["span"],span),(b["span"],reprise)))
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def repeated_shot_evidence(frames,timeline,fps):
+    """Confirm midpoint resemblance with bounded decoded temporal evidence.
+
+    Shared backgrounds and matching static poses do not prove reused motion.
+    Ambiguous or too-short shots abstain rather than trigger a source repair.
+    A validated planner callback exempts only its exact intended reuse pair.
+    """
+    from .timing import frame_counts
+    report=dict(midpoint_candidates=0,unconfirmed=0,intentional_callbacks=[])
+    if not len(frames) or not timeline:
+        return [],report
+    signatures=[];offset=0;anchors={};callbacks={}
+    for k,(shot,count) in enumerate(zip(timeline,frame_counts([p["dur"] for p in timeline],fps))):
+        token=shot.get("_callback_anchor")
+        if type(token) is int:
+            anchors.setdefault(token,[]).append(k)
+        marker=shot.get("_callback_origin")
+        if isinstance(marker,(list,tuple)) and len(marker)==5 and type(marker[0]) is int:
+            callbacks.setdefault(marker[0],[]).append(k)
+        end=min(len(frames),offset+count)
+        n=end-offset
+        if n>0 and not shot.get("card") and not shot.get("dialogue"):
+            indices=[offset+round((n-1)*f) for f in (.1,.3,.5,.7,.9)]
+            images=np.asarray(frames[indices],dtype=np.float32).reshape(5,-1)
+            centered=images-images.mean(1,keepdims=True)
+            norms=np.linalg.norm(centered,axis=1)
+            if norms[2]>1e-3:
+                # Preserve a midpoint prefilter even for a sparse signature;
+                # a single frame never authorizes a duplicate repair.
+                midpoint=centered[2]/norms[2]
+                temporal=None
+                if n>=5 and len(set(indices))==5 and np.all(norms>1e-3):
+                    picture=centered/norms[:,None]
+                    motion=np.diff(images,axis=0)
+                    motion-=motion.mean(1,keepdims=True)  # global exposure is not movement
+                    magnitudes=np.abs(motion).mean(1)
+                    mnorm=np.linalg.norm(motion,axis=1)
+                    motion/=np.maximum(mnorm[:,None],1e-6)
+                    temporal=(picture,motion,magnitudes)
+                signatures.append((k,midpoint,temporal))
+        offset+=count
+    pairs=[]
+    for x,(ka,mid_a,a) in enumerate(signatures):
+        for y in range(x+1,len(signatures)):
+            kb,mid_b,b=signatures[y]
+            if kb-ka<2 or float(mid_a@mid_b)<=.96:
+                continue
+            report["midpoint_candidates"]+=1
+            # The original midpoint threshold still applies to every sampled
+            # picture; motion changes must independently agree in direction.
+            if a is None or b is None or np.any(np.sum(a[0]*b[0],axis=1)<=.96):
+                report["unconfirmed"]+=1;continue
+            active=np.maximum(a[2],b[2])>=.5  # existing QC stillness scale
+            if (int(active.sum())<2 or np.any(np.minimum(a[2],b[2])[active]<.5)
+                    or np.any(np.sum(a[1]*b[1],axis=1)[active]<.8)):
+                report["unconfirmed"]+=1;continue
+            if _planned_callback(timeline[ka],timeline[kb],ka,kb,anchors,callbacks):
+                report["intentional_callbacks"].append((ka,kb));continue
+            pairs.append((ka,kb))
+    return pairs,report
+
+
 def shot_bounds(timeline, fps, n):
     """Actual decoded-frame windows; never label a transition as internal action."""
     for i,shot in enumerate(timeline):

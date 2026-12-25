@@ -5446,6 +5446,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     dst["speed"] = min(src_p["speed"], src_p["span"] / max(0.05, dst["dur"]))
                     dst["span"] = dst["dur"] * dst["speed"]
                     dst["ramp"] = False
+                    competition.critic.mark_callback(src_p,dst,k0+q)
     # the four "3D" looks of the reference edits, at most one each: split-screen, 3D photo card, eye strip, wireframe
     if st.get("fx3d", 1) and len(plan) >= 10:
         free = [i for i, p in enumerate(plan) if i > 0 and not p.get("dialogue") and not p.get("card")
@@ -9448,28 +9449,15 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
             if j not in res["flashcut"]:
                 res["flashcut"].append(j)
                 res["notes"].append(f"unplanned cut inside shot {j} at {t:.2f}s (a cut of the source video)")
-    # repeated footage IN THE RENDER (v9.18): the middle frame of every shot against every other shot that is not
-    # its neighbour - the same picture twice (another upload of the same video, a mirrored clip) is found here even
-    # when the plan could not see it
+    # Repeated footage needs actual decoded temporal agreement, not only
+    # a shared midpoint. Deliberate, still-valid planner callbacks are not
+    # erroneous duplicates; all other hard QC gates remain independent.
     res["repeat"] = []
-    res["repeat_pairs"] = []
-    mids = []
-    for k, p in enumerate(plan):
-        fi = int((p["t0"] + 0.5 * p["dur"]) * fps)
-        if 0 <= fi < len(F) and not p.get("card") and not p.get("dialogue"):
-            v = F[fi] - F[fi].mean()
-            nv = float(np.linalg.norm(v))
-            if nv > 1e-3:
-                mids.append((k, v.ravel() / nv))
-    for x in range(len(mids)):
-        for y in range(x + 1, len(mids)):
-            ka, va = mids[x]
-            kb, vb = mids[y]
-            if kb - ka >= 2 and float(va @ vb) > 0.96:
-                res["repeat_pairs"].append((ka,kb))
-                if kb not in res["repeat"]:
-                    res["repeat"].append(kb)
-                    res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
+    res["repeat_pairs"],res["repeat_review"]=competition.critic.repeated_shot_evidence(F,plan,fps)
+    for ka,kb in res["repeat_pairs"]:
+        if kb not in res["repeat"]:
+            res["repeat"].append(kb)
+            res["notes"].append(f"repeated decoded sequence: shot {kb} matches shot {ka}")
     # sharpness per shot (Laplacian on a 160x90 frame): a soft / blurry shot well below the rest of the edit
     res["soft"] = []
     try:

@@ -69,6 +69,8 @@ jobs:
           assert result.wasSuccessful() and result.testsRun==@@ELIGIBLE_TEST_COUNT@@
           PY
           python -u -m evaluation.review_geometry_probe
+          cd "$PILOT_HARNESS"
+          python -m unittest discover -s tests -p test_hosted_factual_receipts.py
       - name: Actual seed bootstrap and relevance without media or model
         run: |
           set -euo pipefail
@@ -258,6 +260,8 @@ jobs:
           assert result.wasSuccessful() and result.testsRun==@@ELIGIBLE_TEST_COUNT@@
           PY
           python -u -m evaluation.review_geometry_probe
+          cd "$PILOT_HARNESS"
+          python -m unittest discover -s tests -p test_hosted_factual_receipts.py
       - name: Check actual hosted resources before acquiring any source or model
         run: |
           set -euo pipefail

@@ -1,6 +1,6 @@
 # Inert review-only hosted 8B Instruct actual production acceptance
 
-**Do not launch yet.** The workflow is stored as a template under evaluation,
+**Inert template.** It is stored under evaluation,
 not in GitHub's workflow directory. Await the exact durable production
 integration that genuinely invokes the grounded explicit semantic constraint
 route, then separately authorize one run. A standalone unused helper is not a
@@ -32,7 +32,7 @@ or silent reduction of a gate if any case cannot run.
   timeline, known final visible newborn source0 at 8.582±0.6s, exactly
   360 frames, silent, no degraded path, no defects/audio-video mismatch.
   Actual source-time and chronology are checked after model choice, not
-  supplied to the model. The acceptance wrapper never substitutes a response.
+  supplied to the model. The acceptance wrapper never substitutes a response. For the explicit family case only, the production opt-in `EDITORAI_EXPLICIT_FACTUAL_STORY=1` is required. The exact public source slice hashes are independently checked in the family wrapper before model calls or bounded public-fixture cue logging. The receipt gate confirms every corroborated positive/negative claim against actual distinct accepted request digests, exact image digests and cue hashes; confirms selected actual decoded source frame/PTS and rendered alignment; and rejects legacy/fallback or ambiguous routes. It logs bounded cues for later external inspection of the public fixture only. Same-weight requests are correlated, not independent models or human truth. The ordinary visual pilot explicitly leaves the experiment off. Offline receipt tamper controls must pass before any source/model acquisition.
 * Visual: the prior successful NASA Roman telescope/NCCS official
   rights-reviewed sources use the same exact URLs and fixed prior windows.
   Historical raw byte hashes were not recorded in the verified prior log;

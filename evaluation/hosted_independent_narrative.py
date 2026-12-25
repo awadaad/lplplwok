@@ -12,16 +12,24 @@ import sys
 import time
 from contextlib import closing
 from pathlib import Path
+from hosted_factual_receipts import MODEL_PIN, MODEL_TAG, SOURCE_SHA, digest, receipt as factual_receipt, errors as factual_errors
 
 
 def run(root, model, require_clean_opener=False, repo=None):
     root=root.resolve()
+    if model!=MODEL_TAG or os.environ.get("EDITOR_MODEL_SHA256")!=MODEL_PIN:
+        raise RuntimeError("Exact verified Instruct pin required")
+    srcs=[str(p) for p in sorted((root/"sources").glob("*.mp4"))]
+    # The exact rights-cleared public fixture, not user footage, is required
+    # before any bounded cue logging or model calls in this diagnostic.
+    if tuple(digest(Path(p).read_bytes()) for p in srcs)!=SOURCE_SHA:
+        raise RuntimeError("Exact authorized public source SHA required")
     repo=Path(repo).resolve() if repo else Path(__file__).resolve().parents[1]
     sys.path.insert(0,str(repo))
     os.environ.update(EDITOR_DATA=str(root/"test-data"),
         EDITOR_REFERENCE_LIBRARY=str(root/"references"),EDITOR_AI="auto",
         EDITOR_AI_MODEL=model,EDITOR_FPS="30",EDITOR_VISION="off",EDITOR_POSE="off",
-        EDITOR_MATTE="off",EDITOR_RIFE="off",EDITOR_CANDIDATES="2")
+        EDITOR_MATTE="off",EDITOR_RIFE="off",EDITOR_CANDIDATES="2",EDITORAI_EXPLICIT_FACTUAL_STORY="1")
     import editor_ai as editor
     editor.FORMATS["landscape"]=(854,480)
     editor.FORMATS["vertical"]=(480,854)
@@ -54,7 +62,10 @@ def run(root, model, require_clean_opener=False, repo=None):
         elapsed=round(time.monotonic()-now,2)
         log(f"Qwen end: {head}: {elapsed}s; "+("parsed JSON" if reply else "no valid response"))
         story_prompt=bool(editor.director.is_story_prompt(prompt))
-        if story_prompt:
+        factual=factual_receipt(prompt,reply,k)
+        if factual is not None:
+            log("ACTUAL FACTUAL REQUEST RECEIPT "+json.dumps(factual,default=str))
+        elif story_prompt:
             # Diagnostic only: a newer grounded request may not use legacy
             # card Data shape. Do not mutate/replace the actual production reply.
             try:
@@ -62,7 +73,7 @@ def run(root, model, require_clean_opener=False, repo=None):
                 log("STORY CARD AUDIT "+json.dumps(dict(cards=data["cards"],brief=data["context"].get("brief"),slots=data["slots"],reply=reply,validated=bool(editor.director.story_cards_reply(reply,data["cards"],data.get("chronological_coverage")))),default=str))
             except (ValueError,TypeError,KeyError,IndexError):
                 log("STORY REQUEST AUDIT "+json.dumps(dict(prompt_head=head,reply=reply),default=str))
-        calls.append(dict(prompt_head=head,seconds=elapsed,valid=bool(reply),story_prompt=story_prompt))
+        calls.append(dict(prompt_head=head,seconds=elapsed,valid=bool(reply),story_prompt=story_prompt,factual_receipt=factual))
         write("model-calls.json",calls)
         return reply
     editor.ai_json=audit_ask
@@ -132,6 +143,10 @@ def run(root, model, require_clean_opener=False, repo=None):
         failures.append("Selected candidate not verified directed by actual production evidence")
     if result["ai"]!=model or not any(c["valid"] and c["story_prompt"] for c in calls):
         failures.append("No genuine response from the creative director")
+    fact_errors=factual_errors(result,calls)
+    print("INDEPENDENT FACTUAL RECEIPT GATE "+json.dumps(dict(errors=fact_errors,
+        independent_model_quality_certified=False,shared_weight_corroboration_only=True)),flush=True)
+    failures.extend(fact_errors)
     if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
         failures.append("Missing output")
     # Independent chronology check: the source names and input order were

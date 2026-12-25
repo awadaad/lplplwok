@@ -127,6 +127,7 @@ def wait_ready(server):
 def run(work,repo,case):
     verify_bundle(work);resources(work,0)
     env=env_for(work);Path(env["HOME"]).mkdir(exist_ok=True)
+    env["EDITORAI_EXPLICIT_FACTUAL_STORY"]="1" if case=="family" else "0"
     repo=repo.resolve()
     # Do not replace source production code. Independent family audit lives
     # in the separate review harness and imports the exact checked source.

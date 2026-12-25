@@ -743,6 +743,7 @@ def manage(action,version,source,root,data,activate=None):
     check(state['schema']==1 and (not marker.exists() or marker.read_text().strip()=='1'),
           'Incompatible user data schema. No switch or launch performed.')
     installed=state['installed']
+    initially_installed=set(installed)
     active=state['active']
     selection=state['selected']
     available={}
@@ -781,6 +782,12 @@ def manage(action,version,source,root,data,activate=None):
     else:
         candidates=[selection]
     target=active
+    started=None
+    # Automatic startup may advance through the bounded candidate list even if
+    # a package passed disposable health checks but cannot initialize its real
+    # worker. Only a conclusively reaped PRE-accept child permits that retry.
+    # Interactive version switches and pinned starts keep their old semantics.
+    retry_cold=action=='run' and selection=='auto' and activate is not None
     for v in candidates:
         try:
             if v in installed:
@@ -794,15 +801,33 @@ def manage(action,version,source,root,data,activate=None):
             else:
                 check(v in available,'Version is not installed or available')
                 record=prepare(root,source,v,available[v],installed)
+            if retry_cold:
+                slot=local(root,record)  # Verify again after any health/provisioning work.
             installed[v]=record
-            target=v
-            break
         except (Failure,OSError,KeyError,ValueError,TypeError) as error:
             reason=str(error) if isinstance(error,Failure) else (
                 file_issue(error) if isinstance(error,OSError) else 'Invalid release metadata.')
             announce('Cannot activate',v,reason)
             if selection!='auto':
                 raise Failure('Pinned version unavailable. Selection unchanged.') from None
+            continue
+        if retry_cold:
+            try:
+                with phase(7,v,'Launch editor and wait for readiness'):
+                    activate(slot,v)
+                    # If the child has started, any source re-verification
+                    # failure is NOT a retryable cold-start failure. Let the
+                    # supervisor restore the saved engine or fail closed.
+                    local(root,record)
+            except WorkerColdStartFailure as error:
+                announce('Cannot activate',v,str(error),'Trying another eligible build.')
+                # Record only the checked package, not activation. Retain the
+                # local cache if a later candidate successfully starts so the
+                # next startup doesn't repeat its full dependency download.
+                continue
+            started=v
+        target=v
+        break
     if not target:
         if not online:
             raise Failure('No verified local installation. Resolve the release lookup issue above and retry.')
@@ -812,20 +837,22 @@ def manage(action,version,source,root,data,activate=None):
     if action=='auto' and (not online or not available or candidates and target==active):
         raise Failure('Update check failed. Selection unchanged.')
     check(installed[target][0]==target,'Cached version mismatch')
-    if active==target and selection=='auto':
-        with phase(3,target,'Verify installed source'):
+    if started!=target:
+        if active==target and selection=='auto':
+            with phase(3,target,'Verify installed source'):
+                slot=local(root,installed[target])
+        else:
             slot=local(root,installed[target])
-    else:
-        slot=local(root,installed[target])
-    if active==target and selection=='auto' and action!='doctor':
-        announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
-    if activate:
-        with phase(7,target,'Launch editor and wait for readiness'):
-            activate(slot,target)
-            local(root,installed[target])
+        if active==target and selection=='auto' and action!='doctor':
+            announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
+        if activate:
+            with phase(7,target,'Launch editor and wait for readiness'):
+                activate(slot,target)
+                local(root,installed[target])
     if active!=target:
         state.update(active=target,previous=active)
-    if active!=target or state['selected']!=selection:
+    if (active!=target or state['selected']!=selection or
+            (retry_cold and set(installed)!=initially_installed)):
         state['selected']=selection
         save(path,state)
     show()
@@ -991,6 +1018,10 @@ class WorkerUnavailable(Failure):
     """Private pipe ended or returned invalid protocol data."""
 
 
+class WorkerColdStartFailure(Failure):
+    """The unaccepted worker was conclusively reaped before recovery began."""
+
+
 class Engine:
     """One child, with an inherited private pipe and a fixed acknowledgement protocol."""
     def __init__(self,slot,data,token,owner):
@@ -1028,7 +1059,7 @@ class Engine:
             if not seen.wait(self.COLD_START_SECONDS):
                 raise Failure('Editor worker cold start timed out before recovery. Check the native runtime and retry.')
             check(reply==[b'initialized\n'],'Editor worker initialization failed. Check dependencies and pairing.')
-        except (OSError,Failure,KeyboardInterrupt):
+        except (OSError,Failure,KeyboardInterrupt) as error:
             # The bridge is parked before job recovery and cannot run a job or
             # delivery until the supervisor grants the private start message.
             self.p.kill()
@@ -1038,7 +1069,14 @@ class Engine:
             if reader is not None and reader.ident is not None:
                 reader.join()
             self.p.stdout.close()
-            raise
+            if isinstance(error,KeyboardInterrupt):
+                raise
+            reason=str(error) if isinstance(error,Failure) else (
+                'Editor worker initialization failed. '+file_issue(error))
+            # Only mark a cold failure after the child has been killed and
+            # reaped and the private pipe closed; never classify a live or
+            # accepted worker as safe to retry during automatic startup.
+            raise WorkerColdStartFailure(reason) from None
         reader.join()
         # This second acknowledgement is normal operational readiness; restored
         # jobs may now exist, so the cold-start deadline no longer applies.

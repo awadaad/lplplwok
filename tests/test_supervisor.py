@@ -214,6 +214,51 @@ class Supervisor(unittest.TestCase):
         self.assertIsNotNone(spawned[0].poll())
         self.assertTrue(spawned[0].stdout.closed and spawned[0].stdin.closed)
 
+    def test_first_auto_start_reaps_real_unaccepted_subprocess_before_next_worker(self):
+        self.source.add('9.29-dev')
+        spawned=[]
+        popen=subprocess.Popen
+        newest=self.source.refs['9.29-dev']
+        healthy_script=("import sys,json; boot=json.loads(sys.stdin.readline()); "
+                        "assert boot['cold_start']==1; print('initialized',flush=True); "
+                        "assert json.loads(sys.stdin.readline())=={'start':True}; print('ready',flush=True); "
+                        "sys.stdin.read()")
+        def fake_process(cmd,**kwargs):
+            slot=Path(kwargs['cwd']).parent.name
+            if slot==newest:
+                script='import time; time.sleep(120)'  # No initialized checkpoint.
+            else:
+                self.assertEqual(len(spawned),1)
+                self.assertIsNotNone(spawned[0].poll())
+                self.assertTrue(spawned[0].stdin.closed and spawned[0].stdout.closed)
+                script=healthy_script
+            child=popen([sys.executable,'-I','-c',script],**kwargs)
+            spawned.append(child)
+            return child
+        def construct(slot,*args):
+            # Make only the deliberately wedged fixture timeout rapidly. A
+            # healthy Python subprocess may take longer on hosted Windows.
+            with patch.object(real_engine,'COLD_START_SECONDS',.15 if slot.name==newest else 10):
+                return real_engine(slot,*args)
+        self.engine.side_effect=construct
+        try:
+            with patch.object(u.subprocess,'Popen',side_effect=fake_process):
+                state=self.bot.switch('run')
+            self.assertEqual(state['active'],'9.28-dev')
+            self.assertEqual(state['previous'],None)
+            self.assertEqual(state['selected'],'auto')
+            self.assertEqual(set(state['installed']),{'9.29-dev','9.28-dev'})
+            self.assertEqual(len(spawned),2)
+            self.assertIsNone(spawned[1].poll())
+            self.assertEqual(self.state(),state)
+        finally:
+            self.bot.close()
+            for child in spawned:
+                if child.poll() is None:
+                    child.kill();child.wait()
+                if not child.stdin.closed:child.stdin.close()
+                if not child.stdout.closed:child.stdout.close()
+
     def test_real_private_bridge_accepts_then_processes_ordinary_updates(self):
         slot=self.root/'engine-fixture'
         app=slot/'app'

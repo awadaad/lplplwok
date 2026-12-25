@@ -1079,3 +1079,76 @@ class LocalPoseAdmission(unittest.TestCase):
             os.environ['EDITOR_POSE']='off'
             self.assertIsNone(self.e.pose_model());self.assertIn('disabled by configuration',self.e.pose_report())
             stage.assert_not_called();self.rt.Body.assert_not_called();self.rt.YOLOX.assert_not_called()
+
+
+class EncoderProfileAdmission(unittest.TestCase):
+    def setUp(self):
+        import editor_ai as e
+        self.e=e
+        self.enterContext(patch.multiple(e,W=1920,H=1080,FPS=60,_ENC=None,_ENC_PROFILE=None))
+
+    def test_old_cheap_probe_can_pass_a_hardware_encoder_that_rejects_actual_settings(self):
+        calls=[]
+        def process(cmd,**kw):
+            calls.append(cmd)
+            if cmd[0]==self.e.FFPROBE:
+                info={'streams':[{'codec_name':'h264','profile':'High','width':1920,'height':1080,
+                                  'pix_fmt':'yuv420p','avg_frame_rate':'60/1','nb_read_frames':'8'}]}
+                return subprocess.CompletedProcess(cmd,0,json.dumps(info).encode(),b'')
+            encoder=cmd[cmd.index('-c:v')+1]
+            # This strict test double models a driver that supports the legacy
+            # cheap probe but not the production NVENC preset/frame rate.
+            if encoder=='h264_nvenc' and '-preset' not in cmd:
+                return subprocess.CompletedProcess(cmd,0,b'',b'')
+            if encoder!='libx264':
+                return subprocess.CompletedProcess(cmd,1,b'',b'profile unavailable')
+            Path(cmd[-1]).touch()
+            return subprocess.CompletedProcess(cmd,0,b'',b'')
+        with patch.object(self.e,'sh',side_effect=process):
+            self.assertEqual(self.e.pick_encoder(),'libx264')
+        self.assertIn(self.e.master_args('h264_nvenc'),[c[c.index('-c:v'):c.index('-c:v')+len(self.e.master_args('h264_nvenc'))] for c in calls if '-c:v' in c])
+
+    def test_auto_profile_cache_never_leaks_to_other_geometry_rate_or_explicit_override(self):
+        def support(enc):return enc==('h264_nvenc' if self.e.W==1920 and self.e.FPS==60 else 'libx264')
+        with patch.object(self.e,'_encoder_profile_passes',side_effect=support) as probe:
+            self.assertEqual(self.e.pick_encoder(),'h264_nvenc');self.assertEqual(self.e.selected_encoder(),'h264_nvenc')
+            self.assertEqual(self.e.pick_encoder(),'h264_nvenc');probe.assert_called_once_with('h264_nvenc')
+            with patch.multiple(self.e,W=1080,H=1920):
+                self.assertEqual(self.e.pick_encoder(),'libx264')
+                self.assertEqual(self.e.pick_encoder(),'libx264');self.assertEqual(probe.call_count,5)
+                with patch.object(self.e,'_ENC','libx264'),patch.object(self.e,'FPS',30):
+                    self.assertEqual(self.e.pick_encoder(),'libx264');self.assertEqual(self.e.selected_encoder(),'libx264')
+                    self.assertEqual(probe.call_count,5)
+            with patch.object(self.e,'FPS',30):
+                self.assertEqual(self.e.pick_encoder(),'libx264');self.assertGreater(probe.call_count,5)
+
+    def test_successful_encode_with_wrong_decoded_profile_is_not_admitted(self):
+        standard={'codec_name':'h264','profile':'High','width':1920,'height':1080,'pix_fmt':'yuv420p',
+                  'avg_frame_rate':'60/1','nb_read_frames':'8'}
+        output=standard.copy()
+        def process(cmd,**kw):
+            if cmd[0]==self.e.FFPROBE:
+                return subprocess.CompletedProcess(cmd,0,json.dumps({'streams':[output]}).encode(),b'')
+            Path(cmd[-1]).touch();return subprocess.CompletedProcess(cmd,0,b'',b'')
+        with patch.object(self.e,'sh',side_effect=process):
+            self.assertTrue(self.e._encoder_profile_passes('libx264'))
+            for k,v in [('nb_read_frames','7'),('width',1080),('height',1920),('profile','Main'),
+                        ('pix_fmt','yuv444p'),('avg_frame_rate','30/1'),('codec_name','hevc')]:
+                with self.subTest(field=k):
+                    output=standard.copy();output[k]=v
+                    self.assertFalse(self.e._encoder_profile_passes('libx264'))
+
+    def test_no_encoder_fails_early_without_unverified_cpu_claim(self):
+        with patch.object(self.e,'_encoder_profile_passes',return_value=False) as probe:
+            with self.assertRaisesRegex(RuntimeError,'No usable H.264 encoder.*1920x1080 at 60 fps'):
+                self.e.pick_encoder()
+            self.assertEqual([x.args[0] for x in probe.call_args_list],list(self.e._ENCODER_CANDIDATES))
+            self.assertIsNone(self.e.selected_encoder())
+
+    def test_real_cpu_silent_video_profile_and_decoded_frame_count(self):
+        # Video-only generated black frames, no audio, models, or hardware probes.
+        if not __import__('shutil').which(self.e.FFMPEG) or not __import__('shutil').which(self.e.FFPROBE):
+            self.skipTest('FFmpeg/ffprobe not installed')
+        for w,h in [(1920,1080),(1080,1920)]:
+            with self.subTest(width=w,height=h),patch.multiple(self.e,W=w,H=h):
+                self.assertTrue(self.e._encoder_profile_passes('libx264'))

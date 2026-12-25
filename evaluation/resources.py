@@ -94,7 +94,9 @@ def profile(editor, destination):
             stats['wall_s'] = round(time.perf_counter() - start, 3)
             stop.set()
             worker.join()
-            stats['encoder'] = editor._ENC
-            if editor._ENC == 'libx264':
-                stats['encoder_note'] = 'No hardware encoder passed the FFmpeg probe'
+            stats['encoder'] = editor.selected_encoder()
+            if editor._ENC:
+                stats['encoder_note'] = 'Explicit evaluation override; hardware capability not established by this selection'
+            elif stats['encoder'] == 'libx264':
+                stats['encoder_note'] = 'No hardware encoder passed the exact-profile FFmpeg encode/decode probe'
             destination.write_text(json.dumps(stats, indent=2), encoding='utf-8')

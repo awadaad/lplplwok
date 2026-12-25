@@ -385,7 +385,7 @@ installed or executed on the target Windows GPU.
 | Component | Actual integration |
 |---|---|
 | Qwen/Ollama | Active local direction and visual comparison when the installed, verified tag is available; built-in path if absent. No automatic pull. |
-| FFmpeg/ffprobe, NVENC | Core probe/decode/render; a short actual hardware encode check chooses NVENC/AMF/QSV only on success, otherwise libx264. |
+| FFmpeg/ffprobe, NVENC | Core probe/decode/render; select NVENC/AMF/QSV only after the actual current output geometry, frame rate, pixel format and master H.264 flags pass an eight-frame silent encode and decoded-count/profile check. If none pass, verify libx264 with the same gate; fail clearly if even CPU is unusable. |
 | OpenCV, PySceneDetect | Core frames, tracking, masks and CPU DIS; optional AdaptiveDetector on longer clips with dense-cut fallback. Import failure does not install packages. |
 | MediaPipe and PP-HumanSeg | Active optional person-mask path; exact approved cached model bytes only (or installed legacy bundled resource), no implicit download. Clean/maskless fallback and explicit readiness reporting when unavailable. RVM's separate approved-asset path is unchanged. |
 | Faster-Whisper | Active speech attempt on audio-bearing input; the isolated Windows worker uses only existing complete local models. The import/VAD smoke does not prove speech model inference. Missing speech evidence is explicit; a requested talk edit is not silently turned into a montage when recognition failure prevented timing. |

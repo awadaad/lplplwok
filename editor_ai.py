@@ -7477,25 +7477,59 @@ def prepare_fonts(wd):
 
 # ----------------------------------------------------------------------------- rendering
 _ENC = None
+_ENC_PROFILE = None
+_ENCODER_CANDIDATES = ("h264_nvenc", "h264_amf", "h264_qsv", "libx264")
+
+
+def _encoder_profile_passes(enc):
+    """Encode and decode a small silent sample using the actual render settings."""
+    from fractions import Fraction
+    try:
+        fmt="nv12" if enc=="h264_qsv" else "yuv420p"
+        args=master_args(enc)
+        n=8
+        with tempfile.TemporaryDirectory(prefix="editor-encoder-") as temp:
+            probe=Path(temp)/"profile.mp4"
+            reply=sh([FFMPEG,"-nostdin","-y","-v","error","-f","lavfi","-i",
+                      f"color=c=black:s={W}x{H}:r={FPS},format=bgr24","-frames:v",str(n),"-an",
+                      "-vf",f"format={fmt}",*args,"-movflags","+faststart",str(probe)],timeout=40)
+            if reply.returncode!=0 or not probe.is_file():
+                return False
+            inspected=sh([FFPROBE,"-v","error","-select_streams","v:0","-count_frames",
+                          "-show_entries","stream=codec_name,profile,width,height,pix_fmt,avg_frame_rate,nb_read_frames",
+                          "-of","json",str(probe)],timeout=40)
+            if inspected.returncode!=0:
+                return False
+            stream,=json.loads(inspected.stdout)["streams"]
+            profile_ok=("-profile:v" not in args or stream.get("profile","").lower()==args[args.index("-profile:v")+1].lower())
+            return (stream["codec_name"]=="h264" and stream["width"]==W and stream["height"]==H and
+                    stream["pix_fmt"]=="yuv420p" and Fraction(stream["avg_frame_rate"])==FPS and
+                    int(stream["nb_read_frames"])==n and profile_ok)
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.SubprocessError):
+        return False
+
+
+def selected_encoder():
+    """Last selected encoder for local reporting, independent of explicit overrides."""
+    return _ENC or (_ENC_PROFILE[0] if _ENC_PROFILE else None)
 
 
 def pick_encoder():
-    global _ENC
+    global _ENC_PROFILE
+    # Keep the existing in-process override for controlled CPU evaluations.
+    # The automatic selection is separate, and never overwrites that override.
     if _ENC:
         return _ENC
-    _ENC = "libx264"
-    for enc in ("h264_nvenc", "h264_amf", "h264_qsv"):
-        try:
-            fmt = "nv12" if enc == "h264_qsv" else "yuv420p"
-            r = sh([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30:d=0.4",
-                    "-vf", f"format={fmt}", "-c:v", enc, "-f", "null", "-"], timeout=40)
-            if r.returncode == 0:
-                _ENC = enc
-                break
-        except Exception:
-            pass
-    log("video encoder:", _ENC)
-    return _ENC
+    profile=(str(FFMPEG),str(FFPROBE),W,H,FPS,tuple(tuple(master_args(enc)) for enc in _ENCODER_CANDIDATES))
+    if _ENC_PROFILE and _ENC_PROFILE[1]==profile:
+        return _ENC_PROFILE[0]
+    _ENC_PROFILE=None
+    for enc in _ENCODER_CANDIDATES:
+        if _encoder_profile_passes(enc):
+            _ENC_PROFILE=(enc,profile)
+            log(f"video encoder: {enc} (verified {W}x{H} at {FPS} fps; eight decoded probe frames)")
+            return enc
+    raise RuntimeError(f"No usable H.264 encoder passed the full {W}x{H} at {FPS} fps encode/decode probe. Check FFmpeg/ffprobe and video drivers.")
 
 
 def master_args(enc):

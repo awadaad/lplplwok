@@ -95,6 +95,24 @@ Do not confuse archive SHA-256 with graph SHA-256. A frame with no person
 detection is no longer treated as one whole-image pose. Diagnostics state
 what was actually loaded or observed, not a quality guarantee.
 
+
+## Actual render encoder capability (development)
+
+Before a normal render, test the current output size and frame rate with the
+actual master encoder flags, format conversion and H.264 MP4 container.
+An eight-frame video-only sample must encode and decode at the requested
+size, rate, format and explicitly requested profile. The legacy 1080x1920
+30-fps codec-only probe did not establish support for all production options
+(e.g. NVENC p6, 60 fps, or landscape). Prefer verified NVENC, AMF, QSV, then
+verified libx264 at unchanged quality settings; if all fail, stop before
+rendering instead of claiming an unverified CPU fallback. Automatic decisions
+are cached for their exact tested output profile and rechecked when it changes.
+Explicit CPU evaluation overrides remain separate and reports identify them as
+forced, not as evidence of absent GPU capacity. The probe creates only a small
+silent disposable video and removes it. It does not establish sustained
+throughput, performance under load, later driver availability, or native GPU
+behavior on this machine; later actual render errors still surface normally.
+
 ## Windows version compatibility
 
 Use the extracted 9.30 launcher for protocol 3. Older launchers cannot provision the new speech runtime and will skip this build. A fresh Windows install of 9.26 through 9.29 requires a missing onnxruntime-gpu 1.20.1 wheel. The launcher checks historical manifests intact and refuses those fresh installs before downloading CUDA packages. Already installed verified versions may still be selected if they pass health checks. Select 9.32-dev for the repaired Windows package plan. If an older working version is pinned, use /latest with a fresh code to move forward.

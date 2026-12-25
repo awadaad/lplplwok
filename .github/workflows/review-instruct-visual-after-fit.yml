@@ -1,0 +1,202 @@
+name: Review only exact 8B Instruct visual after strengthened fit gate
+on:
+  push:
+    branches:
+      - review/v10-instruct-actual-visual-6f727267
+    paths:
+      - .github/workflows/review-instruct-visual-after-fit.yml
+permissions:
+  contents: read
+jobs:
+  visual-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      EDITORAI_EXPLICIT_FACTUAL_STORY: '0'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb'
+      EDITORAI_APPROVED_MANIFEST: '70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb'
+      OLLAMA_CONTEXT_LENGTH: '8192'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          # Both immutable snapshots are verified before using their code.
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/6f727267c6a051f361623bbaf62420850fdf2a0e.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-6f727267c6a051f361623bbaf62420850fdf2a0e"
+          sha256sum -c SHA256SUMS >/dev/null
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/faae37e1067bed7781eeaad46755236261b99585.zip' -o "$RUNNER_TEMP/harness.zip"
+          unzip -q "$RUNNER_TEMP/harness.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/harness.zip"
+          cd "$RUNNER_TEMP/lplplwok-faae37e1067bed7781eeaad46755236261b99585"
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "PILOT_HARNESS=$RUNNER_TEMP/lplplwok-faae37e1067bed7781eeaad46755236261b99585" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-6f727267c6a051f361623bbaf62420850fdf2a0e" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+          echo 'VERIFIED SOURCE 6f727267c6a051f361623bbaf62420850fdf2a0e tree ad5aaf04f877146daecfe40bae8fa1fc67c9d28f; acceptance harness faae37e1067bed7781eeaad46755236261b99585'
+      - name: Dependencies and Linux regression suite
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          echo 'FFmpeg ready'; ffmpeg -version | sed -n '1p'
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/test-data"
+          export EDITOR_AI=off
+          python - <<'PY'
+          import sys,unittest
+          skip={"test_av.TimingProbe.test_encoded_marker","test_critic.CriticTests.test_selected_excerpt_not_just_any_sound","test_critic.CriticTests.test_visible_washout","test_critic.TemporalEvidenceTests.test_motion_peak_offset_and_cut_not_counted_as_action","test_momentum.MomentumTests.test_subdivision_and_window_offset","test_momentum.AccentTests.test_sustained_harmonics_and_drum_attacks","test_picker.Picker.test_local_recording_selection_and_no_fabricated_fallback"}
+          def offline(event,args):
+              if event=="socket.connect": raise RuntimeError("Test network denied")
+          sys.addaudithook(offline)
+          def collect(item):
+              if isinstance(item,unittest.TestSuite):
+                  for sub in item: yield from collect(sub)
+              else: yield item
+          suite=list(collect(unittest.defaultTestLoader.discover("tests")))
+          assert len(suite)==847 and skip<={t.id() for t in suite}
+          print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
+          result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
+          assert result.wasSuccessful() and result.testsRun==840
+          PY
+          python -u -m evaluation.review_geometry_probe
+          cd "$PILOT_HARNESS"
+          python -m unittest discover -s tests -p test_hosted_factual_receipts.py
+      - name: Actual seed bootstrap and relevance without media or model
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
+          python -u - <<'PY'
+          import json, editor_ai as e
+          from studio import references
+          e._search=lambda *args,**kwargs: []
+          def reject(*args,**kwargs):
+              raise AssertionError("Raw media or model access is unnecessary")
+          e.measure_clip=reject
+          e.ai_json=reject
+          assert e.bootstrap_reference_knowledge()==68
+          assert e.bootstrap_reference_knowledge()==0
+          with references.Index(e.CACHE/"reference_index.sqlite3") as index:
+              assert index.stats()==dict(indexed=68,measured=68)
+              assert index.cohort_stats()==dict(groups=2,grouped_works=6,ungrouped_works=62,vote_units=64)
+              assert sum(r.get('source_group')=='warrior-games-2017-navy' for r in index.retrieve('Team Navy DoD Warrior Games highlights',measured=True))==1
+              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
+          prior=dict(shot=2.,palette="mono",hits=.4)
+          results={}
+          for query in ("DreamDuo Films 2 Weeks in Italy","Bright Side Network showreel","SETHLUI Bangkok street food","Amit Haware Everest","Dhilung Kirat After Storm","Lucas Brunelle Great Wall biking","RoutineRebel Yellow eyed penguins","planetary Mars Jupiter","Guadeloupe fortress architecture","Aberfeldy sheep","football penalty"):
+              found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
+              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
+          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
+          for query in list(results)[:7]:
+              found=results[query]
+              assert found["watched"]==1,found
+              row=found["profiles"][0]
+              origin=row["provenance"]["seed_provenance"]
+              assert origin["validation_run"]==51696226720 and origin["model"]=="qwen3-vl:4b-instruct"
+              assert origin["observation_run"]==51696226720
+              assert set(row["techniques"]["ai"])=={"content"}
+              assert "shot" not in row["techniques"] and "bpm" not in row["techniques"]
+              assert found["prior"]["shot"]==2.
+          assert results["planetary Mars Jupiter"]["watched"]==1
+          assert results["Guadeloupe fortress architecture"]["watched"]==1
+          assert results["Aberfeldy sheep"]["watched"]==1 and abs(results["Aberfeldy sheep"]["prior"]["shot"]-2.325)<1e-6
+          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
+          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
+          PY
+      - name: Check actual hosted resources before acquiring any source or model
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_instruct_bootstrap preflight --work "$PILOT_ROOT"
+      - name: Prepare explicitly silent NASA visual test footage
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Official original source pages identify these files as silent:
+          # https://science.nasa.gov/svs/nccs-video-files/
+          # https://science.nasa.gov/svs/integrating-the-nancy-grace-roman-space-telescopes-two-halves/
+          # No copyrighted music, private files, public media artifacts or live Telegram.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v' -o nasa-supercomputer.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v' -o nasa-hyperwall.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 100000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Footage_-_Roman_Integration_Mezzinine_View_-_no_audio.webm' -o nasa-roman.webm
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 360000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Timelapse_-_Roman_Integration_-_Upper_Balcony_8k.webm' -o nasa-timelapse-upper.webm
+          # Prior successful visual job used these exact official source URLs/windows;
+          # historical raw SHA was not logged. Record actual bytes now, not a byte-identity claim.
+          sha256sum nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
+          for p in nasa-roman.webm nasa-timelapse-upper.webm; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          # Original NCCS encodes include a previously reviewed near-silent track; discard it before editing.
+          ffmpeg -y -v error -i nasa-supercomputer.m4v -ss 2 -t 25 -an -c:v libx264 -preset fast 'references/technology supercomputer montage.mp4'
+          ffmpeg -y -v error -i nasa-hyperwall.m4v -ss 2 -t 30 -an -c:v libx264 -preset fast 'references/technology visualization lab montage.mp4'
+          ffmpeg -y -v error -threads 3 -ss 5 -i nasa-roman.webm -t 12 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/01-wide-setup.mp4
+          ffmpeg -y -v error -threads 3 -ss 113 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/02-telescope-lift.mp4
+          ffmpeg -y -v error -threads 3 -ss 175 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/03-alignment.mp4
+          ffmpeg -y -v error -threads 3 -ss 140 -i nasa-timelapse-upper.webm -t 12 -an -vf 'scale=854:570,fps=30' -c:v libx264 -preset ultrafast sources/04-alternative-angle.mp4
+          for p in references/*.mp4 sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          sha256sum references/*.mp4 sources/*.mp4
+          rm nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
+      - name: Actual source-quality and paired resolution controls
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          python -u evaluation/source_quality_probe.py "$PILOT_ROOT"
+      - name: Controlled same-source fit-motion replay
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          python -u evaluation/fit_motion_probe.py "$PILOT_ROOT"
+      - name: Verify actual rendered source-time order on three silent works
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/sources"
+          # Exact rights-reviewed video-only editions, no soundtrack variants.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Millie_Alexandra_-_Sign_Me_Up%21.webm' -o sign.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          echo '14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4  makeup.webm' | sha256sum -c -
+          sha256sum sign.webm
+          for p in pregnancy.webm makeup.webm sign.webm; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          cd "$PILOT_REPO"
+          mkdir -p "$PILOT_ROOT/tail-control"
+          ffmpeg -y -v error -ss 25 -i "$PILOT_ROOT/sources/pregnancy.webm" -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast "$PILOT_ROOT/tail-control/a.mp4"
+          python -u evaluation/source_tail_probe.py "$PILOT_ROOT/tail-control/a.mp4"
+          rm -rf "$PILOT_ROOT/tail-control"
+          python -u evaluation/story_order_probe.py "$PILOT_ROOT"
+          rm "$PILOT_ROOT/sources/pregnancy.webm" "$PILOT_ROOT/sources/makeup.webm" "$PILOT_ROOT/sources/sign.webm"
+          rm -rf "$PILOT_ROOT/story-order-replay" "$PILOT_ROOT/story-order-data"
+      - name: Verify and install exact owner-compatible local Instruct runtime and all pinned model layers
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_instruct_bootstrap prepare --work "$PILOT_ROOT"
+      - name: Actual visual production acceptance with independent decoded candidate gates
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_instruct_bootstrap run --work "$PILOT_ROOT" --repo "$PILOT_REPO" --case visual
+      - name: Record reference and render gate status, not media
+        if: always()
+        run: |
+          set -eu
+          for f in reference-result.json model-calls.json render-result.json gate-result.json; do
+            if test -f "$PILOT_ROOT/$f"; then echo "$f recorded"; else echo "$f unavailable"; fi
+          done
+          echo 'No private source content, model blobs, audio, video or images uploaded.'

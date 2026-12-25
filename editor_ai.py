@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence, creative_status, acquisition
+from studio import checkpoints, telegram_evidence, creative_status, acquisition, cut_evidence
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -4987,42 +4987,35 @@ def aesthetic_scores(imgs):
         return None
 
 
+def _dense_cut_config():
+    import inspect
+    implementation=hashlib.sha256(inspect.getsource(_dense_cut_observation).encode()).hexdigest()
+    return dict(detector="dense-gray-v2",implementation_sha256=implementation,ffmpeg_sha256=cut_evidence.tool_digest(FFMPEG),
+                numpy_version=np.__version__,fps=30,width=48,height=27,max_duration_s=600,
+                hardware="auto",luma_threshold=14.,local_multiplier=3.5,histogram_threshold=.25,return_ratio=.5)
+
+
 def dense_cuts(path, dur):
-    """Every cut of the source video, frame-accurate (30 frames/s, tiny greyscale). The analysis grid (0.25 s)
-    misses the 2-6 frame shots music videos are full of; those flashed through our shots as "weird cuts" and
-    brought other faces (Lil Baby, the man in glasses) in for a split second. A cut = a big jump in the picture
-    that the NEXT frame does not jump back from (a flash or a strobe is not a cut)."""
-    cf = None
-    try:                                          # cached per file (library clips come back in later edits)
-        st_ = os.stat(path)
-        import hashlib
-        cf = CACHE / "cuts" / (hashlib.sha1(f"{Path(path).resolve()}|{st_.st_size}|{int(st_.st_mtime)}".encode())
-                               .hexdigest()[:20] + ".json")
-        if cf.exists():
-            return json.loads(cf.read_text())
-    except Exception:
-        cf = None
-    out = _dense_cuts(path, dur)
-    if cf is not None:
-        try:
-            cf.parent.mkdir(parents=True, exist_ok=True)
-            cf.write_text(json.dumps(out))
-        except Exception:
-            pass
-    return out
+    """Resampled visual cut candidates, exact source/config bound cache.
+
+    Thirty-frame/s sampling is not native frame PTS proof. Keep the existing
+    detector thresholds and return-flash heuristic; incomplete observations
+    never persist as a successful cached result.
+    """
+    return cut_evidence.report_cached(path,dur,CACHE/"cuts-v2",_dense_cut_config,_dense_cut_observation)
 
 
-def _dense_cuts(path, dur):
+def _dense_cut_observation(path, dur):
     try:
-        # hardware decoding when the PC has it (same pictures, much less CPU); results are cached per file
-        r = subprocess.run([FFMPEG, "-v", "error", "-hwaccel", "auto", "-threads", "0",
-                            "-i", str(path), "-t", f"{min(dur, 600):.2f}", "-vf",
-                            "fps=30,scale=48:27,format=gray", "-f", "rawvideo", "-"],
-                           capture_output=True, timeout=180, creationflags=NO_WIN)
+        # Same decoding/filter/threshold configuration as the audited
+        # detector. Use the job-local native command cancellation boundary.
+        r=sh([FFMPEG,"-v","error","-hwaccel","auto","-threads","0","-i",str(path),
+              "-t",f"{min(dur,600):.2f}","-vf","fps=30,scale=48:27,format=gray",
+              "-f","rawvideo","-"],timeout=180)
         fr = np.frombuffer(r.stdout, np.uint8)
         n = len(fr) // (48 * 27)
         if n < 3:
-            return []
+            return [],False
         fr = fr[:n * 48 * 27].reshape(n, 27 * 48).astype(np.float32)
         d = np.abs(np.diff(fr, axis=0)).mean(1)                          # d[k]: frame k -> k+1
         h = np.stack([np.histogram(f_, 16, (0, 256))[0] for f_ in fr]).astype(np.float32) / (48 * 27)
@@ -5034,24 +5027,67 @@ def _dense_cuts(path, dur):
                 back = float(np.abs(fr[k + 2] - fr[k]).mean()) if k + 2 < n else 99.0
                 if back > 0.5 * d[k]:                                  # not a 1-frame flash that returns
                     out.append((k + 1) / 30.0)
-        return out
+        complete=(r.returncode==0 and len(r.stdout)==n*48*27
+                  and n>=max(3,int(math.floor(min(dur,600)*30))-2))
+        return out,complete
+    except Cancelled:raise
     except Exception as e:
-        log("dense cuts:", e)
-        return []
+        log("dense cuts:",e)
+        return [],False
 
 
-def scene_cuts(path, dur):
-    """Exact cut times inside a long video (PySceneDetect AdaptiveDetector). [] when unavailable."""
-    if dur < 20 or os.environ.get("EDITOR_SCENES", "").lower() == "off":
-        return []
-    if not ensure_pkg("scenedetect", "scenedetect[opencv-headless]"):
-        return []
+def _dense_cuts(path,dur):
+    """Uncached actual candidate observation for independent probes."""
+    return _dense_cut_observation(path,dur)[0]
+
+
+def _adaptive_cut_config():
+    import inspect
+    import scenedetect
+    from scenedetect import detect,AdaptiveDetector,SceneManager
+    implementation=hashlib.sha256("\n".join(inspect.getsource(f) for f in
+        (_adaptive_native_observation,cut_evidence.native_frame_clock,cut_evidence.map_scene_boundaries,detect,AdaptiveDetector,SceneManager.detect_scenes)).encode()).hexdigest()
+    return dict(detector="adaptive-native-zero-origin-v2",implementation_sha256=implementation,scenedetect_version=scenedetect.__version__,
+                opencv_version=cv2.__version__,opencv_build_sha256=hashlib.sha256(cv2.getBuildInformation().encode()).hexdigest(),
+                ffprobe_sha256=cut_evidence.tool_digest(FFPROBE),adaptive_threshold=3.0,min_scene_len=15,
+                frame_skip=0,start_in_scene=True,max_native_frames=cut_evidence.MAX_NATIVE_FRAMES)
+
+
+def _adaptive_native_observation(path,dur):
     try:
-        from scenedetect import detect, AdaptiveDetector
-        sc = detect(str(path), AdaptiveDetector(adaptive_threshold=3.0, min_scene_len=15))
-        return [float(a.get_seconds()) for a, _ in sc[1:]]
+        from scenedetect import detect,AdaptiveDetector
+        # Same pinned detector/threshold. Include the first scene for an
+        # exact total ordinal count even if there are no cuts.
+        sc=detect(str(path),AdaptiveDetector(adaptive_threshold=3.0,min_scene_len=15),start_in_scene=True)
+        clock=cut_evidence.native_frame_clock(path,dur,FFPROBE,sh)
+        events=cut_evidence.map_scene_boundaries(sc,clock,dur)
+        if events is None:
+            log("Adaptive native frame clock unavailable; omitting nominal-time cut candidates.")
+            return [],False
+        return events,True
+    except Cancelled:raise
     except Exception as e:
-        log("scene detection failed:", e)
+        log("scene detection failed:",e)
+        return [],False
+
+
+def scene_cuts(path,dur):
+    """Pinned AdaptiveDetector boundaries mapped to verified native local PTS.
+
+    Keep current duration/optional availability gate. Do not treat detector
+    FrameTimecode.get_seconds() (nominal FPS) as exact VFR timestamps.
+    """
+    if dur<20 or os.environ.get("EDITOR_SCENES","").lower()=="off":return []
+    if not ensure_pkg("scenedetect","scenedetect[opencv-headless]"):return []
+    try:
+        import scenedetect
+        if scenedetect.__version__!="0.6.7.1":
+            log("Adaptive native clock: unreviewed scene detector version; using dense candidates only.")
+            return []
+        return cut_evidence.report_cached(path,dur,CACHE/"cuts-v2",_adaptive_cut_config,_adaptive_native_observation)
+    except Cancelled:raise
+    except Exception as e:
+        log("scene detection failed:",e)
         return []
 
 

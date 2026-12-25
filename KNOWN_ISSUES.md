@@ -305,3 +305,10 @@ visual occlusion by effects and creative preference remain unverified.
   the diagnostic grid for the editor's visual layout. The seven new
   profiles retain only subject description from the model, plus independent
   measured visual features. All seven abstain on full-work pacing.
+
+- A clean render does not prove a good narrative. The real shuffled family
+  journey pilot failed chronology and missed the known newborn sample.
+  The false terminal cutoff and motion-ranked evidence coverage have been
+  addressed; the model's story reply and actual rendered outcome still need
+  independent validation. A held photographic image can also need explicit
+  creative evaluation distinct from accidental frozen video.

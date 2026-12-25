@@ -359,3 +359,9 @@ Added start_v10.bat for running the extracted development source without GitHub 
   results do not reliably distinguish real editing structure.
 - Exclude incidental one-term overlaps from a stronger measured brief
   match, preventing unrelated examples from altering the style prior.
+
+- V10 development: distinguish genuinely near-black terminal footage from
+  quiet or dark closing pictures; expose eligible closing moments to the
+  story director without forcing a selection. The real family-story pilot
+  exposed accidental removal of a visible newborn reveal. Invalidate raw
+  analysis memo configurations from before this change.

@@ -1275,6 +1275,35 @@ def analyze_video(path, info, progress=None):
             "q_area": float((box[2] - box[0]) * (box[3] - box[1]))}
 
 
+def terminal_picture_evidence(duration, motion, luminance, detail, p95, step=STEP):
+    """Trim only a sustained, observed near-black terminal run.
+
+    Low motion, a late source cut, or merely dark images cannot establish an
+    outro. In particular a reveal may intentionally hold on a still portrait.
+    Never extend a cutoff across earlier visible frames or padded observations.
+    """
+    count=min(len(motion),len(luminance),len(detail),len(p95))
+    if count==0 or abs(duration-count*step)>step+.02:
+        return duration+1, []
+    floor=max(0,count-int(8/step))
+    start=count
+    while start>floor:
+        j=start-1
+        if not (luminance[j]<=8. and p95[j]<=16. and detail[j]<=2.):
+            break
+        start=j
+    dead=duration+1
+    if (count-start)*step>=1.0 and start*step>=max(1.,.25*duration):
+        dead=start*step
+    usable=min(start,count) if dead<=duration else count
+    tail=max(floor,usable-int(2/step))
+    advisory=[]
+    if usable-tail>=int(1/step) and (float(np.mean(np.asarray(motion)[tail:usable]<.6))>=.5
+                                      or float(np.mean(np.asarray(luminance)[tail:usable]<35.))>=.5):
+        advisory.append("quiet or dark closing picture (outro unverified)")
+    return dead, advisory
+
+
 def analyze(path, info, progress):
     D = info["duration"]
     an = {"dur": D, "words": [], "sents": [], "lang": None}
@@ -1324,33 +1353,11 @@ def analyze(path, info, progress):
         an["bodysize"] = None
     an["vis"] = visibility(an)
     an["vis_ok"] = bool(v.get("vis_ok"))          # reliable detector ran (face model / person cut-out)
-    # end screens / outro cards (platform logo, "subscribe", black end): after the last cut in the final seconds,
-    # the picture barely moves or is dark -> never use it
-    an["dead_from"] = D + 1
-    tail0 = max(0, n - int(8 / STEP))
-    cuts_tail = [i for i in range(tail0, n) if scene[i] > 0]
-    if cuts_tail:
-        j = cuts_tail[-1]
-        after_m = motion[j + 1:] if j + 1 < n else np.zeros(0)
-        lo_m = float(np.percentile(motion, 30)) if n else 0
-        lum_tail = fit_len(v.get("lum", []), n, 128.0)[j:]
-        if len(after_m) == 0 or after_m.mean() <= lo_m or lum_tail.mean() < 35:
-            an["dead_from"] = j * STEP
-    lum_all = fit_len(v.get("lum", []), n, 128.0)
-    k_ = n
-    med_l = float(np.median(lum_all)) if n else 128.0
-    q = [(lum_all[i] < min(40.0, 0.45 * med_l) or motion[i] < 0.6) for i in range(n)]   # black or frozen
-    start, gap, i = n, 0.0, n - 1
-    while i >= tail0:                       # dead stretch at the end, short animated bits (a logo pop) bridged
-        if q[i]:
-            start, gap = i, 0.0
-        else:
-            gap += STEP
-            if gap > 1.5:
-                break
-        i -= 1
-    if (n - start) * STEP >= 1.0 and start * STEP >= max(1.0, 0.25 * D):    # an END screen: something came before
-        an["dead_from"] = min(an["dead_from"], start * STEP)
+    # Sustained near-black tail only: ambiguous still/dark closing footage is
+    # eligible for the creative director and decoded-output quality review.
+    an["dead_from"], tail_advisories = terminal_picture_evidence(
+        D, v["motion"], v.get("lum", ()), v.get("detail", ()), v.get("q_p95", ()))
+    an["qadvisories"] = list(an.get("qadvisories") or []) + tail_advisories
     an["inten"] = np.convolve(0.6 * zscore(motion) + 0.4 * zscore(rms), np.ones(3) / 3, "same")
     try:
         cuts_ = sorted(set(round(c_, 3) for c_ in (scene_cuts(path, D) or []) + dense_cuts(path, D)))
@@ -4112,6 +4119,40 @@ def observe_action_rows(pool, frames, ans, srcs, context, ask):
     return {columns[r["n"]-1]:r for r in observations}
 
 
+def closing_observation_candidates(ans, cands, span, blocked=(), typical=1.):
+    """Offer a small number of clean closing moments for visual inspection.
+
+    This is coverage, not a preference score or asserted semantic resolution.
+    Only sources with an ambiguous quiet/dark tail and a real final cut are
+    considered. Keep ordinary identity, clean-window, and repair exclusions.
+    """
+    result=[]
+    for si,an in enumerate(ans):
+        if an.get("broll") or "quiet or dark closing picture (outro unverified)" not in an.get("qadvisories",()):
+            continue
+        limit=min(an["dur"],an.get("dead_from",an["dur"]))-.05
+        cuts=[t for t in (an.get("cut_times") or ()) if t<limit]
+        if not cuts:
+            continue
+        start=max(cuts)+.04
+        if limit-start<span:
+            continue
+        midpoint=(start+limit)/2
+        eligible=[]
+        for c in cands:
+            t=c["t"]
+            if c["si"]!=si or not start<=t-span/2 or t+span/2>limit:
+                continue
+            if any(b[0]==si and abs(b[1]-t)<max(.6,typical) for b in blocked):
+                continue
+            a,b=t-span/2,t+span/2
+            if shot_is_them(an,a,b)[0] and shot_is_clean(an,a,b) and window_penalty(an,a,b,False)<1.5:
+                eligible.append(c)
+        if eligible:
+            result.append(min(eligible,key=lambda c:(abs(c["t"]-midpoint),-c["v"])))
+    return sorted(result,key=lambda c:-c["v"])[:2]
+
+
 def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent="",
                   story=None, story_context=None, ask_story=None, temporal=False):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
@@ -4142,6 +4183,17 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             break
     if len(pool) < n:
         return None
+    # Do not let motion-ranked spacing or source quotas hide a potentially
+    # meaningful closing picture from the creative director. These moments
+    # remain subject to all normal window and identity constraints.
+    if story is not None and ask_story is not None and srcs and n>=3:
+        for c in closing_observation_candidates(ans,cands,durs[-1],blocked,typical):
+            found=next((p for p in pool if p["si"]==c["si"] and p["t"]==c["t"]),None)
+            if found is None:
+                f_=moment_features(ans[c["si"]],c["t"])
+                found=dict(c,feat=f_,aff=moment_roles(f_,world))
+                pool.append(found)
+            found["closing_observation"]=True
     # normalise affinities per role over the pool (so no role is starved by its scale)
     for r in MOMENT_ROLES:
         vals = np.array([c["aff"][r] for c in pool])
@@ -4163,7 +4215,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
         first={}
         for j,c in enumerate(pool):
             first.setdefault(c["si"],j)
-        order_=list(first.values())[:quota]
+        closing=[j for j,c in enumerate(pool) if c.get("closing_observation")]
+        order_=list(dict.fromkeys(closing+list(first.values())))[:quota]
         seen_=set(order_)
         order_.extend(j for j in range(len(pool)) if j not in seen_)
         for j in order_[:quota]:
@@ -4249,7 +4302,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             best_by_source={}
             for j in eligible:
                 best_by_source.setdefault(pool[j]["si"],j)
-            shortlist=list(best_by_source.values())[:4]
+            closing=[j for j in eligible if pool[j].get("closing_observation")] if phase=="resolution" else []
+            shortlist=list(dict.fromkeys(closing+list(best_by_source.values())))[:4]
             shortlist.extend(j for j in eligible if j not in shortlist)
             for j in shortlist[:4]:
                 if j not in chosen_cols:
@@ -12746,7 +12800,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return (STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-evidence-v1",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):

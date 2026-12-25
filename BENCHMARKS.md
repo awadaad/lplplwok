@@ -922,3 +922,31 @@ of the strongest match whenever a multi-term match exists. Weak
 examples remain available as cross-style inspiration, not as measured
 brief-match priors. The previously matched single-term cases remain
 available when no stronger match exists.
+
+### Real narrative failure and closing-picture admission
+
+A complete cloud CPU pilot on three independently shuffled excerpts from
+Daniel Murillo's CC BY 3.0 silent pregnancy timelapse (run 51706700944)
+produced two mechanically clean 12-second candidates, but no validated
+story treatment. The selected sequence was early, late, early, middle,
+middle; neither candidate displayed the independently inspected newborn
+sample at 8.582 s in the late excerpt. This is a different genre from the
+NASA engineering pilot, not an unseen reference work. Diagnostic run
+51711445856 reproduced the failure: the old tail cutoff was 7.75 s in
+an 11.767 s source, before the visible newborn hold. The genuine 4B model
+recognized the parents holding a baby when shown that frame individually.
+Both contact-sheet story calls timed out at 240 s during the diagnostic;
+the separate text-order request was suppressed by the resulting AI backoff.
+The original pilot parsed both story replies but rejected their treatments.
+Semantic planning is unresolved.
+
+The paired actual-source probe now trims only sustained, observed near-black
+terminal frames (9.75 s for the same excerpt). The earlier quiet closing
+picture remains eligible, with an advisory rather than an outro assumption.
+For both actual resolution durations 1.478 and 0.817 s, the low-ranked
+8.625 s moment is eligible, covers the known newborn sample, and does not
+cross the measured source cut or the near-black tail. Removing the black
+terminal section produces a 9.0 s clip which is not hard-trimmed. Closing
+observation cards remain subject to identity, clean-window and repair
+constraints. This demonstrates access to missing evidence, not that the
+model chooses it or that a rendered family narrative succeeds.

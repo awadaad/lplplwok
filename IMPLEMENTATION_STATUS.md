@@ -574,3 +574,8 @@ review provenance are retained without storing any source videos.
 Measured retrieval excludes weak one-term matches when stronger evidence
 exists. The remaining major gaps include much larger stylistic coverage,
 valid musical timing evidence, and matched independent viewing tests.
+
+- Closing-picture evidence: the exact real pregnancy excerpt retains its
+  visible newborn moment (previous 7.75 s cutoff, observed black at 9.75 s).
+  The creative director can inspect it without overriding clean-shot or
+  identity gates. Semantic chronology and outcome selection remain unproven.

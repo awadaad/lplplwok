@@ -434,3 +434,42 @@ class SourceQualityEvidenceTests(unittest.TestCase):
         self.assertLess(result[1],baseline[1])
         result = self.score(dict(uncertain,q_ratio=[.2]*12),self.extra)
         self.assertIn("sharpness",result[2])
+
+
+class TerminalPictureEvidenceTests(unittest.TestCase):
+    def test_quiet_subject_and_verified_black_are_separate(self):
+        from editor_ai import terminal_picture_evidence
+        motion=[4.]*24+[.1]*12+[0.]*12
+        lum=[100.]*36+[0.]*12
+        detail=[100.]*36+[.1]*12
+        p95=[180.]*36+[0.]*12
+        dead, advice=terminal_picture_evidence(12.,motion,lum,detail,p95)
+        self.assertEqual(dead,9.)
+        self.assertIn('quiet or dark closing picture (outro unverified)',advice)
+        self.assertEqual(terminal_picture_evidence(9.,motion[:36],lum[:36],detail[:36],p95[:36])[0],10.)
+
+    def test_dark_detail_or_incomplete_observation_does_not_trim(self):
+        from editor_ai import terminal_picture_evidence
+        for lum,detail,p95 in ((7.,30.,70.),(7.,.1,50.),(25.,.1,40.)):
+            self.assertEqual(terminal_picture_evidence(8.,[.1]*32,[lum]*32,[detail]*32,[p95]*32)[0],9.)
+        self.assertEqual(terminal_picture_evidence(10.,[0.]*16,[0.]*16,[0.]*16,[0.]*16)[0],11.)
+        self.assertEqual(terminal_picture_evidence(8.,[0.]*32,[0.]*32,[0.]*32,[0.]*32)[0],9.)
+
+    def test_terminal_black_must_be_contiguous_and_sustained(self):
+        from editor_ai import terminal_picture_evidence
+        motion=[1.]*32
+        lum=[90.]*27+[0.,0.,90.,0.,0.]
+        detail=[80.]*27+[0.,0.,80.,0.,0.]
+        p95=[150.]*27+[0.,0.,150.,0.,0.]
+        self.assertEqual(terminal_picture_evidence(8.,motion,lum,detail,p95)[0],9.)
+
+    def test_closing_cards_obey_clean_windows_and_blocked_moments(self):
+        from editor_ai import closing_observation_candidates
+        an=dict(dur=12.,dead_from=10.,cut_times=[5.,7.8],score=np.zeros(48),
+                scene=np.zeros(48),motion=np.ones(48),facesize=np.zeros(48),
+                qadvisories=['quiet or dark closing picture (outro unverified)'])
+        cands=[dict(si=0,t=t,v=v) for t,v in ((3.,9.),(7.5,8.),(8.625,-2.),(9.75,9.))]
+        self.assertEqual(closing_observation_candidates([an],cands,1.478),[cands[2]])
+        self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
+        self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
+        self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])

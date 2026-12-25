@@ -15666,17 +15666,38 @@ def research_tracks(subject, category, wd, avoid=(), insp=None, research=True, n
 def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     subject=o.get("name") or topic
     category=style["_category"]
-    evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
-    trends=evidence["candidates"]
-    if o["inspire"]:
+    outcome={}
+    o["_soundtrack_search"]=outcome
+    # Public usage metadata is optional taste evidence, never a dependency
+    # for selecting from the owner's actual authorized local catalog.
+    try:
+        evidence=research_tracks(subject,category,wd,o.get("avoid_songs",()),insp,o["inspire"])
+        trends=evidence["candidates"]
+        if not isinstance(trends,list):
+            raise ValueError("Invalid soundtrack metadata candidates")
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        trends=[]
+        outcome["research_status"]="unavailable"
+        progress("Music metadata research unavailable. Continuing with authorized local recordings.",stage=True)
+    if o["inspire"] and "research_status" not in outcome:
         progress(f"Music research: {len(trends)} relevant song matches from edit metadata. Checking authorized local recordings.",stage=True)
     motion=[float(np.mean(a["motion"])) for a in ans if len(a.get("motion",[]))]
     energy=float(np.clip(np.mean(motion)/6,0,1)) if motion else .5
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
-    mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
-        o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
-        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
-        exclude_ids=o.get("_exclude_sound_ids",()))
+    try:
+        mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
+            o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
+            {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
+            exclude_ids=o.get("_exclude_sound_ids",()),
+            cancel_check=lambda:_raise_native_cancelled(_native_media_activity([FFMPEG])),outcome=outcome)
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as error:
+        outcome.update(status="error",error_type=type(error).__name__)
+        progress("Automatic local soundtrack analysis failed. No replacement was fabricated.",stage=True)
+        return None,None
     if mus:
         apply_ranked_music_window(mus,L,sound["section"],sound)
         sound["trend_matches"]=len(trends)
@@ -16236,6 +16257,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         music,sound=automatic_music(o,topic,style,ans,insp,L,wd,seed,progress)
     if (named or music_path or o.get("song")) and music is None:
         raise UserError("I couldn't load the requested recording. Send the audio file or choose another version.")
+    if music is None and (o.get("original") or not o.get("automusic",True)):
+        o.setdefault("_soundtrack_search",dict(status="source-only" if o.get("original") else "disabled"))
     if music is not None:
         if o.get("_locked_start") is None and (named or music_path):
             if o.get("song_from","best") == "best" and music.get("acc") is not None and music["dur"]>L+.5:
@@ -17033,7 +17056,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "transitions": {k_: sum(1 for p in plan if p.get("tin") == k_) for k_ in REF_TRANS if k_ != "hard"},
             "pace": round(float(np.median([p["dur"] for p in plan])), 2) if plan else None,
             "review": o.get("_review"), "qc": o.get("_qc"),
-            "music": bool(music), "sound": sound, "hook": hook, "language": lang,
+            "music": bool(music), "sound": sound, "soundtrack_search": o.get("_soundtrack_search"),
+            "hook": hook, "language": lang,
             "intentional_silence":bool(source_only and (not any(i.get("has_audio") for i in infos)
                 or (source_silence is not None and _selected_source_silence(plan,infos,source_silence)))),
             "effects": sorted({x for p in plan for x in (
@@ -19512,8 +19536,17 @@ class Bot:
             lines.append(creative_status.message(res))
             if comparison.get("visual_review_evidence")=="no_validated_pairwise_votes":
                 lines.append("No validated visual comparison; selected by technical QC.")
+            if not res["music"]:
+                status=(res.get("soundtrack_search") or {}).get("status")
+                if status=="disabled":
+                    lines.append("Automatic music is disabled. Use /automusic on to enable it.")
+                elif status=="source-only":
+                    lines.append("Source sound only, as requested.")
             if comparison["metrics"]["silent"]:
-                lines.append("Warning: the decoded soundtrack is silent.")
+                if comparison["metrics"].get("intentional_silence") and not res.get("degraded"):
+                    lines.append("The selected source sound is intentionally silent.")
+                else:
+                    lines.append("Warning: the decoded soundtrack is silent.")
             if res.get("language"):
                 lines.append(f"🗣 Language: {LANG_NAMES.get(res['language'], res['language'])}")
             if res.get("sound"):

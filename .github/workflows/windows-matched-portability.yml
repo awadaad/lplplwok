@@ -21,20 +21,28 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD).Trim() -ne 'd75853a321c5b60b37f6517f20cf6320834d8aad') { throw 'Incorrect source commit' }
+          $zip=Join-Path $env:RUNNER_TEMP 'exact-matched-source.zip'
+          $dir=Join-Path $env:RUNNER_TEMP 'Exact matched source'
+          git archive --format=zip --output=$zip HEAD
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $env:EXACT_SOURCE=$dir
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('EXACT_SOURCE=' + $dir) -Encoding utf8
           py -3.12 -B -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print(sys.version)"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           @'
-          import hashlib,subprocess
+          import hashlib,os
           from pathlib import Path
+          root=Path(os.environ['EXACT_SOURCE'])
           manifest={}
-          for line in Path('SHA256SUMS').read_text(encoding='ascii').splitlines():
+          for line in (root/'SHA256SUMS').read_text(encoding='ascii').splitlines():
               value,name=line.split('  ',1)
               assert name not in manifest
               manifest[name]=value
-          files=set(subprocess.check_output(['git','ls-files'],text=True).splitlines())
+          files={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
           assert files==set(manifest)|{'SHA256SUMS'}, 'Tree inventory mismatch'
           for name,expected in manifest.items():
-              assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==expected, name
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected, name
           print('Verified exact manifest files:',len(manifest))
           '@ | py -3.12 -B -
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -67,6 +75,7 @@ jobs:
           OMP_NUM_THREADS: '1'
         run: |
           $env:EDITOR_DATA=Join-Path $env:RUNNER_TEMP 'matched-creative-data'
+          Set-Location -LiteralPath $env:EXACT_SOURCE
           @'
           import socket,unittest,sys
           blocked=[]

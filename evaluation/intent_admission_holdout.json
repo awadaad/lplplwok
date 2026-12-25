@@ -1,0 +1,440 @@
+{
+  "schema": 1,
+  "seed_sha256": "7d218a6ba75bfc31df14d17a9684b3c5d73fd7df658a081ab1922716542063e6",
+  "label_protocol": "Expected titles are direct scene/subject or explicitly requested style matches, not identities verified by vision, popularity or quality rankings. Source tags and sampled observation descriptions supplied labels; no ranking output was used. Calibration and challenger requests are disjoint from each other; earlier frozen 40-case corpus is never used for threshold selection. All cases hand-authored on same 49-work source corpus; this is not independent external viewer annotation.",
+  "calibration": [
+    {
+      "id": "c01",
+      "scope": "wildlife",
+      "topic": "penguin colony",
+      "brief": "Make an observational sequence about seabirds gathering on the rocks.",
+      "expected": [
+        "Yellow-eyed Penguins (no audio)"
+      ]
+    },
+    {
+      "id": "c02",
+      "scope": "travel",
+      "topic": "Italian holiday",
+      "brief": "Cut a postcard reel through towns and mountain passes in Italy.",
+      "expected": [
+        "2 Weeks In Italy - A Cinematic Travel Film"
+      ]
+    },
+    {
+      "id": "c03",
+      "scope": "cycling",
+      "topic": "bicycle trip",
+      "brief": "Build a rhythm around long bike journeys and scenic passing countryside.",
+      "expected": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+      ]
+    },
+    {
+      "id": "c04",
+      "scope": "food",
+      "topic": "pastry preparation",
+      "brief": "Turn the shaping and cooking of baked pastry into a satisfying sequence.",
+      "expected": [
+        "Montage galette des rois"
+      ]
+    },
+    {
+      "id": "c05",
+      "scope": "beauty",
+      "topic": "facial cosmetics",
+      "brief": "Give the cosmetic application a brisk transformation arc.",
+      "expected": [
+        "Makeup demonstration - Time Lapse"
+      ]
+    },
+    {
+      "id": "c06",
+      "scope": "space",
+      "topic": "solar system planets",
+      "brief": "Make an exhilarating planetary documentary about neighboring worlds.",
+      "expected": [
+        "Cosmic Cycles 5 Planetary Fantasia"
+      ]
+    },
+    {
+      "id": "c07",
+      "scope": "story",
+      "topic": "pregnancy",
+      "brief": "Compress the months before childbirth into a moving little story.",
+      "expected": [
+        "Time Lapse Pregnancy - 6800 pictures in 37 seconds"
+      ]
+    },
+    {
+      "id": "c08",
+      "scope": "style",
+      "topic": "motion graphics",
+      "brief": "I only want visual inspiration from graphic shapes and moving type, no specific subject.",
+      "expected": [
+        "Harir, a modern Arabic typeface",
+        "Abstract Motion graphics"
+      ]
+    },
+    {
+      "id": "c09",
+      "scope": "style",
+      "topic": "animation storytelling",
+      "brief": "I want technique ideas for animated narrative, no character or franchise specified.",
+      "expected": [
+        "Colin Wierenga - Steun (2018)",
+        "Crunnchy - Lovey Dovey Witches (2020)",
+        "Millie Alexandra - Sign Me Up!",
+        "Koral Valladolid - Flying the Coop (2021)",
+        "Kenta Hiraku - Elegy (2012)",
+        "Mirra Tubiolo - Your Precious Moon (2020)",
+        "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)",
+        "Melissa Flores - Indigo (2016) (without audio variant)",
+        "Montserrat Diaz and Millaray Robles - Bateria baja (2023) (without audio variant)",
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)",
+        "NotSoProish - Casino Royale (2023) (without audio variant)",
+        "\u00c7izgili Adam - Benjamin the Dog (2019) (without audio variant)",
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)",
+        "Matthew Yang - Duck Duck (2013) (without audio variant)",
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)",
+        "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+      ]
+    },
+    {
+      "id": "c10",
+      "scope": "style",
+      "topic": "sports montage",
+      "brief": "Show how general sporting highlights build tension and energy.",
+      "expected": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "c11",
+      "scope": "identity",
+      "topic": "Drake",
+      "brief": "Make a dark music-video portrait of Drake, with neon and urban imagery.",
+      "expected": []
+    },
+    {
+      "id": "c12",
+      "scope": "identity",
+      "topic": "Giannis Antetokounmpo",
+      "brief": "Show Giannis driving to the hoop and celebrate his rise.",
+      "expected": []
+    },
+    {
+      "id": "c13",
+      "scope": "missing-genre",
+      "topic": "weightlifting",
+      "brief": "A gym sequence of barbell work, max-effort lifts, training montage.",
+      "expected": []
+    },
+    {
+      "id": "c14",
+      "scope": "missing-genre",
+      "topic": "car drag racing",
+      "brief": "Fast automotive race footage under dramatic lights.",
+      "expected": []
+    },
+    {
+      "id": "c15",
+      "scope": "specific-scene",
+      "topic": "surfboarding",
+      "brief": "Create an ocean travel action edit around surfers catching waves.",
+      "expected": []
+    },
+    {
+      "id": "c16",
+      "scope": "specific-scene",
+      "topic": "brain surgery",
+      "brief": "Make a medical documentary where surgeons work with delicate instruments.",
+      "expected": []
+    }
+  ],
+  "challenger": [
+    {
+      "id": "h01",
+      "scope": "travel",
+      "topic": "historic fortress",
+      "brief": "Make a heritage film exploring old defensive architecture above an island.",
+      "expected": [
+        "Guadeloupe fortress architecture montage"
+      ]
+    },
+    {
+      "id": "h02",
+      "scope": "travel",
+      "topic": "Norwegian coast",
+      "brief": "Give me the feeling of flying over Norway\u2019s seaside in an atmospheric trip sequence.",
+      "expected": [
+        "Oksval Nesodden (2018-05-26)"
+      ]
+    },
+    {
+      "id": "h03",
+      "scope": "travel",
+      "topic": "Guangzhou urban skyline",
+      "brief": "Show the city from moving aerial perspectives and urban time-lapse photography.",
+      "expected": [
+        "Timelapse and Aerial of Canton 2014"
+      ]
+    },
+    {
+      "id": "h04",
+      "scope": "travel",
+      "topic": "Everest hiking",
+      "brief": "Use mountain expedition time-lapses to convey the scale of a trek on Everest.",
+      "expected": [
+        "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse"
+      ]
+    },
+    {
+      "id": "h05",
+      "scope": "nature",
+      "topic": "sheep rural landscapes",
+      "brief": "Follow sheep among hills and trees with rural river scenery.",
+      "expected": [
+        "Nature montage around Aberfeldy"
+      ]
+    },
+    {
+      "id": "h06",
+      "scope": "nature",
+      "topic": "rainbow coast after bad weather",
+      "brief": "Convey the change in ocean and sky as bad weather clears and light returns.",
+      "expected": [
+        "After Storm (4K Resolution)"
+      ]
+    },
+    {
+      "id": "h07",
+      "scope": "space",
+      "topic": "galaxy and nebula",
+      "brief": "A cosmic montage tracing the evolution of stars and distant galaxies.",
+      "expected": [
+        "Cosmic Cycles 7 Echoes of the Big Bang"
+      ]
+    },
+    {
+      "id": "h08",
+      "scope": "space",
+      "topic": "Earth climate",
+      "brief": "Create an explanatory visualization of life on Earth with migration and global environmental context.",
+      "expected": [
+        "Cosmic Cycles 2 Earth Our Home"
+      ]
+    },
+    {
+      "id": "h09",
+      "scope": "sports",
+      "topic": "seated volleyball",
+      "brief": "A para-sport match showing seated players exchanging a volleyball over the net.",
+      "expected": [
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "h10",
+      "scope": "sports",
+      "topic": "track athletics",
+      "brief": "A running and field-event highlights sequence for an athletics competition.",
+      "expected": [
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "h11",
+      "scope": "sports",
+      "topic": "mountain biking",
+      "brief": "A bicycle action montage on elevated ancient ramparts and rough terrain.",
+      "expected": [
+        "Biking the Great Wall (no audio)"
+      ]
+    },
+    {
+      "id": "h12",
+      "scope": "animation",
+      "topic": "magical romance",
+      "brief": "A charming animated love story centered on two spellcasters.",
+      "expected": [
+        "Crunnchy - Lovey Dovey Witches (2020)"
+      ]
+    },
+    {
+      "id": "h13",
+      "scope": "animation",
+      "topic": "signed communication",
+      "brief": "A cartoon friendship scene about characters communicating through sign language.",
+      "expected": [
+        "Millie Alexandra - Sign Me Up!"
+      ]
+    },
+    {
+      "id": "h14",
+      "scope": "animation",
+      "topic": "animal workplace comedy",
+      "brief": "Create comic timing for animated office scenes with a monster.",
+      "expected": [
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)"
+      ]
+    },
+    {
+      "id": "h15",
+      "scope": "animation",
+      "topic": "animated pet drama",
+      "brief": "Make a tender drawn sequence of a young girl and a dog.",
+      "expected": [
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)"
+      ]
+    },
+    {
+      "id": "h16",
+      "scope": "food",
+      "topic": "street-food Bangkok",
+      "brief": "A lively sequence of local market dishes in Thailand.",
+      "expected": [
+        "10 Things to Eat at Rot Fai Night Market in Bangkok"
+      ]
+    },
+    {
+      "id": "h17",
+      "scope": "food",
+      "topic": "mixing yogurt",
+      "brief": "A playful product mini-commercial of hands preparing cultured dairy with toppings.",
+      "expected": [
+        "LONCO LECHE"
+      ]
+    },
+    {
+      "id": "h18",
+      "scope": "style",
+      "topic": "stop-frame product advertising",
+      "brief": "Inspire the look of a physical stop-motion commercial; no particular brand or consumable required.",
+      "expected": [
+        "NACHO STOP MOTION",
+        "LONCO LECHE",
+        "-stopmotion"
+      ]
+    },
+    {
+      "id": "h19",
+      "scope": "style",
+      "topic": "typography",
+      "brief": "I want technique references for animated letterforms, independent of subject.",
+      "expected": [
+        "Harir, a modern Arabic typeface"
+      ]
+    },
+    {
+      "id": "h20",
+      "scope": "style",
+      "topic": "documentary travel",
+      "brief": "Show me how polished aerial/travel montages establish a place, no specified destination.",
+      "expected": [
+        "Guadeloupe fortress architecture montage",
+        "Port of Amsterdam - SAIL 2015 (no audio)",
+        "Oksval Nesodden (2018-05-26)",
+        "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse",
+        "2 Weeks In Italy - A Cinematic Travel Film",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "Timelapse and Aerial of Canton 2014",
+        "Coastal montage",
+        "Black Rock City 2013 Hyperlapse",
+        "Olsenfilms- Drone Reel - 2018"
+      ]
+    },
+    {
+      "id": "h21",
+      "scope": "identity",
+      "topic": "Kendrick Lamar",
+      "brief": "Intense urban portrait of Kendrick Lamar, performing on stage, dramatic lighting.",
+      "expected": []
+    },
+    {
+      "id": "h22",
+      "scope": "identity",
+      "topic": "Stephen Curry",
+      "brief": "A cinematic career story from a young Stephen Curry to three-point celebrations.",
+      "expected": []
+    },
+    {
+      "id": "h23",
+      "scope": "identity",
+      "topic": "Michael Jackson",
+      "brief": "A performance reel honoring Michael Jackson with expressive dance choreography.",
+      "expected": []
+    },
+    {
+      "id": "h24",
+      "scope": "identity",
+      "topic": "Luffy",
+      "brief": "An anime action tribute to Luffy, his dramatic expressions and epic story arc.",
+      "expected": []
+    },
+    {
+      "id": "h25",
+      "scope": "missing-genre",
+      "topic": "hip-hop rapper",
+      "brief": "An aggressive live show portrait of a hip-hop performer, beat cuts and lyrics.",
+      "expected": []
+    },
+    {
+      "id": "h26",
+      "scope": "missing-genre",
+      "topic": "rally cars",
+      "brief": "An automotive montage of rally vehicles sliding around corners in dust.",
+      "expected": []
+    },
+    {
+      "id": "h27",
+      "scope": "missing-genre",
+      "topic": "basketball",
+      "brief": "An emotional basketball comeback reel featuring jump shots and court action.",
+      "expected": []
+    },
+    {
+      "id": "h28",
+      "scope": "missing-genre",
+      "topic": "combat gaming",
+      "brief": "A tactical shooter montage of esports kills, fast cuts and neon.",
+      "expected": []
+    },
+    {
+      "id": "h29",
+      "scope": "specific-scene",
+      "topic": "marathon swimming",
+      "brief": "An open-water swim race concentrating on competing swimmers and ocean waves.",
+      "expected": []
+    },
+    {
+      "id": "h30",
+      "scope": "specific-scene",
+      "topic": "abandoned hospital",
+      "brief": "An eerie urban exploration of an abandoned hospital, decaying empty wards.",
+      "expected": []
+    },
+    {
+      "id": "h31",
+      "scope": "specific-scene",
+      "topic": "cooking steak",
+      "brief": "A close-up cooking edit of beef seared in a skillet and sliced on a board.",
+      "expected": []
+    },
+    {
+      "id": "h32",
+      "scope": "specific-scene",
+      "topic": "kitten rescue",
+      "brief": "Tell a touching story of an abandoned kitten getting rescued and adopted.",
+      "expected": []
+    }
+  ]
+}

@@ -7945,6 +7945,22 @@ def flow_interp2(a, b, alpha, holder):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def _source_frame_position(tau, fps):
+    """Snap only floating-point drift at an integer source-frame boundary.
+
+    ``time_map`` integrates speeds, then divides by the output FPS. Its
+    otherwise exact frame boundaries can land one or several ULPs below an
+    integer on multiplication by the source FPS. Flooring such a value
+    repeats the preceding picture and later skips another one. One ten-
+    millionth of a source frame covers measured integration drift over
+    supported edit lengths while leaving every meaningful fractional target
+    unchanged (including ramps, reverse, shutter and interpolation).
+    """
+    target=max(0.0,tau*fps)
+    nearest=round(target)
+    return float(nearest) if abs(target-nearest)<=1e-7 else target
+
+
 class ShotReader:
     """Streams a shot's source frames and returns the frame for any source time:
     - optical-flow interpolation between source frames (Twixtor-like): real 60 fps from 24/30 fps footage and
@@ -8007,7 +8023,7 @@ class ShotReader:
                 return fr_[k0 + 1]
             self.sample_time = (k0 + a) / dfps
             return cv2.addWeighted(fr_[k0], 1 - a, fr_[k0 + 1], a, 0)
-        target = max(0.0, tau * self.fps)
+        target = _source_frame_position(tau, self.fps)
         k0 = int(math.floor(target))
         a = target - k0
         f0 = self.frame(k0)

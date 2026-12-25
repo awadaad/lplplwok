@@ -3021,3 +3021,33 @@ sampling, schema, independent validator, partial-evidence handling and
 downstream scoring are unchanged. No hidden thinking was used as
 evidence. Synthetic visible-subject agreement is not a calibrated
 identity, aesthetic quality or human viewer preference measure.
+
+
+### Exact native source-frame cadence at integral retime boundaries
+
+The integrated source clock `time_map` has a floating-point boundary defect:
+source-frame targets infinitesimally below an integer were floored one frame
+earlier. This produced actual repeated and skipped output pictures even
+when the rational cadence was precisely one source frame per output frame.
+Three independently frame-coded silent visual sources were encoded, then
+rendered by the actual ShotReader and writer (60fps, 4s, 240 frames each).
+Decoded marker IDs matched the reader trace on every frame before and after.
+
+| Native FPS / speed | Old wrong source frame IDs | Old repeats / skips | Corrected wrong IDs |
+|---|---:|---:|---:|
+| 50 / 1.2× | 133 of 240 | 3 / 2 | 0 |
+| 60 / 1× | 1 of 240 (frame123) | 1 / 1 | 0 |
+| 30 / 2× | 1 of 240 (frame123) | 1 / 1 | 0 |
+
+Only targets within `1e-7` of an integer source-frame position are snapped;
+that is at most 6.7 nanoseconds of source time at the renderer's minimum
+15fps native rate. A 36,000-frame integrated 1.2×/50→60 clock had drift up
+to about1.17e-8 frames, all corrected. The real 1.3×/50→60 fractional
+noninterpolated output retains the exact floor of the rational 13/12 advance;
+actual 0.5×/30→60 optical-flow decoded output is pixel-identical and source
+traces equivalent before/after. The prior fast-shutter audit now compares
+its legacy shutter blending and new scene-safe blending on the *same*
+corrected clock, preserving actual cut, clean-motion and rewind/stutter
+controls. No change to integrated speeds, meaningful fractional targets,
+RIFE, scene safety or output durations. This is measured cadence accuracy,
+not an assertion of subjective creative superiority.

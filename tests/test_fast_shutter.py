@@ -46,7 +46,11 @@ def legacy_fast_get(reader,tau,smooth,blur,original_get):
     if blur<1.5 or reader.dense is not None:
         return original_get(reader,tau,smooth,blur)
     reader.sample_time=None
-    k0=math.floor(max(0.,tau*reader.fps))
+    # Isolate the original shutter blend, not the independently fixed
+    # source-frame clock. Both sides of the scene-boundary test use the
+    # same frame selection; the raw legacy floor has its own cadence test.
+    from editor_ai import _source_frame_position
+    k0=math.floor(_source_frame_position(tau,reader.fps))
     f0=reader.frame(k0)
     if f0 is None:
         return reader.blank
@@ -124,7 +128,7 @@ class FastShutterTests(unittest.TestCase):
                     n=round(plan['dur']*FPS)
                     tau,vel=editor.time_map(plan,n)
                     cut_i=next(i for i in range(n//2,n-3) if vel[i]>=2.05)
-                    cut_at=math.floor(tau[cut_i]*FPS)
+                    cut_at=math.floor(editor._source_frame_position(tau[cut_i],FPS))
                     src=root/(name+'.mp4');create_source(src,cut_at=cut_at)
                     original,old_times=render_visual(editor,root,src,plan,True)
                     revised,new_times=render_visual(editor,root,src,plan,False)
@@ -178,6 +182,76 @@ class FastShutterTests(unittest.TestCase):
                 np.testing.assert_array_equal(out,c)
             finally:
                 reader.close()
+
+
+class SourceClockCadenceTests(unittest.TestCase):
+    """Real independently coded source pictures, actual reader/writer, no audio."""
+
+    def test_exact_native_cadence_at_real_frame_boundaries(self):
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=W,H=H,FPS=FPS):
+            root=Path(td)
+            # The rational source advance is one frame/output frame in all
+            # three cases, irrespective of differing native rates or speed.
+            for source_fps,speed in ((50,1.2),(60,1.),(30,2.)):
+                with self.subTest(source_fps=source_fps,speed=speed):
+                    dest=root/str(source_fps);dest.mkdir();src=dest/'native.mp4'
+                    with patch(__name__+'.FPS',source_fps):
+                        create_source(src,frames=270)  # enough beyond selected range; never stretch
+                    p=e.shot(0,0.,4.,zoom='static',zi=0.,speed=speed,no_track=True,t0=0.)
+                    with patch.object(e,'_source_frame_position',side_effect=lambda t,f:max(0.,t*f)):
+                        old,ot=render_visual(e,dest,src,p,False)
+                    new,nt=render_visual(e,dest,src,p,False)
+                    # Decode the clock from actual final pixels, independently
+                    # of the renderer's reported source times or desired tau.
+                    a=np.array([native_frame_code(f,after=False) for f in old])
+                    b=np.array([native_frame_code(f,after=False) for f in new])
+                    ta=np.rint(np.array([t[1] for t in ot])*source_fps).astype(int)
+                    tb=np.rint(np.array([t[1] for t in nt])*source_fps).astype(int)
+                    desired=np.arange(240)
+                    np.testing.assert_array_equal(a,ta)
+                    np.testing.assert_array_equal(b,tb)
+                    self.assertGreater(int((a!=desired).sum()),0)
+                    self.assertGreater(int((np.diff(a)==0).sum()),0)
+                    self.assertGreater(int((np.diff(a)>1).sum()),0)
+                    np.testing.assert_array_equal(b,desired)
+                    self.assertEqual([(t[0],t[2]) for t in ot],[(t[0],t[2]) for t in nt])
+                    print(json.dumps(dict(source_fps=source_fps,speed=speed,frames=len(b),
+                        old_wrong=int((a!=desired).sum()),old_duplicates=int((np.diff(a)==0).sum()),
+                        old_skips=int((np.diff(a)>1).sum()),new_wrong=int((b!=desired).sum()))))
+
+    def test_actual_fractional_native_and_interpolated_samples_preserved(self):
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=W,H=H,FPS=FPS):
+            root=Path(td);src=root/'native.mp4'
+            with patch(__name__+'.FPS',50):create_source(src,frames=150)
+            p=e.shot(0,0.,2.,zoom='static',zi=0.,speed=1.3,no_track=True,t0=0.)
+            frames,trace=render_visual(e,root,src,p,False)
+            desired=np.arange(120)*13//12  # rational 1.3 ×50/60, not a rounded clock
+            np.testing.assert_array_equal([native_frame_code(f,after=False) for f in frames],desired)
+            np.testing.assert_array_equal(np.rint(np.array([t[1] for t in trace])*50).astype(int),desired)
+            # Slow source-time interpolation in the same writer has genuine
+            # fractional source locations; correcting integer drift must not
+            # turn these into native-frame steps or alter the output.
+            src2=root/'slow.mp4'
+            with patch(__name__+'.FPS',30):create_source(src2,frames=90)
+            slow=e.shot(0,0.,.8,zoom='static',zi=0.,speed=.5,no_track=True,t0=0.)
+            with patch.object(e,'_source_frame_position',side_effect=lambda t,f:max(0.,t*f)):
+                old,ot=render_visual(e,root,src2,slow,False)
+            new,nt=render_visual(e,root,src2,slow,False)
+            np.testing.assert_array_equal(old,new)
+            np.testing.assert_allclose(ot,nt,rtol=0,atol=1e-12)
+            self.assertTrue(any(abs(t[1]*30-round(t[1]*30))>.2 for t in nt))
+
+    def test_tolerance_is_submicroscopic_and_covers_long_integrated_clock(self):
+        import editor_ai as e
+        with patch.object(e,'FPS',60):
+            p=e.shot(0,0.,600.,speed=1.2)
+            tau,_=e.time_map(p,36000)
+        np.testing.assert_array_equal([e._source_frame_position(t,50) for t in tau],np.arange(len(tau)))
+        for f in (.06,.5,.94,23.999999,23.000001,9999.75):
+            tau=f/60
+            self.assertEqual(e._source_frame_position(tau,60),tau*60)
 
 
 if __name__=='__main__':

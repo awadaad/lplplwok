@@ -1167,3 +1167,164 @@ class RequiredSoundtrackStatusTests(unittest.TestCase):
             self.assertFalse(res["degraded"])
             self.assertFalse(res["competition"]["metrics"]["soundtrack_required"])
             self.assertTrue(res["competition"]["metrics"]["intentional_silence"])
+
+
+class NamedRecordingReceiptTests(unittest.TestCase):
+    """Inert bytes only: labels and exact local byte resolution, not audio decoding."""
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.library=self.home/"library";self.library.mkdir()
+        self.enterContext(patch('socket.socket',side_effect=AssertionError('no external lookup')))
+
+    def put(self,filename,payload=b"inert fixture",meta=None):
+        path=self.library/filename;path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(payload)
+        if meta is not None:path.with_suffix(path.suffix+'.json').write_text(json.dumps(meta),encoding='utf-8')
+        return path
+
+    def resolve(self,name):
+        return picker.resolve_named(self.library,name)
+
+    def test_exact_name_stable_byte_receipt_and_distinct_artist(self):
+        a=self.put('Alice - Song.wav',b'A');self.put('Bob - Song.wav',b'B')
+        result=self.resolve('Alice - Song')
+        self.assertEqual(result['status'],'found')
+        self.assertEqual(result['path'],a.resolve())
+        self.assertEqual(result['row']['id'],hashlib.sha256(b'A').hexdigest())
+        self.assertEqual(result['receipt']['sha256'],result['row']['id'])
+        self.assertTrue(picker.verify_named_receipt(result['receipt'],root=self.library))
+        self.assertEqual(self.resolve('Song')['status'],'ambiguous')
+        self.assertEqual(self.resolve('Nobody - Song')['status'],'missing')
+
+    def test_same_bytes_aliases_not_ambiguity_and_opaque_metadata(self):
+        first=self.put('Alice - Song.wav',b'same')
+        self.put('opaque/recording.wav',b'same',dict(title='Song',artist='Alice'))
+        result=self.resolve('Alice Song')
+        self.assertEqual(result['status'],'found')
+        self.assertEqual(result['row']['id'],hashlib.sha256(first.read_bytes()).hexdigest())
+        self.assertEqual(self.resolve('Song')['status'],'found')
+
+    def test_filename_explicit_cover_cannot_masquerade_as_original(self):
+        cover=self.put('Alice - Song (Cover).wav',meta=dict(title='Song',artist='Alice'))
+        self.assertEqual(self.resolve('Alice Song')['status'],'conflict')
+        self.assertEqual(self.resolve('Alice Song Cover')['path'],cover.resolve())
+        original=self.put('Alice - Song.wav',b'original bytes')
+        self.assertEqual(self.resolve('Alice Song')['path'],original.resolve())
+
+    def test_declared_version_or_title_suffix_binds_exact_variant(self):
+        slow=self.put('Alice - Song.wav',meta=dict(title='Song',artist='Alice',version='slowed'))
+        self.assertEqual(self.resolve('Alice Song')['status'],'conflict')
+        self.assertEqual(self.resolve('Alice Song Slowed')['path'],slow.resolve())
+        slow.with_suffix('.wav.json').write_text(json.dumps(dict(title='Song Remix',artist='Alice')),encoding='utf-8')
+        self.assertEqual(self.resolve('Alice Song')['status'],'conflict')
+        self.assertEqual(self.resolve('Alice Song Remix')['path'],slow.resolve())
+        self.assertEqual(self.resolve('Alice Song Slowed')['status'],'missing')
+
+    def test_conflicting_title_artist_and_version_not_a_selection(self):
+        path=self.put('Alice - Song.wav',meta=dict(title='Other Track',artist='Bob'))
+        self.assertEqual(self.resolve('Alice Song')['status'],'conflict')
+        self.assertEqual(self.resolve('Bob Other Track')['status'],'conflict')
+        path.unlink();path.with_suffix('.wav.json').unlink()
+        self.put('Alice - Song (Cover).wav',meta=dict(title='Song',artist='Alice',version='remix'))
+        self.assertEqual(self.resolve('Alice Song')['status'],'conflict')
+        self.assertNotEqual(self.resolve('Alice Song Cover')['status'],'found')
+
+    def test_ordinary_words_inside_title_and_explicit_original(self):
+        p=self.put('Alice - Cover Me.wav')
+        self.assertEqual(self.resolve('Alice Cover Me')['path'],p.resolve())
+        q=self.put('Alice - Live Forever.wav',b'B',dict(title='Live Forever',artist='Alice',version='original recording'))
+        self.assertEqual(self.resolve('Alice Live Forever')['path'],q.resolve())
+
+    def test_matching_unreadable_is_unresolved_but_unrelated_bytes_not_hashed(self):
+        good=self.put('Alice - Song.wav',b'good')
+        unavailable=self.put('alias.wav',b'unreadable',dict(title='Song',artist='Alice'))
+        unrelated=self.put('Bob - Different.wav',b'unreadable')
+        original=picker._named_file_receipt;checked=[]
+        def read(root,path,**kwargs):
+            checked.append(path)
+            if path in (unavailable,unrelated):raise PermissionError('inert test')
+            return original(root,path,**kwargs)
+        with patch.object(picker,'_named_file_receipt',side_effect=read):
+            self.assertEqual(self.resolve('Alice Song')['status'],'unavailable')
+            unavailable.unlink()
+            self.assertEqual(self.resolve('Alice Song')['path'],good.resolve())
+        self.assertNotIn(unrelated,checked)
+
+    def test_partial_catalog_and_unreadable_metadata_are_not_absence(self):
+        self.put('Alice - Song.wav')
+        def walk(root,**kwargs):
+            kwargs['onerror'](PermissionError('inert inaccessible directory'))
+            return iter([])
+        with patch.object(picker.os,'walk',side_effect=walk):
+            self.assertEqual(self.resolve('Missing')['status'],'unavailable')
+        alias=self.put('alias.wav',b'different')
+        alias.with_suffix('.wav.json').write_bytes(b'{not json')
+        self.assertEqual(self.resolve('Alice Song')['status'],'unavailable')
+        self.assertEqual(self.resolve('Missing')['status'],'unavailable')
+        with self.assertRaisesRegex(ValueError,'completely checked'):
+            picker.exact_named(self.library,'Missing')
+
+    def test_ineligible_exact_file_is_unavailable_not_missing(self):
+        self.put('Alice - Empty.wav',b'')
+        self.assertEqual(self.resolve('Alice Empty')['status'],'unavailable')
+        self.assertEqual(self.resolve('Missing')['status'],'missing')
+
+    def test_metadata_only_leads_do_not_become_recordings(self):
+        (self.library/'leads.json').write_text(json.dumps([dict(title='Song',artist='Alice',url='https://example.invalid/lead')]),encoding='utf-8')
+        self.assertEqual(self.resolve('Alice Song')['status'],'missing')
+        self.assertIsNone(picker.exact_named(self.library,'Alice Song'))
+
+    def test_orphaned_or_changed_same_size_time_receipt_fails_closed(self):
+        path=self.put('Alice - Song.wav',b'A bytes')
+        result=self.resolve('Alice Song');receipt=result['receipt']
+        before=path.stat();path.write_bytes(b'B bytes')
+        os.utime(path,ns=(before.st_atime_ns,before.st_mtime_ns))
+        self.assertFalse(picker.verify_named_receipt(receipt,root=self.library))
+        self.assertEqual(self.resolve('Alice Song')['row']['id'],hashlib.sha256(b'B bytes').hexdigest())
+        path.unlink()
+        self.assertFalse(picker.verify_named_receipt(receipt,root=self.library))
+
+    def test_mutation_during_byte_read_not_admitted(self):
+        path=self.put('Alice - Song.wav',b'A bytes');checker_calls=[]
+        def check():
+            checker_calls.append(1)
+            if len(checker_calls)==5:path.write_bytes(b'B bytes')
+            return True
+        self.assertEqual(picker.resolve_named(self.library,'Alice Song',check=check)['status'],'unavailable')
+
+    def test_child_symlink_and_mock_junction_never_opened(self):
+        outside=self.home/'outside';outside.mkdir();file=outside/'Alice - Song.wav';file.write_bytes(b'not authorized')
+        child=self.library/'link'
+        try:child.symlink_to(outside,target_is_directory=True)
+        except (OSError,NotImplementedError):pass
+        try:(self.library/'Alice - Song.wav').symlink_to(file)
+        except (OSError,NotImplementedError):pass
+        self.put('junction/Bob - Song.wav',b'mock junction')
+        with patch.object(Path,'is_junction',lambda p:p.name=='junction',create=True):
+            self.assertEqual(self.resolve('Bob Song')['status'],'missing')
+            self.assertEqual(self.resolve('Alice Song')['status'],'missing')
+        # Mock classification, not a native Windows reparse-point test.
+        self.assertEqual(self.resolve('Bob Song')['status'],'found')
+
+    def test_matching_sidecar_change_during_resolution_is_unavailable(self):
+        path=self.put('Alice - Song.wav',meta=dict(title='Song',artist='Alice'))
+        original=picker._named_file_receipt
+        def changed(root,p,**kwargs):
+            receipt=original(root,p,**kwargs)
+            path.with_suffix('.wav.json').write_text(json.dumps(dict(title='Song',artist='Alice',version='cover')),encoding='utf-8')
+            return receipt
+        with patch.object(picker,'_named_file_receipt',side_effect=changed):
+            self.assertEqual(self.resolve('Alice Song')['status'],'unavailable')
+
+    def test_receipt_rechecks_configured_root_and_no_path_escape(self):
+        path=self.put('Alice - Song.wav');receipt=self.resolve('Alice Song')['receipt']
+        other=self.home/'other';other.mkdir();copy=other/path.name;copy.write_bytes(path.read_bytes())
+        self.assertFalse(picker.verify_named_receipt(receipt,root=other))
+        self.assertFalse(picker.verify_named_receipt(dict(receipt,path=str(copy)),root=self.library))
+
+    def test_cancellation_and_deadline_do_not_become_missing(self):
+        self.put('Alice - Song.wav')
+        class Cancelled(Exception):pass
+        def cancelled():raise Cancelled()
+        with self.assertRaises(Cancelled):picker.resolve_named(self.library,'Alice Song',check=cancelled)
+        self.assertEqual(picker.resolve_named(self.library,'Alice Song',check=lambda:False)['status'],'unavailable')

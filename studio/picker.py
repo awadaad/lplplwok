@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import random
 import time
 
@@ -103,23 +104,271 @@ def fingerprint(path):
         return hashlib.file_digest(f,"sha256").hexdigest()
 
 
-def exact_named(root, name):
-    """Never silently pick a remix, other artist, or ambiguous title."""
-    key=normal_name(name)
-    found={}
-    for path,row in inventory(root):
-        names={normal_name(path.stem),normal_name(row["title"]),
-               normal_name(row["artist"]+" "+row["title"])}
-        if not key or key not in names: continue
-        try:
-            digest=fingerprint(path)
-        except OSError:
-            continue
-        found[digest]=(path,dict(row,id=digest))
-    if len(found)>1:
-        raise ValueError("Multiple recordings match that title; specify the recording or upload it")
-    return next(iter(found.values()),None)
+class RecordingUnavailable(Exception):
+    """Required authorized soundtrack is missing, unresolved or no longer available."""
 
+
+# Exact named resolution deliberately does not use song_key, trend metadata,
+# inferred genre, or the automatic audition's fuzzy ranking.
+_NAMED_MAX=512*1024*1024
+_NAMED_META_MAX=16384
+_EDITION_WORDS=("radio edit","sped up","speed up","slowed down","slowed","nightcore",
+                "instrumental","karaoke","acoustic","live","cover","remix","reverb",
+                "extended mix","extended","edit","clean version","explicit version",
+                "demo","remaster","remastered","alternate version")
+_EDITION_SUFFIX=re.compile(r"\s+("+"|".join(map(re.escape,_EDITION_WORDS))+r")$",re.I)
+_PACKAGING={"official audio","official video","music video","lyric video","lyrics","visualizer","hq","hd"}
+_ORIGINAL={"original","original version","original recording"}
+
+
+def _named_label(value):
+    """Split explicit edition suffixes, never strip arbitrary internal words."""
+    value=str(value).strip()
+    suffix=re.search(r"\s*[\[(]([^\])]+)[\])]\s*$",value)
+    if suffix:
+        part=normal_name(suffix[1])
+        if part in _PACKAGING:
+            return _named_label(value[:suffix.start()])
+        if part in _ORIGINAL or any(re.search(r"\b"+re.escape(w)+r"\b",part) for w in _EDITION_WORDS):
+            return normal_name(value[:suffix.start()]),part
+    text=normal_name(value)
+    suffix=_EDITION_SUFFIX.search(text)
+    if suffix:
+        return text[:suffix.start()],suffix[1]
+    return text,""
+
+
+def _local_link(path):
+    junction=getattr(path,"is_junction",None)
+    return path.is_symlink() or bool(junction and junction())
+
+
+def _named_member(root,path):
+    """Do not follow a child symlink/junction or admit a path outside the chosen library."""
+    relative=path.relative_to(root)
+    cursor=root
+    for part in relative.parts:
+        cursor=cursor/part
+        if _local_link(cursor):
+            raise OSError("Linked child is outside the authorized inventory")
+    if path.resolve(strict=True)!=path:
+        raise OSError("Local recording path changed")
+    return path
+
+
+def _named_signature(st):
+    return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+def _named_views_match(a,b):
+    # Windows 3.12 name/handle ctime may be creation/change clocks. Each
+    # complete signature must still be stable before and after the read.
+    return all(v>0 for v in a[:4]) and a[:4]==b[:4] if os.name=="nt" else a==b
+
+
+def _check_named(check):
+    if check is not None and not check():
+        raise OSError("Local recording check incomplete")
+
+
+def _stable_named_read(root,path,limit,*,check=None,metadata=False):
+    """Pin the same authorized regular file before/after an actual byte read.
+
+    This is exact local byte identity, not proof of licensing, acoustic
+    identity, audio playability, or equivalence of differently encoded files.
+    """
+    _check_named(check)
+    _named_member(root,path)
+    before=path.stat()
+    if not stat.S_ISREG(before.st_mode) or not 0<before.st_size<=limit:
+        raise OSError("File is empty, oversized, or not regular")
+    initial=_named_signature(before)
+    digest=hashlib.sha256()
+    payload=bytearray() if metadata else None
+    n=0
+    with path.open("rb") as handle:
+        opened=os.fstat(handle.fileno()); view=_named_signature(opened)
+        if not stat.S_ISREG(opened.st_mode) or not _named_views_match(initial,view):
+            raise OSError("Local file changed before reading")
+        _named_member(root,path)
+        if _named_signature(path.stat())!=initial:
+            raise OSError("Local file changed before reading")
+        while True:
+            _check_named(check)
+            block=handle.read(1024*1024)
+            if not block:break
+            n+=len(block)
+            if n>initial[2]:raise OSError("Local file changed during reading")
+            digest.update(block)
+            if metadata:payload.extend(block)
+        if n!=initial[2] or _named_signature(os.fstat(handle.fileno()))!=view:
+            raise OSError("Local file changed during reading")
+        _named_member(root,path)
+        if _named_signature(path.stat())!=initial:
+            raise OSError("Local file changed during reading")
+    return dict(root=str(root),path=str(path),sha256=digest.hexdigest(),size=n,signature=initial),payload
+
+
+def _named_file_receipt(root,path,*,check=None):
+    return _stable_named_read(root,path,_NAMED_MAX,check=check)[0]
+
+
+def verify_named_receipt(receipt,*,root=None,check=None):
+    """Re-read the exact selected recording bytes, never reuse a stat-only match."""
+    try:
+        if not isinstance(receipt,dict) or not re.fullmatch(r"[0-9a-f]{64}",receipt.get("sha256","")):
+            return False
+        if type(receipt.get("size")) is not int or not 0<receipt["size"]<=_NAMED_MAX:
+            return False
+        canonical=Path(receipt["root"] if root is None else root).resolve(strict=True)
+        path=Path(receipt["path"])
+        if str(canonical)!=receipt["root"] or path.suffix.casefold() not in AUDIO_EXT:
+            return False
+        fresh=_named_file_receipt(canonical,path,check=check)
+        return fresh["sha256"]==receipt["sha256"] and fresh["size"]==receipt["size"]
+    except (OSError,ValueError,TypeError,KeyError):
+        return False
+
+
+def _named_metadata(root,path,check):
+    sidecar=path.with_suffix(path.suffix+".json")
+    try: sidecar.lstat()
+    except FileNotFoundError: return {}
+    _,payload=_stable_named_read(root,sidecar,_NAMED_META_MAX,check=check,metadata=True)
+    meta=json.loads(payload.decode("utf-8"))
+    if not isinstance(meta,dict):raise ValueError("Invalid recording metadata")
+    for key in ("title","artist","version"):
+        if key in meta and (not isinstance(meta[key],str) or len(meta[key])>512):
+            raise ValueError("Invalid recording metadata")
+    return meta
+
+
+def _named_candidate(path,meta,key):
+    """Classify exact labels, contradictions and explicit different editions.
+
+    Conventions: Artist - Title is a structured filename; a sidecar may
+    declare title/artist/version for opaque filenames. Metadata is the
+    owner's local declaration, not music recognition or a web match.
+    """
+    stem=path.stem
+    artist,sep,filename_title=stem.partition(" - ")
+    if not sep:artist,filename_title="",stem
+    file_title,file_edition=_named_label(filename_title)
+    file_artist=normal_name(artist)
+    raw_title=meta.get("title","").strip()
+    raw_artist=meta.get("artist","").strip()
+    title,title_edition=_named_label(raw_title) if raw_title else (file_title,"")
+    artist=normal_name(raw_artist) or file_artist
+    version=normal_name(meta.get("version",""))
+    editions={e for e in (file_edition,title_edition,version) if e}
+    # 'original' is an explicit edition; its common labels do not conflict.
+    if editions&_ORIGINAL:
+        editions=(editions-_ORIGINAL)|{"original"}
+    edition=next(iter(editions)) if len(editions)==1 else ""
+    labels={normal_name(stem),normal_name(raw_title),normal_name(raw_artist+" "+raw_title),
+            file_title,(file_artist+" "+file_title).strip(),title,(artist+" "+title).strip(),
+            (artist+" "+normal_name(raw_title)).strip()}
+    for declared in editions:
+        labels.update({(title+" "+declared).strip(),(artist+" "+title+" "+declared).strip()})
+    if key not in labels:
+        return "no"
+    if len(editions)>1 or (sep and ((raw_title and title!=file_title) or (raw_artist and artist!=file_artist))):
+        return "conflict"
+    # An opaque alias may be declared by explicit metadata, but the alias
+    # itself cannot contradict that title and then substitute for it.
+    if not sep and raw_title and key==normal_name(stem) and file_title!=title:
+        return "conflict"
+    base={title,(artist+" "+title).strip()}
+    if not raw_title:
+        base.update({file_title,(file_artist+" "+file_title).strip()})
+    if edition and edition!="original":
+        if key in base:return "other-edition"
+        allowed={b+" "+edition for b in base if b}
+        # Do not silently call a bare opaque filename the requested version.
+        if key not in allowed:return "conflict"
+    elif key not in base and key!=normal_name(stem) and key not in {b+" original" for b in base}:
+        return "no"
+    return "match"
+
+
+def resolve_named(root,name,*,check=None):
+    """Structured exact named lookup: only 'found' carries a local file receipt.
+
+    Incomplete traversal, unreadable matching bytes and conflicting local
+    declarations are distinct from an absent label. Unrelated known labels
+    are not hashed; same-byte aliases share one identity. No external lookup.
+    """
+    key=normal_name(name)
+    if not key:return dict(status="missing",reason="empty-label")
+    original=Path(root)
+    try:
+        canonical=original.resolve(strict=True)
+        if not canonical.is_dir():return dict(status="unavailable",reason="library-not-directory")
+    except FileNotFoundError:
+        return dict(status="missing" if not _local_link(original) else "unavailable",reason="library-not-found")
+    except (OSError,ValueError):
+        return dict(status="unavailable",reason="library-unreadable")
+    found={};partial=False;conflict=False;other=False
+    def incomplete(_):
+        nonlocal partial
+        partial=True
+    try:
+        _check_named(check)
+        for base,dirs,files in os.walk(canonical,followlinks=False,onerror=incomplete):
+            _check_named(check)
+            base=Path(base)
+            _named_member(canonical,base)
+            dirs[:]=sorted(d for d in dirs if not _local_link(base/d))
+            for filename in sorted(files):
+                _check_named(check)
+                path=base/filename
+                if path.suffix.casefold() not in AUDIO_EXT or _local_link(path):continue
+                try:
+                    meta=_named_metadata(canonical,path,check)
+                except (OSError,ValueError,TypeError):
+                    # An unreadable sidecar may conceal the requested alias
+                    # or edition. Never certify a unique match through it.
+                    partial=True;continue
+                classification=_named_candidate(path,meta,key)
+                if classification=="no":continue
+                if classification=="conflict":conflict=True;continue
+                if classification=="other-edition":other=True;continue
+                try:
+                    receipt=_named_file_receipt(canonical,path,check=check)
+                    if _named_metadata(canonical,path,check)!=meta:
+                        raise OSError("Local recording label changed during resolution")
+                except (OSError,ValueError,TypeError):
+                    partial=True;continue
+                row=dict(title=meta.get("title","").strip() or path.stem,
+                         artist=meta.get("artist","").strip(),tags=[str(path.parent.relative_to(canonical))],
+                         source="authorized local library",filename=path.name,id=receipt["sha256"])
+                if isinstance(meta.get("tags"),list):
+                    row["tags"] += [t[:80] for t in meta["tags"][:20] if isinstance(t,str)]
+                if meta.get("version"):row["version"]=meta["version"]
+                found[receipt["sha256"]]=dict(status="found",path=path,row=row,receipt=receipt)
+        _check_named(check)
+        if original.resolve(strict=True)!=canonical:partial=True
+    except (OSError,ValueError,TypeError):
+        partial=True
+    if len(found)>1:return dict(status="ambiguous",reason="distinct-recordings")
+    if partial:return dict(status="unavailable",reason="incomplete-library-or-matching-file")
+    if conflict:return dict(status="conflict",reason="contradictory-local-labels")
+    if found:return next(iter(found.values()))
+    if other:return dict(status="conflict",reason="only-different-declared-editions")
+    return dict(status="missing",reason="no-exact-local-label")
+
+
+def exact_named(root, name):
+    """Legacy tuple/None API, with honest errors for unresolved matches."""
+    result=resolve_named(root,name)
+    status=result["status"]
+    if status=="found":return result["path"],result["row"]
+    if status=="missing":return None
+    if status=="ambiguous":
+        raise ValueError("Multiple recordings match that title; specify the recording or upload it")
+    if status=="conflict":
+        raise ValueError("The local recording labels or edition do not match unambiguously; specify the exact version or correct its metadata")
+    raise ValueError("The authorized local recordings could not be completely checked; verify the library and try again")
 
 def audible_excerpt(mus, start, seconds):
     """Require measured audible energy *inside* the automatic audition.

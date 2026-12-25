@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/2b1995b39908a92e475e3a3cef3a77ff47ec5514.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-2b1995b39908a92e475e3a3cef3a77ff47ec5514" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -51,10 +51,10 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==635 and skip<={t.id() for t in suite}
+          assert len(suite)==672 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
-          assert result.wasSuccessful() and result.testsRun==628
+          assert result.wasSuccessful() and result.testsRun==665
           PY
           python -u -m evaluation.review_geometry_probe
       - name: Actual seed bootstrap and relevance without media or model
@@ -70,11 +70,11 @@ jobs:
               raise AssertionError("Raw media or model access is unnecessary")
           e.measure_clip=reject
           e.ai_json=reject
-          assert e.bootstrap_reference_knowledge()==61
+          assert e.bootstrap_reference_knowledge()==64
           assert e.bootstrap_reference_knowledge()==0
           with references.Index(e.CACHE/"reference_index.sqlite3") as index:
-              assert index.stats()==dict(indexed=61,measured=61)
-              assert index.cohort_stats()==dict(groups=2,grouped_works=6,ungrouped_works=55,vote_units=57)
+              assert index.stats()==dict(indexed=64,measured=64)
+              assert index.cohort_stats()==dict(groups=2,grouped_works=6,ungrouped_works=58,vote_units=60)
               assert sum(r.get('source_group')=='warrior-games-2017-navy' for r in index.retrieve('Team Navy DoD Warrior Games highlights',measured=True))==1
               assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
           prior=dict(shot=2.,palette="mono",hits=.4)
@@ -204,9 +204,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/2b1995b39908a92e475e3a3cef3a77ff47ec5514.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-2b1995b39908a92e475e3a3cef3a77ff47ec5514" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -227,10 +227,10 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==635 and skip<={t.id() for t in suite}
+          assert len(suite)==672 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
-          assert result.wasSuccessful() and result.testsRun==628
+          assert result.wasSuccessful() and result.testsRun==665
           PY
           python -u -m evaluation.review_geometry_probe
       - name: Prepare reviewed silent authored footage, shuffled input order
@@ -330,9 +330,9 @@ jobs:
                   reply=actual(prompt,*a,**k)
                   elapsed=round(time.monotonic()-now,2)
                   log(f"Qwen end: {head}: {elapsed}s; "+("parsed JSON" if reply else "no valid response"))
-                  if prompt.startswith("You are the creative director of an original short edit."):
+                  if editor.director.is_story_prompt(prompt):
                       data=json.loads(prompt.split("Data: ",1)[1])
-                      log("STORY CARD AUDIT "+json.dumps(dict(cards=data["cards"],brief=data["context"].get("brief"),slots=data["slots"],reply=reply,validated=bool(editor.director.story_cards_reply(reply,data["cards"]))),default=str))
+                      log("STORY CARD AUDIT "+json.dumps(dict(cards=data["cards"],brief=data["context"].get("brief"),slots=data["slots"],reply=reply,validated=bool(editor.director.story_cards_reply(reply,data["cards"],data.get("chronological_coverage")))),default=str))
                   calls.append(dict(prompt_head=head,seconds=elapsed,valid=bool(reply)))
                   write("model-calls.json",calls)
                   return reply
@@ -399,7 +399,7 @@ jobs:
                   failures.append("Incorrect frames, unintended sound or degraded output")
               if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:
                   failures.append("Decoded audio/video integrity failure")
-              if result["ai"]!=model or not any(c["valid"] and "creative director" in c["prompt_head"].lower() for c in calls):
+              if result["ai"]!=model or not any(c["valid"] and editor.director.is_story_prompt(c["prompt_head"]) for c in calls):
                   failures.append("No genuine response from the creative director")
               if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
                   failures.append("Missing output")

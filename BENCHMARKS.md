@@ -1568,3 +1568,30 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Exact presented-playback identity in matched studies
+
+A real local 360x640, 60-fps, 120-frame, two-second silent visual control
+exposed a missing gate in `0041a113d552b94002e07ca0e2fff8e7d3279577`. A
+metadata-only remux of one master's cut produced different source SHA-256
+hashes and valid test attestations. Old packaging accepted it as the two
+authors and produced byte-identical anonymous playback files. Independent
+FFmpeg decode checks found both the same RGB frame stream hash
+`84aa5fbdb13866bcdde006fb084f76b0825fb3edded7630d062982133d58364c`
+and the same silent PCM stream hash
+`b80948c1aae775acd3f549b180473333463df14d22586c06aa46c921502bb9b0`.
+
+The revised packer checks exact decoded yuv420p frames and float PCM blocks,
+including rational presentation times and stream interpretation, after
+neutralization. It rejects that within-case duplicate and separately rejects
+repeated decoded masters across two held-out cases with four distinct
+submitted container hashes; neither negative publishes any packets. An
+otherwise matching cut with a 24x24 visual insertion on one frame passes as
+distinct, and the original blue/red control has matching decoded identities
+for both counterbalanced anonymous copies. No fuzzy similarity threshold is
+used. The private key seals a unique decoded-identity inventory; a missing
+legacy inventory cannot allow a human-panel threshold even with numerical
+majorities, and duplicated inventory is rejected. Reproduce the controls
+with `python -m unittest discover -s tests -p test_matched.py -v`. All files
+in these tests are local silent synthetic controls; ballots are explicitly
+simulated arithmetic fixtures, not independent human reviews.

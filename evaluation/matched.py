@@ -30,6 +30,8 @@ FIELDS = {
 }
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+ESSENCE_SCHEMA = "decoded_av_v1"
 
 
 def require(ok, message):
@@ -281,6 +283,84 @@ def neutralize(path, dest, case):
     media_check(dest, case)
 
 
+def playback_essence(path, case):
+    """Strict identity of the actual normalized pictures and PCM, including clocks.
+
+    FFmpeg hashes the decoded yuv420p frames and float PCM blocks, not the
+    compressed packets or the container metadata. Keep the two streams in
+    their own temporal orders, ignoring mux interleaving and encoder tags.
+    No image/audio bytes are retained. This is exact equality, not perceptual
+    similarity; do not reject legitimate close alternatives.
+    """
+    probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                       "-of", "json", str(path)], timeout=30))["streams"]
+    videos = [x for x in probe if x.get("codec_type") == "video"]
+    audios = [x for x in probe if x.get("codec_type") == "audio"]
+    require(len(videos) == len(audios) == 1 and videos[0].get("pix_fmt") == "yuv420p",
+            "Cannot establish normalized decoded playback identity")
+    video, audio = videos[0], audios[0]
+    # The normalized frame and PCM bytes alone cannot distinguish different
+    # color interpretation, sample geometry, or speaker arrangement.
+    interpretation = [video.get(k) for k in ("color_range", "color_space", "color_transfer",
+                    "color_primaries", "chroma_location")]
+    interpretation += [audio.get(k) for k in ("sample_rate", "channels", "channel_layout")]
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-copyts", "-i", str(path),
+              "-map", "0:v:0", "-map", "0:a:0", "-vsync", "0", "-c:v", "rawvideo", "-pix_fmt", "yuv420p",
+              "-threads:v", "1", "-c:a", "pcm_f32le", "-f", "framehash", "-hash", "sha256", "-"],
+              text=True, timeout=900)
+    headers, rows = {0: {}, 1: {}}, {0: [], 1: []}
+    require("#hash: SHA256" in raw.splitlines(), "Decoded playback hash format not supported")
+    for line in raw.splitlines():
+        if line.startswith("#"):
+            h = re.fullmatch(r"#(tb|media_type|codec_id|dimensions|sar|sample_rate|channel_layout_name|channel_layout) ([01]): (.+)", line)
+            if h:
+                name, stream, value = h.groups()
+                require(name not in headers[int(stream)], "Duplicate decoded playback header")
+                headers[int(stream)][name] = value
+            continue
+        fields = [x.strip() for x in line.split(",")]
+        require(len(fields) == 6 and fields[0] in ("0", "1") and SHA256.fullmatch(fields[-1]),
+                "Invalid decoded playback frame hash")
+        stream = int(fields[0])
+        try:
+            dts, pts, duration, size = map(int, fields[1:5])
+            clock = Fraction(headers[stream]["tb"])
+            require(clock > 0 and duration > 0 and size > 0, "Invalid decoded playback timestamp or size")
+        except (ValueError, KeyError, ZeroDivisionError) as error:
+            raise ValueError("Invalid decoded playback timestamp or size") from error
+        rows[stream].append([str(dts*clock), str(pts*clock), str(duration*clock), size, fields[-1]])
+    expected_size = case["width"]*case["height"]*3//2
+    require(headers[0].get("media_type") == "video" and headers[0].get("codec_id") == "rawvideo" and
+            headers[0].get("dimensions") == f"{case['width']}x{case['height']}" and "sar" in headers[0] and
+            headers[1].get("media_type") == "audio" and headers[1].get("codec_id") == "pcm_f32le" and
+            "sample_rate" in headers[1] and any(k in headers[1] for k in ("channel_layout_name", "channel_layout")) and
+            len(rows[0]) == case["frames"] and all(r[3] == expected_size for r in rows[0]) and rows[1],
+            "Incomplete decoded playback identity")
+    # The time bases above are normalized to rational seconds. Retain the
+    # exact per-frame timing and PCM block boundaries conservatively.
+    fmt = [{k: v for k, v in headers[i].items() if k != "tb"} for i in (0, 1)]
+    return digest({"schema": ESSENCE_SCHEMA, "format": fmt, "interpretation": interpretation,
+                   "video": rows[0], "audio": rows[1]})
+
+
+def recorded_essence(key, cases):
+    """Validate the sealed decoded-identity inventory; old keys only abstain."""
+    entry = key.get("playback_essence")
+    if entry is None and "playback_essence" not in key:
+        return False
+    require(isinstance(entry, dict) and set(entry) == {"schema", "cases"} and entry["schema"] == ESSENCE_SCHEMA and
+            isinstance(entry["cases"], dict) and set(entry["cases"]) == set(cases),
+            "Invalid sealed playback identity inventory")
+    hashes = []
+    for pair in entry["cases"].values():
+        require(isinstance(pair, dict) and set(pair) == set(LABELS) and
+                all(isinstance(h, str) and SHA256.fullmatch(h) for h in pair.values()),
+                "Invalid sealed playback identity pair")
+        hashes.extend(pair.values())
+    require(len(hashes) == len(set(hashes)), "Repeated decoded playback identity in sealed key")
+    return True
+
+
 def pack(root, output, preregistered):
     frozen = read(root / "frozen-study.json")
     require(digest(frozen) == preregistered, "Frozen protocol differs from externally recorded digest")
@@ -295,7 +375,8 @@ def pack(root, output, preregistered):
     all_hashes = [h for pair in masters.values() for h in pair.values()]
     require(len(set(all_hashes)) == len(all_hashes), "Repeated masters across cases")
     rng = secrets.SystemRandom()
-    assignments, playback = {}, {}
+    assignments, playback, essence = {}, {}, {}
+    seen_essence = set()
     output.parent.mkdir(parents=True, exist_ok=True)
     # Stage entire packet atomically; failures leave no half-built study.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -312,6 +393,13 @@ def pack(root, output, preregistered):
             require(all(filehash(folder / (l + ".mp4")) == masters[c["id"]][l]
                         for l in LABELS), "Masters changed while packaging")
             playback[c["id"]] = {l: filehash(p) for l, p in renders.items()}
+            # Different source container bytes are not two independent cuts.
+            # Compare exactly what reviewers will see/hear after neutralization.
+            identity = {l: playback_essence(p, c) for l, p in renders.items()}
+            require(len(set(identity.values())) == len(LABELS) and not seen_essence.intersection(identity.values()),
+                    "Duplicate decoded playback within or across cases")
+            seen_essence.update(identity.values())
+            essence[c["id"]] = identity
             orders = [LABELS, tuple(reversed(LABELS))] * (len(c["reviewers"]) // 2)
             rng.shuffle(orders)
             for reviewer, order in zip(c["reviewers"], orders):
@@ -328,7 +416,8 @@ def pack(root, output, preregistered):
                     encoding="utf-8")
             require(inputs(root, c) == frozen["inputs"][c["id"]], "Inputs changed while packaging")
         key = {"frozen": frozen, "preregistered": preregistered, "masters": masters,
-               "playback": playback, "assignments": assignments}
+               "playback": playback, "playback_essence": {"schema": ESSENCE_SCHEMA, "cases": essence},
+               "assignments": assignments}
         write_new(stage / "private.json", key)
         stage.rename(output)
     return digest(key)
@@ -346,6 +435,7 @@ def tally(keypath, ballots, recorded_key):
     plan = validate(frozen["protocol"])
     enforce_panel(plan)
     cases = {c["id"]: c for c in plan["cases"]}
+    essence_recorded = recorded_essence(key, cases)
     assignments = key["assignments"]
     require(all(re.fullmatch(r"[a-f0-9]{32}", code) for code in assignments),
             "Invalid packet code")
@@ -409,12 +499,13 @@ def tally(keypath, ballots, recorded_key):
     mode = plan.get("study_mode", LEGACY)
     panel_numeric = bool(gate and design["eligible"] and
                          all(w > total/2 for w, total in editor_wins.values()))
-    panel_passed = mode == PANEL and panel_numeric
+    panel_passed = mode == PANEL and panel_numeric and essence_recorded
     # Keep historical frozen keys reproducible, but never upgrade them to panel
     # evidence. Rehearsals disclose the arithmetic and cannot pass a human gate.
     return {"build": plan["build"], "study_mode": mode, "cases": per_case, "case_wins": wins,
             "human_editor_case_wins": editor_wins, "audio_condition_case_wins": audio_wins,
             "panel_design": design,
+            "decoded_playback_identity_recorded": essence_recorded,
             "presentation_choice_counts": display_choices,
             "case_mix_numerical_threshold": bool(gate),
             "panel_numerical_threshold": panel_numeric,

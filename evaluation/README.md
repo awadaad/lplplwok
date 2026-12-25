@@ -278,8 +278,11 @@ reviewers, or invents votes.
    reviewer only their assigned random-code folder (not private.json);
    privately track delivery by reviewer pseudonym. The viewer opens index.html
    locally, watches A then B with the same display and volume, and saves the
-   named ballot. Verify the actual reviewer identity separately.
-5. Collect unchanged ballot filenames into a fresh private directory:
+   named ballot. New packets embed only their assigned anonymous random code
+   in the ballot JSON; no reviewer name, author label or presentation mapping
+   is disclosed. Verify the actual reviewer identity separately.
+5. Collect unchanged ballot files and filenames into a fresh private directory.
+   Never fill a missing assignment by renaming or copying a different ballot:
 
        python -m evaluation.matched tally PRIVATE_PACKETS/private.json BALLOTS KEY_DIGEST
 
@@ -290,8 +293,15 @@ reviewers, or invents votes.
    and a strict majority of cases won in **each genre and against each represented
    editor**, a sealed complete visual source-identity inventory from freeze,
    and a sealed, complete distinct-decoded-playback inventory from packaging.
-   A historical key without either inventory can reproduce numerical arithmetic
-   but cannot establish a human-panel preference claim. These subgroup
+   New assignment keys also seal the anonymous-packet ballot schema; each
+   exported ballot must carry exactly the assigned code matching its filename.
+   Missing, mismatched and copied-under-another-filename ballots reject.
+   Identical answer patterns from different correctly bound packets remain
+   valid; code binding catches assignment errors, not dishonest people or
+   altered JSON. A historical key without either inventory or without the
+   ballot-binding schema can reproduce explicitly named numerical thresholds,
+   but cannot authorize a human-panel preference claim. An unbound key cannot
+   authorize the generic preference threshold either. These subgroup
    checks prevent a pooled win from masking an editor
    matchup; they are not per-subgroup tests of significance or a power calculation.
    The report distinguishes the historical case-mix threshold, numerical panel

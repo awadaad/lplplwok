@@ -3690,3 +3690,30 @@ No new audio was generated or accessed; the actual pipeline was
 exercised with inert authorized fixture identity files and numeric
 analyzer outputs. This verifies choice and exact source evidence,
 not actual music quality.
+
+### Anonymous ballot contents must match their assigned packet
+
+On b04ddbd the matched-study page exported only preference letters and
+the independence declaration. The tally trusted a ballot's filename to
+identify its assignment. In a synthetic 12-case, six-reviewer-per-case
+preregistered panel control, the incomplete 71-of-72 ballots correctly
+produced 11 case wins, incomplete evidence and a false human-panel
+threshold. Copying one existing same-order ballot to the missing
+assignment's filename falsely completed 72 votes, 12 case wins and
+a true human-panel threshold. No new response existed.
+
+The new sealed anonymous-packet ballot schema places the packet's
+existing random code inside the exported JSON and verifies it against
+the assigned filename before decoding votes. Copied same-order or
+opposite-order ballots, missing codes and mismatched codes reject
+rather than filling the missing assignment. Legitimately identical
+answer patterns in separately bound packets remain admissible; the
+control retains the full 36 A/36 B counterbalance. The page carries no
+reviewer identifier, author label or order mapping. Legacy unbound
+keys still reproduce raw counts and explicitly named numerical
+thresholds but cannot authorize the human-panel or generic preference
+threshold. The external key digest seals the binding schema; the code
+is not a signature, proof of honest authorship or authentication of a
+viewer, so organizer verification of independent real reviewers is
+still necessary. All ballots were synthetic protocol fixtures; no
+actual ratings, recruitment, music, recordings or media were acquired.

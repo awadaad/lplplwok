@@ -617,6 +617,49 @@ def binomial_tail(wins, count):
     return sum(math.comb(count, k) for k in range(wins, count + 1)) / (2 ** count)
 
 
+def retained_packet_hashes(root, key, cases):
+    """Check the organizer's retained A/B copies against the sealed assignment.
+
+    This is exact local byte identity, not proof of what any viewer actually
+    watched. Missing, unreadable, swapped or altered files abstain on a human
+    claim while preserving separately reported numerical ballot arithmetic.
+    """
+    assignments = key["assignments"]
+    report = {"verified": False, "expected_files": 2*len(assignments),
+              "checked_files": 0, "matching_files": 0,
+              "missing_or_unreadable": 0, "mismatched_files": 0}
+    playback = key.get("playback")
+    if (not isinstance(playback,dict) or set(playback)!=set(cases) or
+            any(not isinstance(pair,dict) or set(pair)!=set(LABELS) or
+                any(not isinstance(h,str) or not SHA256.fullmatch(h) for h in pair.values())
+                for pair in playback.values())):
+        return dict(report,status="sealed playback hash inventory missing or invalid")
+    hashes=[h for pair in playback.values() for h in pair.values()]
+    if len(set(hashes))!=len(hashes):
+        return dict(report,status="sealed playback hash inventory repeats a file")
+    for code, assignment in assignments.items():
+        folder=root/code
+        if not root.is_dir() or root.is_symlink() or not folder.is_dir() or folder.is_symlink():
+            report["missing_or_unreadable"] += 2
+            continue
+        for side in "AB":
+            expected=playback[assignment["case"]][assignment["order"][side]]
+            try:
+                actual=filehash(folder/(side+".mp4"))
+            except (OSError,ValueError):
+                report["missing_or_unreadable"] += 1
+                continue
+            report["checked_files"] += 1
+            if actual==expected:
+                report["matching_files"] += 1
+            else:
+                report["mismatched_files"] += 1
+    report["verified"]=(report["matching_files"]==report["expected_files"])
+    report["status"]=("exact retained playback copies verified" if report["verified"] else
+                      "retained playback copies missing, unreadable or mismatched")
+    return report
+
+
 def tally(keypath, ballots, recorded_key):
     key = read(keypath)
     require(digest(key) == recorded_key, "Private assignment key differs from recorded digest")
@@ -669,6 +712,7 @@ def tally(keypath, ballots, recorded_key):
             counts["tie" if vote[f] == "tie" else a["order"][vote[f]]] += 1
         display_choices[vote["overall"]] += 1
         row["received"] += 1
+    retained = retained_packet_hashes(keypath.parent,key,cases)
     wins = 0
     genre_wins, editor_wins, audio_wins = {}, {}, {}
     complete = True
@@ -701,7 +745,8 @@ def tally(keypath, ballots, recorded_key):
     mode = plan.get("study_mode", LEGACY)
     panel_numeric = bool(gate and design["eligible"] and
                          all(w > total/2 for w, total in editor_wins.values()))
-    panel_passed = mode == PANEL and panel_numeric and essence_recorded and source_recorded and ballot_bound
+    panel_passed = (mode == PANEL and panel_numeric and essence_recorded and source_recorded
+                    and ballot_bound and retained["verified"])
     # Keep historical frozen keys reproducible, but never upgrade them to panel
     # evidence. Rehearsals disclose the arithmetic and cannot pass a human gate.
     return {"build": plan["build"], "study_mode": mode, "cases": per_case, "case_wins": wins,
@@ -710,14 +755,17 @@ def tally(keypath, ballots, recorded_key):
             "decoded_playback_identity_recorded": essence_recorded,
             "decoded_source_identity_recorded": source_recorded,
             "anonymous_ballot_binding_recorded": ballot_bound,
+            "retained_packet_hashes_verified": retained["verified"],
+            "retained_packet_hashes": retained,
             "presentation_choice_counts": display_choices,
             "case_mix_numerical_threshold": bool(gate),
             "panel_numerical_threshold": panel_numeric,
             "human_panel_preference_threshold_passed": panel_passed,
             "case_count": n, "genre_wins": genre_wins, "complete": complete,
             "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
-            "preference_threshold_passed": bool(gate and ballot_bound) if mode == LEGACY else panel_passed,
+            "preference_threshold_passed": bool(gate and ballot_bound and retained["verified"]) if mode == LEGACY else panel_passed,
             "limitation": "Anonymous packet codes detect misassigned files, not a person's identity. "
+                          "Retained-file hashes do not establish what a viewer watched. "
                           "Conditional on organizer-verified independence, expertise, authorization, "
                           "representativeness and matched source use. Not universal human superiority."}
 

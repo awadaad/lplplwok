@@ -3805,3 +3805,34 @@ is not a signature, proof of honest authorship or authentication of a
 viewer, so organizer verification of independent real reviewers is
 still necessary. All ballots were synthetic protocol fixtures; no
 actual ratings, recruitment, music, recordings or media were acquired.
+
+### Retained A/B playback bytes must still match their sealed assignment
+
+On 7af62b0, even the new anonymous-code binding could not reveal an
+altered retained playback packet. In a synthetic 12-case, six-reviewer
+panel with valid packet-code bindings, altering one retained A.mp4
+changed its SHA-256 from the sealed case/side playback hash. Tally
+still reported complete votes, 12 case wins and a true human-panel
+threshold because it never checked those retained copies.
+
+Tally now hashes each retained A.mp4 and B.mp4 next to its assigned
+packet code against the sealed case/author hash after undoing the
+private presentation mapping. A complete synthetic panel with all
+144 copies matching retains its calculated threshold. Changing one
+copy leaves 143/144 matching, one mismatch, and the same complete
+12/12 case-win arithmetic, but blocks human-panel and generic
+preference authorization. Missing copies and missing/invalid sealed
+playback inventories likewise leave the explicitly numerical fields
+visible without authorizing the human claim.
+
+A separate actual 360x640 60-fps silent visual playback control
+establishes four exact valid retained copies across both presentation
+orders. Replacing a copy with the correct byte-identical counterpart
+remains valid; changing trailing bytes of one real file records one
+mismatch; renaming it records one missing file; swapping its A/B
+paths records two mismatches. Restoring the exact copies returns all
+four matches. No new audio, music or protected media was acquired;
+the real control is silent generated visual material and all votes
+are synthetic bookkeeping fixtures. Retained-file verification is
+not proof that a reviewer actually watched that copy, or proof of
+the reviewer's identity, independent judgment or the authors' skill.

@@ -92,15 +92,10 @@ class SemanticReviewTests(unittest.TestCase):
         self.assertEqual(r["status"],"unavailable")
 
     def test_frozen_original_22_lexical_holdout_survives_expanded_seed(self):
-        from evaluation.semantic_retrieval import corpus, CALIBRATION, HELD_OUT, summarize
-        with tempfile.TemporaryDirectory() as t, references.Index(Path(t)/"frozen.sqlite") as index:
-            keys,descriptions=corpus(index)
-            self.assertEqual(len(keys),22)
-            self.assertEqual(len(descriptions),22)
-            for queries,expected in ((CALIBRATION,(2,4,4)),(HELD_OUT,(5,14,8))):
-                rows=[dict(labels=labels) for query,labels in queries]
-                ranking=[[keys.index(r["key"]) for r in index.retrieve(query,limit=3,measured=True)]
-                         for query,labels in queries]
-                scores=summarize(rows,ranking)
-                self.assertEqual((scores["correct_first"],scores["wrong_first"],scores["negative_false_accept"]),expected)
+        from evaluation.frozen_original22_lexical import evaluate
+        results=evaluate()
+        self.assertEqual(results["works"],22)
+        for split,expected in (("calibration",(2,4,4)),("held_out",(5,14,8))):
+            scores=results[split]["metrics"]
+            self.assertEqual((scores["correct_first"],scores["wrong_first"],scores["negative_false_accept"]),expected)
         # Reproduces only the frozen lexical control. No dense model is loaded.

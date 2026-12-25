@@ -114,3 +114,36 @@ If the button's sources can no longer be verified, resend them; /again
 always refers to the latest saved edit. HQ file transfer and deletion buttons
 also check the originating chat. This does not add replay history, durable
 album ingestion or cancellation of queued individual jobs.
+
+## Development pilot album recovery
+
+Video-album members are stored in the private SQLite journal with their
+Telegram update IDs before the worker acknowledges delivery. A restart can
+continue assembling an incomplete album from buffered messages. Members are
+ordered by update ID; an ordinary album uses its last nonempty caption.
+A complete ten-video batch or a quiet 2.5-second collection becomes one
+queued job atomically. Buffer pressure promotes older collections instead of
+evicting them. A late part may be queued separately, with an explicit warning
+for recently promoted albums. The open-group target is 128 (pressure is
+checked after each admission); jobs and the existing accepted-update ledger
+remain durable rather than evicted to meet that bound.
+
+An explicit reference or template caption applies to the whole video album,
+including earlier uncaptioned members. Those learning jobs run sequentially
+with the ordinary queue; cancel between members. Conflicting learning
+directives or invalid song times stop the whole collection with a request to
+resubmit. A crash during a reference's learning side effects can repeat that
+reference; upload admission and job promotion, not every learning side effect,
+are deduplicated. Single-video learning behavior is unchanged.
+Photo/audio albums are not video-edit assemblies. A forced shutdown by the
+managed launcher drains pending video collections before switching versions;
+recover a crash using the updated engine before manually rolling back to a
+legacy engine that does not understand buffered albums.
+
+If the album journal cannot commit, the worker stops without advancing the
+affected Telegram offset. Restart the launcher after fixing disk space or
+permissions; do not resend unconfirmed album parts unnecessarily. Startup
+age cleanup now uses the journal-aware job-directory pruner, retaining aged
+queued/running source files and checkpoint directories. This is simulated
+transport and local process-termination evidence, not a live Telegram or
+native-Windows validation.

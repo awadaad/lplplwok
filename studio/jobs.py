@@ -1,9 +1,19 @@
 """Small durable journal for Telegram jobs. One worker consumes jobs in order."""
 import json
 import sqlite3
+import time
 import uuid
 from contextlib import closing
 from pathlib import Path
+
+
+ALBUM_MAX_MEMBERS=10
+ALBUM_MAX_GROUPS=128
+ALBUM_IDLE_SECONDS=2.5
+
+
+class AlbumPersistenceError(RuntimeError):
+    """Do not acknowledge this Telegram update; its admission is uncertain."""
 
 
 class JobJournal:
@@ -15,16 +25,26 @@ class JobJournal:
                        "id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, state TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS accepted (bot TEXT NOT NULL, update_id INTEGER NOT NULL, "
                        "PRIMARY KEY(bot,update_id))")
+            db.execute("CREATE TABLE IF NOT EXISTS album_parts (bot TEXT NOT NULL, chat INTEGER NOT NULL, "
+                       "group_id TEXT NOT NULL, update_id INTEGER NOT NULL, payload TEXT NOT NULL, "
+                       "received REAL NOT NULL, PRIMARY KEY(bot,update_id))")
+            db.execute("CREATE INDEX IF NOT EXISTS album_parts_group ON album_parts(bot,chat,group_id,update_id)")
+            db.execute("CREATE TABLE IF NOT EXISTS album_released (bot TEXT NOT NULL, chat INTEGER NOT NULL, "
+                       "group_id TEXT NOT NULL, released REAL NOT NULL, PRIMARY KEY(bot,chat,group_id))")
 
     def connect(self):
         return sqlite3.connect(str(self.path), timeout=10)
 
+    @staticmethod
+    def validate_event(event):
+        if (not isinstance(event,tuple) or len(event)!=2 or not isinstance(event[0],str)
+                or not event[0].isdigit() or len(event[0])>24 or type(event[1]) is not int
+                or not 0<=event[1]<2**63):
+            raise ValueError("Invalid update identifier")
+
     def add(self, job, event=None):
         if event is not None:
-            if (not isinstance(event, tuple) or len(event) != 2 or not isinstance(event[0], str)
-                    or not event[0].isdigit() or len(event[0]) > 24 or type(event[1]) is not int
-                    or not 0 <= event[1] < 2**63):
-                raise ValueError("Invalid update identifier")
+            self.validate_event(event)
         item = dict(job, _queue_id=uuid.uuid4().hex)
         payload = json.dumps(item, ensure_ascii=True)
         with closing(self.connect()) as db, db:
@@ -34,6 +54,81 @@ class JobJournal:
                     return None
             db.execute("INSERT INTO jobs(id,payload,state) VALUES (?,?,?)",
                        (item["_queue_id"], payload, "queued"))
+        return item
+
+    def album_add(self,event,chat,gid,item,caption,now=None):
+        """Atomically accept an individual upload, before acknowledging Telegram.
+
+        File IDs remain private local job metadata. No file is fetched here.
+        """
+        self.validate_event(event)
+        if (type(chat) is not int or not 0<chat<2**63 or not isinstance(gid,str) or not 1<=len(gid)<=128
+                or not isinstance(caption,str) or len(caption)>4096 or not isinstance(item,dict)
+                or item.get("kind")!="tg" or not isinstance(item.get("file_id"),str)
+                or not 1<=len(item["file_id"])<=2048 or not isinstance(item.get("name"),str)
+                or len(item["name"])>512 or type(item.get("size")) is not int or item["size"]<0):
+            raise ValueError("Invalid album member")
+        payload=json.dumps(dict(item=item,caption=caption),ensure_ascii=True)
+        with closing(self.connect()) as db, db:
+            if db.execute("INSERT OR IGNORE INTO accepted(bot,update_id) VALUES (?,?)",event).rowcount==0:
+                return False
+            db.execute("INSERT INTO album_parts(bot,chat,group_id,update_id,payload,received) VALUES (?,?,?,?,?,?)",
+                       (event[0],chat,gid,event[1],payload,time.time() if now is None else now))
+        return True
+
+    def album_pending(self,bot):
+        with closing(self.connect()) as db:
+            return db.execute("SELECT 1 FROM album_parts WHERE bot=? LIMIT 1",(bot,)).fetchone() is not None
+
+    def album_ready(self,bot,force=False,now=None):
+        """Choose complete, quiet or overflow groups without deleting any uploads.
+
+        Oversize collections are split into bounded jobs; pressure promotes the
+        oldest groups instead of silently evicting their accepted members.
+        """
+        now=time.time() if now is None else now
+        with closing(self.connect()) as db:
+            groups=db.execute("SELECT chat,group_id,count(*),max(received),min(update_id) "
+                              "FROM album_parts WHERE bot=? GROUP BY chat,group_id ORDER BY min(update_id)",(bot,)).fetchall()
+            excess=max(0,len(groups)-ALBUM_MAX_GROUPS)
+            result=[]
+            for i,(chat,gid,count,last,_) in enumerate(groups):
+                pressure=i<excess
+                if not (force or pressure or count>=ALBUM_MAX_MEMBERS or now-last>=ALBUM_IDLE_SECONDS or last>now+ALBUM_IDLE_SECONDS):
+                    continue
+                rows=db.execute("SELECT update_id,payload FROM album_parts WHERE bot=? AND chat=? AND group_id=? "
+                                "ORDER BY update_id LIMIT ?",(bot,chat,gid,ALBUM_MAX_MEMBERS)).fetchall()
+                late=db.execute("SELECT 1 FROM album_released WHERE bot=? AND chat=? AND group_id=?",
+                                (bot,chat,gid)).fetchone() is not None
+                result.append(dict(chat=chat,gid=gid,ids=[r[0] for r in rows],
+                                   parts=[json.loads(r[1]) for r in rows],
+                                   split=late or pressure or count>ALBUM_MAX_MEMBERS))
+        return result
+
+    def album_promote(self,bot,group,job):
+        """The buffered members and the queued job change state in one transaction."""
+        ids=group["ids"]
+        if not ids or len(ids)>ALBUM_MAX_MEMBERS or len(set(ids))!=len(ids):
+            raise ValueError("Invalid album promotion")
+        item=dict(job,_queue_id=uuid.uuid4().hex)
+        payload=json.dumps(item,ensure_ascii=True)
+        placeholders=",".join("?" for _ in ids)
+        where=f"bot=? AND chat=? AND group_id=? AND update_id IN ({placeholders})"
+        args=(bot,group["chat"],group["gid"],*ids)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows=db.execute("SELECT update_id FROM album_parts WHERE "+where+" ORDER BY update_id",args).fetchall()
+            if [r[0] for r in rows]!=ids:
+                return None  # Another promotion already committed these members.
+            db.execute("INSERT INTO jobs(id,payload,state) VALUES (?,?,?)",(item["_queue_id"],payload,"queued"))
+            db.execute("DELETE FROM album_parts WHERE "+where,args)
+            db.execute("INSERT OR REPLACE INTO album_released(bot,chat,group_id,released) VALUES (?,?,?,?)",
+                       (bot,group["chat"],group["gid"],time.time()))
+            # Bounded recent-release markers warn if Telegram sends another
+            # member after the quiet window. The accepted-update ledger still
+            # deduplicates all completed members independently of this hint.
+            db.execute("DELETE FROM album_released WHERE rowid IN (SELECT rowid FROM album_released "
+                       "ORDER BY released DESC,rowid DESC LIMIT -1 OFFSET 512)")
         return item
 
     def contains(self, job_id):

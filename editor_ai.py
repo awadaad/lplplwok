@@ -32,7 +32,7 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
-from studio.jobs import JobJournal
+from studio.jobs import JobJournal,AlbumPersistenceError
 from studio import checkpoints
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
@@ -14340,9 +14340,7 @@ class Bot:
         self.delivery_stop = threading.Event()
         self.current = None
         self.cancel_flag = threading.Event()
-        self.albums = {}
         self.pending_opts = {}                          # song / time settings sent before the subject
-        self.ref_groups = set()
         allow = os.environ.get("EDITOR_ALLOWED_IDS", "")
         self.allowed = {x.strip() for x in allow.split(",") if x.strip()}
         if not self.cfg.get("owner") and not self.allowed:
@@ -14509,17 +14507,11 @@ class Bot:
             faulthandler.enable(self._fh, all_threads=True)
         except Exception:
             pass
-        try:                                   # work folders left behind by a crash / a killed window (GBs of frames)
-            now_ = time.time()
-            freed_ = 0
-            for d_ in (WORK.iterdir() if WORK.exists() else []):
-                if d_.is_dir() and now_ - d_.stat().st_mtime > 6 * 3600:
-                    freed_ += sum(f_.stat().st_size for f_ in d_.rglob("*") if f_.is_file())
-                    shutil.rmtree(d_, ignore_errors=True)
-            if freed_ > 50e6:
-                log(f"cleaned up old work folders: {freed_ / 1e9:.1f} GB freed")
-        except Exception as e_c:
-            log("cleanup:", e_c)
+        # Never age-prune source/checkpoint directories of unfinished jobs.
+        try:
+            prune_work()
+        except (OSError,ValueError,TypeError,sqlite3.Error) as err:
+            log("Startup work cleanup skipped:",type(err).__name__)
         off_ = apply_crash_guard()
         if off_:
             log("switched off after earlier crashes:", ", ".join(off_), "(/vision on turns them back on)")
@@ -14601,6 +14593,10 @@ class Bot:
                     self.cfg["offset"] = u["update_id"] + 1
                     save_cfg(self.cfg)
                     raise
+                except AlbumPersistenceError:
+                    # Do not advance the Telegram offset or send a managed
+                    # worker acknowledgement after an uncertain album write.
+                    raise
                 except Exception:
                     log("handler error:\n" + traceback.format_exc())
                 offset = u["update_id"] + 1
@@ -14618,30 +14614,84 @@ class Bot:
         finally:
             self._incoming_event = None
 
+    def album_pending(self):
+        return bool(getattr(self,"bot_key",None) and self.journal.album_pending(self.bot_key))
+
+    @staticmethod
+    def upload_learning_intent(caption):
+        cap=(caption or "").strip().lower()
+        if re.match(r"^template(?:[\s:]|$)",cap) or cap in ("copy this","copy","remake","recreate","exact","1:1","kopie","namaken"):
+            return "template"
+        if re.match(r"^(?:ref|refs|reference|references)(?:[\s:]|$)",cap) or cap in ("style","like this","zo","zoals dit","voorbeeld"):
+            return "reference"
+
     def flush_albums(self, force=False):
-        now = time.time()
-        for gid in list(self.albums):
-            a = self.albums[gid]
-            if force or now - a["t"] > 2.5:
-                del self.albums[gid]
-                self.enqueue(a["chat"], a["items"], a["text"])
+        if not getattr(self,"bot_key",None):
+            return
+        try:
+            while True:
+                ready=self.journal.album_ready(self.bot_key,force)
+                if not ready:
+                    return
+                for group in ready:
+                    chat=group["chat"]
+                    items=[p["item"] for p in group["parts"]]
+                    captions=[p["caption"] for p in group["parts"] if p["caption"]]
+                    directives=[(self.upload_learning_intent(cap),cap) for cap in captions
+                                if self.upload_learning_intent(cap)]
+                    text=captions[-1] if captions else ""
+                    action=None
+                    if directives:
+                        action=directives[-1][0]
+                        text=directives[-1][1]
+                        if any(kind!=action for kind,_ in directives):
+                            action="conflict"
+                    error=None
+                    try:
+                        job=self.build_job(chat,items,text,use_pending=not action)
+                    except UserError as exc:
+                        # Keep all files together, but don't render with an
+                        # invalid instruction or silently drop a clip.
+                        job=dict(chat=chat,items=items,text=text)
+                        error=str(exc)
+                    if action:
+                        job["album_action"]=action
+                    if error:
+                        job["album_error"]=error
+                    job["album_split"]=group["split"]
+                    saved=self.journal.album_promote(self.bot_key,group,job)
+                    if saved is not None:
+                        if not action and not error:
+                            self.pending_opts.pop(chat,None)
+                        self.jobs.put(saved)
+                        if self.is_allowed(chat,chat,""):
+                            self.send(chat,f"📥 Album saved: {len(items)} videos queued."
+                                      + (" Late or oversized album; processing this part separately."
+                                         if group["split"] else ""))
+        except (OSError,sqlite3.Error,TypeError,ValueError,KeyError) as exc:
+            raise AlbumPersistenceError("Unable to persist the album queue; restart to resume.") from exc
+
+    def build_job(self,chat,items,text,paths=None,seed=None,use_pending=True):
+        # Album promotion consumes one-off settings only after its transaction.
+        pend=self.pending_opts.get(chat) if use_pending else None
+        current=parse_opts(text)
+        if pend and time.time()-pend[1]<1800:
+            saved=pend[0]
+            if current.get("song_from"):
+                saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
+            if not current.get("song"):
+                text=((text or "")+" "+saved).strip()
+        return dict(chat=chat,items=items,text=text or "",paths=paths,
+                    seed=seed if seed is not None else random.randint(0,10**6))
 
     def enqueue(self, chat, items, text, paths=None, seed=None):
-        pend = self.pending_opts.pop(chat, None)
-        if pend and time.time()-pend[1]<1800:
-            current = parse_opts(text)
-            saved = pend[0]
-            if current.get("song_from"):
-                saved = re.sub(SECTION_WORDS," ",song_at(saved)[1])
-            if not current.get("song"):
-                text = ((text or "") + " " + saved).strip()
-        job = {"chat": chat, "items": items, "text": text or "", "paths": paths,
-               "seed": seed if seed is not None else random.randint(0, 10 ** 6)}
-        pos = self.jobs.qsize() + (1 if self.current else 0)
+        job=self.build_job(chat,items,text,paths,seed)
+        pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
+        self.pending_opts.pop(chat,None)
         if pos:
-            self.send(chat, f"📥 Added to the queue (position {pos + 1}).")
+            self.send(chat,f"📥 Added to the queue (position {pos+1}).")
 
     def submit_job(self, job):
         """Persist before admitting a job to the in-memory worker queue."""
@@ -14747,6 +14797,19 @@ class Bot:
             self.send(chat, "Executable updates through chat are disabled.")
             return
 
+        vid=msg.get("video") or msg.get("animation") or msg.get("video_note")
+        if not vid and doc and (str(doc.get("mime_type","")).startswith("video/") or Path(dname).suffix in VIDEO_EXT):
+            vid=doc
+        if vid and msg.get("media_group_id"):
+            try:
+                item=dict(kind="tg",file_id=vid["file_id"],name=vid.get("file_name") or "video.mp4",
+                          size=vid.get("file_size") or 0)
+                self.journal.album_add(self._incoming_event,chat,msg["media_group_id"],item,msg.get("caption") or "")
+            except (OSError,sqlite3.Error,TypeError,ValueError,KeyError) as exc:
+                raise AlbumPersistenceError("Album upload not saved; restart to retry Telegram handoff.") from exc
+            self.flush_albums()
+            return
+
         try:
             song_at(text)
         except UserError as err:
@@ -14823,35 +14886,18 @@ class Bot:
                             "❌ I couldn't find a clear face in that photo. Send one where the face is big and visible.")
             return
 
-        # videos
-        vid = msg.get("video") or msg.get("animation") or msg.get("video_note")
-        if not vid and doc and (str(doc.get("mime_type", "")).startswith("video/") or Path(dname).suffix in VIDEO_EXT):
-            vid = doc
+        # Single-video messages retain their existing learning/edit routes.
         if vid:
-            item = {"kind": "tg", "file_id": vid["file_id"], "name": vid.get("file_name") or "video.mp4",
-                    "size": vid.get("file_size") or 0}
-            cap=(msg.get("caption") or "").strip().lower()
-            # "cinematic car style" / "exact beat timing" are normal edit
-            # instructions, not requests to train a template or house style.
-            if re.match(r"^template(?:[\s:]|$)",cap) or cap in ("copy this","copy","remake","recreate","exact","1:1","kopie","namaken"):
-                threading.Thread(target=self.learn_template, args=(chat, item, msg.get("caption") or ""),
-                                 daemon=True).start()
-                return
-            if re.match(r"^(?:ref|refs|reference|references)(?:[\s:]|$)",cap) or cap in ("style","like this","zo","zoals dit","voorbeeld") \
-                    or (msg.get("media_group_id") in self.ref_groups):
-                if msg.get("media_group_id"):
-                    self.ref_groups.add(msg["media_group_id"])
-                threading.Thread(target=self.learn_reference, args=(chat, item), daemon=True).start()
-                return
-            gid = msg.get("media_group_id")
-            if gid:
-                a = self.albums.setdefault(gid, {"chat": chat, "items": [], "text": "", "t": time.time()})
-                a["items"].append(item)
-                a["t"] = time.time()
-                if msg.get("caption"):
-                    a["text"] = msg["caption"]
+            item=dict(kind="tg",file_id=vid["file_id"],name=vid.get("file_name") or "video.mp4",
+                      size=vid.get("file_size") or 0)
+            cap=msg.get("caption") or ""
+            action=self.upload_learning_intent(cap)
+            if action=="template":
+                threading.Thread(target=self.learn_template,args=(chat,item,cap),daemon=True).start()
+            elif action=="reference":
+                threading.Thread(target=self.learn_reference,args=(chat,item),daemon=True).start()
             else:
-                self.enqueue(chat, [item], msg.get("caption") or "")
+                self.enqueue(chat,[item],cap)
             return
 
         if doc:
@@ -15514,6 +15560,28 @@ class Bot:
             return
         if job.get("study"):
             return self.run_study(job)
+        if job.get("album_error") or job.get("album_action")=="conflict":
+            self.send(chat,"❌ Album saved but not processed: "+(job.get("album_error") or
+                      "mixed ref and template instructions.")+" Resend the album with one clear caption.")
+            return
+        if job.get("album_action"):
+            start=job.get("album_done",0)
+            items=job["items"]
+            for i,item in enumerate(items[start:],start):
+                if self.cancel_flag.is_set() or CANCEL.is_set():
+                    self.send(chat,"🛑 Album learning cancelled. Completed studies are kept.")
+                    return
+                job["stage"]=f"Studying album reference {i+1}/{len(items)}"
+                self.mark_running(job,job["stage"])
+                if job["album_action"]=="reference":
+                    self.learn_reference(chat,item)
+                else:
+                    # Each uploaded edit gets its own named template.
+                    caption=f"template {i+1} {job['text']}" if len(items)>1 else job["text"]
+                    self.learn_template(chat,item,caption)
+                job["album_done"]=i+1
+                self.journal.update(job)
+            return
         c = self.chat_cfg(chat)
         job["stage"] = "Checking input and saved footage"
         st = self.send(chat, "🎬 Checking input and saved footage… /status shows the current step.")

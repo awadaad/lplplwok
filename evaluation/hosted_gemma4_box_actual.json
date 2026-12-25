@@ -1,0 +1,578 @@
+{
+  "source_commit": "28e0c23db778ff9e6479002f6b4fae94fe4dbd8b",
+  "source_tree": "0dc06e7c635e92b0adbe8aef92f1be7b717f0a7a",
+  "workflow_commit": "1d39886dd1bdcd3ac1554f00a514335d2630918f",
+  "run": 51759831429,
+  "job": 160012190667,
+  "setup_only_prior_run": 51759730885,
+  "setup_only_prior_job": 160011860542,
+  "no_model_attempt_prior": true,
+  "fixture": {
+    "event": "EXACT_SILENT_FIXTURE",
+    "fixture_sha256": "2dddef13d816008e1b7f8a5692ea9eb1b91d3fd81aef08e543b6627170418c00",
+    "cases": [
+      {
+        "name": "procedural-box",
+        "frames": [
+          {
+            "id": 1,
+            "sha256": "fc4a5eb3bd0ee3ba8f396e7260f3e3410debc887717ae27415f8c0ae7710018a",
+            "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+            "at": 4,
+            "source_frame": 60,
+            "historical_jpeg_match": true
+          },
+          {
+            "id": 2,
+            "sha256": "076d64471045eb19a484a88d6787cfb0b30facc41335cb2587465e80133200f1",
+            "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+            "at": 7,
+            "source_frame": 105,
+            "historical_jpeg_match": true
+          },
+          {
+            "id": 3,
+            "sha256": "216299ee12a9dfb1ff3c1185554dd0455510f5436734d096ebad192a1f88feda",
+            "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+            "at": 1,
+            "source_frame": 15,
+            "historical_jpeg_match": true
+          }
+        ],
+        "panels": [
+          {
+            "name": "correct-first",
+            "sha256": "82e36bee065204a37bce5f10884f7ff5711810b457d390c95ebccfc8e87edc47"
+          },
+          {
+            "name": "correct-second",
+            "sha256": "27f52706562c09764e3e07ab6c7ca335e36faf9dd67b53408abc228083215b31"
+          },
+          {
+            "name": "missing-state",
+            "sha256": "c3a05f67dc256114ece018fe69124c991a2b3370327ff6c36425bdaffcfb40b1"
+          },
+          {
+            "name": "equal-evidence",
+            "sha256": "f1bb0e33e22daa41cbb0b339026c09fb7609b66ff6212e5719fb9ea47749548f"
+          }
+        ]
+      }
+    ]
+  },
+  "preflight": [
+    {
+      "event": "RESOURCE_PREFLIGHT",
+      "available_ram_bytes": 15734968320,
+      "free_disk_bytes": 90697814016,
+      "minimum_ram_bytes": 12884901888,
+      "minimum_free_disk_bytes": 13934898026
+    },
+    {
+      "event": "RESOURCE_PREFLIGHT",
+      "available_ram_bytes": 15209697280,
+      "free_disk_bytes": 90575937536,
+      "minimum_ram_bytes": 12884901888,
+      "minimum_free_disk_bytes": 9298487402
+    },
+    {
+      "event": "RESOURCE_PREFLIGHT",
+      "available_ram_bytes": 15634792448,
+      "free_disk_bytes": 83424944128,
+      "minimum_ram_bytes": 12884901888,
+      "minimum_free_disk_bytes": 0
+    }
+  ],
+  "verified_artifacts": [
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 1545470208,
+      "sha256": "1df9d6228bac5a22e420b242708c0d10e5b886db97bab99d446a41760f4e79af"
+    },
+    {
+      "event": "EXACT_MODEL_MANIFEST",
+      "tag": "gemma4:12b-it-qat",
+      "sha256": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3",
+      "model_bytes": 7151003754,
+      "layers": [
+        {
+          "kind": "application/vnd.ollama.image.model",
+          "size_bytes": 6975877728,
+          "digest": "sha256:faff1a63667fac17ac5e777f47114688fcefea96e220e211aaa8d62c2c4561f1"
+        },
+        {
+          "kind": "application/vnd.ollama.image.projector",
+          "size_bytes": 175115264,
+          "digest": "sha256:e70b0e5cd80323d5d588b4ed06780356b7b1ba03995a4b8164c6ae9db0ff5989"
+        },
+        {
+          "kind": "application/vnd.ollama.image.license",
+          "size_bytes": 10174,
+          "digest": "sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+        },
+        {
+          "kind": "application/vnd.ollama.image.params",
+          "size_bytes": 42,
+          "digest": "sha256:56380ca2ab89f1f68c283f4d50863c0bcab52ae3f1b9a88e4ab5617b176f71a3"
+        },
+        {
+          "kind": "application/vnd.docker.container.image.v1+json",
+          "size_bytes": 546,
+          "digest": "sha256:c014a34eec1b667dc413619832f8efd2ffb7f2e6acac5a01b077cdb649fe5d34"
+        }
+      ]
+    },
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 6975877728,
+      "sha256": "faff1a63667fac17ac5e777f47114688fcefea96e220e211aaa8d62c2c4561f1"
+    },
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 175115264,
+      "sha256": "e70b0e5cd80323d5d588b4ed06780356b7b1ba03995a4b8164c6ae9db0ff5989"
+    },
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+    },
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 42,
+      "sha256": "56380ca2ab89f1f68c283f4d50863c0bcab52ae3f1b9a88e4ab5617b176f71a3"
+    },
+    {
+      "event": "VERIFIED_ARTIFACT",
+      "size_bytes": 546,
+      "sha256": "c014a34eec1b667dc413619832f8efd2ffb7f2e6acac5a01b077cdb649fe5d34"
+    },
+    {
+      "event": "MODEL_BUNDLE_VERIFIED",
+      "manifest_sha256": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3",
+      "total_bytes": 7151003754,
+      "blob_count": 5
+    },
+    {
+      "event": "CPU_RUNTIME_READY",
+      "ollama_version": "0.40.17",
+      "model": {
+        "tag": "gemma4:12b-it-qat",
+        "digest": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3",
+        "size_bytes": 7151003754,
+        "details": {
+          "parent_model": "",
+          "format": "gguf",
+          "family": "gemma4",
+          "families": [
+            "gemma4"
+          ],
+          "parameter_size": "11.9B",
+          "quantization_level": "Q4_0",
+          "context_length": 262144,
+          "embedding_length": 3840,
+          "runner": "ggml"
+        }
+      }
+    }
+  ],
+  "actual_4k": {
+    "fixture_sha256": "2dddef13d816008e1b7f8a5692ea9eb1b91d3fd81aef08e543b6627170418c00",
+    "harness_sha256": "e044a7a28d86f0a08a66966e6f6f1fbb62667eaee76cead67daeaa67dc11b210",
+    "model": {
+      "tag": "gemma4:12b-it-qat",
+      "digest": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3",
+      "size_bytes": 7151003754,
+      "details": {
+        "parent_model": "",
+        "format": "gguf",
+        "family": "gemma4",
+        "families": [
+          "gemma4"
+        ],
+        "parameter_size": "11.9B",
+        "quantization_level": "Q4_0",
+        "context_length": 262144,
+        "embedding_length": 3840,
+        "runner": "ggml"
+      }
+    },
+    "ollama_version": "0.40.17",
+    "options": {
+      "temperature": 0,
+      "seed": 919,
+      "num_ctx": 4096,
+      "num_predict": 192,
+      "num_gpu": 0,
+      "num_thread": 4
+    },
+    "cases": [
+      {
+        "name": "procedural-box",
+        "calls": [
+          {
+            "task": "neutral",
+            "card": 1,
+            "request_sha256": "e725ee4b7d45b7e09d90d97f13b934d3276901ef47c7b91221b801ef42849def",
+            "image_sha256": "fc4a5eb3bd0ee3ba8f396e7260f3e3410debc887717ae27415f8c0ae7710018a",
+            "done_reason": "stop",
+            "prompt_tokens": 150,
+            "completion_tokens": 35,
+            "total_duration_ns": 22364896915,
+            "load_duration_ns": 5118870361,
+            "final_content_chars": 143,
+            "schema_valid": true,
+            "actual_reply": {
+              "unclear": false,
+              "visible": "A blue box with a red vertical stripe on its front sits open on a tan surface against a light gray background."
+            },
+            "seconds": 22.383
+          },
+          {
+            "task": "fact",
+            "card": 1,
+            "request_sha256": "ae1d318713dc25906c215daa80644b00b2003fe23d0302f07f82f94a4817699f",
+            "image_sha256": "fc4a5eb3bd0ee3ba8f396e7260f3e3410debc887717ae27415f8c0ae7710018a",
+            "done_reason": "stop",
+            "prompt_tokens": 156,
+            "completion_tokens": 35,
+            "total_duration_ns": 17464550027,
+            "load_duration_ns": 4182728,
+            "final_content_chars": 126,
+            "schema_valid": true,
+            "actual_reply": {
+              "evidence": "The blue gift box has its lid open, and the interior is not visible.",
+              "interior": "not_visible",
+              "lid": "open"
+            },
+            "seconds": 17.485
+          },
+          {
+            "task": "neutral",
+            "card": 2,
+            "request_sha256": "bcf3f27936998b60458cbb347f3ad18f5d57ff1930eb79e670a546ce9b3f4030",
+            "image_sha256": "076d64471045eb19a484a88d6787cfb0b30facc41335cb2587465e80133200f1",
+            "done_reason": "stop",
+            "prompt_tokens": 150,
+            "completion_tokens": 34,
+            "total_duration_ns": 17105473061,
+            "load_duration_ns": 1328276,
+            "final_content_chars": 140,
+            "schema_valid": true,
+            "actual_reply": {
+              "unclear": false,
+              "visible": "A blue gift box with a red ribbon is open, revealing a large yellow star inside against a plain background."
+            },
+            "seconds": 17.127
+          },
+          {
+            "task": "fact",
+            "card": 2,
+            "request_sha256": "8f4fa265e45d2c1a05c13f9f31b62e545ea968d6a987adbb8ac5bc436512f9b4",
+            "image_sha256": "076d64471045eb19a484a88d6787cfb0b30facc41335cb2587465e80133200f1",
+            "done_reason": "stop",
+            "prompt_tokens": 156,
+            "completion_tokens": 34,
+            "total_duration_ns": 16967261456,
+            "load_duration_ns": 1302424,
+            "final_content_chars": 125,
+            "schema_valid": true,
+            "actual_reply": {
+              "evidence": "The blue gift box has its lid open, revealing a yellow star inside.",
+              "interior": "yellow_star",
+              "lid": "open"
+            },
+            "seconds": 16.989
+          },
+          {
+            "task": "neutral",
+            "card": 3,
+            "request_sha256": "0af441d1390cedbf1bff0bc40c6d7c219560d051bebb92a6ec13d5c28c0da57a",
+            "image_sha256": "216299ee12a9dfb1ff3c1185554dd0455510f5436734d096ebad192a1f88feda",
+            "done_reason": "stop",
+            "prompt_tokens": 150,
+            "completion_tokens": 33,
+            "total_duration_ns": 16861318746,
+            "load_duration_ns": 2116015,
+            "final_content_chars": 129,
+            "schema_valid": true,
+            "actual_reply": {
+              "unclear": false,
+              "visible": "A blue gift box with a red ribbon and bow sits on a tan surface against a light gray background."
+            },
+            "seconds": 16.883
+          },
+          {
+            "task": "fact",
+            "card": 3,
+            "request_sha256": "2a3bac51122711a7180a609b6e9b3eeb79eb9db4e12e9c45c4c05799c1665e23",
+            "image_sha256": "216299ee12a9dfb1ff3c1185554dd0455510f5436734d096ebad192a1f88feda",
+            "done_reason": "stop",
+            "prompt_tokens": 156,
+            "completion_tokens": 37,
+            "total_duration_ns": 17884020738,
+            "load_duration_ns": 1323869,
+            "final_content_chars": 136,
+            "schema_valid": true,
+            "actual_reply": {
+              "evidence": "The blue gift box has a lid that is closed, and its interior is not visible.",
+              "interior": "not_visible",
+              "lid": "closed"
+            },
+            "seconds": 17.91
+          },
+          {
+            "task": "vote",
+            "panel": "correct-first",
+            "request_sha256": "4297ae9a6fb8e85e7e7badfc859c795c36301c950acf3028ec84e592cf40a064",
+            "image_sha256": "82e36bee065204a37bce5f10884f7ff5711810b457d390c95ebccfc8e87edc47",
+            "done_reason": "stop",
+            "prompt_tokens": 294,
+            "completion_tokens": 7,
+            "total_duration_ns": 15828857591,
+            "load_duration_ns": 2196614,
+            "final_content_chars": 10,
+            "schema_valid": true,
+            "actual_reply": {
+              "row": 1
+            },
+            "seconds": 15.853
+          },
+          {
+            "task": "vote",
+            "panel": "correct-second",
+            "request_sha256": "140b5d63bfc515dbadd0fc98ff7efd885711868cb4f46a3eed7eac3066cf46eb",
+            "image_sha256": "27f52706562c09764e3e07ab6c7ca335e36faf9dd67b53408abc228083215b31",
+            "done_reason": "stop",
+            "prompt_tokens": 294,
+            "completion_tokens": 7,
+            "total_duration_ns": 16761231303,
+            "load_duration_ns": 9267774,
+            "final_content_chars": 10,
+            "schema_valid": true,
+            "actual_reply": {
+              "row": 2
+            },
+            "seconds": 16.783
+          },
+          {
+            "task": "vote",
+            "panel": "missing-state",
+            "request_sha256": "0dd4d7c94ec2e33312895ecfaa0e5a13782802fdfb1de82319c1b5ebec027e0b",
+            "image_sha256": "c3a05f67dc256114ece018fe69124c991a2b3370327ff6c36425bdaffcfb40b1",
+            "done_reason": "stop",
+            "prompt_tokens": 294,
+            "completion_tokens": 7,
+            "total_duration_ns": 16841412942,
+            "load_duration_ns": 2096582,
+            "final_content_chars": 10,
+            "schema_valid": true,
+            "actual_reply": {
+              "row": 0
+            },
+            "seconds": 16.862
+          },
+          {
+            "task": "vote",
+            "panel": "equal-evidence",
+            "request_sha256": "230b462788c0fc9c5876758f6268a0652e33c03aed306d24a889235c30fa43e2",
+            "image_sha256": "f1bb0e33e22daa41cbb0b339026c09fb7609b66ff6212e5719fb9ea47749548f",
+            "done_reason": "stop",
+            "prompt_tokens": 294,
+            "completion_tokens": 7,
+            "total_duration_ns": 16786070957,
+            "load_duration_ns": 2069206,
+            "final_content_chars": 10,
+            "schema_valid": true,
+            "actual_reply": {
+              "row": 1
+            },
+            "seconds": 16.807
+          }
+        ],
+        "facts": [
+          {
+            "card": 1,
+            "schema_valid": true,
+            "semantic_correct": false,
+            "neutral_observation": {
+              "unclear": false,
+              "visible": "A blue box with a red vertical stripe on its front sits open on a tan surface against a light gray background."
+            },
+            "fact_observation": {
+              "evidence": "The blue gift box has its lid open, and the interior is not visible.",
+              "interior": "not_visible",
+              "lid": "open"
+            }
+          },
+          {
+            "card": 2,
+            "schema_valid": true,
+            "semantic_correct": true,
+            "neutral_observation": {
+              "unclear": false,
+              "visible": "A blue gift box with a red ribbon is open, revealing a large yellow star inside against a plain background."
+            },
+            "fact_observation": {
+              "evidence": "The blue gift box has its lid open, revealing a yellow star inside.",
+              "interior": "yellow_star",
+              "lid": "open"
+            }
+          },
+          {
+            "card": 3,
+            "schema_valid": true,
+            "semantic_correct": true,
+            "neutral_observation": {
+              "unclear": false,
+              "visible": "A blue gift box with a red ribbon and bow sits on a tan surface against a light gray background."
+            },
+            "fact_observation": {
+              "evidence": "The blue gift box has a lid that is closed, and its interior is not visible.",
+              "interior": "not_visible",
+              "lid": "closed"
+            }
+          }
+        ],
+        "fact_gate": false,
+        "sequence": {
+          "panels": [
+            {
+              "name": "correct-first",
+              "row": 1,
+              "selected": [
+                3,
+                1,
+                2
+              ],
+              "correct": true,
+              "source_times": [
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 1,
+                  "source_frame": 15
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 4,
+                  "source_frame": 60
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 7,
+                  "source_frame": 105
+                }
+              ]
+            },
+            {
+              "name": "correct-second",
+              "row": 2,
+              "selected": [
+                3,
+                1,
+                2
+              ],
+              "correct": true,
+              "source_times": [
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 1,
+                  "source_frame": 15
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 4,
+                  "source_frame": 60
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 7,
+                  "source_frame": 105
+                }
+              ]
+            },
+            {
+              "name": "missing-state",
+              "row": 0,
+              "selected": null,
+              "correct": true,
+              "source_times": null
+            },
+            {
+              "name": "equal-evidence",
+              "row": 1,
+              "selected": [
+                3,
+                1,
+                2
+              ],
+              "correct": false,
+              "source_times": [
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 1,
+                  "source_frame": 15
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 4,
+                  "source_frame": 60
+                },
+                {
+                  "source_sha256": "c1800a6c9aeea15b6755ab6080c4d37fa4bc7252e6d0cd5a5f6cc916b427a17a",
+                  "at": 7,
+                  "source_frame": 105
+                }
+              ]
+            }
+          ],
+          "swapped_consistency": true,
+          "positive_gate": true,
+          "negative_gate": false
+        },
+        "schema_valid_calls": 10,
+        "total_calls": 10,
+        "seconds": 175.082
+      }
+    ],
+    "memory": {
+      "baseline": {
+        "gpu": null,
+        "host": {
+          "total_mib": 15982,
+          "used_mib": 1081
+        }
+      },
+      "last": {
+        "gpu": null,
+        "host": {
+          "total_mib": 15982,
+          "used_mib": 10703
+        }
+      },
+      "peak_gpu_used_mib": null,
+      "peak_host_used_mib": 10703,
+      "samples": 351
+    },
+    "resident_model_after": [
+      {
+        "name": "gemma4:12b-it-qat",
+        "digest": "38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3",
+        "size": 8491106302,
+        "size_vram": 6956976701,
+        "context_length": 4096
+      }
+    ],
+    "model_reverified": true,
+    "strict_gate": false,
+    "creative_quality_proven": false,
+    "actual_attempted_calls": 10,
+    "context_cpu_residence_verified": false,
+    "inference_wall_cap_s": 900
+  },
+  "actual_8k": null,
+  "stop_reason": "Predeclared CPU residency telemetry guard rejected nonzero reported size_vram; 4K semantic strict gate failed independently.",
+  "strict_gate": false,
+  "production_adoption": false,
+  "creative_quality_proven": false
+}

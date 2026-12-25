@@ -1,0 +1,83 @@
+{
+  "source_commit": "e90f87a4cb1cf602af41906c316dc474f07965e6",
+  "source_tree": "fa551075b97c0a249f7e3d960b4c75a0cb359406",
+  "source_manifest_sha256": "d34be2cf185160216804be19288ebc6c3fa4f6bb6f4569c3026a00f8f6d6f31c",
+  "workflow_commit": "e752bad6c4feffaf0acb76e4019de9aacae823b3",
+  "harness_commit": "94035a8cc1ee1cc326390df6ac0545c9caa58807",
+  "harness_tree": "37eb3a36f7db5bf04cd53df6f39d4ede12ebee72",
+  "run_id": 51779946778,
+  "job_id": 160076815029,
+  "offline_conclusion": "failure",
+  "default_actual_cases": "skipped",
+  "model_or_media_acquired": false,
+  "discovered": 1021,
+  "eligible": 1014,
+  "failures": 1,
+  "skips": 3,
+  "elapsed_seconds": 437.728,
+  "actual_skip_identification": {
+    "method": "1014 exact progress characters counted from log; static sorted test discovery prefix mapped and exact failed test ID at ordinal428 independently confirmed",
+    "skips": [
+      {
+        "ordinal": 63,
+        "id": "test_audio_models.OptionalAnalyzerTests.test_actual_librosa_numeric_onset_path"
+      },
+      {
+        "ordinal": 277,
+        "id": "test_cut_evidence.ActualPinnedDetectorControls.test_actual_fixed_cfr_vfr_replay_and_baseline_preserved"
+      },
+      {
+        "ordinal": 421,
+        "id": "test_gpu_compositor.CompositorTests.test_real_gl_context_against_independent_reference"
+      }
+    ],
+    "failed_ordinal": 428
+  },
+  "local_reviewed_parity": {
+    "eligible": 1014,
+    "passes": 1012,
+    "skips": 2,
+    "elapsed_seconds": 445.213,
+    "pinned_optional_detector": "scenedetect==0.6.7.1",
+    "extra_hosted_skip": "test_cut_evidence.ActualPinnedDetectorControls.test_actual_fixed_cfr_vfr_replay_and_baseline_preserved",
+    "expected_names": [
+      "test_audio_models.OptionalAnalyzerTests.test_actual_librosa_numeric_onset_path",
+      "test_gpu_compositor.CompositorTests.test_real_gl_context_against_independent_reference"
+    ]
+  },
+  "exact_failure_excerpt": [
+    "2026-12-25T11:45:33.5082139Z Ubuntu",
+    "2026-12-25T11:45:33.5082753Z 24.04.5",
+    "2026-12-25T11:45:49.2756640Z ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+    "2026-12-25T11:45:49.3104245Z ffprobe version 6.1.1-3ubuntu5 Copyright (c) 2007-2023 the FFmpeg developers",
+    "2026-12-25T11:46:00.7684938Z FINAL EXACT OFFLINE INVENTORY 1021 1014 ['test_av.TimingProbe.test_encoded_marker', 'test_critic.CriticTests.test_selected_excerpt_not_just_any_sound', 'test_critic.CriticTests.test_visible_washout', 'test_critic.TemporalEvidenceTests.test_motion_peak_offset_and_cut_not_counted_as_action', 'test_momentum.AccentTests.test_sustained_harmonics_and_drum_attacks', 'test_momentum.MomentumTests.test_subdivision_and_window_offset', 'test_picker.Picker.test_local_recording_selection_and_no_fabricated_fallback']",
+    "2026-12-25T11:53:18.4963006Z FAIL: test_actual_safe_merge_preserves_grounded_neighbor (test_grounded_anchor_repair.GroundedNeighborMerge.test_actual_safe_merge_preserves_grounded_neighbor)",
+    "2026-12-25T11:53:18.4963652Z Traceback (most recent call last):",
+    "2026-12-25T11:53:18.4972979Z   File \"/home/runner/work/_temp/lplplwok-e90f87a4cb1cf602af41906c316dc474f07965e6/tests/test_grounded_anchor_repair.py\", line 420, in test_actual_safe_merge_preserves_grounded_neighbor",
+    "2026-12-25T11:53:18.4973524Z     self.assertGreater(scores[closest],.90)",
+    "2026-12-25T11:53:18.4973732Z AssertionError: 0.8313649892807007 not greater than 0.9",
+    "2026-12-25T11:53:18.4974182Z Ran 1014 tests in 437.728s",
+    "2026-12-25T11:53:18.4974340Z FAILED (failures=1, skipped=3)",
+    "2026-12-25T11:53:18.4974518Z Traceback (most recent call last):",
+    "2026-12-25T11:53:18.9939488Z ##[error]Process completed with exit code 1."
+  ],
+  "interpretation": {
+    "old_proxy_absolute_cosine_observed": 0.8313649892807007,
+    "required": 0.9,
+    "preceding_assertions_passed": [
+      "before/after source starts 3.05 and .06",
+      "unchanged cut/duration/span/speed and neighbor shots",
+      "actual 75-frame masters and no QC notes",
+      "actual red opening marker recovered and wrong green marker absent",
+      "logical source-time retention 2->3",
+      "anchor time error below one 30fps frame",
+      "closest decoded native source frame within one of round(.625*30)=19"
+    ],
+    "not_reached": [
+      "absolute cosine uniqueness margin .10",
+      "remaining anchor actual output frame and source time equality"
+    ],
+    "physical_source_picture_mismatch_or_metric_portability_proven": false,
+    "stop_without_retries": true
+  }
+}

@@ -53,6 +53,18 @@ jobs:
           ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1'
           ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1'
           python -m pip install -q -r requirements.txt
+      - name: Exact pinned optional detector parity with reviewed local regression
+        run: |
+          set -euo pipefail
+          python -m pip install -q --no-deps 'scenedetect==0.6.7.1' 'click==8.2.1' 'platformdirs==4.16.0' 'tqdm==4.70.2'
+          python - <<'PY'
+          from importlib.metadata import version
+          expected={"scenedetect":"0.6.7.1","click":"8.2.1","platformdirs":"4.16.0","tqdm":"4.70.2","numpy":"2.2.6","opencv-python-headless":"4.12.0.88"}
+          assert {k:version(k) for k in expected}==expected
+          import scenedetect
+          assert scenedetect.__version__==expected["scenedetect"]
+          print("FINAL PINNED OPTIONAL DETECTOR INSTALLED",expected,flush=True)
+          PY
       - name: Exact eligible frozen source regression and review gate controls, no model/media
         run: |
           set -euo pipefail
@@ -73,8 +85,20 @@ jobs:
           selected=[t for t in tests if t.id() not in skip]
           assert len(selected)==@ELIGIBLE@
           print("FINAL EXACT OFFLINE INVENTORY",len(tests),len(selected),sorted(skip),flush=True)
-          result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(selected))
+          class CheckedResult(unittest.TextTestResult):
+              def __init__(self,*args,**kwargs):
+                  super().__init__(*args,**kwargs);self.successful_ids=set()
+              def addSuccess(self,test):
+                  self.successful_ids.add(test.id());super().addSuccess(test)
+          expected_skips={"test_audio_models.OptionalAnalyzerTests.test_actual_librosa_numeric_onset_path",
+                          "test_gpu_compositor.CompositorTests.test_real_gl_context_against_independent_reference"}
+          detector="test_cut_evidence.ActualPinnedDetectorControls.test_actual_fixed_cfr_vfr_replay_and_baseline_preserved"
+          result=unittest.TextTestRunner(verbosity=1,resultclass=CheckedResult).run(unittest.TestSuite(selected))
+          actual_skips={test.id():reason for test,reason in result.skipped}
+          print("FINAL EXACT NAMED SKIPS",actual_skips,flush=True)
+          print("FINAL DEDICATED PINNED DETECTOR RESULT",detector,detector in result.successful_ids,flush=True)
           assert result.wasSuccessful() and result.testsRun==@ELIGIBLE@ and len(result.skipped)==@OPTIONAL_SKIPS@
+          assert set(actual_skips)==expected_skips and detector in result.successful_ids
           PY
           python -u -m evaluation.review_geometry_probe
           cd "$PILOT_HARNESS"

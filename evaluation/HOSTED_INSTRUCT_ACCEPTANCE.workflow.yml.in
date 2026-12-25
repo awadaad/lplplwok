@@ -203,6 +203,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      EDITORAI_FAMILY_ACCEPTANCE_FORMAT: 'landscape'
       OLLAMA_NO_CLOUD: '1'
       OLLAMA_HOST: '127.0.0.1:11434'
       OLLAMA_NUM_PARALLEL: '1'

@@ -12,10 +12,10 @@ import sys
 import time
 from contextlib import closing
 from pathlib import Path
-from hosted_factual_receipts import MODEL_PIN, MODEL_TAG, SOURCE_SHA, digest, receipt as factual_receipt, errors as factual_errors
+from hosted_factual_receipts import MODEL_PIN, MODEL_TAG, SOURCE_SHA, digest, receipt as factual_receipt, errors as factual_errors, actual_source_clock_errors
 
 
-def run(root, model, require_clean_opener=False, repo=None):
+def run(root, model, require_clean_opener=False, repo=None, layout="landscape"):
     root=root.resolve()
     if model!=MODEL_TAG or os.environ.get("EDITOR_MODEL_SHA256")!=MODEL_PIN:
         raise RuntimeError("Exact verified Instruct pin required")
@@ -82,7 +82,7 @@ def run(root, model, require_clean_opener=False, repo=None):
     matched=editor.find_inspiration("pregnancy family timelapse",work,log,topic="pregnancy",deep=0)
     failures=[]
     log("REFERENCE MATCH "+json.dumps(dict(watched=matched.get("watched"),measured=matched.get("measured_library"),summary=matched.get("summary"))))
-    opts=dict(mode="montage",length=12,format="vertical",captions=False,inspire=True,
+    opts=dict(mode="montage",length=12,format=layout,captions=False,inspire=True,
               research_depth=0,preview=True,original=True,automusic=False,sfx=False,
               crowd=False,topic="family pregnancy journey",
               _music_brief="A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.")
@@ -147,6 +147,14 @@ def run(root, model, require_clean_opener=False, repo=None):
     print("INDEPENDENT FACTUAL RECEIPT GATE "+json.dumps(dict(errors=fact_errors,
         independent_model_quality_certified=False,shared_weight_corroboration_only=True)),flush=True)
     failures.extend(fact_errors)
+    clock_errors=actual_source_clock_errors(result,srcs,editor.FFPROBE,editor.FFMPEG)
+    print("INDEPENDENT SOURCE CLOCK RECEIPT GATE "+json.dumps(dict(errors=clock_errors)),flush=True)
+    failures.extend(clock_errors)
+    actual_geometry=editor.media_info(result["path"])
+    expected_geometry=editor.FORMATS[layout]
+    geometry_ok=(actual_geometry["w"],actual_geometry["h"])==expected_geometry and (result.get("w"),result.get("h"))==expected_geometry
+    print("INDEPENDENT ACTUAL GEOMETRY GATE "+json.dumps(dict(layout=layout,expected=list(expected_geometry),actual=[actual_geometry["w"],actual_geometry["h"]],ok=geometry_ok)),flush=True)
+    if not geometry_ok:failures.append("Actual decoded export geometry differs from explicit layout")
     if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
         failures.append("Missing output")
     # Independent chronology check: the source names and input order were
@@ -185,5 +193,6 @@ if __name__=="__main__":
     parser.add_argument("--model",required=True)
     parser.add_argument("--repo",type=Path,required=True)
     parser.add_argument("--require-clean-opener",action="store_true")
+    parser.add_argument("--format",choices=("landscape","vertical"),default="landscape")
     args=parser.parse_args()
-    run(args.root,args.model,args.require_clean_opener,args.repo)
+    run(args.root,args.model,args.require_clean_opener,args.repo,args.format)

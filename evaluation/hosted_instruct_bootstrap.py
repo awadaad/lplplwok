@@ -134,7 +134,7 @@ def run(work,repo,case):
     if case=="visual":
         command=[sys.executable,"-u",str(repo/"evaluation/cloud_pilot.py"),str(work),"--model",TAG,"--require-clean-opener"]
     elif case=="family":
-        command=[sys.executable,"-u",str(Path(__file__).with_name("hosted_independent_narrative.py")),str(work),"--repo",str(repo),"--model",TAG,"--require-clean-opener"]
+        command=[sys.executable,"-u",str(Path(__file__).with_name("hosted_independent_narrative.py")),str(work),"--repo",str(repo),"--model",TAG,"--require-clean-opener","--format",os.environ.get("EDITORAI_FAMILY_ACCEPTANCE_FORMAT","landscape")]
     else:raise ValueError("Unknown acceptance case")
     runtime=work/"runtime"/"bin"/"ollama"
     log=(work/"ollama.log").open("wb")

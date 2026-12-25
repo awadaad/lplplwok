@@ -1,4 +1,5 @@
 import copy
+from fractions import Fraction
 import unittest
 from evaluation import hosted_factual_receipts as h
 
@@ -41,6 +42,27 @@ class FactualReceiptGate(unittest.TestCase):
                 y[3]['factual_receipt']['verdicts'][k]='uncertain'
             else:y=y[:2]+y[4:]
             self.assertTrue(h.errors(x,y),change)
+    def test_independent_source_epoch_receipt_and_tamper(self):
+        r,_=self.fixture();story=r['story'];a=story['factual_audit'];metadata={}
+        clocks=[]
+        for p,sample in zip(h.PHASES,a['selected_samples']):
+            sha=sample['source_sha256'];origin=1 if sha==h.SOURCE_SHA[0] else 0;tb=Fraction(1,30)
+            ticks=[origin+i for i in range(400)];metadata[sha]=dict(time_base=str(tb),ticks=ticks,origin=origin)
+            c=dict(n=sample['card_id'],source_sha256=sha,source_frame=sample['source_frame'],
+                   source_pts=ticks[sample['source_frame']],source_origin_pts=origin,source_time_base=str(tb),
+                   source_origin_us=round(tb*origin*1000000),source_time_us=sample['source_time_us'],image_sha256=sample['image_sha256'],
+                   source_clock_verified='indexed_and_relative_seek' if origin else 'zero_origin_indexed')
+            clocks.append(c);story['anchors'][p].update(c)
+        a['source_clocks']=clocks
+        self.assertEqual(h.expected_clock_errors(story,metadata),[])
+        for field in ('source_pts','source_origin_pts','source_frame','source_time_us','source_origin_us'):
+            broken=copy.deepcopy(story);broken['factual_audit']['source_clocks'][-1][field]+=1
+            self.assertTrue(h.expected_clock_errors(broken,metadata),field)
+        broken=copy.deepcopy(story);broken['anchors']['resolution']['source_clock_verified']='zero_origin_indexed'
+        self.assertTrue(h.expected_clock_errors(broken,metadata))
+        broken=copy.deepcopy(story);broken['factual_audit']['source_clocks']=[]
+        self.assertTrue(h.expected_clock_errors(broken,metadata))
+
     def test_receipt_requires_actual_digest_and_optional_request(self):
         p=h.PREFIXES[0][0];r={'verdict':'complete'}
         self.assertFalse(h.receipt(p,r,{})['valid'])

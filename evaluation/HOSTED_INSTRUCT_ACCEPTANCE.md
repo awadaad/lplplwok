@@ -100,3 +100,7 @@ No automatic alternate model or rerun.
 
 Even both green gates would establish narrow real-input editing behavior,
 not blind human preference or consistency across genres.
+
+Future actual family acceptance explicitly chooses the landscape default 854×480 (portrait/vertical480×854 remains an explicit option, via `EDITORAI_FAMILY_ACCEPTANCE_FORMAT=vertical`). The final decoded master geometry must match the chosen layout, with all earlier independent narrative/source-time/receipt checks unchanged. The frozen already-executed portrait diagnostic is not modified retroactively. A later visual pilot still requires a separately explicit landscape creative export check; the old portrait probe is not landscape proof.
+
+The later receipt wrapper independently re-probes the actual exact source file's decoded frame ordinal, absolute PTS, stream/container origin, source-relative integer time and actual indexed/relative seek single-picture JPEG hash for every candidate receipt. It rejects missing/changed/raw-relative mismatches rather than trusting internal status. No actual inference is authorized solely by this updated inert harness.

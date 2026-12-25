@@ -6409,7 +6409,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if captions_on:
         mapped = _mapped_words(plan, ans, only_dialogue=(mode != "talk"))
         if cap_style == "cinematic":
-            ev += kinetic_events(mapped, land, cap_size, red)
+            ev += kinetic_events(mapped, land, cap_size, red, hdr)
         else:
             ev += classic_events(mapped)
     if watermark:
@@ -6418,9 +6418,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return bool(ev)
 
 
-def kinetic_events(mapped, land, size, red):
+def _kinetic_extents(rows, header):
+    """Measure risky blocks with the same libass font provider as the final render.
+
+    Overscan at quarter raster resolution and maximum animation scale, with
+    explicit white outlines/shadows, preserves real fallback glyph widths.
+    No media is opened; a small temporary ASS and flat video are sufficient.
+    """
+    pad = max(12, int(min(W, H) * .018))
+    extents = [row["estimate"] for row in rows]
+    risky = [i for i, row in enumerate(rows) if
+             row["x"] + extents[i][0] < pad or row["x"] + extents[i][2] > W - pad or
+             row["y"] + extents[i][1] < pad or row["y"] + extents[i][3] > H - pad]
+    if not risky or not header:
+        return extents
+    pw, ph = even(W / 2), even(H / 2)
+    probe_header = header.replace(f"PlayResX: {W}\n", f"PlayResX: {2*W}\n").replace(
+        f"PlayResY: {H}\n", f"PlayResY: {2*H}\n").replace("WrapStyle: 0", "WrapStyle: 2")
+    sx, sy = 2*W/pw, 2*H/ph
+    for start in range(0, len(risky), 24):
+        indices = risky[start:start+24]
+        try:
+            with tempfile.TemporaryDirectory(prefix="editor-caption-") as temp:
+                lines = [f"Dialogue: 0,{ass_time(j)},{ass_time(j+1)},Kin,,0,0,0,,"
+                         f"{{\\an5\\pos({W},{H})\\q2\\1c&HFFFFFF&\\3c&HFFFFFF&\\4c&HFFFFFF&}}" + rows[i]["probe"]
+                         for j, i in enumerate(indices)]
+                (Path(temp) / "layout.ass").write_text(probe_header + "\n".join(lines) + "\n", encoding="utf-8")
+                result = sh([FFMPEG, "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                             f"color=black:s={pw}x{ph}:r=1:d={len(indices)}", "-vf", "subtitles=layout.ass",
+                             "-an", "-frames:v", str(len(indices)), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                            timeout=30, cwd=temp)
+            if result.returncode or len(result.stdout) != len(indices)*pw*ph:
+                raise ValueError("caption layout probe failed")
+            images = np.frombuffer(result.stdout, np.uint8).reshape(len(indices), ph, pw)
+            for i, frame in zip(indices, images):
+                yy, xx = np.where(frame > 25)
+                if len(xx) and min(xx.min(), yy.min()) > 1 and xx.max() < pw-2 and yy.max() < ph-2:
+                    extents[i] = ((xx.min()-pw/2-2)*sx, (yy.min()-ph/2-2)*sy,
+                                  (xx.max()-pw/2+3)*sx, (yy.max()-ph/2+3)*sy)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log("caption layout probe unavailable; conservative fitting")
+            break  # one failed executable/probe is enough; retain estimates
+    return extents
+
+
+def _kinetic_fit(row, extent):
+    """Translate first, proportionally shrink only when the full block cannot fit."""
+    l, t, r, b = extent
+    pad = max(12, int(min(W, H) * .018))
+    pct = max(1, min(100, math.floor(100 * min((W-2*pad)/max(1.,r-l), (H-2*pad)/max(1.,b-t)))))
+    scale = pct / 100
+    x = int(round(clamp(row["x"], pad-l*scale, W-pad-r*scale)))
+    y = int(round(clamp(row["y"], pad-t*scale, H-pad-b*scale)))
+    return x, y, pct
+
+
+def kinetic_events(mapped, land, size, red, header=None):
     """Movie-edit captions: phrase stacked next to the subject, words pop in when spoken, key word big and red."""
-    ev = []
+    rows = []
     phrases, cur = [], []
     for m in mapped:
         if cur and (m[0] - cur[-1][1] > 0.6 or len(cur) >= 7 or re.search(r"[.?!]$", cur[-1][2])
@@ -6455,24 +6510,40 @@ def kinetic_events(mapped, land, size, red):
             line.append(i)
         if line:
             lines.append(line)
-        parts = []
+        parts, probes, widths, heights = [], [], [], []
         for ln in lines:
-            seg = []
+            seg, measure, sizes = [], [], []
             for i in ln:
                 ms = int(max(0.0, ph[i][0] - start) * 1000)
                 fs = int(size * (1.45 if i == emph else (0.62 if len(words[i]) <= 3 else 1.0)))
                 col = f"\\1c{red}" if i == emph else "\\1c&H00FFFFFF&"
                 seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{ms + 50},\\alpha&H00&)}}{ass_escape(words[i])}")
+                measure.append(f"{{\\fs{fs}}}{ass_escape(words[i])}")
+                sizes.append(fs)
             parts.append(" ".join(seg))
+            probes.append(" ".join(measure))
+            # Conservative fallback if the matching libass probe cannot run or
+            # an unusually long block exceeds its overscan canvas.
+            widths.append(sum((len(words[i])+1)*fs*1.25 for i,fs in zip(ln,sizes)))
+            heights.append(max(sizes)*1.3)
         p = ph[0][3]
         if land:
             x = int(W * (0.73 if p.get("cx", 0.5) < 0.5 else 0.27))
             y = int(H * 0.58)
         else:
             x, y = W // 2, int(H * 0.66)
-        ev.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Kin,,0,0,0,,"
-                  f"{{\\an5\\pos({x},{y})\\fad(0,120)\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
-                  + "\\N".join(parts))
+        hw, hh = max(widths)/2 + 8, sum(heights)/2 + 8
+        rows.append(dict(start=start, end=end, x=x, y=y, parts="\\N".join(parts),
+                         probe="\\N".join(probes), estimate=(-hw,-hh,hw,hh)))
+    ev = []
+    for row, extent in zip(rows, _kinetic_extents(rows, header)):
+        x, y, pct = _kinetic_fit(row, extent)
+        initial = max(1, round(.96*pct))
+        duration = int((row["end"]-row["start"])*1000)
+        wrap = "\\q2" if (x,y,pct) != (row["x"],row["y"],100) else ""
+        ev.append(f"Dialogue: 0,{ass_time(row['start'])},{ass_time(row['end'])},Kin,,0,0,0,,"
+                  f"{{\\an5\\pos({x},{y}){wrap}\\fad(0,120)\\fscx{initial}\\fscy{initial}\\t(0,{duration},\\fscx{pct}\\fscy{pct})}}"
+                  + row["parts"])
     return ev
 
 

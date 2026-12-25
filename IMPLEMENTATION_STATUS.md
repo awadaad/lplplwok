@@ -605,3 +605,13 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Kinetic subtitle viewport
+
+Potentially oversized positioned kinetic ASS captions are now measured with
+the actual local font renderer and kept within the output canvas by minimal
+translation or proportionate reduction. Explicit words, timing, emphasis and
+safe positions remain intact. Conservative layout is retained if a bounded
+probe is unavailable. Actual silent portrait/landscape encoded controls
+recovered missing emphasized glyphs; classic caption generation is unchanged.
+See BENCHMARKS.md for measured evidence and scope.

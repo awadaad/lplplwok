@@ -1247,3 +1247,43 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Kinetic subtitle viewport (decoded silent controls)
+
+The `5263a74` kinetic ASS generator positions a block at x=.27/.73 on
+landscape and center on portrait, regardless of its glyph width. Long words
+could be cut off. Width estimates from a different installed typeface are
+unsafe: on this Linux runtime the default Impact request fell back in libass
+to OpenAI Sans, while the separate Pillow font finder returned Bebas Neue.
+The viewport fit therefore measures potentially oversized blocks with the
+actual local libass provider, using silent quarter-resolution overscan and
+explicit line breaks at full animation scale. Batches contain at most 24
+frames; safe estimated blocks bypass the subprocess, and unavailable probes
+use conservative local estimates. Translate first; only reduce the whole
+block proportionally if it physically cannot fit. Keep text, per-word font
+sizes, reveal times, red emphasis, and already-safe animation unchanged.
+
+Paired Linux libass/libx264 visual controls used authored placeholder words
+"Uncharacteristically Electroencephalographically", an Arial Black request
+(the local provider selected its fallback), and the actual supported output
+rasters. Ink retention compares each word's decoded mask area against an
+unclipped wide overscan reference rendered at that variant's font scale;
+proportional shrink is therefore not misreported as missing letters.
+
+| Output | Emphasized word legacy retention | Corrected retention | Final scale |
+|---|---:|---:|---:|
+| 1920×1080, subject left | 82.13% | 99.46% | 100% |
+| 1920×1080, subject right | 80.82% | 99.47% | 100% |
+| 1080×1920 | 63.47% | 101.33% | 57% |
+
+Small values over 100% reflect chroma/codec mask threshold differences.
+All corrected words stayed inside the picture at early/late reveals, the red
+word did not appear before its authored start, and short controls produced
+byte-identical ASS and decoded frames without probing. Classic captions are
+unchanged. A forced unavailable-probe control retained both words without
+clipping, but used a more conservative smaller size. The measured one-block
+layout overhead was 65–74ms on this Linux host. Three focused checks passed;
+run `python -m unittest discover -s tests -p test_kinetic_viewport.py -v`.
+No claim is made about arbitrary fonts/scripts, extremely oversized words,
+subject occlusion after repositioning, Windows font rendering, or human
+preference. No user media or soundtrack was accessed.

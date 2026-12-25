@@ -527,6 +527,66 @@ class Bot:
         self.health.side_effect=u.Failure('dependency error')
         self.assertEqual(self.bot.switch('run')['active'],'9.28-dev')
 
+    def test_same_slot_confirmed_pin_never_commits_for_an_exited_child(self):
+        self.bot.switch('run');before=self.state()
+        code=self.code(1)
+        dead_process=subprocess.Popen([sys.executable,'-I','-c','raise SystemExit(7)'],
+                                     stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.addCleanup(dead_process.stdin.close);self.addCleanup(dead_process.stdout.close)
+        self.assertEqual(dead_process.wait(timeout=10),7)
+        dead=real_engine.__new__(real_engine);dead.p=dead_process
+        self.bot.engine=dead
+        restored=Mock();restored.close.return_value=0
+        self.engine.reset_mock();self.engine.side_effect=[restored]
+        # The target is already the saved slot, but the live worker died
+        # between issuing the owner challenge and the confirmed command.
+        self.bot.dispatch(message(2,'/pin '+before['active']+' '+code))
+        self.assertEqual(self.state(),before)
+        self.engine.assert_called_once()
+        self.assertEqual(self.engine.call_args.args[0].name,before['installed'][before['active']][1])
+        self.assertIs(self.bot.engine,restored)
+        self.assertTrue(dead_process.stdin.closed and dead_process.stdout.closed)
+        self.assertIn('Change failed.',self.api.sent[-1][1])
+        self.assertNotIn('Verified.',self.api.sent[-1][1])
+        self.assertEqual(self.info['offset'],3)
+
+    def test_same_slot_confirmed_latest_never_unpins_for_cleanly_exited_child(self):
+        self.bot.switch('run');self.bot.switch('pin','9.28-dev');before=self.state()
+        code=self.code(1)
+        dead_process=subprocess.Popen([sys.executable,'-I','-c','pass'],stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        self.addCleanup(dead_process.stdin.close);self.addCleanup(dead_process.stdout.close)
+        self.assertEqual(dead_process.wait(timeout=10),0)
+        dead=real_engine.__new__(real_engine);dead.p=dead_process
+        self.bot.engine=dead
+        restored=Mock();restored.close.return_value=0
+        self.engine.reset_mock();self.engine.side_effect=[restored]
+        # No newer release: /latest changes only selection mode. The dead
+        # old child cannot authorize that change, even after exit code zero.
+        self.bot.dispatch(message(2,'/latest '+code))
+        self.assertEqual(self.state(),before)
+        self.assertEqual(self.state()['selected'],'9.28-dev')
+        self.engine.assert_called_once();self.assertIs(self.bot.engine,restored)
+        self.assertTrue(dead_process.stdin.closed and dead_process.stdout.closed)
+        self.assertIn('Editor worker unavailable during queue inspection.',self.api.sent[-1][1])
+        self.assertNotIn('Verified.',self.api.sent[-1][1])
+
+    def test_same_slot_mode_change_probes_busy_worker_without_draining_pending_job(self):
+        from studio.jobs import JobJournal
+        self.bot.switch('run');before=self.state()
+        work=JobJournal(self.data/'jobs.sqlite3')
+        current=work.add(dict(chat=7,text='running marker',items=[],seed=1))
+        waiting=work.add(dict(chat=7,text='queued marker',items=[],seed=2))
+        self.assertTrue(work.claim(current['_queue_id']))
+        self.bot.engine.idle.return_value=False
+        code=self.code(1);self.bot.dispatch(message(2,'/pin '+before['active']+' '+code))
+        self.assertEqual(self.state()['selected'],before['active'])
+        self.assertEqual(self.state()['active'],before['active'])
+        self.assertEqual(self.state()['previous'],before['previous'])
+        self.bot.engine.idle.assert_called_once();self.bot.engine.close.assert_not_called()
+        self.engine.assert_called_once();self.assertIn('Verified.',self.api.sent[-1][1])
+        self.assertEqual([x['_queue_id'] for x in work.pending()],[current['_queue_id'],waiting['_queue_id']])
+
     def test_busy_activation_waits_for_drain(self):
         self.bot.switch('run')
         started,done=threading.Event(),threading.Event()

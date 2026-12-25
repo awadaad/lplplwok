@@ -1275,6 +1275,14 @@ class Control:
                 raise Failure('Candidate source verification failed before launch. Selection unchanged.') from None
         if self.engine and slot==self.slot:
             verified_slot()
+            # Mode-only changes to the current slot still need a live worker
+            # acknowledgement. A busy reply is valid: no replacement or drain
+            # is required. A truthy Engine object can outlive its child process.
+            try:
+                self.engine.idle()
+            except WorkerUnavailable:
+                self.close()  # clear/reap before restoring the saved selection
+                raise
             return
         if self.engine:
             if responsive:
@@ -1399,6 +1407,8 @@ class Control:
             known=('No previous verified build','Update check failed. Selection unchanged.',
                    'Pinned version unavailable. Selection unchanged.',
                    'Worker queue could not be verified. No version switch performed.',
+                   'Editor worker unavailable during queue inspection.',
+                   'Worker exited unexpectedly. Version change stopped.',
                    'Candidate source verification failed before launch. Selection unchanged.')
             reason=str(err) if isinstance(err,Failure) and str(err) in known else (
                 file_issue(err) if isinstance(err,OSError) else 'Check the launcher status for the failed stage.')

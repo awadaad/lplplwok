@@ -36,6 +36,18 @@ Double-click start_editor_bot.bat. Approve UAC if prompted. With no pin, the sup
 
 Local commands are limited to setup, run and the read-only status and doctor diagnostics. Run diagnostics with the bot closed. The separate editing CLI still handles local media. Only this launcher manages bot sessions.
 
+Mode-only owner changes (`/pin` to the current installed version, or
+`/latest` when already at the newest available version) now check a live
+private worker response before committing the new mode. A busy reply is
+valid and does not drain, interrupt or restart the existing editor. If
+the previous child exited, the launcher reaps it and restores only the
+already-saved verified selection when possible; the requested mode change
+remains uncommitted and is reported as failed, not activated. Reopening
+can retry normally. The check proves the worker answered at that boundary,
+not that it cannot fail subsequently. This stable launcher change requires
+extracting the verified launcher once; ordinary new engine releases still
+update automatically.
+
 ## Reading startup progress
 
 Telegram reports the background launch and active version. A startup error dialog shows recent steps. A clean installation has seven stages. A cached launch skips unnecessary stages.

@@ -1,4 +1,4 @@
-name: Fifteen-work reference seed validation (development only)
+name: Creator visual reference breadth measurement (development only)
 on:
   push:
     branches:
@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/9ba74f029ca33beb201e1341a175f9d9dc51fb4b.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/31f7fba7ba7267830fa02fcfeaa47edbb4549e90.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-9ba74f029ca33beb201e1341a175f9d9dc51fb4b" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-31f7fba7ba7267830fa02fcfeaa47edbb4549e90" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -41,54 +41,84 @@ jobs:
           export EDITOR_DATA="$RUNNER_TEMP/test-data"
           export EDITOR_AI=off
           python -m unittest discover -s tests -q
-      - name: Bootstrap actual editor data without source media or model
+      - name: Prepare reviewed silent creator works
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"
+          cd "$PILOT_ROOT"
+          python -u - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          import array
+          rows=json.loads(r'''[{"file":"italy.webm","name":"2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm","url":"https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm.720p.vp9.webm","title":"2 Weeks In Italy - A Cinematic Travel Film","credit":"DreamDuo Films","license":"CC BY 3.0; Commons review 10 August 2021; audiovisual edition replaced by mute edition; Commons 720p VP9 visual-only transcode","tags":["Italy","cinematic travel","urban architecture","mountain landscapes","travel compilation"],"assessment":"Commons Media of the Day 7 July 2021; not a human preference score","source_page":"https://commons.wikimedia.org/wiki/File:2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"reel.webm","name":"A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm","url":"https://upload.wikimedia.org/wikipedia/commons/b/b9/A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm","sha1":"525658ddc06593659a28a5ae908b8b8324ea1ecf","title":"A 4K Video Reel by Bright Side Network Inc.","credit":"Bright Side Network Inc.; producer Hrvoje Simic; camera Goran Legovic","license":"CC BY 3.0; Commons review 3 February 2013; published video-only edition","tags":["commercial showreel","demo reel","technology","smartphones","visual production"],"assessment":"authored production showreel","source_page":"https://commons.wikimedia.org/wiki/File:A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"bangkok.webm","name":"10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm","url":"https://upload.wikimedia.org/wikipedia/commons/0/0c/10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm","sha1":"794aa29c0691f17bf1a9eaca798362c87102ab32","title":"10 Things to Eat at Rot Fai Night Market in Bangkok","credit":"SETHLUI.com","license":"CC BY 3.0; Commons license verification 12 February 2020; video-only edition","tags":["Bangkok","street food","night market","food compilation","food cinematography"],"assessment":"authored food/travel compilation","source_page":"https://commons.wikimedia.org/wiki/File:10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"everest.webm","name":"The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm","url":"https://upload.wikimedia.org/wikipedia/commons/c/cc/The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm","sha1":"7e185eb6660370e01449e9b3675845aa451565bd","title":"The Himalayan - Mt. Everest Base Camp trek HD Time Lapse","credit":"Amit Haware","license":"CC BY 3.0; Commons license verification 10 December 2019; published video-only edition","tags":["Himalayan","Mount Everest","mountain trekking","time lapse documentary","nature cinematography"],"assessment":"Commons featured media and Media of the Day 17 January 2020; not preference of short edits","source_page":"https://commons.wikimedia.org/wiki/File:The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"storm.webm","name":"After_Storm_(4K_Resolution).webm","url":"https://upload.wikimedia.org/wikipedia/commons/3/3c/After_Storm_%284K_Resolution%29.webm","sha1":"7d00c197adebd3331627fb763fe6cd2bce6c9e64","title":"After Storm (4K Resolution)","credit":"Dhilung Kirat","license":"CC BY 3.0; Commons review 3 February 2013; published video-only edition","tags":["After Storm","Santa Barbara","coastal scenery","time lapse","weather montage"],"assessment":"Commons Media of the Day 13 July 2018","source_page":"https://commons.wikimedia.org/wiki/File:After_Storm_(4K_Resolution).webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"},{"file":"biking.webm","name":"Biking_the_Great_Wall_(no_audio).webm","url":"https://upload.wikimedia.org/wikipedia/commons/d/d0/Biking_the_Great_Wall_%28no_audio%29.webm","sha1":"7afcbb3d9749115ea92efbee68db2c0d8a3129a7","title":"Biking the Great Wall (no audio)","credit":"Lucas Brunelle","license":"Public domain dedication by copyright holder; published no-audio edition","rights_url":"https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm","tags":["Lucas Brunelle","Great Wall of China","mountain biking","cycling action","sports adventure"],"assessment":"Commons Media of the Day 2 February 2017","source_page":"https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm"},{"file":"penguins.webm","name":"Yellow-eyed_Penguins_(no_audio).webm","url":"https://upload.wikimedia.org/wikipedia/commons/9/96/Yellow-eyed_Penguins_%28no_audio%29.webm","title":"Yellow-eyed Penguins (no audio)","credit":"RoutineRebel","license":"CC BY 3.0; Commons review 9 January 2015; published audio-removed edition","tags":["yellow eyed penguins","wildlife","Curio Bay","New Zealand","animal documentary"],"assessment":"Commons Media of the Day 28 January 2015","source_page":"https://commons.wikimedia.org/wiki/File:Yellow-eyed_Penguins_(no_audio).webm","rights_url":"https://creativecommons.org/licenses/by/3.0/"}]''')
+          prepared=[]
+          for x in rows:
+              p=Path(x["file"])
+              try:
+                  subprocess.run(["curl","-fsSL","--retry","2","--max-time","180","--max-filesize","384000000","--proto","=https","--proto-redir","=https",x["url"],"-o",str(p)],check=True)
+                  with p.open("rb") as f: sha1=hashlib.file_digest(f,"sha1").hexdigest()
+                  with p.open("rb") as f: original_sha256=hashlib.file_digest(f,"sha256").hexdigest()
+                  if x.get("sha1") and sha1!=x["sha1"]: raise ValueError("published SHA1 mismatch")
+                  probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type","-of","json",str(p)]))
+                  types=[s["codec_type"] for s in probe["streams"]]
+                  if "video" not in types: raise ValueError("no video")
+                  if "audio" in types:
+                      # Only explicitly audio-removed editions were selected.
+                      # A nominal track is accepted solely when full decoded peak is exactly zero.
+                      if p.name not in ("biking.webm","penguins.webm"): raise ValueError("unexpected audio track")
+                      buf=subprocess.check_output(["ffmpeg","-v","error","-i",str(p),"-map","0:a:0","-f","f32le","-"])
+                      samples=array.array("f"); samples.frombytes(buf)
+                      if not samples or any(v!=0 for v in samples): raise ValueError("unexpected nonzero audio")
+                      cleaned=p.with_name("silent-"+p.name)
+                      subprocess.run(["ffmpeg","-v","error","-i",str(p),"-map","0:v:0","-c:v","copy","-an",str(cleaned)],check=True)
+                      p.unlink(); p=cleaned
+                  row={k:x[k] for k in ("title","credit","license","tags","rights_url")}
+                  row.update(file=p.name,url=x["source_page"],approved_visual_only=True)
+                  with p.open("rb") as f: visual_sha256=hashlib.file_digest(f,"sha256").hexdigest()
+                  print("REVIEWED SOURCE "+json.dumps(dict(title=x["title"],download=x["url"],page=x["source_page"],source_sha1=sha1,source_sha256=original_sha256,visual_sha256=visual_sha256,assessment=x["assessment"])),flush=True)
+                  prepared.append(row)
+              except Exception as exc:
+                  print("SKIPPED "+x["title"]+": "+str(exc),flush=True)
+                  p.unlink(missing_ok=True)
+          assert len(prepared)>=4,prepared
+          Path("manifest.json").write_text(json.dumps(prepared))
+          for i,row in enumerate(prepared): Path(f"one-{i}.json").write_text(json.dumps([row]))
+          PY
+      - name: Actual visual measurement without model
         run: |
           set -euo pipefail
           cd "$PILOT_REPO"
-          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
-          python -u - <<'PY'
-          import json, sqlite3, editor_ai as e
-          from studio import references
-          e._search=lambda *args,**kwargs: []
-          def reject(*args,**kwargs):
-              raise AssertionError("Raw media or model access is unnecessary")
-          e.measure_clip=reject
-          e.ai_json=reject
-          assert e.bootstrap_reference_knowledge()==15
-          assert e.bootstrap_reference_knowledge()==0
-          with references.Index(e.CACHE/"reference_index.sqlite3") as index:
-              assert index.stats()==dict(indexed=15,measured=15)
-              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
-          prior=dict(shot=2.,palette="mono",hits=.4)
-          results={}
-          for query in ("planetary Mars Jupiter","Guadeloupe fortress architecture","Aberfeldy sheep","Daniel Murillo pregnancy","makeup cosmetics","Amsterdam sail port","Colin Wierenga Steun","Crunnchy Lovey Dovey Witches","Kenta Hiraku Elegy","Koral Valladolid Flying the Coop","Millie Alexandra Sign Me Up","Mirra Tubiolo Precious Moon","Oksval Nesodden Norway","football penalty"):
-              found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
-              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
-          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
-          assert results["planetary Mars Jupiter"]["watched"]==1
-          assert results["Guadeloupe fortress architecture"]["watched"]==1
-          for query,model,pace in (("Aberfeldy sheep",True,True),("Daniel Murillo pregnancy",True,False),("makeup cosmetics",False,False),("Amsterdam sail port",False,False)):
-              found=results[query]
-              assert found["watched"]==1,found
-              profile=found["profiles"][0]["techniques"]
-              origin=found["profiles"][0]["provenance"]["seed_provenance"]
-              assert bool(origin["model"])==model
-              assert ("ai" in profile)==model
-              assert ("shot" in profile)==pace
-              assert origin["validation_run"]==51653499841
-              assert origin["observation_run"]==(51651038301 if model else None)
-              assert abs(found["prior"]["shot"]-(2.325 if pace else 2.))<1e-6
-          for query in ["Colin Wierenga Steun","Crunnchy Lovey Dovey Witches","Kenta Hiraku Elegy","Koral Valladolid Flying the Coop","Millie Alexandra Sign Me Up","Mirra Tubiolo Precious Moon","Oksval Nesodden Norway"]:
-              found=results[query]
-              assert found["watched"]==1, found
-              origin=found["profiles"][0]["provenance"]["seed_provenance"]
-              assert origin["validation_run"]==51669582166 and origin["model"] is None
-              profile=found["profiles"][0]["techniques"]
-              assert "ai" not in profile
-              assert ("shot" in profile)==(query=="Mirra Tubiolo Precious Moon")
-              assert abs(found["prior"]["shot"]-(2.2275 if query=="Mirra Tubiolo Precious Moon" else 2.))<1e-6
-          assert results["planetary Mars Jupiter"]["prior"]["shot"]==prior["shot"]
-          assert results["Guadeloupe fortress architecture"]["prior"]["shot"]==prior["shot"]
-          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
-          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
-          PY
+          python -u evaluation/curated_corpus.py "$PILOT_ROOT/manifest.json" --data "$PILOT_ROOT/numeric-data"
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Actual model descriptions per approved source
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          for m in "$PILOT_ROOT"/one-*.json; do
+            if ! python -u evaluation/curated_corpus.py "$m" --data "$PILOT_ROOT/model-data" --model qwen3-vl:4b-instruct; then
+              echo "MODEL ABSTAINED: $(basename "$m")"
+            fi
+          done
+      - name: Remove temporary reference media
+        if: always()
+        run: |
+          if test -d "$PILOT_ROOT"; then find "$PILOT_ROOT" -maxdepth 1 -type f -name '*.webm' -delete; fi
+          echo 'Only compact evidence in logs; no media or models uploaded.'

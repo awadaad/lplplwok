@@ -1,0 +1,78 @@
+name: Review only NASA reference derivative recovery diagnostic
+on:
+  push:
+    branches:
+      - review/v10-nasa-reference-header-preflight-c4ecaef4
+    paths:
+      - .github/workflows/review-v10-nasa-reference-header-preflight-c4ecaef4.yml
+permissions:
+  contents: read
+env:
+  EDITORAI_APPROVED_REFERENCE_DIAGNOSTIC: 'c4ecaef49afe8f97091bf7f98eb08398a86f66be'
+  EDITORAI_APPROVED_RAW_AUDIO_SCOPE: 'header-only-until-both-video-only'
+  TELEGRAM_BOT_TOKEN: ''
+  GH_TOKEN: ''
+  GITHUB_TOKEN: ''
+jobs:
+  exact-reference-derivative:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract and verify exact frozen source and separately approved inert harness
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 --proto '=https' --proto-redir '=https' 'https://github.com/awadaad/lplplwok/archive/c4ecaef49afe8f97091bf7f98eb08398a86f66be.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-c4ecaef49afe8f97091bf7f98eb08398a86f66be"
+          echo '925e2575228f7b5d5e6520f7a7311374912c87a3c2fbe47e20b4f21f2a3a067d  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "VERIFIED c4ecaef49afe8f97091bf7f98eb08398a86f66be tree fcf8e99f681108772ad7be9e26bccad1e97a17f4"
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 --proto '=https' --proto-redir '=https' 'https://github.com/awadaad/lplplwok/archive/d34e1f50a20730378c2da90671d0b3a0e585aa54.zip' -o "$RUNNER_TEMP/harness.zip"
+          unzip -q "$RUNNER_TEMP/harness.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/harness.zip"
+          cd "$RUNNER_TEMP/lplplwok-d34e1f50a20730378c2da90671d0b3a0e585aa54"
+          echo '7193564e84cce7b220f746a67cbb527579e128866ea37d27b056b5c7b2d6678f  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "DIAGNOSTIC_ROOT=$RUNNER_TEMP/lplplwok-d34e1f50a20730378c2da90671d0b3a0e585aa54" >> "$GITHUB_ENV"
+          echo "DIAGNOSTIC_WORK=$RUNNER_TEMP/exact-nasa-reference-recovery" >> "$GITHUB_ENV"
+          echo 'VERIFIED inert harness d34e1f50a20730378c2da90671d0b3a0e585aa54 tree c4f88b2b3bb764f30316ffcbe979e35fe0c7a81e'
+      - name: Exact FFmpeg native runtime and bounded space preflight
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1-3ubuntu5'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1-3ubuntu5'
+          mkdir -p "$DIAGNOSTIC_WORK"
+          python - <<'PY'
+          import os,shutil
+          available=int(next(x.split()[1] for x in open("/proc/meminfo") if x.startswith("MemAvailable:")))*1024
+          free=shutil.disk_usage(os.environ["DIAGNOSTIC_WORK"]).free
+          print("REFERENCE_DIAGNOSTIC_PREFLIGHT",available,free,flush=True)
+          assert available>=2**31 and free>=2**30
+          PY
+      - name: Pure header inventory admission controls (no network/media)
+        run: |
+          set -euo pipefail
+          cd "$DIAGNOSTIC_ROOT"
+          python -B -m unittest discover -s tests -p test_reference_header_inventory.py
+      - name: Header-only exact source inventory and conditional video-only derivative diagnostic
+        run: |
+          set -euo pipefail
+          test "$EDITORAI_APPROVED_RAW_AUDIO_SCOPE" = 'header-only-until-both-video-only'
+          # Exact official NASA editions only. Script performs conditional
+          # tiny header ranges with strong ETag; it does not request media
+          # payload unless BOTH inventory results are exactly video-only.
+          # No numeric/audio decode, no external model or editor render.
+          timeout 780 python -u "$DIAGNOSTIC_ROOT/evaluation/reference_derivative_diagnostic.py" --work "$DIAGNOSTIC_WORK"
+      - name: Remove disposable raw and derived media without artifacts
+        if: always()
+        run: |
+          set -euo pipefail
+          if test -n "${DIAGNOSTIC_WORK:-}" && test -d "$DIAGNOSTIC_WORK"; then
+            test "$DIAGNOSTIC_WORK" = "$RUNNER_TEMP/exact-nasa-reference-recovery"
+            rm -rf -- "$DIAGNOSTIC_WORK"
+          fi
+          echo 'Preparation-only diagnostic. No production inference, reference profile adoption, final visual acceptance or human-quality proof.'

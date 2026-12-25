@@ -504,6 +504,34 @@ class Index:
                              _admission=lambda row: reference_admission.permits(row,required),
                              _query_words=reference_admission.lookup_terms(required))
 
+    def route_style(self,query,*,topic="",brief="",subject="",limit=12,advisory_limit=3):
+        """Separate quantitative votes from unverified topical suggestions.
+
+        Keep the measured source facts for audit; a rejected lexical example
+        never becomes a subject or identity match through popularity/title.
+        """
+        intent=reference_admission.route_intent(topic,brief,subject)
+        if intent["kind"] in ("explicit style-only","subject/scene evidence"):
+            matched=self.retrieve(query,limit=limit,measured=True,
+                _admission=lambda row: reference_admission.route_permits(row,intent),
+                _query_words=reference_admission.lookup_terms(intent["required"]|intent["context"]))
+        else:
+            matched=[]
+        excluded={e["key"] for e in matched}
+        grouped={measured_group(e,e.get("mode"),e.get("profile")) for e in matched}-{None}
+        advisory=[]
+        if advisory_limit>0 and (topic or subject):
+            for e in self.retrieve(str(topic or subject),limit=12,measured=True):
+                group=measured_group(e,e.get("mode"),e.get("profile"))
+                if e["key"] in excluded or (group and group in grouped): continue
+                if reference_admission.route_permits(e,intent): continue  # extra valid but not selected is not rejected evidence
+                advisory.append(e);excluded.add(e["key"])
+                if group: grouped.add(group)
+                if len(advisory)>=advisory_limit: break
+        general=self.general_profiles(exclude=list(excluded),limit=max(0,advisory_limit-len(advisory)))
+        return dict(matched=matched,advisory=advisory,general=general,kind=intent["kind"],reason=intent["reason"],
+                    required=sorted(intent["required"]),context=sorted(intent["context"]))
+
     def mark_preferred(self,url):
         # Preference is not fabricated popularity. Only mark an indexed row.
         with self.db:

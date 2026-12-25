@@ -2176,15 +2176,21 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         # Automatic edits require subject/technique content evidence. Direct
         # reference inspection retains lexical lookup for explicit source
         # queries; its matches are not identity/content verification.
-        measured=(index.retrieve_style(lookup,topic=topic,brief=reference_brief,
-                                      subject=requested_subject,limit=12)
-                  if reference_brief is not None else index.retrieve(lookup,limit=12,measured=True))
-        general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
+        routed=(index.route_style(lookup,topic=topic,brief=reference_brief,subject=requested_subject,limit=12)
+                if reference_brief is not None else None)
+        measured=routed["matched"] if routed is not None else index.retrieve(lookup,limit=12,measured=True)
+        topical_advice=routed["advisory"] if routed is not None else []
+        general=routed["general"] if routed is not None else index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
     # Do not let metadata-only records masquerade as observed editing techniques.
-    def evidence(e, relevance):
+    def evidence(e, relevance, advisory=False):
         p=dict(title=e.get("title"),mode=e.get("mode"),techniques=e["profile"],relevance=relevance)
+        if advisory:
+            p["techniques"]=references.reference_admission.advisory_profile(e["profile"])
+            p["admission"]="Advisory only; not a verified subject, scene or identity match; no numeric style vote."
+            if e.get("mode")=="curated-visual-only" and e.get("tags"):
+                p["reviewed_source_tags"]=e["tags"][:16]
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         group=references.measured_group(e,e.get("mode"),e.get("profile"))
@@ -2199,8 +2205,16 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
               measured_cohorts=cohorts["groups"],measured_grouped_works=cohorts["grouped_works"],
               measured_ungrouped_works=cohorts["ungrouped_works"],measured_vote_units=cohorts["vote_units"],
               refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
-              reference_profiles=[evidence(e,"brief match") for e in measured[:4]]+
-                                  [evidence(e,"cross-style inspiration") for e in general])
+              reference_profiles=[evidence(e,"explicit technique-only match" if routed is not None and routed["kind"]=="explicit style-only" else "brief match") for e in measured[:4]]+
+                                  [evidence(e,"unverified lexical topic suggestion",advisory=True) for e in topical_advice]+
+                                  [evidence(e,"cross-style inspiration",advisory=routed is not None) for e in general])
+    if routed is not None:
+        prof["reference_routing"]={k:routed[k] for k in ("kind","reason","required","context")}
+        prof["reference_advisory_count"]=len(topical_advice)+len(general)
+        # Raw measured audit evidence remains accessible separately. Neither
+        # the reference prior nor the director's reference_profiles consume it.
+        prof["reference_advisory_audit"]=[evidence(e,"advisory source measurement (audit only)")
+                                            for e in topical_advice+general]
     prof["song_evidence"]=[dict(song=e["song"],url=e["url"],views=e.get("views") or 0,
                        uploaded=e.get("uploaded"),channel=e.get("channel",""),title=e.get("title",""))
                        for e in relevant if e.get("song") and e.get("url")]
@@ -2233,8 +2247,10 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
                              f"{cohorts['ungrouped_works']} ungrouped).")
     else:
         prof["summary"]=f"{counts['indexed']} metadata records; no matching measured reference profiles yet."
-        if reference_brief is not None and general:
-            prof["summary"]+=" Other measured techniques are cross-style inspiration only."
+        if routed is not None:
+            prof["summary"]+=" "+routed["reason"]
+            if topical_advice or general:
+                prof["summary"]+=" Measured advisory examples do not change numeric style priors."
     progress(prof["summary"])
     return prof
 
@@ -2461,7 +2477,7 @@ def choose_edit_style(o, insp, music, rng):
         w["lyric"] += 0.5
         w["velocity"] += 0.6
         w["montage"] *= 0.6
-    if insp and not cw:
+    if insp and insp.get("learned") and not cw:
         sh = insp.get("shot") or 0.6
         if sh > 1.3:
             w["lyric"] += 0.8
@@ -2517,7 +2533,7 @@ def make_style(mode, pace, insp, ref=None, rng=None):
         st.update(rhythm="even", cards=0.0, end_card=False, repeat=0, doodle=0, fx3d=0)
         st.update(shot=2.3, flash=0.15, shake=0.0, rgb=0.0, slowmo=False, sat=1.06, contrast=1.03,
                   trans=0.0, ramps=0.0, glow=0.08, grain=0.35, hits=0.0, breaks=0.0)
-    if insp:
+    if insp and insp.get("learned"):
         ai = insp.get("ai") or {}
 
         def num(k, d):
@@ -13570,7 +13586,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
                        if isinstance((insp or {}).get(k), (str, int, float))},
-            reference_profiles=((insp or {}).get("reference_profiles") or [])[:7])
+            reference_profiles=((insp or {}).get("reference_profiles") or [])[:7],
+            reference_advisory_policy="Unverified lexical/cross-style suggestions are technique inspiration only, not subject, scene or identity evidence; no numeric style votes.")
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside

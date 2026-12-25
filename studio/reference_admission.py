@@ -141,3 +141,79 @@ def permits(row,required,coverage=1.0):
         return False
     matched=len(required & evidence_terms(row))
     return matched>=max(1,math.ceil(len(required)*coverage))
+
+# Routing is stricter than lexical retrieval. These are generic genre words,
+# not names or a dictionary of corpus-specific subjects.
+GENERIC_SUBJECTS=frozenset('''cycle football basketball rapping automotive gym makeup
+pregnancy planetary pastry animation graphic_design typography athletic sport
+commercial coastal urban travel nature documentary space food science gaming
+dance fashion anime wildlife baking cooking volleyball boxing running fitness
+motion photography product design abstract'''.split())
+CONTEXT_NEUTRAL=frozenset('''showcase visualization visualisation cinematic cinematography
+photography atmosphere atmospheric polished energetic brisk expressive convey
+capture depict concentrate highlight concentrate express illustrate visualise
+visualize montage sequence cinematic motion production view shot visual
+feeling feeling-of angles wide close closeup rhythm compilation storytelling
+technique techniques documentary timeline establish establishing generic
+source samples example style-only technique-only length second seconds
+'''.split())
+STYLE_ONLY=re.compile(r'\b(?:technique(?:s)?[- ]only|style[- ]only|technique\s+inspiration|style\s+inspiration|studying\s+[^.!?]{0,80}\btechniques?|independent\s+of\s+subject|\bno\s+(?:specific|particular|named)\s+(?:subject|character|brand|product|person))\b',re.I)
+# Remove explicit editing preferences, not content restrictions. Remaining
+# negatives/ exclusivity are too important to silently infer satisfaction
+# from a small sampled reference or a title.
+EDIT_OPTIONS=re.compile(r'\b(?:no|without|avoid|exclude|not)\s+(?:the\s+)?(?:flashes?|flashing|strobes?|strobing|captions?|subtitles?|lyrics?|text|sound|music|audio|glow|shakes?|watermark|effects?)\b',re.I)
+CONTENT_RESTRICTION=re.compile(r'\b(?:only|without|excluding|exclude|avoid|never|not|no)\b',re.I)
+IDENTITY_INTENT=re.compile(r'\b(?:biograph(?:y|ical)|life\s+story\s+of|career\s+(?:story|portrait|tribute)|(?:portrait|tribute)\s+(?:of|to)|exact\s+person|same\s+person|named\s+(?:artist|person)|(?:artist|actor|rapper|athlete|boxer|musician|performer)\s+named|artist\s+portrait)\b',re.I)
+
+
+def route_intent(topic='',brief='',subject=''):
+    """Classify automatic quantitative admission, never verify an identity.
+
+    An entity-focused request is not equivalent to a genre request. A named
+    person, unverified entity or explicit content limitation cannot be
+    certified from source-title/tag matches or limited sampled observations.
+    Scene wording beyond topic must also be corroborated; uncertainty routes
+    to advisory rather than guessing a subject-specific numeric prior.
+    """
+    required=anchors(topic,brief,subject)
+    text=str(brief or '')[:1000]
+    style_only=STYLE_ONLY.search(text) is not None
+    clean=EDIT_OPTIONS.sub(' ', STYLE_ONLY.sub(' ',text))
+    subject_words=subject_terms(subject)
+    if (subject_words and not subject_words<=GENERIC_SUBJECTS) or IDENTITY_INTENT.search(text):
+        return {'kind':'unverified entity/identity','required':required,'context':set(),
+                'reason':'Named or focused entity has no verified identity evidence in the measured reference index.'}
+    if CONTENT_RESTRICTION.search(clean):
+        return {'kind':'unverified scene restriction','required':required,'context':set(),
+                'reason':'Explicit content restrictions cannot be certified from limited sampled evidence.'}
+    if not required:
+        return {'kind':'insufficient topic evidence','required':required,'context':set(),
+                'reason':'No meaningful subject or technique anchor was supplied.'}
+    if style_only:
+        return {'kind':'explicit style-only','required':required,'context':set(),
+                'reason':'Explicit technique-only inspiration; no claim of subject or identity.'}
+    context=subject_terms(clean)-required-CONTEXT_NEUTRAL
+    return {'kind':'subject/scene evidence','required':required,'context':context,
+            'reason':'Measured content must corroborate topic and additional scene wording; not identity verification.'}
+
+
+def route_permits(row,intent):
+    if intent['kind'] not in ('explicit style-only','subject/scene evidence'):
+        return False
+    return permits(row,intent['required']) and intent['context']<=evidence_terms(row)
+
+
+def advisory_profile(profile):
+    """Textual, observed technique/content evidence only; no numeric priors.
+
+    Full measured facts may be recorded separately in the edit audit but
+    must not be sent to a style planner as quantitative votes.
+    """
+    ai=(profile or {}).get('ai') or {}
+    result={}
+    for key in ('content','structure','why_good','text','text_style','color'):
+        if isinstance(ai.get(key),str): result[key]=ai[key]
+    for key in ('sample_progression','effects','transitions'):
+        value=ai.get(key)
+        if isinstance(value,list) and all(isinstance(v,str) for v in value): result[key]=list(value)
+    return {'ai':result} if result else {}

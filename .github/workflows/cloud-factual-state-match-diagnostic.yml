@@ -1,0 +1,316 @@
+name: Independent brief-derived factual state matching
+on:
+  push:
+    branches:
+      - review/v10-independent-factual-state-match-80f0d01
+    paths:
+      - .github/workflows/cloud-factual-state-match-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  factual-state-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Install exact source dependencies (targeted diagnostic only)
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Prepare independent reviewed silent makeup visual control
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/holdout"
+          cd "$PILOT_ROOT/holdout"
+          # Ksenia Pechinina; CC BY 3.0. Exact reviewed silent source, used in prior independent source-order fixture.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          echo '14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4  makeup.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 makeup.webm)"
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Match independent brief-derived factual cues and assemble unique supported legal arcs
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/factual_state_match_probe.py <<'PY'
+          """Brief-derived independent factual cue matching against actual visible notes/images."""
+          import base64, hashlib, itertools, json, os, random, sys, time
+          from pathlib import Path
+          import cv2
+          import requests
+          ROOT=Path(sys.argv[1]).resolve()
+          os.environ.update(EDITOR_DATA=str(ROOT/"factual-match-data"),EDITOR_REFERENCE_LIBRARY=str(ROOT/"references"),
+              EDITOR_AI="auto",EDITOR_AI_MODEL="qwen3-vl:4b-instruct",EDITOR_VISION="off",EDITOR_POSE="off",
+              EDITOR_MATTE="off",EDITOR_RIFE="off")
+          sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+          import editor_ai as editor
+          from studio import director
+          CASES=json.loads("[{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":3.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.342,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":2,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.15,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":0,\"at\":0.625,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.417,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":1,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.767,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4,5],\"payoff\":[1,2,3,4,5,6],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]},\"sheet_sha256\":\"7b147be835ffac7d2fc2a6d8d583e999ad07bbcae8385c9834dfe42d0a8f0982\",\"previous_actual_closing\":6,\"prior_notes\":[{\"card\":1,\"observation\":\"Two people in motion blur, no baby visible, no clear pregnancy or newborn reveal.\"},{\"card\":2,\"observation\":\"Pregnant woman measures belly; man stands nearby. No baby or newborn visible, no clear narrative progression or payoff.\"},{\"card\":3,\"observation\":\"Pregnant woman stands with man measuring belly, setting up the narrative of pregnancy progression.\"},{\"card\":4,\"observation\":\"Pregnant woman stands with measuring tape; man pumps air—no baby or clear narrative progression visible.\"},{\"card\":5,\"observation\":\"No pregnancy, baby, or chronological progression visible; subject is a standing woman in a room with bookshelves.\"},{\"card\":6,\"observation\":\"Image shows couple holding newborn; no visible pregnancy or prior stages to establish narrative progression.\"}],\"neutral_notes\":{\"1\":\"A man and a woman stand in a room with white bookshelves, holding hands, blurred motion suggesting movement, with the man wearing a white shirt and dark pants.\",\"2\":\"Pregnant woman in black top and pink pants stands beside man in white shirt and jeans, who is on a floor pump with a hose.\",\"3\":\"A man in a white shirt and dark pants leans over a woman in a black top and long pink skirt, both standing in a room with white bookshelves and a closed door.\",\"4\":\"Pregnant woman stands with hand on hip, man bends over pumping air into a floor-mounted device, both in a room with bookshelves and a door.\",\"5\":\"A woman stands with hands on hips between two white built-in bookshelves, one holding books and framed photos, the other empty shelves and cabinets.\",\"6\":\"A man and a woman stand close, holding a baby, in a room with white bookshelves and a closed door behind them.\"}},{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":0.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.457,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":1,\"at\":1.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.921,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":1,\"at\":9.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.354,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":2,\"at\":0.375,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.192,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4],\"payoff\":[1,2,3,4,5],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0]]},\"sheet_sha256\":\"fcff987c2e5db05eddca42b582e489828a2129fb83c475141f66631878320eef\",\"previous_actual_closing\":6,\"prior_notes\":[{\"card\":1,\"observation\":\"Two people in motion blur, no baby visible, no clear pregnancy or newborn reveal.\"},{\"card\":2,\"observation\":\"Pregnant woman stands beside man inflating something; no baby or clear reveal visible.\"},{\"card\":3,\"observation\":\"Woman stands in room, no visible pregnancy or baby, no clear narrative progression or reveal.\"},{\"card\":4,\"observation\":\"No baby or pregnancy indicators visible; couple stands in room, no clear narrative progression or reveal.\"},{\"card\":5,\"observation\":\"No pregnancy, baby, or clear narrative progression visible; couple appears in neutral pose without obvious event context\"},{\"card\":6,\"observation\":\"Image shows couple holding newborn; no visible pregnancy or prior stages to establish narrative progression.\"}],\"neutral_notes\":{\"1\":\"A man and a woman stand in a room with white bookshelves, holding hands, blurred motion suggesting movement, with the man wearing a white shirt and dark pants.\",\"2\":\"Pregnant woman in black top and long skirt stands with hands on hips, man in white shirt and jeans bends over a floor pump between bookshelves.\",\"3\":\"A woman stands with hands on hips between two white bookcases, wearing a black top and light-colored wide pants, in a room with wooden floors and a ceiling fan.\",\"4\":\"A woman in a black top and long pink skirt stands beside a man in a white shirt and dark pants, both facing each other in a room with bookshelves and a door.\",\"5\":\"A woman in a black top and long pink skirt stands beside a man in a white shirt and dark pants, both near a closed door with bookshelves on either side.\",\"6\":\"A man and a woman stand close, holding a baby, in a room with white bookshelves and a closed door behind them.\"}}]")
+          HOLD=json.loads("{\"neutral_notes\":{\"1\":\"A person with light hair and closed eyes has a hand holding a makeup brush applying product to their eyelid.\",\"2\":\"A young woman with light brown wavy hair, blue eyes, and subtle makeup gazes directly at the camera against a soft, out-of-focus background.\",\"3\":\"A young woman with light eyes and dark hair pulled back holds a makeup brush near her face, wearing rings on her fingers.\"},\"prior\":[{\"source_sample_s\":10.801,\"observation\":\"Only one frame shows makeup application; no before/after or progression visible.\"},{\"source_sample_s\":90.006,\"observation\":\"Close-up shows makeup brush applying eyeshadow, indicating active application process.\"},{\"source_sample_s\":163.811,\"observation\":\"Single image shows finished makeup look; no evidence of before/progress stages or narrative sequence.\"}]}")
+          PHASES=("hook","payoff","resolution")
+          assert editor.ai_ready(lambda m,*a,**k:print(m,flush=True)),editor.AI.get("issue")
+          assert editor.AI["model"]=="qwen3-vl:4b-instruct"
+          assert editor.AI["verified_digest"]==os.environ["EDITOR_MODEL_SHA256"]
+          print("VERIFIED MODEL",editor.AI["model"],editor.AI["verified_digest"],flush=True)
+          srcs=[str(p) for p in sorted((ROOT/"sources").glob("*.mp4"))]
+          assert len(srcs)==3
+          infos=[editor.media_info(p) for p in srcs]
+          assert all(x["has_video"] and not x["has_audio"] for x in infos)
+          def sha(path):
+              with open(path,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          print("EXACT SILENT SOURCE SHA256",json.dumps([sha(p) for p in srcs]),flush=True)
+          def model_json(prompt,images,schema,stage,budget=128,timeout=60):
+              body=editor._ai_payload(prompt,images,fmt=schema,think=False,budget=budget)
+              start=time.monotonic();report=dict(stage=stage,budget=budget,request_sha256=editor._payload_digest(body))
+              reply=None
+              try:
+                  response=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=(5,timeout),allow_redirects=False)
+                  response.raise_for_status()
+                  result=response.json();message=result.get("message") or {}
+                  report.update(seconds=round(time.monotonic()-start,2),done=result.get("done_reason"),
+                                prompt_tokens=result.get("prompt_eval_count"),completion_tokens=result.get("eval_count"))
+                  if result.get("done_reason")=="stop":reply=editor._json_from(message.get("content"))
+              except (requests.RequestException,ValueError) as exc:
+                  report.update(seconds=round(time.monotonic()-start,2),error=type(exc).__name__)
+              return reply,report
+          
+          materials={}
+          def register(frame,notes):
+              ok,encoded=cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,85]);assert ok
+              raw=encoded.tobytes();digest=hashlib.sha256(raw).hexdigest()
+              collected=list(dict.fromkeys(x for x in notes if isinstance(x,str) and x.strip()))
+              assert collected
+              if digest in materials:assert materials[digest]["notes"]==collected
+              else:materials[digest]=dict(image=base64.b64encode(raw).decode(),notes=collected)
+              return digest
+          
+          cases=[]
+          for trial,data in enumerate(CASES,1):
+              cov=director.chronological_coverage(data["cards"],3,director.explicit_chronology(data["brief"]))
+              assert cov==data["coverage"]
+              by={c["n"]:c for c in data["cards"]};frames=[]
+              prior={x["card"]:x["observation"] for x in data["prior_notes"]}
+              for c in data["cards"]:
+                  f=editor.grab_frame(srcs[c["source"]],c["at"]);assert f is not None
+                  frames.append(f)
+              sheet=editor.grid_jpeg(frames)
+              digest=hashlib.sha256(base64.b64decode(sheet)).hexdigest()
+              assert digest==data["sheet_sha256"],"Exact previously viewed card pixels not reproduced"
+              keys={c["n"]:register(f,[data["neutral_notes"][str(c["n"])],prior[c["n"]]])
+                    for c,f in zip(data["cards"],frames)}
+              arcs=[]
+              for ids in itertools.product(*(cov["phase_candidates"][p] for p in PHASES)):
+                  selected=[by[n] for n in ids]
+                  if len({c["source"] for c in selected})!=3:continue
+                  if [c["source"] for c in selected] not in cov["feasible_source_assignments"]:continue
+                  assert all(p in c["fits"] for p,c in zip(PHASES,selected))
+                  arcs.append(list(ids))
+              close=data["previous_actual_closing"]
+              legal=[x for x in arcs if close is None or x[-1]==close]
+              cases.append(dict(name=f"family-{trial}",brief=data["brief"],by=by,keys=keys,legal=legal,
+                                prior_actual_closing=close,sheet_sha256=digest))
+          hold=ROOT/"holdout"/"makeup.webm"
+          assert sha(hold)=="14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4"
+          hi=editor.media_info(hold);assert hi["has_video"] and not hi["has_audio"]
+          hold_brief="A silent short showing face before makeup, visible makeup application and progress, and a completed makeup look as the conclusion."
+          hold_by={1:dict(at=90.006),2:dict(at=163.811),3:dict(at=10.801)}
+          hold_keys={}
+          for n,c in hold_by.items():
+              f=editor.grab_frame(hold,c["at"]);assert f is not None
+              alt=next(x["observation"] for x in HOLD["prior"] if x["source_sample_s"]==c["at"])
+              hold_keys[n]=register(f,[HOLD["neutral_notes"][str(n)],alt])
+          cases.append(dict(name="heldout-makeup",brief=hold_brief,by=hold_by,keys=hold_keys,
+                            legal=[list(ids) for ids in itertools.permutations(hold_by)],prior_actual_closing=None))
+          goals={}
+          def derive(brief):
+              # Only the actual brief is supplied, no candidate images or expected
+              # fixture order. Every proposed criterion must cite an exact brief phrase.
+              prompt=("Extract three distinct visual checkpoints explicitly requested by this brief: initial setup, main "
+                      "process or payoff, and requested concluding result. For each, copy an exact contiguous quote "
+                      "from the brief and describe a concrete visible cue that a single picture could support. "
+                      "Do not invent identities, events or implied facts. If no checkpoint is explicitly supported, "
+                      "leave that quote and cue empty. Return JSON exactly hook, payoff, resolution, each object "
+                      "with brief_quote and visible_cue strings. Brief: "+brief)
+              fields=dict(brief_quote={"type":"string","maxLength":160},visible_cue={"type":"string","maxLength":160})
+              schema=director.json_object_schema({p:director.json_object_schema(fields) for p in PHASES})
+              reply,report=model_json(prompt,None,schema,"derive brief-grounded visible criteria",budget=256)
+              valid=bool(isinstance(reply,dict) and set(reply)==set(PHASES))
+              if valid:
+                  for p in PHASES:
+                      v=reply[p]
+                      if not (isinstance(v,dict) and set(v)==set(fields) and isinstance(v["brief_quote"],str) and
+                              3<=len(v["brief_quote"].strip())<=160 and v["brief_quote"] in brief and
+                              isinstance(v["visible_cue"],str) and 3<=len(v["visible_cue"].strip())<=160):
+                          valid=False;break
+                  if valid and len({reply[p]["brief_quote"] for p in PHASES})!=3:valid=False
+              report.update(valid=valid,criteria=reply if valid else None)
+              print("ACTUAL BRIEF CRITERIA "+json.dumps(dict(brief=brief,**report)),flush=True)
+              return reply if valid else None
+          for case in cases:
+              if case["brief"] not in goals:goals[case["brief"]]=derive(case["brief"])
+          
+          matches={}
+          def match_key(case,n,phase):
+              cue=goals[case["brief"]][phase]
+              return (case["keys"][n],cue["brief_quote"],cue["visible_cue"])
+          def note_check(key,notes,attempt,stage):
+              digest,quote,cue=key
+              labels=["yes","no","unclear"]
+              random.Random(int(digest[:16],16)^attempt).shuffle(labels)
+              if attempt%2:notes=list(reversed(notes))
+              prompt=("Check ONE factual visible-state criterion against notes about ONE actual image. "
+                      "This is not a chronology or story-role decision. Do not require other stages to be visible. "
+                      "Yes only if the stated concrete picture details visibly support this cue; no if contradicted; "
+                      "unclear if evidence insufficient. Quote an exact phrase from the notes as evidence, without adding facts. "
+                      "Return JSON exactly match (yes,no,unclear) and evidence (verbatim phrase or empty). "
+                      "User brief phrase: "+json.dumps(quote)+" Visible cue: "+json.dumps(cue)+" Actual visual notes: "+json.dumps(notes))
+              schema=director.json_object_schema({"match":{"type":"string","enum":labels},"evidence":{"type":"string","maxLength":160}})
+              reply,report=model_json(prompt,None,schema,stage,budget=128)
+              valid=bool(isinstance(reply,dict) and set(reply)=={"match","evidence"} and reply.get("match") in labels and
+                         isinstance(reply.get("evidence"),str) and len(reply["evidence"])<=160 and
+                         (not reply["evidence"] or any(reply["evidence"] in n for n in notes)) and
+                         (reply["match"]=="unclear" or len(reply["evidence"].split())>=3))
+              report.update(image_sha256=digest,cue=cue,brief_quote=quote,attempt=attempt,valid=valid,
+                            match=reply["match"] if valid else "unclear",evidence=reply["evidence"] if valid else None)
+              print("ACTUAL INDEPENDENT NOTE MATCH "+json.dumps(report),flush=True)
+              return report
+          def judge(key):
+              if key in matches:return
+              notes=materials[key[0]]["notes"]
+              first=note_check(key,notes,0,"factual note match")
+              checks=[first];status=first["match"]
+              if status=="yes":
+                  second=note_check(key,notes,1,"independent swapped-note confirmation")
+                  checks.append(second)
+                  status="yes" if second["valid"] and second["match"]=="yes" else "unclear"
+              matches[key]=dict(match=status,checks=checks)
+          
+          for case in cases:
+              if goals[case["brief"]] is None:continue
+              needed={match_key(case,n,p) for ids in case["legal"] for p,n in zip(PHASES,ids)}
+              for key in sorted(needed):judge(key)
+          
+          def supported(case):
+              if goals[case["brief"]] is None:return []
+              return [ids for ids in case["legal"] if all(matches[match_key(case,n,p)]["match"]=="yes"
+                                                         for p,n in zip(PHASES,ids))]
+          # Only ambiguous cue matches that could complete a feasible legal arc get
+          # limited targeted factual-image rechecks (not another ordinal story choice).
+          # Require actual positive visual response plus independent note confirmation.
+          ambiguous=set()
+          for case in cases:
+              if goals[case["brief"]] is None or supported(case):continue
+              for ids in case["legal"]:
+                  keys=[match_key(case,n,p) for p,n in zip(PHASES,ids)]
+                  status=[matches[k]["match"] for k in keys]
+                  if "no" not in status and status.count("unclear")<=1:
+                      ambiguous.update(k for k in keys if matches[k]["match"]=="unclear")
+          for key in sorted(ambiguous)[:3]:
+              digest,quote,cue=key
+              prompt=("Check this one actual picture against ONE concrete visible cue from the user brief. "
+                      "Do not decide chronology or require other phases to be visible. Yes only if clearly supported, "
+                      "no if visibly contradicted, unclear otherwise. Return JSON exactly match and visible "
+                      "(one short factual description of the visible state). User brief phrase: "+json.dumps(quote)+
+                      " Visible cue: "+json.dumps(cue))
+              schema=director.json_object_schema({"match":{"type":"string","enum":["yes","no","unclear"]},
+                                                  "visible":{"type":"string","minLength":1,"maxLength":160}})
+              reply,report=model_json(prompt,[materials[digest]["image"]],schema,"targeted ambiguous visible cue",timeout=120)
+              valid=bool(isinstance(reply,dict) and set(reply)=={"match","visible"} and reply.get("match") in ("yes","no","unclear")
+                         and isinstance(reply.get("visible"),str) and 1<=len(reply["visible"].strip())<=160)
+              report.update(image_sha256=digest,cue=cue,valid=valid,match=reply["match"] if valid else "unclear",
+                            visible=reply["visible"] if valid else None)
+              print("ACTUAL TARGETED VISIBLE CUE "+json.dumps(report),flush=True)
+              matches[key]["checks"].append(report)
+              if valid and reply["match"]=="yes":
+                  confirmed=note_check(key,[reply["visible"]],2,"independent confirmation of actual cue detail")
+                  matches[key]["checks"].append(confirmed)
+                  if confirmed["valid"] and confirmed["match"]=="yes":matches[key]["match"]="yes"
+          
+          outcomes=[]
+          for case in cases:
+              report=dict(case=case["name"],criteria=goals[case["brief"]],previous_actual_closing=case["prior_actual_closing"],
+                          legal_arcs=case["legal"],supported_arcs=supported(case))
+              if goals[case["brief"]] is not None:
+                  report["cited_evidence"]=[dict(card=n,image_sha256=k[0],phase=p,match=matches[k]["match"],checks=matches[k]["checks"])
+                      for p,n in sorted({(p,n) for ids in case["legal"] for p,n in zip(PHASES,ids)})
+                      for k in [match_key(case,n,p)]]
+              # Do NOT invoke known position-biased joint ordinal choice again. A
+              # unique completely supported legal assignment can be assembled from
+              # actual independent evidence; multiple or no assignments remain unclear.
+              choice=report["supported_arcs"][0] if len(report["supported_arcs"])==1 else None
+              report["selected"]=[dict(phase=p,card=n,source_sample=case["by"][n],image_sha256=case["keys"][n])
+                                  for p,n in zip(PHASES,choice)] if choice else None
+              # Independent fixture source/time criteria AFTER supported assembly,
+              # never provided to criteria extraction, note/image matching, or choice.
+              correct=bool(choice and (([case["by"][n]["source"] for n in choice]==[1,2,0]
+                                        and abs(case["by"][choice[-1]]["at"]-8.582)<=.6)
+                                       if case["name"].startswith("family-")
+                                       else [case["by"][n]["at"] for n in choice]==[10.801,90.006,163.811]))
+              report["correct"]=correct
+              outcomes.append(report)
+              print("FACTUAL STATE ASSEMBLY "+json.dumps(report),flush=True)
+          print("FACTUAL MATCH SUMMARY "+json.dumps(dict(correct=[r["correct"] for r in outcomes],
+                supported_counts=[len(r["supported_arcs"]) for r in outcomes],independent_cues=len(matches))),flush=True)
+          assert all(x["correct"] for x in outcomes),"Independent factual cues did not uniquely establish all arcs"
+          
+          PY
+          python -u evaluation/factual_state_match_probe.py "$PILOT_ROOT"
+      - name: Numeric-only result
+        if: always()
+        run: echo 'No source content, model blobs, audio, video or image uploads.'

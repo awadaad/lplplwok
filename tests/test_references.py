@@ -473,7 +473,7 @@ class CuratedReferencesTests(unittest.TestCase):
         import re
         import editor_ai as editor
         from studio import references
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         old_keys=[]
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)
@@ -604,7 +604,7 @@ class CuratedReferencesTests(unittest.TestCase):
 
     def test_seed_import_preserves_existing_owner_record(self):
         import json
-        seed=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        seed=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         record=seed["records"][0]
         key="curated:"+record["payload"]["sha256"]
         with tempfile.TemporaryDirectory() as td:
@@ -626,7 +626,7 @@ class CuratedReferencesTests(unittest.TestCase):
     def test_seed_upgrade_from_eight_preserves_all_existing_rows(self):
         import json
         from studio import references
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as td:
             with references.Index(Path(td)/"index.sqlite3") as index:
                 with index.db:
@@ -685,7 +685,7 @@ class CuratedReferencesTests(unittest.TestCase):
     def test_seed_upgrade_from_fifteen_preserves_existing_rows(self):
         import json
         from studio import references
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as td:
             with references.Index(Path(td)/"index.sqlite3") as index:
                 with index.db:
@@ -710,7 +710,7 @@ class CuratedReferencesTests(unittest.TestCase):
     def test_product_and_motion_measured_references(self):
         import json
         from studio import references
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         self.assertEqual(len(manifest["records"]),61)
         with tempfile.TemporaryDirectory() as td:
             with references.Index(Path(td)/"index.sqlite3") as index:
@@ -907,7 +907,7 @@ class ReferenceCohortTests(unittest.TestCase):
 
     def test_sixteen_additional_creator_works_preserve_exact_profiles(self):
         import json
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         self.assertEqual(self.index.bootstrap_seed(),61)
         batch=manifest["records"][33:49]
         self.assertEqual(len(batch),16)
@@ -926,7 +926,7 @@ class ReferenceCohortTests(unittest.TestCase):
     def test_numeric_only_batch_keeps_exact_49_and_ten_verified_edited_sources(self):
         import hashlib
         import json
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         old=manifest["records"][:49]
         self.assertEqual(hashlib.sha256(json.dumps(old,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()).hexdigest(),
                          "6b70b39edd2c053d6b8025bb74b255a13b82a999b7423b765468bd2cdefa30d2")  # pragma: allowlist secret
@@ -974,7 +974,7 @@ class ReferenceCohortTests(unittest.TestCase):
 
     def test_numeric_gaming_and_animated_artist_references(self):
         import json
-        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         self.assertEqual(self.index.bootstrap_seed(),61)
         batch=manifest["records"][59:61]
         self.assertEqual({r["payload"]["title"] for r in batch},

@@ -1560,3 +1560,11 @@ metrics; no added works alter its labels. Real hosted render and Windows
 validation of this new snapshot remain required. No livestream, owner
 PC, actual authorized audio recording, or human preference has been
 verified by these offline controls.
+
+Hosted Windows run 51733548302 reached all 478 eligible tests. Eight
+reference test fixtures opened the new Unicode-rich public seed using
+the Windows default CP1252 decoder; all eight failed at the same UTF-8
+byte before their assertions. Production bootstrap already reads JSON
+bytes and validates the exact digest. The corrected fixtures use explicit
+UTF-8; the source seed and all runtime files remain unchanged. The exact
+corrected candidate must rerun the native Windows gate.

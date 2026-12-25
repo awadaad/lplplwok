@@ -1740,3 +1740,42 @@ The longer optional replay control retained one allowed insert in both
 matched treatments while preserving the exact resolution. This checks
 integration regressions, not elite human preference, model performance,
 Windows runtime readiness or live Telegram success.
+
+### Exact assignment of eligible grounded moments in short arcs
+
+On the combined-story review base `382e60155dfded7ad541da9a5ef7a00935a481bc`,
+a finite `10000` assignment penalty could lose to the ordinary quality score
+scale. An actual silent, moving 320×192 procedural source had valid one-second
+windows at penalty 1.2 and all measured candidate scores negative (maximum
+about −0.333). The valid displayed quieter opening card was at 0.875 s, relative
+motion 0.48; the independently selected payoff/resolution were 2.125/4.375 s.
+Despite the directed status, the old three-shot solver replaced the opening
+with a higher-motion source moment at 6.375 s. The actual three-second output
+had clean technical QC but `story_lost=1`; independent decoded-frame texture
+matching located first-shot source frames 89–103, not the requested frame 13.
+
+Reserve validated anchor rows and distinct columns exactly in the assignment
+subproblem. Initial assignment, capacity correction and optional visual
+near-duplicate reassignment solve only the remaining rows/columns. Do not
+change ordinary free-shot scores, capacity preferences, eligible windows,
+model prompt, pace, chronological vs nonlinear policy or fallback when a
+valid grounded treatment is unavailable. The fixed slots retain the model's
+actual eligible moments rather than using a larger magic cost constant.
+
+The matched corrected quiet-opening output decoded source frames 6–20 for
+its first shot, and retained the selected three observed phases at output
+frames 7, 22 and 37. Independent full-picture matching had minimum first-shot
+correlation above 0.997; source frame 13 matched the actual opening event.
+A separate valid stronger-motion alternate using source times
+2.125/4.375/6.375 remained distinct and retained all three phases. Both
+45-frame controls had `story_lost=0` and empty technical QC notes. A separate
+solver stress used real source candidates with an explicitly synthetic
+duplicate signal to trigger all four assignment passes; each solved only
+its two unreserved slots and kept the grounded selections. That synthetic
+signal is a structural test, not a measured model perception result.
+
+The fixed cut grid and bounded known-card replies isolate assignment from
+unavailable model inference; frame source identity/time, motion, quality and
+eligibility were independently measured from actual decoded procedural
+pictures. No protected media, model downloads or music were used. This is
+not a claim that the alternate is better than expert human editing.

@@ -4387,16 +4387,27 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             story.update(status="directed", intent=reply["intent"], anchors=reply["anchors"], slots=slots)
             if (story_context or {}).get("sequential") or director.explicit_chronology((story_context or {}).get("brief")):
                 story["observed_cards"]=[(c["source"],c["at"]) for c in cards]
-            # Anchor choices are feasible, distinct source moments. Keep the
-            # constraints during capacity and duplicate reassignment too.
-            for row, col in forced.items():
-                cost[row, :] += 10000.
-                cost[:, col] += 10000.
-                cost[row, col] -= 20000.
+            # Anchor choices are feasible and distinct. Reserve their rows
+            # and columns exactly rather than a finite "hard" cost penalty:
+            # a valid low-scoring moment can otherwise lose to the scale of
+            # the ordinary quality costs, particularly when all v are negative.
         else:
             story.update(status="fallback: no valid grounded model treatment")
-    ri, ci = linear_sum_assignment(cost)
-    pick = {i: pool[j] for i, j in zip(ri, ci)}
+
+    def assign(costs):
+        if not forced:
+            ri, ci = linear_sum_assignment(costs)
+            return {i: pool[j] for i, j in zip(ri, ci)}
+        rows = [i for i in range(n) if i not in forced]
+        reserved_cols = set(forced.values())
+        cols = [j for j in range(len(pool)) if j not in reserved_cols]
+        chosen = dict(forced)
+        if rows:
+            ri, ci = linear_sum_assignment(costs[np.ix_(rows, cols)])
+            chosen.update((rows[i], cols[j]) for i, j in zip(ri, ci))
+        return {i: pool[chosen[i]] for i in range(n)}
+
+    pick = assign(cost)
     # capacity: a source used more often than it has distinct moments costs more, solved again
     for _ in range(2):
         uses = {}
@@ -4410,8 +4421,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             u = uses.get(c["si"], 0)
             if u > caps[c["si"]]:
                 cost2[:, j] += 0.6 * (u - caps[c["si"]])
-        ri, ci = linear_sum_assignment(cost2)
-        pick = {i: pool[j] for i, j in zip(ri, ci)}
+        pick = assign(cost2)
     if vis_emb:
         chosen_j = {i: next((j for j, c in enumerate(pool) if c is pick[i]), None) for i in range(n)}
         dup_pen = np.zeros(len(pool))
@@ -4424,8 +4434,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
                 dup_pen[j] = 1.2
                 n_dup += 1
         if n_dup:
-            ri, ci = linear_sum_assignment(cost + dup_pen[None, :])
-            pick = {i: pool[j] for i, j in zip(ri, ci)}
+            pick = assign(cost + dup_pen[None, :])
             log(f"vision: {n_dup} near-duplicate moment(s) pushed back")
     # run-ups: the build shot right before a payoff = the seconds before the payoff in the same clip
     runup = 0

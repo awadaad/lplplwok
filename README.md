@@ -15,9 +15,10 @@ for progress and `/stopbot` before switching back to the managed launcher.
 
 The pilot runs in the foreground without GitHub sign-in or release discovery.
 `/versions` reports its manifest ID. Version switches are disabled in this
-mode. Each distinct manifest creates a separate runtime. The inherited engine
-version still reads 9.40. Checksums detect damaged files and do not authenticate
-the download. Use an unmodified trusted ZIP. Native Windows testing is pending.
+mode. Each distinct manifest creates a separate runtime. This snapshot reports
+engine 10.0.0-dev. Checksums detect damaged files and do not authenticate the
+download. Use an unmodified trusted ZIP. Engine/version readiness is distinct
+from actual owner GPU/Telegram execution and expert-human preference.
 
 For a local test before pairing, run `py -3.12 -I -B pilot.py --check` from
 the extracted directory. This provisions missing runtimes, checks dependencies
@@ -25,7 +26,7 @@ and renders two synthetic cuts with AI off. It does not contact Telegram.
 
 ## Managed release launcher
 
-## 9.40 Windows startup and status window
+## 10.0 Windows startup and status window
 
 Stop the old bot first with /stopbot in Telegram. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place, so the status window needs this launcher. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The window you opened stays visible as a read-only status window. It shows startup stages, the active version, Telegram reachability and launcher messages, with live progress in the title bar. The bot runs in a separate hidden process. Clicking, selecting text, Pause, Ctrl+C or closing the window only affect the window, never the bot or an edit. Close it at any time. Double-click start_editor_bot.bat again to reopen it. No administrator prompt appears while the bot runs. Background startup failures still appear in a Windows dialog. The editor and its tools inherit administrator rights.
 

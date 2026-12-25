@@ -2,7 +2,7 @@
 import hashlib
 import json
 import math
-from . import score as soundtrack, critic, director, creative_status
+from . import score as soundtrack, critic, director, creative_status, references, picker
 from .speech import Cancelled
 from .analysis_memo import AnalysisMemo
 import os
@@ -408,7 +408,7 @@ def evidence(result, metrics):
                 intended_anchor_retention=result.get("story_alignment"),
                 pacing=rhythm_report([0.,*np.cumsum([p.get("dur",0.) for p in result["timeline"]])],
                                      result.get("fps",30)),
-                reference_techniques=((result.get("insp") or {}).get("reference_profiles") or [])[:3],
+                reference_techniques=references.prompt_profiles(result.get("insp"),limit=3),
                 decoded_motion_windows=samples, observed_motion_audio_pairs=len(offsets),
                 median_nearby_onset_offset_ms=round(float(np.median(offsets)),2) if offsets else None)
 
@@ -437,6 +437,57 @@ def _excerpt_identity(result):
 def same_locked_excerpt(leader, candidate):
     chosen = _excerpt_identity(leader)
     return chosen is not None and chosen == _excerpt_identity(candidate)
+
+
+def _automatic_recording_id(result, cache):
+    """Reconfirm the exact selected authorized local bytes before a retry."""
+    sound=result.get("sound")
+    if (result.get("music") is not True or result.get("mode")!="montage"
+            or not isinstance(sound,dict) or sound.get("source")!="authorized local library"):
+        return None
+    digest=sound.get("id")
+    if (not isinstance(digest,str) or len(digest)!=64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        return None
+    identity=_excerpt_identity(result)
+    excerpt=result.get("excerpt") or {}
+    selection=excerpt.get("selection")
+    if (identity is None or excerpt.get("source")!="authorized local library"
+            or not isinstance(selection,dict) or selection.get("id")!=digest):
+        return None
+    try:
+        reference=result.get("_reference")
+        if (not isinstance(reference,np.ndarray) or reference.dtype!=np.float32
+                or reference.shape!=(identity[2],2) or not reference.flags.c_contiguous
+                or hashlib.sha256(reference.reshape(-1).view(np.uint8)).hexdigest()!=identity[3]):
+            return None
+        path=Path(result["_music_path"])
+        library=picker.library_path(cache).resolve(strict=True)
+        candidate=path.resolve(strict=True)
+        candidate.relative_to(library)
+        if (path.is_symlink() or not candidate.is_file() or candidate.suffix.casefold() not in picker.AUDIO_EXT
+                or not 0<candidate.stat().st_size<=512*1024*1024):
+            return None
+        return digest if picker.fingerprint(candidate)==digest else None
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+        return None
+
+
+def _unsupported_automatic(result, metrics, opts, supplied):
+    """A failed automatic master may be re-auditioned, never an explicit lock.
+
+    If the decoded output actually verified the selected source—even when
+    too quiet—keep the exact recording and interval; a mix problem is not
+    permission to substitute a song. Missing decoder evidence alone is not
+    authority to change a selection.
+    """
+    return (not supplied and opts.get("automusic",True)
+            and not any(opts.get(k) for k in ("song","original","clip_music","template","_locked_sound"))
+            and opts.get("song_from") not in ("start","time") and opts.get("song_at") is None
+            and opts.get("_locked_start") is None and result.get("degraded") is True
+            and metrics.get("soundtrack_required") is True and type(metrics.get("silent")) is bool
+            and isinstance(metrics.get("soundtrack"),dict) and metrics["soundtrack"].get("verified") is False
+            and required_soundtrack_issue(metrics) is not None)
 
 
 def verified_excerpt_clock(result, metrics):
@@ -759,6 +810,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     master_paths={}   # local candidate outputs only; not serialized into the audit
     failed_trials = []
     resumed_trials=[]
+    failed_automatic={}  # trial -> independently rechecked local recording fingerprint; never exposed as a new claim
     db = sqlite3.connect(cache/'trials.sqlite3')
     try:
         db.execute('CREATE TABLE IF NOT EXISTS trials(job TEXT, trial INTEGER, report TEXT, '
@@ -787,6 +839,14 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if memo is not None:
                 settings['_analysis_memo']=memo
             proposal = dict(source='original planner', pace=opts.get('pace','auto'))
+            retry_automatic=(best is not None and (winner in failed_automatic or
+                (not best.get("music") and failed_automatic and
+                 _unsupported_automatic(best,report[winner]["metrics"],opts,music_path))))
+            rescue_ids=tuple(sorted(set(failed_automatic.values()))) if retry_automatic else ()
+            if rescue_ids:
+                settings["_exclude_sound_ids"]=rescue_ids
+                if progress:progress("Previous automatic soundtrack was unverified; checking other authorized local recordings.",stage=True)
+            automatic_id=None
             if not i and proposal["pace"] in ("auto", None):
                 pace = {"sad":"slow", "emotional":"slow", "hard":"fast"}.get(intent)
                 if pace:
@@ -799,8 +859,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 raise
             except Exception:
                 restored=None  # unreadable optional checkpoint cannot prevent rendering
-            if restored and best and best.get("_music_path") and best.get("excerpt"):
-                # Never compare masters using a different recording section.
+            if restored and rescue_ids:
+                automatic_id=_automatic_recording_id(restored[0],cache)
+                if automatic_id is None or automatic_id in rescue_ids:
+                    restored=None  # re-audition, not the previously unsupported soundtrack
+                    automatic_id=None
+            elif restored and best and best.get("_music_path") and best.get("excerpt"):
+                # Verified or explicit selections retain the exact recording/section.
                 if not same_locked_excerpt(best, restored[0]):
                     restored=None
             if not restored and i and best is not None and proposal['pace'] in ('auto',None):
@@ -817,7 +882,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if best and best.get("_text_attempted"):
                 settings["_text_attempted"] = True
                 settings["_text_suggestion"] = best.get("_text_suggestion")
-            locked = best and best.get('_music_path') and best['excerpt']
+            locked = best and best.get('_music_path') and best['excerpt'] and not rescue_ids
             locked_clock=None
             if locked:
                 settings.update(_locked_start=best['excerpt']['start_sample']/48000,_locked_sound=best['sound'])
@@ -845,8 +910,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                         resumed_trials.append(i)
                         if progress:progress(f"Resuming verified candidate {i+1}; decoded again.",stage=True)
                 if not restored:
+                    automatic_id=None
                     result = render(srcs, settings, progress, work, seed=seed+i, meta_title=meta_title,
                                     music_path=best["_music_path"] if locked else music_path, out_path=work/'candidate.mp4')
+                    if rescue_ids and result.get("music"):
+                        automatic_id=_automatic_recording_id(result,cache)
+                        if automatic_id is None or automatic_id in rescue_ids:
+                            raise ValueError('Automatic soundtrack retry did not select distinct authorized recording bytes')
                     proposal.update(preset=result.get("style_name"), palette=result.get("palette"),
                                     subject_context=result.get("subject_context"),
                                 creative_direction=result.get("creative_direction"),
@@ -859,6 +929,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                         raise ValueError('Candidate verified soundtrack/picture duration changed')
                     if locked_clock is not None:
                         proposal["locked_excerpt_clock"]=dict(frames=locked_clock[0],fps=locked_clock[1],samples=locked_clock[2])
+                    if rescue_ids:
+                        proposal["soundtrack_reaudition"]="previous automatic soundtrack unverified; retry authorized recordings"
                     if candidate_store is not None:
                         try:candidate_store.save(i,result,proposal)
                         except (OSError,ValueError,TypeError,KeyError,AttributeError):
@@ -884,6 +956,12 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             issue = required_soundtrack_issue(metrics) if required else None
             metrics = dict(metrics, soundtrack_required=required, soundtrack_quality_issue=issue)
             result['degraded'] = issue is not None
+            if rescue_ids:
+                proposal["soundtrack_reaudition"]="previous automatic soundtrack unverified; retry authorized recordings"
+            if _unsupported_automatic(result,metrics,opts,music_path):
+                failed_id=automatic_id or _automatic_recording_id(result,cache)
+                if failed_id is not None:
+                    failed_automatic[i]=failed_id
             result["creative_evidence"] = creative_status.update(result,proposal=proposal)
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
@@ -904,7 +982,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 # Anchor the window to the best measured completed result, not
                 # the previous visual winner. Pair-local comparisons otherwise
                 # allow a series of small cost increases to ratchet beyond it.
-                if (not within_comparison_window(technical_rank,best_rank)
+                if rescue_ids:
+                    # Different automatic soundtrack trials are not matched
+                    # musical/visual preference evidence. Only a fresh actual
+                    # audio/technical verification can promote this rescue.
+                    status="automatic soundtrack re-audition; technical comparison only"
+                    pairs[tuple(sorted((winner,i)))]=(None,status)
+                elif (not within_comparison_window(technical_rank,best_rank)
                         or not within_comparison_window(technical_rank,score)):
                     status="outside global comparison window"
                 else:

@@ -1,6 +1,6 @@
-# EditorAI 9.40-dev review release
+# EditorAI 10.0-dev review release
 
-## 9.40 Windows startup and status window
+## 10.0 Windows startup and status window
 
 Stop the old bot first with /stopbot in Telegram. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place, so the status window needs this launcher. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The window you opened stays visible as a read-only status window. It shows startup stages, the active version, Telegram reachability and launcher messages, with live progress in the title bar. The bot runs in a separate hidden process. Clicking, selecting text, Pause, Ctrl+C or closing the window only affect the window, never the bot or an edit. Close it at any time. Double-click start_editor_bot.bat again to reopen it. No administrator prompt appears while the bot runs. Background startup failures still appear in a Windows dialog. The editor and its tools inherit administrator rights.
 
@@ -8,9 +8,9 @@ Use /diagnostics for the launcher version, model issue and last failure. Use /st
 
 If the local model cannot be verified, the editor warns the owner and continues with audio, motion and technical evaluation. It skips Qwen reasoning and visual review. After repairing the model, send /ai on and retry. Never clear a model pin without checking the replacement's provenance.
 
-[All review branches](https://github.com/awadaad/lplplwok/branches) · [This build](https://github.com/awadaad/lplplwok/tree/builds/9.40-dev)
+[All review branches](https://github.com/awadaad/lplplwok/branches) · [This build](https://github.com/awadaad/lplplwok/tree/builds/10.0-dev)
 
-Engine 9.40.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 requires the [new launcher](UPDATES.md). It reuses 9.29 configuration and supports verified installed protocol 1 and 2 engines.
+Engine 10.0.0-dev. Download the ZIP from this branch or clone this branch into a fresh user directory. The root commit contains the editor, studio modules, Telegram supervisor, dependency definitions, tests, procedural fixture generators and documentation. SHA256SUMS inventories every other tracked file. Verify with `sha256sum -c SHA256SUMS` on a byte-preserving checkout. Bootstrap protocol 3 and data schema 1 are unchanged. Keep old managed builds immutable. Use the [new launcher](UPDATES.md) from the full verified ZIP once to receive stable supervisor improvements and the current repository identity; installing an engine alone does not replace an older extracted launcher. Existing pairing, settings, pins and verified installations carry over. A new version is available to managed auto-update only after exact release verification and publication. This development version is not a claim of expert-human preference.
 
 ## Installation and verification
 

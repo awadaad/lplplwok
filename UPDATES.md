@@ -1,6 +1,6 @@
 # Installing and switching EditorAI builds
 
-## 9.40 Windows startup and status window
+## 10.0 Windows startup and status window
 
 Stop the old bot first with /stopbot in Telegram. Extract the entire new ZIP to a trusted local folder once. Engine updates leave the launcher in place, so the status window needs this launcher. If already paired, open the new start_editor_bot.bat and approve UAC with the same account. First-time users run setup_editor_bot.bat once. The window you opened stays visible as a read-only status window. It shows startup stages, the active version, Telegram reachability and launcher messages, with live progress in the title bar. The bot runs in a separate hidden process. Clicking, selecting text, Pause, Ctrl+C or closing the window only affect the window, never the bot or an edit. Close it at any time. Double-click start_editor_bot.bat again to reopen it. No administrator prompt appears while the bot runs. Background startup failures still appear in a Windows dialog. The editor and its tools inherit administrator rights.
 
@@ -31,6 +31,15 @@ No archive or installer is downloaded by this rescue. It only prepends the verif
 The Windows batch launcher also checks the existing per-user Python312 interpreter directly if neither the py launcher nor PATH Python supplies 64-bit 3.12. Ollama's existing installed-location handling is unchanged. This fix requires extracting the updated verified launcher once; ordinary subsequent engine updates remain automatic.
 
 ## Ordinary launch
+
+The managed version 10.0-dev identifies engine 10.0.0-dev with unchanged
+bootstrap protocol 3 and data schema 1. Follow latest automatically only after
+the new exact managed build is verified and published. Existing pinned
+versions stay pinned until an explicit Telegram version command. The legacy
+9.40 release reference is immutable; the earlier extracted pre-rename
+launcher does not discover the current repository. One verified full 10.0
+launcher ZIP refresh provides the current repository identity and new stable
+supervisor fixes; subsequent engine updates remain automatic.
 
 Double-click start_editor_bot.bat. Approve UAC if prompted. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.
 

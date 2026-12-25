@@ -1,5 +1,12 @@
 # Changelog
 
+## 10.0-dev managed candidate identity
+
+- Assign engine 10.0.0-dev and launcher/build 10.0-dev without changing
+  bootstrap protocol 3, data schema 1, package bounds, existing version refs
+  or owner settings. Publication remains subject to exact integrated gates;
+  the version identity does not establish creative preference.
+
 ## v10 development checkpoint — landscape as the standard
 
 - Default to 1920×1080 at 60 fps for new jobs and unqualified Auto jobs.

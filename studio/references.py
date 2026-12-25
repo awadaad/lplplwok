@@ -51,6 +51,83 @@ def still_advice_profile(profile):
     return result
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
+
+
+# Extra safety for an actual user visual brief, not generic lexical research.
+# These are explicit domain/role terms, never names, popularity or exact
+# identity/scene proof. No source-specific ranking thresholds or new aliases.
+_AUTO_SUBJECT=re.compile(r"\b(?:cars?|automotive|automobiles?|lowriders?|supercars?|hypercars?)\b",re.I)
+_ANALOG_PREFIX=re.compile(r"\b(?:like|inspired by|style of|aesthetic of|music by|song by|soundtrack by|audio from|soundtrack from|song from|track from|music from|set to|cut to)\s+(?:a |an |the )?$",re.I)
+_ANALOG_SUFFIX=re.compile(r"^\s*[- ]?\s*(?:inspired|style|aesthetic|vibe|soundtrack|audio|song|track|lyrics)\b",re.I)
+_SECONDARY_AUTO=re.compile(r"\b(?:with|alongside|beside|behind)\s+(?:a |an |the )?$",re.I)
+_RAP_SUBJECT_PREFIX=re.compile(r"\b(?:of|about|tribute to|profile of|portrait of|story of|documentary about)\s+(?:a |an |the )?$",re.I)
+_RAP_SUBJECT_SUFFIX=re.compile(r"^\s*(?:portrait|documentary|biography|tribute|memorial|visuals?|footage|montage|edit|showcase)\b",re.I)
+
+
+def visual_domain_admitted(query,row):
+    """Abstain on explicitly incompatible direct user visual reference votes.
+
+    This is deliberately separate from historical lexical/discovery and scene
+    evaluation: a shared word such as 'night' or 'artist' is not automotive or
+    rap subject evidence. Broad mixed-sport, secondary-object and style/audio
+    cues are not treated as a new primary visual domain. A car-domain match
+    still cannot establish nighttime, vehicle model, identity or quality.
+    """
+    from studio import sports_scene,vocal_scene
+    q=sports_scene.positive_request(str(query))
+    for m in re.finditer(r"\b"+vocal_scene.ROLE+r"\b",q,re.I):
+        prefix=q[max(0,m.start()-64):m.start()];suffix=q[m.end():m.end()+64]
+        if (_ANALOG_PREFIX.search(prefix) or _ANALOG_SUFFIX.match(suffix)
+                or vocal_scene.AUDIO_PREFIX.search(prefix) or vocal_scene.AUDIO_SUFFIX.match(suffix)):
+            continue
+        # A requested artist role as subject is not just vocal action. It may
+        # be a named person's portrait/tribute; no name is hardcoded and the
+        # current source-bound rap registry cannot establish even that role.
+        if (m.start()==0 or not suffix.strip() or _RAP_SUBJECT_PREFIX.search(prefix)
+                or _RAP_SUBJECT_SUFFIX.match(suffix)):
+            return False
+    families=sports_scene.present(q,sports_scene.FAMILIES)
+    if families-{"motorsport"}:return True  # don't force mixed sporting briefs into car-only coverage
+    primary=False
+    for m in _AUTO_SUBJECT.finditer(q):
+        before=q[max(0,m.start()-64):m.start()];after=q[m.end():m.end()+64]
+        if _ANALOG_PREFIX.search(before) or _ANALOG_SUFFIX.match(after) or _SECONDARY_AUTO.search(before):continue
+        primary=True;break
+    if not primary:return True
+    if not isinstance(row,dict):return False
+    tags=row.get("tags");tags=tags if isinstance(tags,list) else []
+    primary_label=" ".join([str(row.get("title") or ""),*(str(x) for x in tags if isinstance(x,str))])
+    profile=row.get("profile");profile=profile if isinstance(profile,dict) else {}
+    ai=profile.get("ai");ai=ai if isinstance(ai,dict) else {}
+    observed=ai.get("content");observed=observed if isinstance(observed,str) else ""
+    if row.get("mode")=="local-authorized":
+        # Explicit owner reference naming is an owner choice, not visual
+        # verification. Preserve it without inferring the requested identity.
+        aliases=row.get("aliases");aliases=aliases if isinstance(aliases,list) else []
+        return bool(_AUTO_SUBJECT.search(primary_label+" "+" ".join(x for x in aliases if isinstance(x,str))) or _AUTO_SUBJECT.search(observed))
+    return bool(row.get("mode") in ("curated-visual-only","licensed-visual-only")
+                and _AUTO_SUBJECT.search(primary_label) and _AUTO_SUBJECT.search(observed))
+
+
+
+def prompt_profiles(inspiration, limit=4):
+    """Only direct measured evidence enters automatic creative prompts.
+
+    Keep cross-style and scene-unestablished context in the reference/audit
+    report. A possible technique analogy is not an applicable style vote or
+    an objective target for a candidate judge. Scoped/discovery-only records
+    are not silently promoted, even if they carry a plausible title or label.
+    """
+    if (type(limit) is not int or limit <= 0 or not isinstance(inspiration,dict)
+            or inspiration.get("learned") is not True
+            or type(inspiration.get("watched")) is not int or inspiration["watched"]<=0):
+        return []
+    rows=inspiration.get("reference_profiles")
+    if not isinstance(rows,list):return []
+    return [p for p in rows if isinstance(p,dict) and p.get("relevance")=="brief match"
+            and isinstance(p.get("mode"),str) and p["mode"] in MEASURED_MODES and not p.get("scene_admission")
+            and isinstance(p.get("techniques"),dict) and p["techniques"]][:min(limit,inspiration["watched"])]
+
 BUNDLED_REFERENCE_SHA256 = "758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4"  # pragma: allowlist secret
 # Exact model already independently verified on the hosted content-only pilot.
 # A future model pin needs its own reviewed migration; never trust a tag alone.
@@ -634,20 +711,22 @@ class Index:
             result=[row for row in result if direct_admitted(query,row)]
         return result
 
-    def route_measured_scene(self,query,limit=12,*,scene_query=None):
+    def route_measured_scene(self,query,limit=12,*,scene_query=None,visual_domain=False):
         """Keep exact ranked measured candidates, withhold incompatible direct priors.
 
         Only explicit user topic/brief should establish scene requirements; a
         soundtrack title or speculative discovery query must not invent one.
         Candidates withheld for a scene mismatch can be shown as content-only
-        advisory evidence, never as applicable numerical/style votes.
+        advisory evidence, never as applicable numerical/style votes. The
+        actual user visual-brief caller enables a separate conservative domain
+        guard; frozen lexical/scene-only research retains its historical scope.
         """
         from studio.sports_scene import direct_admitted
         rows=self.retrieve(query,limit=limit,measured=True,scene_filter=False)
         q=query if scene_query is None else scene_query
         direct=[];advisory=[]
         for row in rows:
-            (direct if direct_admitted(q,row) else advisory).append(row)
+            (direct if direct_admitted(q,row) and (not visual_domain or visual_domain_admitted(q,row)) else advisory).append(row)
         return direct,advisory
 
     def mark_preferred(self,url):

@@ -274,7 +274,7 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
     return None,None
 
 
-def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,style,progress,seed):
+def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,style,progress,seed,*,exclude_ids=()):
     """Audition authorized existing recordings, using public metadata only for taste.
     No external audio downloads, synthesis or substitution.
     """
@@ -295,6 +295,10 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
     # scanning bounded (96 ranked + 64 exploratory file probes, at most
     # twenty actual decodes) so alias-heavy libraries cannot stall a job.
     progress(f"Finding distinct authorized recordings in {len(rows)} indexed files.")
+    # Failed automatic output verification is not a recent-song taste
+    # penalty. A retry may exclude only exact previously failed recording
+    # bytes; aliases of those bytes must not occupy the new audition budget.
+    excluded={x for x in (exclude_ids or ()) if isinstance(x,str) and re.fullmatch(r"[0-9a-f]{64}",x)}
     seen=set()
     checked=0
     def collect(entries,target,scan_limit):
@@ -312,7 +316,7 @@ def pick(cache,wd,brief,motion,ref_bpm,trends,seconds,avoid,online,prepare,fit,s
                 progress(f"Checked {checked} local files; {len(seen)} distinct recording candidates found.")
             try: digest=fingerprint(path)
             except OSError: continue
-            if digest in seen: continue
+            if digest in seen or digest in excluded: continue
             seen.add(digest)
             result.append((path,dict(row,id=digest)))
         return result

@@ -121,6 +121,79 @@ class StoryFactsTests(unittest.TestCase):
         self.assertEqual(story_facts.assemble_story(BRIEF,dup,PIN,ask,audit).reason,'duplicate_or_invalid_card')
         self.assertFalse(calls)
 
+    def test_actual_absence_cues_downgrade_only_their_own_fields(self):
+        # Literal actual public silent fixture model cues from bounded CPU
+        # replay run 51775968362/job160064058146; this is an offline
+        # validation regression, not another model call or semantic oracle.
+        absent=(
+            "There is no newborn baby visible in the image; only two adults are present.",
+            "There is no newborn baby visible in the image. The two adults are holding hands and standing, with no child present.",
+            "The woman's belly is not visibly enlarged or pregnant; her posture and clothing do not suggest pregnancy.",
+            "There is no newborn baby visible in the image. The couple is standing, not holding a baby.",
+            "The woman is holding a baby, not visibly pregnant with a growing belly.",
+            "The woman is holding a baby, not visibly pregnant in early pregnancy.",
+            "There is no newborn baby visible in the image. The two adults are present, but no infant is visible.",
+        )
+        for cue in absent:
+            row={"verdict":"contradicted","cue":cue}
+            self.assertTrue(story_facts._facts_shape_valid({"x":row},["x"]),cue)
+            self.assertFalse(story_facts._facts_valid({"x":row},["x"]),cue)
+            self.assertEqual(story_facts._effective_fact(row)[0],"uncertain",cue)
+        # Keep concrete compatible/incompatible visible states; this is
+        # only a cue floor, not actual proof of identity or parent relation.
+        for verdict,cue in (
+            ("visible","The man and woman are holding a baby between them, standing close together."),
+            ("visible","The woman has a visibly large, rounded belly, consistent with late-stage pregnancy, not early pregnancy."),
+            ("contradicted","A fully visible empty interior of an open blue box"),
+            ("contradicted","Bright red panel fills the image"),
+            ("contradicted","The lid is closed, not open"),
+        ):
+            row={"verdict":verdict,"cue":cue}
+            self.assertEqual(story_facts._effective_fact(row),(verdict,None))
+            self.assertTrue(story_facts._facts_valid({"x":row},["x"]))
+        for row in ({"verdict":"hallucinated","cue":"Bright panel"},{"verdict":"visible","cue":"a"*121},
+                    {"verdict":"visible"},{"verdict":"visible","cue":3}):
+            self.assertFalse(story_facts._facts_shape_valid({"x":row},["x"]))
+
+    def test_mixed_typed_reply_preserves_positive_and_ambiguous_alternatives(self):
+        keys={stage.quote:stage.required[0].field for stage in story_facts.literal_stages(BRIEF)}
+        def mixed(prompt,color,answer):
+            if color=="red":
+                answer[keys["a green panel"]]={"verdict":"contradicted",
+                    "cue":"There is no green panel visible in the image; only red is present."}
+            return answer
+        ask,calls=self.ask(mixed);audit={}
+        answer=story_facts.assemble_story(BRIEF,fixture(),PIN,ask,audit)
+        self.assertEqual(answer.status,"unique",audit)
+        self.assertEqual([x.card_id for x in answer.arc],[3,1,2])
+        self.assertEqual(len(calls),8)
+        row=next(x for x in audit["fact_receipts"] if x["card_id"]==3)
+        k=keys["a green panel"]
+        self.assertEqual(row["reported_fields"][k],("contradicted","contradicted"))
+        self.assertEqual(row["fields"][k],("uncertain","uncertain"))
+        self.assertTrue(all(row["cue_normalization"][k]))
+        self.assertEqual(row["fields"][keys["a red panel"]],("visible","visible"))
+        self.assertEqual(audit["corroborated_facts"],8)
+        self.assertNotIn("There is no green panel",json.dumps(audit))
+        self.assertEqual(row["cue_sha256"][k],(digest(b"There is no green panel visible in the image; only red is present."),)*2)
+        # A fourth uncertain eligible card cannot be eliminated by two
+        # repeated absence guesses. It remains a possible resolution.
+        def ambiguous(prompt,color,answer):
+            if color=="unknown":
+                return {k:{"verdict":"contradicted","cue":"There is no requested panel visible in the image."} for k in answer}
+            return answer
+        ask,calls=self.ask(ambiguous);audit={}
+        more=fixture(((3,0,"red"),(1,1,"green"),(2,2,"blue"),(4,3,"unknown")))
+        result=story_facts.assemble_story(BRIEF,more,PIN,ask,audit)
+        self.assertEqual(result.status,"abstain",audit)
+        self.assertEqual(audit["reason"],"ambiguous_possible_arcs")
+        row=next(x for x in audit["fact_receipts"] if x["card_id"]==4)
+        self.assertEqual(row["rounds"],1)
+        self.assertTrue(all(x==("uncertain","not_requested") for x in row["fields"].values()))
+        self.assertTrue(all(x==("contradicted","not_requested") for x in row["reported_fields"].values()))
+        self.assertEqual(len(calls),9)
+        self.assertEqual(audit["corroborated_facts"],9)
+
     def test_request_budget_stops_additional_calls(self):
         ask,calls=self.ask();ticks=iter((0.,1.,story_facts.MAX_SECONDS+1))
         result=story_facts.assemble_story(BRIEF,fixture(),PIN,ask,{},clock=lambda:next(ticks))

@@ -57,7 +57,7 @@ CFG_PATH = CACHE / "config.json"
 for _d in (CACHE, WORK, LAST, OUT_DIR, INBOX):
     _d.mkdir(parents=True, exist_ok=True)
 
-VERSION = "9.40.0-dev"                      # shown by /version and in the "online" message
+VERSION = "10.0.0-dev"                      # shown by /version and in the "online" message
 W, H, SR = 1920, 1080, 48000             # changed per edit by set_format()
 FPS = int(os.environ.get("EDITOR_FPS", "60"))   # 60 fps: smooth speed ramps and slow motion (30 = faster render)
 FORMATS = {"landscape": (1920, 1080), "vertical": (1080, 1920)}
@@ -2335,11 +2335,12 @@ maar ook dan als er om te aan bij nog wat edit edits video official hd 4k full p
 
 def ai_texts(topic, name, ans, insp, lang):
     sents = title_guard.transcript_text(ans)
-    refs_ = (insp or {}).get("refs") or []
-    titles = [r.get("title") for r in refs_ if isinstance(r, dict) and isinstance(r.get("title"), str)][:10]
-    tags = (insp or {}).get("hashtags") or []
-    if not isinstance(tags, list):
-        tags = []
+    # The broad research index includes discovery-only and soundtrack-query
+    # hits. Their titles/hashtags are not grounded visual inspiration for this
+    # edit; only directly admitted measured titles may serve as examples.
+    refs_ = references.prompt_profiles(insp)
+    titles = [r.get("title") for r in refs_ if isinstance(r.get("title"), str)][:4]
+    tags = []
     subject = name or topic or "unknown"
     data = dict(subject=str(subject)[:80], language=str(lang or "unknown")[:30],
                 spoken=[str(x)[:180] for x in sents], reference_titles=[str(x)[:120] for x in titles],
@@ -2455,7 +2456,7 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
             hue_w.append(float(mask.mean()))
     dur = n / 10
     iv = np.diff([0.0] + cuts + [dur])
-    hits = int((iv < 0.2).sum())                           # flicker / strobe / flash frames
+    hits = int((iv < 0.2).sum())                           # rapid histogram intervals; not verified flash/effect or beat evidence
     content = []
     acc = 0.0
     for x in iv:                                           # merge flicker into real shots
@@ -2819,7 +2820,11 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     """Grow a metadata index; selectively learn from permitted source evidence."""
     progress = progress or (lambda *a, **k: None)
     root = Path(os.getenv("EDITOR_REFERENCE_LIBRARY") or DATA / "reference-library")
-    lookup = " ".join(x for x in (topic, query, song or "", *list(extra_queries or [])[:2]) if x)
+    # Discovery may use soundtrack labels and speculative style queries to
+    # broaden the metadata index. Initial direct measured visual style votes
+    # must depend on the visual brief, not those unrelated discovery terms.
+    visual_lookup = " ".join(x for x in (topic, query) if x)
+    lookup = " ".join(x for x in (visual_lookup, song or "", *list(extra_queries or [])[:2]) if x)
     with references.Index(CACHE / "reference_index.sqlite3") as index:
         def vision_available():
             return bool(AI.get("ok")) and time.time() >= AI.get("pause_until",0)
@@ -2887,8 +2892,8 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except Cancelled: raise
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
-        measured,scene_advisory=index.route_measured_scene(lookup,limit=12,
-            scene_query=" ".join(x for x in (topic,query) if x))
+        measured,scene_advisory=index.route_measured_scene(visual_lookup,limit=12,
+            scene_query=visual_lookup,visual_domain=True)
         general=index.general_profiles(exclude=[e["key"] for e in measured+scene_advisory],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
@@ -2942,6 +2947,9 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             vals=[x[k] for x in profiles if type(x.get(k)) in (float,int)]
             if vals: prof[k]=float(np.median(vals))
         if "shot" in prof: prof["shot"]=clamp(prof["shot"],.3,2.5)
+        # Legacy low-rate restraint heuristic only. Visual histogram intervals
+        # do not verify authored effects or percussive alignment; actual
+        # automatic decorations still require supported interior timing.
         if "hits" in prof: prof["hits"]=clamp(prof["hits"]/2,.1,.9)
         for k in ("palette","format"):
             vals=[x[k] for x in profiles if isinstance(x.get(k),str)]
@@ -4549,6 +4557,77 @@ def _retained_neighbor_merge_start(q, filler, an, need, limit, preferred, occupi
     return None
 
 
+def _eligible_identity_merge_window(an, source, start, span, limit, occupied):
+    """The unchanged complete-window safety predicates of the merge fallback."""
+    end=start+span
+    return (end<=limit and shot_is_them(an,start,end)[0] and shot_is_clean(an,start,end)
+            and not any(si==source and start<e0 and end>s0 for si,s0,e0 in occupied))
+
+
+def _prefer_following_grounded_merge(plan, i, ans, used):
+    """Try the other existing merge direction only before a known anchor loss.
+
+    This is restricted to three contiguous, linear, untimed slots: two
+    already-grounded neighbours and an unanchored filler that has no safe
+    standalone replacement. No timed source impulse, beat, phrase, title
+    or boundary effect can be moved by this choice. The complete original
+    edit clock and other shots are kept; the local untimed cut may move.
+    No guessed priorities when either direction is not demonstrably safe.
+    """
+    if i<=0 or i+1>=len(plan):
+        return False
+    left,filler,right=plan[i-1:i+2]
+    special=("card","dialogue","ramp","pulse","loop_tail","ref_still","ref_dark","hits","beats",
+             "tin","tout","flash","rgb","sfx","layered_treatment","_reveal","reveal_s","impact",
+             "directed_effect","is_drop","title","titles","caption","captions","lyric","lyrics","facts")
+    if (filler.get("story_target") or filler.get("story_phase") or any(
+            any(p.get(key) for key in special) or p.get("hit_sync") is not None
+            or ((p.get("story_target") or {}).get("temporal") or {}).get("measured_impulse") is not None
+            for p in (left,filler,right))):
+        return False
+    def linear(p):
+        values=tuple(p.get(k) for k in ("s","t0","dur","span","speed"))
+        return (all(isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_))
+                    and math.isfinite(v) for v in values) and p["dur"]>0 and p["speed"]>0
+                and abs(p["span"]-p["dur"]*p["speed"])<=1e-6)
+    if (not all(linear(p) for p in (left,filler,right))
+            or abs(left["t0"]+left["dur"]-filler["t0"])>.001
+            or abs(filler["t0"]+filler["dur"]-right["t0"])>.001):
+        return False
+    phases=director.STORY_PHASES
+    if (left.get("story_phase") not in phases or right.get("story_phase") not in phases
+            or phases.index(left["story_phase"])>=phases.index(right["story_phase"])):
+        return False
+    def bounds(p,nb):
+        if not 0<=p["src"]<len(ans):
+            return None
+        an=ans[p["src"]];points=director.retained_story_points(p)
+        if not points or not all(p["s"]<=t<p["s"]+p["span"] for t in points):
+            return None
+        if (not shot_is_them(an,p["s"],p["s"]+p["span"])[0]
+                or not shot_is_clean(an,p["s"],p["s"]+p["span"])
+                or window_penalty(an,p["s"],p["s"]+p["span"],False)>=1.5):
+            return None
+        need=(p["dur"]+filler["dur"])*p["speed"]
+        limit=min(an["dur"],an.get("dead_from",an["dur"]))-.05
+        occupied=[u for j,u in enumerate(used) if j not in (i,nb)]
+        return an,points,need,limit,occupied
+    a=bounds(left,i-1);b=bounds(right,i+1)
+    if a is None or b is None:
+        return False
+    an,points,need,limit,occupied=a
+    if _retained_neighbor_merge_start(left,filler,an,need,limit,left["s"],occupied) is not None:
+        return False # preceding merge can already preserve its own event
+    generic=next((x for x in (max(0.,left["s"]),max(0.,limit-need))
+                  if _eligible_identity_merge_window(an,left["src"],x,need,limit,occupied)),None)
+    if generic is None or all(generic<=t<generic+need for t in points):
+        return False # old direction will fail safely or preserve the anchor
+    an,_,need,limit,occupied=b
+    preferred=right["s"]-filler["dur"]*right["speed"]
+    retained=_retained_neighbor_merge_start(right,filler,an,need,limit,preferred,occupied)
+    return retained is not None and _eligible_identity_merge_window(an,right["src"],retained,need,limit,occupied)
+
+
 def enforce_identity(plan, ans, progress=None, allow_merge=True):
     """Hard final pass (v9.12): every shot of a person edit must show THEM. A shot that fails is moved to a confirmed
     stretch of the same length (another moment, any clip, never a stretch already used); if there is none, the
@@ -4625,7 +4704,10 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
             continue
         merged_here = False
         if allow_merge:
-            for nb in (i - 1, i + 1):
+            neighbors = (i - 1, i + 1)
+            if _prefer_following_grounded_merge(plan,i,ans,used):
+                neighbors = (i + 1, i - 1)
+            for nb in neighbors:
                 if not 0 <= nb < len(plan):
                     continue
                 q = plan[nb]
@@ -4639,18 +4721,13 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
                 # When an unanchored slot has no safe replacement, do
                 # not move a grounded neighbouring event to another
                 # scene merely to make the enlarged identity window fit.
-                keep_start = _retained_neighbor_merge_start(
-                    q, p, an_q, need, limit, start,
-                    [u for j,u in enumerate(used) if j not in (i,nb)])
+                occupied = [u for j,u in enumerate(used) if j not in (i,nb)]
+                keep_start = _retained_neighbor_merge_start(q,p,an_q,need,limit,start,occupied)
                 starts = (max(0., start), max(0., limit - need))
                 if keep_start is not None:
                     starts = (keep_start,) + starts
                 for s_q in starts:
-                    if s_q + need > limit or not shot_is_them(an_q, s_q, s_q + need)[0] or \
-                            not shot_is_clean(an_q, s_q, s_q + need):
-                        continue
-                    if any(j not in (i, nb) and si == q["src"] and s_q < e0 and s_q + need > s0
-                           for j, (si, s0, e0) in enumerate(used)):
+                    if not _eligible_identity_merge_window(an_q,q["src"],s_q,need,limit,occupied):
                         continue
                     cx, cy, face = crop_center(an_q, s_q, s_q + need)
                     q.update(s=s_q, dur=duration, span=need, cx=cx, cy=cy, face=face,
@@ -6951,8 +7028,20 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             snares = [b for b, bk in zip(bts, bkind) if not has_kinds or bk != "kick"]
             inten = clamp(0.5 + 0.35 * (slot_e[i] if i < len(slot_e) else 0), 0.1, 1.2) * (0.5 if role == "mid" else 1.0)
             n_h = int(round(len(snares) * st.get("hits", 0.5) * inten))
-            if not fl_:                       # calm, consistent picture: at most one hit, on a strong beat only
+            if not fl_:                       # calm, consistent picture: at most one independently supported interior hit
                 n_h = min(n_h, 1 if strong_b else 0)
+                if n_h and snares:
+                    # A strong join does not establish an interior snare or
+                    # accented beat. Legacy visual-reference short histogram
+                    # intervals are at most a decoration-rate heuristic, not
+                    # audio evidence. Preserve the existing rate/budget and
+                    # explicit flicker route, but choose only an independently
+                    # supported actual interior frame in automatic treatment.
+                    interior=timing.cut_accent_strengths(music,[tt+b for b in snares],FPS,
+                        st.get("_attacks") or st.get("_reveal_events") or ())
+                    snares=[b for b,_ in sorted(((b,g) for b,g in zip(snares,interior) if g>=.55),
+                            key=lambda pair:(-pair[1],pair[0]))]
+                    n_h=min(n_h,len(snares))
             menu = st.get("hit_menu") or HIT_BY_WORLD.get(world, HIT_BY_WORLD["hype"])
             if content == "closeup":
                 menu = ["look"] + [m_ for m_ in menu if m_ not in ("look", "stutter")]   # faces: no stutter
@@ -15586,7 +15675,8 @@ def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
     mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
         o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
-        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed)
+        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed,
+        exclude_ids=o.get("_exclude_sound_ids",()))
     if mus:
         apply_ranked_music_window(mus,L,sound["section"],sound)
         sound["trend_matches"]=len(trends)
@@ -16312,7 +16402,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
                        if isinstance((insp or {}).get(k), (str, int, float))},
-            reference_profiles=((insp or {}).get("reference_profiles") or [])[:7])
+            reference_profiles=references.prompt_profiles(insp))
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside

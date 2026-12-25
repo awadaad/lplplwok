@@ -1060,6 +1060,7 @@ class AutomaticPacingInfluenceTests(unittest.TestCase):
                     profile=x['style']['_story_context']['reference_profiles'][0]
                     self.assertEqual(profile['title'],title)
                     self.assertEqual(profile['mode'],'curated-visual-only')
+                    self.assertTrue(all(r['relevance']=='brief match' for r in x['style']['_story_context']['reference_profiles']))
                     self.assertEqual(x['cuts'][0],0.)
                     self.assertEqual(x['cuts'][-1],24.)
                     self.assertEqual(x['style']['rhythm'],'even')
@@ -1092,3 +1093,294 @@ class AutomaticPacingInfluenceTests(unittest.TestCase):
             self.assertEqual(e.learned_preset_pace(2.,{'shot':.2},inspiration),2.)
         self.assertEqual(e.learned_preset_pace(2.,{'shot':.01},dict(learned=True,watched=1,shot=.01)),1.5)
         self.assertEqual(e.learned_preset_pace(2.,{'shot':100.},dict(learned=True,watched=1,shot=100.)),2.5)
+
+
+# Exact frozen reference-use holdout bytes; standalone evaluator and labels
+# remain archived in review/v10-reference-use-flow (7d6d1f4). Embedding only
+# avoids the legacy updater's 256-file package cap. Old holdouts are untouched.
+FROZEN_REFERENCE_USE_JSON = '''{
+  "schema": 1,
+  "base_commit": "9190f08d7b27ac806c1f15548f5f76baef436262",
+  "seed_sha256": "758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4",
+  "protocol": "Freeze before execution or runtime change. Acceptable indices refer to exact frozen measured seed order, supported source/title and observed content; not an identity claim, elite taste label or full-recall ground truth. Explicit scene absences should abstain. Same visual brief with independently unrelated synthetic soundtrack label and speculative discovery query must not change direct measured votes, style aggregates, pace/palette or direct prompt evidence. Do not tune existing or this holdout. Audit residual lexical wrong matches without broad threshold changes. Reports may retain labeled general/scene advisory, but story, title, effects and candidate critic prompts must not receive unestablished or unrelated references.",
+  "calibration": [
+    {"id":"cal-person","query":"Tupac Shakur memorial", "acceptable":[], "song":"Desert Landscape Bicycle Tour", "extra":"coastal cliffs boats ocean travel"},
+    {"id":"cal-craft","query":"Hands crafting a luxury leather armchair", "acceptable":[54,53], "song":"Planetary Nebula", "extra":"cosmic galaxies stars astronomy"},
+    {"id":"cal-vocal","query":"Close-up shots of a rapper recording vocals at the mic", "acceptable":[], "song":"Street Fashion Portrait", "extra":"classical cars lowrider city streets"},
+    {"id":"cal-landscape","query":"Boats cliffs ocean views along a coastal landscape", "acceptable":[37,11,39,18], "song":"Basketball Finals", "extra":"New York city fan basketball supporters"}
+  ],
+  "holdout": [
+    {"id":"classic-street-car","query":"Classic lowrider cars rolling through city streets", "acceptable":[49], "song":"Power Rack Strength", "extra":"gym bodybuilding resistance exercise training"},
+    {"id":"car-specific-drift","query":"Car drifting footage with tire smoke and power slides", "acceptable":[], "song":"Action City Fan", "extra":"American football practice receivers highlights"},
+    {"id":"exact-new-car-model","query":"Porsche 911 GT3 RS", "acceptable":[], "song":"Blue Luxury", "extra":"classic cars lowrider street culture"},
+    {"id":"gridiron-rehearsal","query":"American football receivers in a preseason practice montage", "acceptable":[66], "song":"Ocean Coastal Cliffs", "extra":"travel landscape cinematic drone boats"},
+    {"id":"soccer-penalty","query":"Soccer spot kick shootout and goalkeeper save footage", "acceptable":[], "song":"Football Athlete", "extra":"American football practice minicamp"},
+    {"id":"basketball-fans","query":"Basketball supporters in New York streets celebrating their team", "acceptable":[67], "song":"Scarf Fashion Contest", "extra":"Vietnam street style fashion performance"},
+    {"id":"basketball-slam-dunk","query":"Basketball slam dunk game scoring replay", "acceptable":[], "song":"Victory City", "extra":"New York Knicks basketball fans city"},
+    {"id":"board-motion","query":"Skateboarding downhill slides and fast board movement", "acceptable":[55], "song":"Space Earth Planet", "extra":"planetary Mars Jupiter solar system"},
+    {"id":"resistance-demo","query":"Power rack strength training with bodybuilding exercise", "acceptable":[50], "song":"Witch Friendship Forest", "extra":"anime animation emotional fantasy magical witch"},
+    {"id":"clothing-presentation","query":"Fashion street style contest with artist presentation", "acceptable":[52], "song":"Cinematic Voyage", "extra":"Italy travel compilation mountain landscapes architecture"},
+    {"id":"geometric-motion","query":"Abstract geometric shapes forming motion graphics", "acceptable":[25], "song":"Night Market Food", "extra":"Bangkok street food cooking night market"},
+    {"id":"apple-process","query":"Apple harvesting and preparation as a cooking process story", "acceptable":[58], "song":"Snowy Adventure", "extra":"indie game trailer gaming app store"},
+    {"id":"visible-drum-performance","query":"Drumming performance with performers in matching uniforms", "acceptable":[63], "song":"Wildlife Penguins", "extra":"yellow eyed penguins New Zealand animal documentary"},
+    {"id":"animal-nightclub-animation","query":"Animated animal characters in a futuristic nightclub", "acceptable":[59], "song":"Mount Everest Trek", "extra":"Himalayan mountain trekking time lapse nature"},
+    {"id":"mobile-game-promo","query":"Indie mobile game gameplay trailer and app release", "acceptable":[60], "song":"Cinematic Architecture", "extra":"fortress travel heritage surrounding landscape"},
+    {"id":"cycling-adventure","query":"Mountain biking and cross country bicycle adventure trail", "acceptable":[17,24], "song":"City Basketball Fan", "extra":"NBA Finals city streets basketball promotion"},
+    {"id":"country-river-sheep","query":"Green countryside sheep fields and river landscape", "acceptable":[4], "song":"Rap Battle Studio", "extra":"music video visual styling animated nightclub"},
+    {"id":"new-artist-name","query":"Kendrick Lamar", "acceptable":[], "song":"Dark Fantasy Action", "extra":"Dark Souls gaming cinematic trailer studio promo"},
+    {"id":"rap-scene-missing","query":"Portrait shots of a rapper performing on stage beside a microphone", "acceptable":[], "song":"Gym Power Strength", "extra":"bodybuilding power rack exercise gym"},
+    {"id":"unseen-underwater-scene","query":"Underwater sea turtle swimming near a coral reef", "acceptable":[], "song":"Coastal Drone", "extra":"ocean cliffs boats travel landscape montage"}
+  ]
+}
+'''
+
+
+def evaluate_reference_use_flow(section='all'):
+    import hashlib,json,random
+    from contextlib import ExitStack
+    import editor_ai as editor
+    from studio import references,director,competition
+    frozen=FROZEN_REFERENCE_USE_JSON.encode('utf-8')
+    raw=(Path(__file__).resolve().parents[1]/'studio/reference_seed.json').read_bytes();controls=json.loads(frozen)
+    assert hashlib.sha256(raw).hexdigest()==controls['seed_sha256']
+    rows=json.loads(raw)['records'];assert len(rows)==68
+    keys={'curated:'+r['payload']['sha256']:i for i,r in enumerate(rows)}
+    titles={r['payload']['title']:i for i,r in enumerate(rows)}
+    tracked=[]
+    original=references.Index.route_measured_scene
+    def route(index,query,limit=12,**kwargs):
+        direct,advisory=original(index,query,limit=limit,**kwargs)
+        tracked.append(dict(query=query,scene_query=kwargs.get('scene_query'),
+                            direct=[keys[r['key']] for r in direct],advisory=[keys[r['key']] for r in advisory]))
+        return direct,advisory
+    def no(*a,**k):raise AssertionError('external media/model/subprocess prohibited')
+    stat_keys=('shot','shot_main','shot_intro','hits','bw','lum','sat','bpm','drop','on_beat','palette','format','learned')
+    def brief_ids(profiles):
+        return [titles[x['title']] for x in profiles if x.get('relevance')=='brief match']
+    def prompt_rows(profiles):
+        return [dict(index=titles[x['title']],relevance=x.get('relevance'),
+                     numeric=sorted(k for k,v in (x.get('techniques') or {}).items() if type(v) in (int,float))) for x in profiles]
+    def extract(prompt):return json.loads(prompt.split('Data: ',1)[1])
+    def one(case,contamination,root):
+        q=case['query']; extra=[case['extra']] if contamination else []
+        profile=editor.find_inspiration(q+' edit',root,None,topic=q,deep=0,
+                            extra_queries=extra,song=case['song'] if contamination else None)
+        receipt=tracked.pop();assert not tracked
+        assert profile['measured_library']==68
+        ref=editor.reference_style(None,profile);rng=random.Random(741)
+        style=editor.make_style('montage','auto',profile,ref,rng)
+        opts={'topic':q,'pace':'auto','excluded_presets':()}
+        style_name=editor.choose_edit_style(opts,profile,None,rng)
+        update=editor.EDIT_STYLES.get(style_name) or {}
+        nominal=update.get('shot',style['shot'])
+        preset_shot=editor.learned_preset_pace(nominal,ref,profile) if 'shot' in update else nominal
+        # This is the exact historical slicing or the new production prompt
+        # projection. Actual downstream prompt builders and critic evidence
+        # are called; fake ask output is only an abstention, never a quality vote.
+        projector=getattr(references,'prompt_profiles',None)
+        direct_prompt=projector(profile,limit=4) if projector else profile['reference_profiles'][:7]
+        context=dict(subject=q,brief=q,reference={k:profile[k] for k in ('shot','bw','bpm','palette','format') if k in profile},
+                     reference_profiles=direct_prompt)
+        cards=[dict(n=i,source=i,time=.2,fits=[phase]) for i,phase in enumerate(director.STORY_PHASES,1)]
+        ask=mock.Mock(return_value=None)
+        director.story_treatment(cards,[],context,ask,'offline-test-card-placeholder')
+        story=extract(ask.call_args.args[0])['context']['reference_profiles']
+        effects=extract(director.effect_prompt([],context))['context']['reference_profiles']
+        critic=competition.evidence({'timeline':[{'dur':1.}], 'pace':1.,'insp':profile}, {'watch':{'joins':[]}})['reference_techniques']
+        with mock.patch.object(editor,'ai_json',return_value=None) as title_ask:
+            editor.ai_texts(q,None,[],profile,None)
+            title_data=extract(title_ask.call_args.args[0])
+        return dict(route=receipt,watched=profile['watched'],direct_visible=brief_ids(profile['reference_profiles']),
+            aggregates={k:profile[k] for k in stat_keys if k in profile},
+            style={k:style[k] for k in ('shot','palette','hits')},preset=style_name,preset_shot=preset_shot,
+            story=prompt_rows(story),effects=prompt_rows(effects),critic=prompt_rows(critic),
+            title_reference_ids=[titles[t] for t in title_data['reference_titles'] if t in titles],
+            audit_cross_style=[titles[x['title']] for x in profile['reference_profiles'] if x['relevance']=='cross-style inspiration'])
+    output={}
+    for subset in ('calibration','holdout'):
+        if section not in ('all',subset):continue
+        results=[]
+        for case in controls[subset]:
+            # Same fresh seed and controlled external calls. Re-querying
+            # rotates only the cross-style discovery cursor, not the seed.
+            with tempfile.TemporaryDirectory() as td, ExitStack() as stack:
+                root=Path(td)
+                for name,val in dict(CACHE=root,DATA=root,_search=mock.Mock(return_value=[]),
+                    _stream_reference_visual=no,measure_clip=no,ai_json=no,sh=no).items():
+                    stack.enter_context(mock.patch.object(editor,name,val))
+                stack.enter_context(mock.patch.dict(editor.AI,{'ok':False}))
+                stack.enter_context(mock.patch.dict(os.environ,{'EDITOR_REFERENCE_LIBRARY':str(root/'empty')}))
+                stack.enter_context(mock.patch.object(references.Index,'route_measured_scene',route))
+                assert editor.bootstrap_reference_knowledge()==68
+                clean=one(case,False,root);changed=one(case,True,root)
+            allowed=set(case['acceptable'])
+            def grade(r):
+                direct=r['route']['direct']
+                return dict(first=bool(direct and direct[0] in allowed),top3=bool(allowed.intersection(direct[:3])),
+                            any=bool(allowed.intersection(direct)),false_admit=not allowed and bool(direct),
+                            unmatched_votes=sum(i not in allowed for i in direct),
+                            prompt_leak=sum(x['relevance']!='brief match' for k in ('story','effects','critic') for x in r[k]),
+                            title_not_direct=sum(x not in direct for x in r['title_reference_ids']))
+            equal_fields=('aggregates','style','preset','preset_shot','story','effects','critic','title_reference_ids')
+            results.append(dict(id=case['id'],acceptable=case['acceptable'],clean=clean,perturbed=changed,
+                clean_grade=grade(clean),perturbed_grade=grade(changed),
+                same_direct=clean['route']['direct']==changed['route']['direct'],
+                same={k:clean[k]==changed[k] for k in equal_fields}))
+        positive=[r for r in results if r['acceptable']];absent=[r for r in results if not r['acceptable']]
+        summary=dict(cases=len(results),positive=len(positive),absent=len(absent),
+                     same_direct=sum(r['same_direct'] for r in results),
+                     same={k:sum(r['same'][k] for r in results) for k in results[0]['same']},
+                     grades={side:dict(first=sum(r[side]['first'] for r in positive),top3=sum(r[side]['top3'] for r in positive),
+                        any=sum(r[side]['any'] for r in positive),false_admit=sum(r[side]['false_admit'] for r in absent),
+                        prompt_leak=sum(r[side]['prompt_leak'] for r in results),title_not_direct=sum(r[side]['title_not_direct'] for r in results),
+                        unmatched_votes=sum(r[side]['unmatched_votes'] for r in results)) for side in ('clean_grade','perturbed_grade')})
+        output[subset]=dict(summary=summary,results=results)
+    return dict(seed_sha256=controls['seed_sha256'],holdout_sha256=hashlib.sha256(frozen).hexdigest(),
+                model_calls=0,network_calls=0,media_reads=0,scope='actual code routes and pure prompts, no creative/perceptual verdict',**output)
+
+
+class ReferenceUseFlowTests(unittest.TestCase):
+    def test_only_direct_measured_evidence_enters_automatic_prompts(self):
+        direct=dict(title="Verified measured visual source",mode="curated-visual-only",
+                    relevance="brief match",techniques={"shot":1.2,"ai":{"content":"coherent frames"}})
+        unavailable=[dict(direct,mode="discovery-only"),dict(direct,mode="scoped-visual-only"),
+                     dict(direct,mode=["curated-visual-only"]),dict(direct,mode=None),
+                     dict(direct,relevance="cross-style inspiration"),
+                     dict(direct,relevance="scene-unestablished lexical advisory"),
+                     dict(direct,scene_admission="unavailable"),dict(direct,techniques={}),None]
+        inspiration=dict(learned=True,watched=1,reference_profiles=unavailable+[direct])
+        self.assertEqual(references.prompt_profiles(inspiration),[direct])
+        self.assertEqual(inspiration['reference_profiles'],unavailable+[direct]) # audit retained
+        for bad in (None,{},dict(inspiration,learned=False),dict(inspiration,watched=0),dict(inspiration,watched=True)):
+            self.assertEqual(references.prompt_profiles(bad),[])
+        self.assertEqual(references.prompt_profiles(inspiration,limit=0),[])
+        import editor_ai as editor
+        import json
+        from studio import competition
+        with mock.patch.object(editor,"ai_json",return_value=None) as ask:
+            editor.ai_texts("subject",None,[],dict(inspiration,refs=[{"title":"unverified discovery title"}]),None)
+        data=json.loads(ask.call_args.args[0].split("Data: ",1)[1])
+        self.assertEqual(data['reference_titles'],[direct['title']])
+        actual=competition.evidence({'timeline':[{'dur':1.}], 'pace':1.,'insp':inspiration}, {'watch':{'joins':[]}})
+        self.assertEqual(actual['reference_techniques'],[direct])
+
+    def test_frozen_real68_unrelated_discovery_queries_cannot_change_style_or_prompts(self):
+        result=evaluate_reference_use_flow()
+        self.assertEqual(result['holdout_sha256'],"592cc4f4a36f2fae0dd97ed1bf13b5a009f6e6054edbff943255e2ac50d2c209")  # pragma: allowlist secret
+        self.assertEqual(result['seed_sha256'],references.BUNDLED_REFERENCE_SHA256)
+        self.assertEqual((result['model_calls'],result['network_calls'],result['media_reads']),(0,0,0))
+        for subset,cases,positive,absent in (("calibration",4,2,2),("holdout",20,13,7)):
+            proof=result[subset]['summary'];self.assertEqual((proof['cases'],proof['positive'],proof['absent']),(cases,positive,absent))
+            self.assertEqual(proof['same_direct'],cases)
+            self.assertTrue(all(v==cases for v in proof['same'].values()))
+            for k in ('clean_grade','perturbed_grade'):
+                observed=proof['grades'][k]
+                self.assertEqual((observed['first'],observed['top3'],observed['any']),(positive,positive,positive))
+                self.assertEqual((observed['false_admit'],observed['prompt_leak'],observed['title_not_direct']),(0,0,0))
+            # Preserve the measured residual two unmatched clean animation
+            # votes rather than tune a lexical ranking on this test set.
+            self.assertEqual(proof['grades']['clean_grade']['unmatched_votes'],2 if subset=='holdout' else 0)
+        byid={r['id']:r for r in result['holdout']['results']}
+        self.assertEqual(byid['classic-street-car']['clean']['route']['direct'],[49])
+        self.assertEqual(byid['gridiron-rehearsal']['clean']['route']['direct'],[66])
+        self.assertEqual(byid['visible-drum-performance']['clean']['route']['direct'],[63])
+        self.assertEqual(byid['new-artist-name']['clean']['route']['direct'],[])
+        self.assertEqual(byid['country-river-sheep']['clean']['aggregates']['shot'],2.5)
+        self.assertNotIn('shot',byid['new-artist-name']['clean']['aggregates'])
+
+
+# Exact independent user-visual-domain controls, frozen before candidate runs.
+# User brief safety is distinct from historical raw lexical scene evaluation.
+USER_VISUAL_DOMAIN_HOLDOUT_JSON = '''{
+  "schema":1,
+  "seed_sha256":"758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4",
+  "base":"fc39a6d3d6420a2e832965e827cccfcdd73b652c",
+  "protocol":"Freeze new independent realistic visual user-brief controls before candidate evaluation. Use actual parse_opts and find_inspiration, real68, no media/model/network. New user visual domain safety only: explicit automotive primary subject requires both primary source label and actual observed automobile content (or explicit owner reference label); secondary style/sound or mixed sport cues stay generic. Explicit rap-artist visual subject/portrait/tribute without separately reviewed source-bound rap evidence abstains, not soundtrack/style/inspired-by cues or arbitrary name matching. Keep old discovery/lexical/scene review APIs unchanged; new production route demotes incompatible direct votes to labeled content-only advice. Broad automotive evidence is not exact night/drift/identity verification. No ranking changes, no tuning this or earlier heldouts.",
+  "calibration":[
+    {"id":"actual-car-night","brief":"cinematic car night edit","acceptable":[49],"blocked":[21]},
+    {"id":"actual-tupac-role","brief":"Tupac rap artist edit","acceptable":[],"blocked":[52,59]}
+  ],
+  "holdout":[
+    {"id":"night-car-presentation","brief":"Urban car presentation with city lights at night","acceptable":[49],"blocked":[21]},
+    {"id":"lowrider-detail","brief":"Street lowrider detail montage under evening lighting","acceptable":[49],"blocked":[]},
+    {"id":"classic-automobile","brief":"Classic automobile driving through town", "acceptable":[49],"blocked":[]},
+    {"id":"cars-urban","brief":"Cars cruising the urban streets at sunset", "acceptable":[49],"blocked":[]},
+    {"id":"auto-with-rap-sound","brief":"Car detail montage with a rap soundtrack", "acceptable":[49],"blocked":[]},
+    {"id":"auto-unavailable-pit-scene","brief":"A car pit stop changing tires in a race", "acceptable":[],"blocked":[]},
+    {"id":"named-artist-tribute","brief":"Eminem rapper tribute edit", "acceptable":[],"blocked":[]},
+    {"id":"hiphop-portrait","brief":"Portrait of a hip-hop artist in the spotlight", "acceptable":[],"blocked":[52,59]},
+    {"id":"rapper-biography","brief":"Rapper biography through historical city portraits", "acceptable":[],"blocked":[]},
+    {"id":"emcee-montage","brief":"Hip-hop emcee visual montage", "acceptable":[],"blocked":[]},
+    {"id":"tribute-to-role","brief":"A visual tribute to a rapper named Nas", "acceptable":[],"blocked":[]},
+    {"id":"role-performance","brief":"Rapper delivering verses beside a microphone", "acceptable":[],"blocked":[]},
+    {"id":"style-inspired-fashion","brief":"Street fashion portrait inspired by rappers", "acceptable":[52],"blocked":[]},
+    {"id":"sound-not-subject","brief":"Fashion street style montage with a rap artist soundtrack", "acceptable":[52],"blocked":[]},
+    {"id":"gym-inspiration","brief":"Power rack strength training with rapper-inspired aesthetic", "acceptable":[50],"blocked":[]},
+    {"id":"skateboard-incidental-car","brief":"Skateboard downhill slides with a car in the background", "acceptable":[55],"blocked":[]},
+    {"id":"animated-style","brief":"Animated music video with animal characters in nightclub scenes", "acceptable":[59],"blocked":[]},
+    {"id":"football-practice","brief":"American football wide receiver practice and training camp", "acceptable":[66],"blocked":[]},
+    {"id":"basketball-supporters","brief":"Basketball city supporters fan footage in New York", "acceptable":[67],"blocked":[]},
+    {"id":"basketball-no-dunk","brief":"Basketball match replay of a slam dunk", "acceptable":[],"blocked":[]},
+    {"id":"drift-no-scene","brief":"Race car drifting around corners with tire smoke", "acceptable":[],"blocked":[]},
+    {"id":"visual-other-no-car","brief":"A night market food montage with automotive-inspired visual styling", "acceptable":[21],"blocked":[]}
+  ]
+}
+'''
+
+
+def evaluate_user_domain_holdout():
+    import hashlib,json,random
+    from contextlib import ExitStack
+    import editor_ai as e
+    def forbidden(*a,**k):raise AssertionError('external media/model prohibited')
+    raw=USER_VISUAL_DOMAIN_HOLDOUT_JSON.encode();controls=json.loads(raw);seed=Path(e.__file__).parent/'studio/reference_seed.json'
+    assert hashlib.sha256(seed.read_bytes()).hexdigest()==controls['seed_sha256'];rs=json.loads(seed.read_bytes())['records'];assert len(rs)==68
+    names={x['payload']['title']:i for i,x in enumerate(rs)}
+    output={}
+    for section in ('calibration','holdout'):
+     rows=[]
+     for case in controls[section]:
+      with tempfile.TemporaryDirectory() as td, ExitStack() as st:
+       root=Path(td)
+       for k,v in dict(CACHE=root,DATA=root,_search=mock.Mock(return_value=[]),_stream_reference_visual=forbidden,measure_clip=forbidden,ai_json=forbidden,sh=forbidden).items():st.enter_context(mock.patch.object(e,k,v))
+       st.enter_context(mock.patch.dict(e.AI,{'ok':False}));st.enter_context(mock.patch.dict(os.environ,{'EDITOR_REFERENCE_LIBRARY':str(root/'empty')}))
+       assert e.bootstrap_reference_knowledge()==68
+       opts=dict(e.DEFAULTS,**e.parse_opts(case['brief']));topic=opts.get('topic','');q=f'{topic} edit' if topic else 'velocity edit';style_q=' '.join(str(x) for x in (topic,opts.get('intent'),opts.get('preset')) if x)
+       p=e.find_inspiration(q,root,None,topic=topic,deep=0,extra_queries=[style_q+' edit'] if style_q else [])
+       direct=[names[x['title']] for x in references.prompt_profiles(p)];advisory=[names[x['title']] for x in p['reference_profiles'] if x.get('relevance')=='scene-unestablished lexical advisory'];
+       assert all(set(x['techniques'])<={'ai'} for x in p['reference_profiles'] if x['relevance']=='scene-unestablished lexical advisory')
+       ref=e.reference_style(None,p);style=e.make_style('montage',opts['pace'],p,ref,random.Random(741))
+       allowed=set(case['acceptable']);d=dict(id=case['id'],topic=topic,expected=case['acceptable'],blocked=case['blocked'],direct=direct,withheld=p['scene_withheld'],advisory=advisory,watched=p['watched'],style={k:style[k] for k in ('shot','palette','hits')},
+        first=bool(direct and direct[0] in allowed),top3=bool(allowed.intersection(direct[:3])),false_admit=not allowed and bool(direct),wrong_slots=sum(i not in allowed for i in direct),blocked_slots=sum(i in case['blocked'] for i in direct));rows.append(d)
+     out=dict(cases=len(rows),positive=sum(bool(x['expected']) for x in rows),absent=sum(not x['expected'] for x in rows),first=sum(x['first'] for x in rows),top3=sum(x['top3'] for x in rows),false_admit=sum(x['false_admit'] for x in rows),wrong_slots=sum(x['wrong_slots'] for x in rows),blocked_slots=sum(x['blocked_slots'] for x in rows),results=rows);output[section]=out
+    return dict(holdout_sha256=hashlib.sha256(raw).hexdigest(),seed_sha256=controls['seed_sha256'],no_network_model_media=True,**output)
+
+
+class UserVisualDomainTests(unittest.TestCase):
+    def test_exact_frozen_user_visual_domains_abstain_without_losing_relevance(self):
+        r=evaluate_user_domain_holdout()
+        self.assertEqual(r['holdout_sha256'],"5772d197e1e93642461fa751cda54a080011e8250939248c5ba48cb9f81d2e05")  # pragma: allowlist secret
+        self.assertEqual(r['seed_sha256'],references.BUNDLED_REFERENCE_SHA256)
+        self.assertEqual((r['calibration']['first'],r['calibration']['false_admit'],r['calibration']['wrong_slots']),(1,0,0))
+        h=r['holdout'];self.assertEqual((h['cases'],h['positive'],h['absent']),(22,13,9))
+        self.assertEqual((h['first'],h['top3'],h['false_admit'],h['wrong_slots'],h['blocked_slots']),(13,13,0,5,0))
+        byid={x['id']:x for k in ('calibration','holdout') for x in r[k]['results']}
+        self.assertEqual(byid['actual-car-night']['direct'],[49]);self.assertEqual(byid['actual-car-night']['advisory'],[21])
+        self.assertEqual(byid['actual-tupac-role']['direct'],[]);self.assertEqual(set(byid['actual-tupac-role']['advisory']),{52,59})
+        self.assertEqual(byid['skateboard-incidental-car']['direct'],[55])
+        self.assertEqual(byid['sound-not-subject']['direct'],[52]);self.assertEqual(byid['football-practice']['direct'],[66])
+        self.assertEqual(byid['basketball-supporters']['direct'],[67]);self.assertFalse(byid['drift-no-scene']['direct'])
+
+    def test_domain_evidence_requires_observed_primary_content_not_incidental_word(self):
+        primary=dict(mode='curated-visual-only',title='automotive film',tags=['car feature'],profile=dict(ai=dict(content='Classic cars driving through streets')))
+        unobserved=dict(primary,profile={})
+        incidental=dict(primary,title='Skateboard slides',tags=['skateboarding'],profile=dict(ai=dict(content='skateboarders, cars, logo')))
+        self.assertTrue(references.visual_domain_admitted('car night edit',primary))
+        self.assertFalse(references.visual_domain_admitted('car night edit',unobserved))
+        self.assertFalse(references.visual_domain_admitted('car night edit',incidental))
+        self.assertTrue(references.visual_domain_admitted('Skateboard downhill with a car in the background',incidental))
+        self.assertTrue(references.visual_domain_admitted('food montage with automotive-inspired styling',incidental))
+        self.assertFalse(references.visual_domain_admitted('portrait of a rap artist edit',primary))
+        self.assertTrue(references.visual_domain_admitted('car detail with rap artist soundtrack',primary))
+        owner=dict(mode='local-authorized',title='owner clip',aliases=['car style I supplied'],tags=[],profile={})
+        self.assertTrue(references.visual_domain_admitted('cars at night edit',owner))

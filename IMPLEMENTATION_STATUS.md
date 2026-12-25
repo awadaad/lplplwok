@@ -4,7 +4,7 @@
 
 New human-panel studies require a preregistered crossed genre/editor design; rehearsals cannot establish human preference. Compare actual held-out exports from the same authorized sources, budget and brief, not internal critic scores or view counts. See evaluation/README.md. No real panel ballots or expert preference wins are established.
 
-**Development build 9.40.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
+**Development build 10.0.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
 |---|---|
@@ -90,7 +90,7 @@ Fix the post-render quality check stopping with CalledProcessError in the frame 
 
 ## EditorAI 10 experiment 1 — private development branch
 
-The branch retains the 9.40 engine version and bootstrap protocol. No managed release.
+That earlier experiment retained the 9.40 engine version and bootstrap protocol; it was not a managed release.
 Both CLI and Telegram reach make_edit, competition.compete and render_candidate.
 The existing renderer already has time remapping, person masks and transition analysis.
 Keep those paths for comparisons while developing the new compositor.

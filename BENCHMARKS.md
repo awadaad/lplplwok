@@ -4735,12 +4735,381 @@ The retained opening target is 0.625 source seconds. Actual reader/display
 receipt reports 0.620 s at output frame 28 (5 ms error); independent decoded
 image matching finds source frame 19 with correlation 0.9136 versus 0.7306
 for the next-best frame. Unchanged payoff and resolution have identical
-source and output frame receipts. Two impossible actual controls shorten the
+source and output frame receipts. Two locally impossible actual controls shorten the
 first continuous scene to 0.8 seconds (required merged span 0.9), or confirm
 synthetic subject identity only in two of four local sample bins. Neither
-can authorize a merge into the original event, and both honestly use the
-existing confirmed clean late scene, with two retained story moments, no
-red opening falsely claimed, and no decoded QC notes. Additional controls
+can authorize a merge into the original preceding event. The previous
+preceding-first fallback used the confirmed clean late scene, with two
+retained story moments, no red opening falsely claimed, and no decoded QC
+notes; the subsequent paired audit below tests the other existing direction. Additional controls
 abstain for ungrounded/timed/occupied windows and anchored fillers. This is
 specific objective preservation evidence, not proof of model taste or human
 preference. No external media or non-silent generated/protected audio used.
+
+
+### Grounded neighbour merge: bounded alternate untimed cut
+
+The locally impossible cases above exposed a remaining real choice: the
+following neighbour can have a complete safe enlarged window that preserves
+its own event while leaving the preceding original event intact. For an
+unanchored filler with no safe standalone replacement, reconsider the previous
+merge direction only when **both original adjacent events are grounded and
+already safe**, their three slots form a contiguous linear untimed span, the
+preceding direction would actually select a generic safe window that loses an
+existing anchor, and the following direction has an independently eligible
+same-shot complete enlarged window containing its own anchor. The same normal
+merge path and complete-window identity/cut/occupancy checks perform the
+merge. Adjacent protected timing (beats, phrase/drop, measured visual impulse,
+nonlinear time-map, title/caption or boundary effects) makes this alternate
+choice abstain. No new cuts, arbitrary preference score or forced unsafe merge.
+The local *untimed* cut may move; the total output writer clock remains fixed.
+
+Actual decoded paired video-only source fixture results from
+`tests/test_grounded_neighbor_merge.py` (both outcomes 75 frames/2.5 seconds,
+all-zero audio, no QC notes, actual original/merged windows cut-clean and
+confirmed identity 1.0, window penalty 0.0 in the retained alternatives):
+
+| Actual rendered measure | Former preceding-first | Safe following direction |
+|---|---:|---:|
+| Story moments retained (short/identity control) | 2/3 both | 3/3 both |
+| First cut, untimed (s) | 1.5 | 0.5 |
+| Red opening first 15 frames, short | 0.0000046 | 0.0735231 |
+| Red opening first 15 frames, thin identity | 0.0000093 | 0.0737454 |
+| Gold payoff middle 45 frames, short | 0.0241806 | 0.0725008 |
+| Gold payoff middle 45 frames, thin identity | 0.0241890 | 0.0725282 |
+
+The payoff retains the same actual source sample 0.620 s (0.625 s target,
+5 ms error) and its untimed output frame moves from 51 to 46. The recovered
+red opening is actually shown from source sample 0.620 s at output frame 11
+(short) or 6 (thin identity). Resolution is unchanged at output frame 66
+with the same source clock and displayed receipt. This is a genuine
+visible tradeoff, not a claim that the anchor's old absolute output frame
+was preserved. The control with *both* adjacent original scenes too short
+(0.8 s each for a required 0.9 s span) has no eligible alternate; it retains
+the unchanged confirmed/clean previous generic fallback, 2/3 demonstrated
+story moments and no artificial red opening. Protected impulse, beat, drop,
+boundary effect, timing discontinuity and unsupported anchor controls abstain.
+All tests use procedural silent visuals and a controlled valid director reply,
+not model inference or human preference evidence. No external media or
+non-silent/protected music generated or downloaded.
+
+
+## Reference-use flow: keep the measured visual brief separate from discovery
+
+Exact historical baseline `9190f08d7b27ac806c1f15548f5f76baef436262`, tree
+`bb385dc3db1cccd5702a91ec5e1b6ef9bafe6e48`, frozen 68-source seed unchanged.
+The paired protocol and acceptable source indices (4 calibration and 20
+fresh held-out cases) were committed to local bytes before either run or
+runtime changes; archived `evaluation/reference_use_holdout.json` (exact bytes
+embedded in `tests/test_references.py` for package compatibility) SHA256
+`592cc4f4a36f2fae0dd97ed1bf13b5a009f6e6054edbff943255e2ac50d2c209`.
+Synthetic unrelated song labels and speculative discovery queries are text
+inputs only. All network/model/media reads are forbidden or mocked. The
+actual SQLite retrieval, measured aggregate, reference style, make_style,
+choose_edit_style, bounded preset pacing, title/story/effect prompt builders
+and candidate evidence are evaluated. Mock model answers abstain; these are
+routing/creative-input controls, not rendered preference comparisons.
+
+The historical direct candidate ranking incorrectly included soundtrack and
+speculative search terms before scene admission. E.g. unrelated gym/source
+terms displaced lowrider (49) from first rank; travel suppressed the real
+football practice source (66); wildlife instead of visible drumming (63);
+Kendrick Lamar incorrectly received a fantasy-game prior (64). This happened
+even though discovery-only metadata itself was never a measured profile.
+Also unrelated cross-style `general_profiles` were supplied with numeric
+fields to automatic story/effect/candidate prompts, and broad discovery titles
+to the title model. Simply labeling these advisory was insufficient to keep
+unrelated evidence out of these actual model inputs.
+
+Narrow correction: the direct measured candidate query and scene gate use
+only topic + requested visual query. Discovery keeps its separate broader
+lookup; the reference audit still displays labeled cross-style and withheld
+scene context. Existing measured-only mode and positive direct-brief match are
+required at automatic prompt projection. No unrelated or scoped-only source
+or discovery title may appear as an applicable measured technique. The direct
+numeric pace/palette route and explicit preset/pace user choices are unchanged;
+no new semantic thresholds, model, prior strength or identity claim. General
+cross-genre craft analogies are not inherently bad; they remain available for
+explicit review, not an automatic quantitative/style target. Independently
+validated scene-applicable advisory utility could be added separately.
+
+| Frozen result | Baseline clean → perturbed | Correction clean → perturbed |
+|---|---:|---:|
+| Relevant first (13 positive) | 13 → 5 | 13 → 13 |
+| Relevant top3 (13 positive) | 13 → 10 | 13 → 13 |
+| Direct false admits (7 absent) | 0 → 3 | 0 → 0 |
+| Unmatched direct votes (all cases) | 2 → 17 | 2 → 2 |
+| Non-direct rows in story/effect/critic prompts | 182 → 171 | 0 → 0 |
+| Non-direct reference titles in title prompts | 75 → 149 | 0 → 0 |
+
+In the 20 held-out pairs, baseline same direct vote list 5/20, same aggregate
+5/20, same make_style fields 10/20, same selected preset 17/20 and same
+bounded preset pace 18/20. Correction **20/20 for all**, and 20/20 for all four
+reference prompt-data routes. Calibration direct invariance 1/4 → 4/4. The
+clean direct vote lists were identical before and after the correction.
+Two residual direct lexical animation votes remain unmatched by the declared
+acceptable labels on the clean and corrected animal-nightclub case; no ranking
+tuning or claim of perfect semantic retrieval. No new corpus count.
+
+Case-by-case direct measured reference indices (exact frozen seed order):
+
+| Held-out case | Baseline clean | Baseline perturbed | Corrected clean & perturbed |
+|---|---|---|---|
+| classic-street-car | [49] | [50, 49] | [49] |
+| car-specific-drift | [] | [] | [] |
+| exact-new-car-model | [] | [49] | [] |
+| gridiron-rehearsal | [66] | [] | [66] |
+| soccer-penalty | [] | [] | [] |
+| basketball-fans | [67] | [67] | [67] |
+| basketball-slam-dunk | [] | [] | [] |
+| board-motion | [55] | [0, 55] | [55] |
+| resistance-demo | [50] | [50, 48] | [50] |
+| clothing-presentation | [52] | [20, 52] | [52] |
+| geometric-motion | [25] | [25, 21] | [25] |
+| apple-process | [58] | [60, 58] | [58] |
+| visible-drum-performance | [63] | [19] | [63] |
+| animal-nightclub-animation | [59, 33, 65] | [16] | [59, 33, 65] |
+| mobile-game-promo | [60] | [60, 2] | [60] |
+| cycling-adventure | [24, 17] | [67, 17, 24] | [24, 17] |
+| country-river-sheep | [4] | [4, 59, 9, 65] | [4] |
+| new-artist-name | [] | [64] | [] |
+| rap-scene-missing | [] | [] | [] |
+| unseen-underwater-scene | [] | [37, 11] | [] |
+
+Raw JSON receipt SHA256 (generated by the evaluator; full receipts can be
+regenerated from exact revision using the script and frozen cases):
+* Baseline `71a7757c312ea39c49fef29cd767c11cb97c17180644c2a4ecb3783df3d3b6fb`.
+* Proposed `06e9aeccf8fae7a72801dd0157adaf61b3e720f11d55de6f80c522776204ff90`.
+
+Reproduction: the standalone evaluator and frozen label file remain preserved
+on exact review commit `7d6d1f4079376f07b754dc08c26d8deb4b1ac0aa`. Copy those
+files to a separate historical checkout to rerun baseline with
+`PYTHONPATH=. python evaluation/reference_use_flow.py --out /tmp/reference-use.json`.
+For this compatible packaged version, `tests/test_references.py` embeds the
+identical label bytes and the same evaluator with only the source-reader/name
+adapted: `python -m unittest discover -s tests -p test_references.py` exercises
+all 24 frozen controls, or import `evaluate_reference_use_flow` from that test
+module to obtain the complete receipt. No new release file is required.
+The existing actual authorized silent planning control also verifies different
+valid nature vs luxury cadence priors reach the timeline, and explicit preset/
+pace suppress automatic cadence. Model perceptual acceptance and expert human
+preference are still unproven, as is a broad corpus across missing genres.
+
+### Retry an unsupported automatic soundtrack, not an explicit or verified choice
+
+Competition previously locked the first completed candidate's `_music_path`
+whenever an excerpt receipt existed, even if fresh decoding proved that the
+required soundtrack was silent or unverified. A second creative treatment
+therefore replayed the same unsupported automatic source. A bounded candidate
+may now re-audition **only** after a measured degraded, required, unverified
+automatic local-library result. It must recheck the selected file's exact
+fingerprint against the authorized library, its excerpt selection ID and
+owned decoded source-reference digest. Each failed exact recording hash is
+excluded in the next normal authorized-library audition (including same-byte
+aliases); it cannot occupy another distinct-recording slot. The existing
+bounded scan, candidate and adaptive continuation policies stay unchanged.
+There is no new external acquisition, synthesized fallback or substitution
+outside that authorized catalog. Explicit named/uploaded song, timestamp or
+start, clip music, reference template, source-only sound and existing internal
+locks keep their exact previous path. A verified correspondence that is too
+quiet remains locked as a mix problem, not a reason to change the recording.
+Unknown decoder state, conflicting IDs/receipts, and a path outside the library
+cannot authorize a retry.
+
+Actual decoded control uses two distinct generated all-zero stereo WAV files
+and an identical-byte alias, plus a locally constructed 90-frame visual master
+with all-zero AAC. The first audition is provisionally favored by *mocked
+numeric analyzer metadata only*. The old competition invokes `first.wav`
+twice at the original 0.000-second lock. Both actually decoded trial results
+are silent, with soundtrack verification false (all seven distributed
+correlation values exactly zero). The revised actual production automatic
+picker path skips the failed recording fingerprint and its alias, tries the
+other authorized file with no old offset lock, and independently decodes the
+new output. Since that control is also silent, both candidates remain degraded
+and there is no fabricated successful result or visual-preference comparison.
+With no distinct alternative, the no-music trial is also degraded for the
+required soundtrack, and further configured candidates retain the failed
+fingerprint exclusion rather than accidentally replaying it.
+
+A separate clearly **mocked numerical verification** control demonstrates the
+ranking and replay path: a distinct supported alternative can win the required
+soundtrack gate, and the next ordinary candidate must retain its exact
+recording, 0.125-second start (source sample 6000), 144000 selected samples and
+90-frame/30 fps clock. A stale checkpoint for the failed identity rerenders;
+repeated failed bytes, spoofed IDs or source receipts are rejected before
+comparison. Actual verified-but-quiet and explicit-lock scenarios keep the
+original recording. Comparisons across a retry's different recordings use the
+technical/actual-audio gate only, not matched creative-preference votes. The
+positive simulated metrics are a software-control assertion, **not an audible
+recording or model/human quality measurement**. Real authorized soundtrack
+listening and matched-human acceptance remain separate requirements.
+No protected media, generated non-silent audio or owner PC access was used.
+
+
+## Rapid visual event rate is not verified effect identity or interior beat evidence
+
+Two independently frozen silent-control audits, no music, audio array,
+protected media, external models or network. First uses the exact production
+10Hz histogram feature and authored 60fps picture-only sources. Calibration
+and separate held-out semantically distinct controls use known native frame
+schedules; all 12 decoded files verified exactly one video stream, zero audio
+and removed after measurement. Frozen source/control bytes SHA256
+`5fc2db0c177abeab4bdd32215ba9812be7586d7735d9362c971a8f81a8c00c08`
+embedded verbatim in `tests/test_transition_direction.py`.
+
+| Actual control | Observed histogram event rate/s | Legacy pressure `clip(rate/2,.1,.9)` |
+|---|---:|---:|
+| cal-full-flash | 0.333333 | 0.166667 |
+| cal-hard-insert | 0.333333 | 0.166667 |
+| cal-occluder | 0.333333 | 0.166667 |
+| cal-hold | 0.000000 | 0.100000 |
+| other-full-flash | 0.500000 | 0.250000 |
+| other-hard-insert | 0.500000 | 0.250000 |
+| other-occluder | 0.500000 | 0.250000 |
+| long-normal-insert | 0.000000 | 0.100000 |
+| single-native-frame-aligned | 0.000000 | 0.100000 |
+| single-native-frame-shifted | 0.333333 | 0.166667 |
+| local-subject-flash | 0.000000 | 0.100000 |
+| different-continuous-hold | 0.000000 | 0.100000 |
+
+The deliberate flash, hard cutaway, and continuous occluder share *identical*
+candidate boundaries/rates in both sets. One-native-frame flashes at
+60/180 entirely missed; the same flashes shifted by two native frames yielded
+0.33333/s on this decoder's sampling phase. Localized subject flash missed.
+No authored effect identity, flash absence, or percussive synchronization can
+be inferred from that heuristic. 60 of actual 68 measured visually licensed
+references have zero such measured events in their sampled scope, 8 positive,
+max 0.37037/s; the legacy rate maps to .1–.185185. Do not equate 0 with absence
+throughout a source, or .185185 with fraction of beats that deserve an effect.
+The numeric mapping is retained solely as a low-rate restraint heuristic
+rather than abruptly removing it and changing .1 to generic .55. No change to
+seed, permission, style selection, prior strength or explicit user intent.
+
+The second independent actual planner test uses exact durable source
+`8c6f56a811ab0d96629fac811b42407a49cf899b` before this patch, three decoded
+authored silent visual clips, identical fixed shot boundaries, ten frozen
+synthetic *numeric* event metadata conditions (not actual audio or rendered
+sound), real source analysis and ordinary plan_montage. Frozen exact controls
+SHA256 `c9c1278fb68036d3833feaa5e50e7436feac07ade37b536dc70d8d24f34eec8c`,
+also embedded verbatim. Source times, cut durations, joins, roles and energy
+were identical across every baseline/candidate pair. Per-case selected
+interior effect time in seconds / independent event strength:
+
+| Case | Baseline | Narrow gate |
+|---|---|---|
+| join-only-max-real68 | 1.80 look / 0.02 | none |
+| later-supported-max-real68 | 1.80 look / 0.02 | 2.16 look / 0.95 |
+| first-supported-max-real68 | 1.80 look / 0.75 | 1.80 look / 0.75 |
+| no-interior-higher-visual-control | 1.80 look / 0.02 | none |
+| later-supported-higher-visual-control | 1.80 look / 0.02 | 2.16 look / 0.95 |
+| later-stronger-than-first | 1.80 look / 0.75 | 2.16 look / 0.95 |
+| weak-joins-no-admit | none | none |
+| explicit-flicker-retain | 1.80 look / 0.02 | 1.80 look / 0.02 |
+| quiet-metadata-abstain | none | none |
+| low-prior-no-new-hit | none | none |
+
+The baseline treated strong join strength as sufficient for a weak interior
+beat and selected earliest available grid entries even if later genuinely
+supported. The narrow candidate keeps the existing count/intensity budget and
+strong join requirement, but only allows an automatic non-flicker interior
+decoration on a separately supported frame (same existing >=.55 floor and
+source-clock matcher as joins), favoring stronger then earlier. Explicit
+flicker is untouched, low propensity still cannot invent another decoration,
+weak and quiet joins abstain, all 10 actual counts never increased. This does
+not change intentional drop/intro effects, existing user exclusion controls,
+style selection, actual audio/recording selection, or any other shot/effect.
+
+Exact actual raw receipt SHA256s (reproducible from embedded controls/helper
+functions in existing transition tests; encoder digests can be platform
+specific, no raw source media retained):
+* histogram_hits_results: `c67f4a7fca013a1d93c674061d9c3359c21bba4cc61db26bef2de49fcd160122`.
+* interior_baseline: `54deb6f270e9d16fa5160eb795e30b43a7063a23bd89263cbe6a72b9bc76c72e`.
+* interior_proposed: `fe2303a541c3a380dfa267330aa747a670935a111524669de56e34ba45f55262`.
+
+No perceptual or audible preference or human-level editor result is inferred
+from these synthetic numeric timing fixtures. Model/content truth and final
+visual effect quality remain distinct production gates.
+
+## Explicit visual user domain: real car-night / rap-artist residuals
+
+The exact corrected compact reference-use source `fc39a6d3d6420a2e832965e827cccfcdd73b652c`
+still admitted a Bangkok night-market meal video alongside the actual lowrider
+car example on “cinematic car night edit”; “Tupac rap artist edit” admitted
+unrelated animated nightclub and fashion-contest references via the generic
+artist term. The ordinary lexical and existing explicit action/scene guards
+were insufficient for these real user briefs. No verified night-car specific
+or Tupac/rap artist scene is present in the measured 68.
+
+New actual user visual-brief guard only (not a change to historical lexical
+research, scene-only evaluator, ranking or threshold). Explicit automotive
+primary domain requires primary source title/tag automotive context **and**
+actual sampled automotive content for curated/licensed evidence. Incidental
+cars in a skateboard shot, generic noun/night words, discovery metadata, and
+unobserved external title/tag labels cannot supply an applicable direct vote.
+Explicit owner reference naming is an owner choice, not visual identity proof.
+Clear mixed-sport/secondary car cues and style/audio analogy do not force car-
+only coverage. A role explicitly requested as a rap artist subject, portrait,
+tribute, etc. has no separate affirmed source-bound role evidence and abstains;
+no particular name or identity shortcut, soundtrack/style/inspired-by cue
+preserved. Existing action-specific drift/pit/dunk/rap performance sports gates
+remain. Withheld rows are retained content-only in audit, not story/effect/
+critic prompts or direct color/pace/effect votes. Lowrider provides broad car
+context, not assertion of a nighttime drive or exact model. No new reference
+or viral quality proof.
+
+Frozen independent real68 cases before candidate evaluation (2 calibration
+actual-user-brief failures +22 held-out cases), exact bytes SHA256
+`5772d197e1e93642461fa751cda54a080011e8250939248c5ba48cb9f81d2e05`
+embedded verbatim with the actual `parse_opts`/`find_inspiration`/style
+benchmark helper in `tests/test_references.py`. No media/model/network. No
+ranking or threshold tuning. The prior 24-case complete reference-use receipt
+remains byte-identical SHA256 `06e9aeccf8fae7a72801dd0157adaf61b3e720f11d55de6f80c522776204ff90`.
+
+| Frozen set | Relevant first / top3 (positives) | False accepts (absent) | Unmatched / explicitly blocked slots |
+|---|---|---|---|
+| calibration before | 1/1 / 1/1 | 1/1 | 3 / 3 |
+| calibration after | 1/1 / 1/1 | 0/1 | 0 / 0 |
+| holdout before | 12/13 / 13/13 | 4/9 | 18 / 3 |
+| holdout after | 13/13 / 13/13 | 0/9 | 5 / 0 |
+
+Case direct measured indices in the frozen seed:
+
+| Case | Before | After |
+|---|---|---|
+| actual-car-night | [49, 21] | [49] |
+| actual-tupac-role | [59, 52] | [] |
+| night-car-presentation | [39, 49, 21] | [49] |
+| lowrider-detail | [49] | [49] |
+| classic-automobile | [49] | [49] |
+| cars-urban | [49] | [49] |
+| auto-with-rap-sound | [49] | [49] |
+| auto-unavailable-pit-scene | [] | [] |
+| named-artist-tribute | [] | [] |
+| hiphop-portrait | [59, 52] | [] |
+| rapper-biography | [17] | [] |
+| emcee-montage | [61, 9, 15, 6] | [] |
+| tribute-to-role | [61, 9, 15, 6] | [] |
+| role-performance | [] | [] |
+| style-inspired-fashion | [52] | [52] |
+| sound-not-subject | [52] | [52] |
+| gym-inspiration | [50, 51] | [50, 51] |
+| skateboard-incidental-car | [55] | [55] |
+| animated-style | [59, 65, 33, 46] | [59, 65, 33, 46] |
+| football-practice | [66] | [66] |
+| basketball-supporters | [67] | [67] |
+| basketball-no-dunk | [] | [] |
+| drift-no-scene | [] | [] |
+| visual-other-no-car | [21, 9] | [21, 9] |
+
+All 13 held-out positives retained (first improves 12→13), old exact 24
+unchanged, generic style/audio and incidental-sport controls unchanged. The
+five remaining unmatched slots persist in gym/animation/night-market style
+contexts; no claim of perfect semantic retrieval. Same-genre car context alone
+is not exact night-scene observation. The verified rap and elite/viral same-
+brief source gaps remain. No generated or decoded music, no model verdict,
+no artistic preference claim.
+
+Exact actual baseline/proposed JSON receipt hashes (reproducible through the
+embedded evaluator):
+* user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
+* user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.

@@ -1,0 +1,595 @@
+{
+  "schema": 1,
+  "provenance": "Cloud-side summary of actual observed native tool results after the owner PC went offline. Not a copy or hash of the unavailable raw local receipt files. No raw image, source/render media, hidden reasoning, private filesystem path, credential, or weights included.",
+  "scope": "Authored silent geometric and procedural-box controls; no human preference or real-world creative-quality conclusion.",
+  "platform": {
+    "gpu": "NVIDIA GeForce RTX 3080 Ti",
+    "gpu_total_mib": 12288,
+    "ollama_version": "0.40.17",
+    "context_tokens": 8192
+  },
+  "models": {
+    "thinking": {
+      "tag": "qwen3-vl:8b",
+      "official_variant": "8b-thinking-q4_K_M",
+      "manifest_sha256": "9cf69da2b16d097f7def535917c4b55a95d6c7ee5700eb69ab86b01b3cfca487",
+      "observed_size_bytes": 6190971699
+    },
+    "instruct": {
+      "tag": "qwen3-vl:8b-instruct-q4_K_M",
+      "manifest_sha256": "70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb",
+      "size_bytes": 6190971795,
+      "license": "Apache-2.0",
+      "official_tag": "https://ollama.com/library/qwen3-vl:8b-instruct-q4_K_M",
+      "publisher_model_card": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct",
+      "registry_manifest": "https://registry.ollama.ai/v2/library/qwen3-vl/manifests/8b-instruct-q4_K_M",
+      "isolated_download": {
+        "first_saved_bytes": 2635144652,
+        "first_resumed_bytes": 2635144652,
+        "second_saved_bytes": 5663727546,
+        "projector_saved_bytes": 635335820,
+        "projector_first_resumed_bytes": 635335820,
+        "all_five_layer_sizes_and_sha256_verified": true,
+        "separate_loopback_service": true
+      },
+      "layers": [
+        {
+          "type": "config",
+          "sha256": "f47408527d21a0dbb64b65c610deb0d553b93f28775ecc417ef8f6b7bf54c12a",
+          "bytes": 206
+        },
+        {
+          "type": "model",
+          "sha256": "a0c1f7c1356ebc4135b6d12f726c18487669f1a7099156323d0f7b4ca91aca99",
+          "bytes": 5028391520
+        },
+        {
+          "type": "projector",
+          "sha256": "85aa79666ee786bcc4fe69ac343db5ad468b71ad6272c12bfd8dfb29a8bdf18a",
+          "bytes": 1162568672
+        },
+        {
+          "type": "license",
+          "sha256": "7339fa418c9ad3e8e12e74ad0fd26a9cc4be8703f9c110728a992b193be85cb2",
+          "bytes": 11355
+        },
+        {
+          "type": "params",
+          "sha256": "f6417cb1e26962991f8e875a93f3cb0f92bc9b4955e004881251ccbf934a19d2",
+          "bytes": 42
+        }
+      ]
+    }
+  },
+  "geometry_sources": [
+    {
+      "identifier": "authored-stage-1",
+      "sha256": "43e51858ebd6440d800596ea0b71b8124732a4252d832cc9b124e416d834d5ba",
+      "bytes": 580202,
+      "duration_s": 5,
+      "fps": 30,
+      "verified_marker_frame": 64,
+      "literal_visible_marker": "APPROACH",
+      "observed_shape": "red square separated from blue outline circle"
+    },
+    {
+      "identifier": "authored-stage-2",
+      "sha256": "a6525b52fc5255bd50c156d49b58da1e85b57255c53e03947d010ff75902ea76",
+      "bytes": 520464,
+      "duration_s": 5,
+      "fps": 30,
+      "verified_marker_frame": 26,
+      "literal_visible_marker": "CONTACT",
+      "observed_shape": "red square and filled blue circle"
+    },
+    {
+      "identifier": "authored-stage-3",
+      "sha256": "f7d6ea10417f6ade7e7f4cf5e7eab466e94cb6908036d6cfb76cb56611643521",
+      "bytes": 659997,
+      "duration_s": 5,
+      "fps": 30,
+      "verified_marker_frame": 34,
+      "literal_visible_marker": "COMPLETE",
+      "observed_shape": "green filled circle within white outline"
+    }
+  ],
+  "native_full_render_matched": {
+    "source_commit": "326cfc6d0e5c1c6e48a6a7042434c93d84fe8238",
+    "tree": "06eb34135ec964371deea8238f536a68e92227c5",
+    "brief": "cinematic geometric shape study, establish action then resolution",
+    "seeds": [
+      42,
+      43
+    ],
+    "width": 480,
+    "height": 854,
+    "fps": 30,
+    "duration_s": 9,
+    "frames_per_candidate": 270,
+    "silent": true,
+    "reference_search": false,
+    "automatic_music": false,
+    "sfx": false,
+    "thinking": {
+      "seconds": 542.08,
+      "parsed_final": 5,
+      "model_calls": 10,
+      "typed_valid": 4,
+      "typed_calls": 7,
+      "transport_attempts": 16,
+      "footage_label_rows": [
+        9,
+        9
+      ],
+      "story_directed": [
+        false,
+        false
+      ],
+      "story_anchor_counts": [
+        0,
+        0
+      ],
+      "selected_candidate": 0,
+      "source_sequences": [
+        [
+          1,
+          1,
+          2,
+          2,
+          0
+        ],
+        [
+          1,
+          2,
+          0,
+          1,
+          2
+        ]
+      ],
+      "candidate2_effect": "gentle_push",
+      "comparative": {
+        "input_tokens": 6560,
+        "completion_tokens": 1632,
+        "final_chars": 0,
+        "valid_vote": false
+      }
+    },
+    "instruct": {
+      "seconds": 91.92,
+      "parsed_final": 10,
+      "model_calls": 10,
+      "typed_valid": 7,
+      "typed_calls": 7,
+      "transport_attempts": 11,
+      "footage_label_rows": [
+        9,
+        9
+      ],
+      "story_directed": [
+        true,
+        true
+      ],
+      "story_anchor_counts": [
+        3,
+        3
+      ],
+      "selected_candidate": 0,
+      "source_sequences": [
+        [
+          1,
+          1,
+          0,
+          2,
+          1,
+          2
+        ],
+        [
+          1,
+          0,
+          2
+        ]
+      ],
+      "candidate2_effect": "gentle_push",
+      "anchors": [
+        [
+          {
+            "phase": "hook",
+            "source": 1,
+            "requested_s": 1.125,
+            "output_frame": 31,
+            "source_sample_s": 1.126923
+          },
+          {
+            "phase": "payoff",
+            "source": 0,
+            "requested_s": 2.625,
+            "output_frame": 139,
+            "source_sample_s": 2.628732
+          },
+          {
+            "phase": "resolution",
+            "source": 2,
+            "requested_s": 4.375,
+            "output_frame": 260,
+            "source_sample_s": 4.387815
+          }
+        ],
+        [
+          {
+            "phase": "hook",
+            "source": 1,
+            "requested_s": 0.875,
+            "output_frame": 26,
+            "source_sample_s": 0.866667
+          },
+          {
+            "phase": "payoff",
+            "source": 0,
+            "requested_s": 2.125,
+            "output_frame": 146,
+            "source_sample_s": 2.109705
+          },
+          {
+            "phase": "resolution",
+            "source": 2,
+            "requested_s": 1.125,
+            "output_frame": 226,
+            "source_sample_s": 1.133333
+          }
+        ]
+      ],
+      "temporal_advisory_establish_rows": 4,
+      "comparative": {
+        "input_tokens": 6837,
+        "completion_tokens": 70,
+        "final_chars": 368,
+        "parsed_final": true,
+        "valid_vote": false
+      }
+    },
+    "both": {
+      "encoder": "h264_nvenc",
+      "candidates_each": 2,
+      "all_black_frozen_flashcut_soft_repeat_fault_lists_empty": true,
+      "all_av_gaps_s": 0,
+      "silent_pcm_peak": 0,
+      "source_audio_proof_verified_has_signal_false": true,
+      "preview_clock_audio_preserved": true,
+      "visual_preference_selection": false
+    },
+    "semantic_limit": "Instruct selected CONTACT then APPROACH then COMPLETE in both actual stories despite the broad progression brief. Retained source-time anchors and technical QoS are not evidence of appropriate narrative."
+  },
+  "prior_thinking_fresh": {
+    "source_base": "fb6eddbaee9ca58b135c9846e430e88c56b34b8f",
+    "actual_locally_staged_tree": "457a1afaf4e8cdca2c49a53b999b6ecc08d1a6b5",
+    "seconds": 469.52,
+    "parsed_final": 7,
+    "model_calls": 10,
+    "typed_valid": 6,
+    "typed_calls": 7,
+    "transport_attempts": 13,
+    "actual_reader_anchors_retained": 6,
+    "comparison_valid_vote": false,
+    "comparison_input_tokens": 6843,
+    "comparison_completion_tokens": 1349,
+    "comparison_final_chars": 0
+  },
+  "actual_panel_ab": {
+    "source_tree": "457a1afaf4e8cdca2c49a53b999b6ecc08d1a6b5",
+    "original_four_images_base64_sha256": [
+      "da084af428a39517d90341a9eb8a1471bdac0accebdd720e83bcbef2951f2b67",
+      "21f6604f8f2fff8ebf19c59a4720d1fe97042abf1299a5a87441ecb9dcecf922",
+      "e344f188e42c19c9f5e5091b9e14cb2c9bfe7a829e5e09e5e48badb623036d81",
+      "f606fd4b4783e2825ad4b174aac4620c84ef1cd4f257285a03ef851032755465"
+    ],
+    "preflight": [
+      {
+        "representation": "four",
+        "prompt_bytes": 5563,
+        "pixels": 1365092,
+        "prompt_tokens_both_models": 6843
+      },
+      {
+        "representation": "same_four_terse_text",
+        "prompt_bytes": 2255,
+        "pixels": 1365092,
+        "prompt_tokens_both_models": 5224
+      },
+      {
+        "representation": "combined_12_native_color",
+        "prompt_bytes": 1972,
+        "pixels": 630540,
+        "prompt_tokens_both_models": 1849
+      },
+      {
+        "representation": "combined_16_native_color",
+        "prompt_bytes": 2002,
+        "pixels": 830490,
+        "prompt_tokens_both_models": 1871
+      }
+    ],
+    "combined": {
+      "color_tile_width": 108,
+      "color_tile_height": 192,
+      "panel_width": 930,
+      "panel_height": 893,
+      "samples_per_candidate": 16,
+      "actual_endpoints_every_shot": true,
+      "maximum_gap_frames": [
+        25,
+        31
+      ],
+      "raw_jpeg_sha256_ordered_and_swapped": [
+        "42d7e0b874fd88baf442cfe1a5d1e6d36133fb55644f3134ca70c8627a473341",
+        "5356c44831b9b6fbc1e70d66bd488a56911d36146dfca595f8fceffdd8136aa3"
+      ]
+    },
+    "thinking": {
+      "both_schema_valid": true,
+      "winner_slots": [
+        1,
+        1
+      ],
+      "actual_candidate_ids": [
+        0,
+        1
+      ],
+      "seconds": [
+        3.86,
+        3.92
+      ],
+      "completion_tokens": [
+        472,
+        380
+      ],
+      "pair_preference_valid": false
+    },
+    "instruct": {
+      "both_schema_valid": true,
+      "winner_slots": [
+        null,
+        null
+      ],
+      "actual_candidate_ids": [
+        null,
+        null
+      ],
+      "seconds": [
+        0.55,
+        1.34
+      ],
+      "completion_tokens": [
+        47,
+        54
+      ],
+      "pair_preference_valid": false,
+      "both_explicit_abstention": true
+    },
+    "fixed_interior": {
+      "candidate_representatives": [
+        [
+          21,
+          84,
+          138,
+          189,
+          229,
+          249
+        ],
+        [
+          54,
+          145,
+          238
+        ]
+      ],
+      "actual_endpoints": [
+        0,
+        269
+      ],
+      "thinking_independent_factual_observations_valid": [
+        true,
+        true
+      ],
+      "thinking_seconds": [
+        16.12,
+        6.11
+      ],
+      "thinking_paired_slots": [
+        1,
+        1
+      ],
+      "thinking_pair_preference_valid": false,
+      "instruct_independent_observations_valid": [
+        false,
+        false
+      ],
+      "instruct_seconds": [
+        7.34,
+        2.94
+      ],
+      "instruct_pair_attempted": false
+    }
+  },
+  "objective_box_ab": {
+    "harness_commit": "7455219b888ccd3c812fb7d7cb71190cadcd5dab",
+    "harness_sha256": "e044a7a28d86f0a08a66966e6f6f1fbb62667eaee76cead67daeaa67dc11b210",
+    "frozen_fixture_sha256": "9f59d3a468f4b824486c1035fd7fbcc8d87780911360c4a4be439cf05af63cd5",
+    "authored_silent_source_sha256": "194864b31d8a59b57d594493c7224e961941f616d48c73f1509ea4a109e3bc40",
+    "historical_cloud_jpeg_match": [
+      false,
+      false,
+      false
+    ],
+    "actual_source_frames": [
+      15,
+      60,
+      105
+    ],
+    "fps": 15,
+    "options": {
+      "temperature": 0,
+      "seed": 919,
+      "num_ctx": 8192,
+      "num_predict": 3000,
+      "think": false
+    },
+    "thinking": {
+      "seconds": 53.438,
+      "schema_valid": 10,
+      "total_calls": 10,
+      "facts_correct": 2,
+      "fact_total": 3,
+      "actual_rows": [
+        1,
+        2,
+        2,
+        0
+      ],
+      "positive_gate": true,
+      "negative_gate": false,
+      "strict_gate": false,
+      "typed_facts": {
+        "1": {
+          "lid": "open",
+          "interior": "empty"
+        },
+        "2": {
+          "lid": "open",
+          "interior": "empty"
+        },
+        "3": {
+          "lid": "closed",
+          "interior": "not_visible"
+        }
+      }
+    },
+    "instruct": {
+      "seconds": 10.828,
+      "schema_valid": 10,
+      "total_calls": 10,
+      "facts_correct": 3,
+      "fact_total": 3,
+      "actual_rows": [
+        1,
+        1,
+        2,
+        1
+      ],
+      "positive_gate": false,
+      "negative_gate": false,
+      "strict_gate": false,
+      "typed_facts": {
+        "1": {
+          "lid": "open",
+          "interior": "empty"
+        },
+        "2": {
+          "lid": "open",
+          "interior": "yellow_star"
+        },
+        "3": {
+          "lid": "closed",
+          "interior": "not_visible"
+        }
+      }
+    },
+    "both": {
+      "peak_observed_gpu_mib": 8335,
+      "resident_size_bytes": 6639017000,
+      "resident_size_vram_bytes": 6639017000,
+      "model_reverified": true
+    },
+    "explicit_constraint_replay": {
+      "actual_extraction": {
+        "stage1_lid": "closed",
+        "stage1_interior": "uncertain",
+        "stage1_quote": "A silent short showing a closed blue gift box",
+        "stage2_lid": "open",
+        "stage2_interior": "empty",
+        "stage2_quote": "an open blue box with empty interior",
+        "stage3_lid": "open",
+        "stage3_interior": "yellow_star",
+        "stage3_quote": "the yellow star revealed inside the open box",
+        "status": "explicit"
+      },
+      "actual_model_prompt_tokens": 186,
+      "completion_tokens": 121,
+      "elapsed_s": 17,
+      "initial_stricter_rejected": true,
+      "externally_validated_required_only_constraints": [
+        {
+          "lid": "closed"
+        },
+        {
+          "lid": "open",
+          "interior": "empty"
+        },
+        {
+          "lid": "open",
+          "interior": "yellow_star"
+        }
+      ],
+      "instruct_legal_arc": [
+        3,
+        1,
+        2
+      ],
+      "actual_source_frames": [
+        15,
+        60,
+        105
+      ],
+      "legality_rows": [
+        1,
+        2,
+        0,
+        0
+      ],
+      "controls_correct": 4,
+      "thinking_legal_arc": null,
+      "missing_actual_fact_abstains": true,
+      "nonexplicit_brief_abstains": true
+    }
+  },
+  "encoder_gate": {
+    "source_commit": "b0f841cec448db445bf49ef34c5c93b83afb41ec",
+    "source_tree": "367468934ea9bc1e7daf81e4a479ce8cc55e4d4f",
+    "video_only_silent": true,
+    "profiles": [
+      {
+        "width": 1080,
+        "height": 1920,
+        "fps": 60,
+        "decoded_frames": 8,
+        "codec": "h264",
+        "profile": "High",
+        "pix_fmt": "yuv420p",
+        "selected": "h264_nvenc",
+        "seconds": 0.5
+      },
+      {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "decoded_frames": 8,
+        "codec": "h264",
+        "profile": "High",
+        "pix_fmt": "yuv420p",
+        "selected": "h264_nvenc",
+        "seconds": 0.36
+      }
+    ],
+    "nvenc_success": 2,
+    "cpu_fallback": 0
+  },
+  "cleanup": {
+    "both_models_unloaded": true,
+    "isolated_trial_service_stopped": true,
+    "verified_isolated_model_files_retained": true,
+    "original_thinking_service_and_tag_preserved": true,
+    "owner_pc_offline_no_further_access": true
+  },
+  "model_default_changed": false,
+  "human_preference_measured": false,
+  "creative_quality_proven": false,
+  "_hash_note": "Public model/source/Git and authored synthetic evidence digests; pragma: allowlist secret"
+}

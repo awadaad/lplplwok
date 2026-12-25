@@ -11352,26 +11352,39 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     return rep
 
 
-def plan_source_progression(plan, ans, story):
-    """Bounded, atomic post-review pass for explicit untimed chronological montages.
+def _ground_source_progression(plan, ans, story, *, read_only=False):
+    """Attach the same observed source/order policy without moving any shot.
 
-    Three distinct model-selected anchor sources, or three strictly increasing
-    observed anchors in the sole input, establish intended source progression,
-    not objective event dates. Only offer windows near actual story-sheet cards
-    inside the same continuous scene; preserve three exact rendered intentions,
-    cut times, speeds, ramps and identity. Unknown sources are not thrown away.
+    Only the existing complete distinct-source or sole-source anchor scope
+    qualifies. The read-only path does not run the bounded window solver,
+    so beat/audio/effect plans can be audited without changing their clocks.
     """
-    sources=[(story.get("anchors") or {}).get(k,{}).get("source") for k in director.STORY_PHASES]
     policy=story["progression_policy"]=dict(reason="insufficient grounded anchors")
-    # A sole source has a factual local timestamp order even when all three
-    # story anchors use that source. Never expand this to mixed/repeated
-    # sources or infer chronology from filenames. Caller remains explicit-only.
+    anchors=story.get("anchors")
+    raw_cards=story.get("observed_cards")
+    if (story.get("status")!="directed" or not isinstance(anchors,dict)
+            or not isinstance(raw_cards,(list,tuple)) or len(plan)<3
+            or (not read_only and len(plan)>16)):
+        return False
+    observed=[(row[0],row[1]) for row in raw_cards
+              if isinstance(row,(list,tuple)) and len(row)==2 and type(row[0]) is int
+              and type(row[1]) in (float,int) and math.isfinite(row[1]) and row[1]>=0.]
+    sources=[]
+    for phase in director.STORY_PHASES:
+        anchor=anchors.get(phase)
+        if not isinstance(anchor,dict):
+            return False
+        si,at=anchor.get("source"),anchor.get("at")
+        if (type(si) is not int or type(at) not in (int,float) or not math.isfinite(at)
+                or (si,at) not in observed):
+            return False
+        sources.append(si)
+    # Do not infer stage from source ordinal, filenames, or unmapped sources.
     single=len(ans)==1 and director.sole_source_anchors(story)
-    if (story.get("status")!="directed" or (not single and
-            (len(set(sources))!=3 or set(sources)!=set(range(len(ans)))))
-            or len(plan)>16 or len(plan)<3 or not story.get("observed_cards")):return False
+    if not single and (len(set(sources))!=3 or set(sources)!=set(range(len(ans)))):
+        return False
     if single:sources=[0]
-    if any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
+    if not read_only and any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
            or any(p.get(k) for k in ("ref_still","censor","eyes","fx3d","loop_tail","echo","ref_dark",
                                       "aura","doodle","pop","reveal_s","layered_treatment","hit_sync"))
            for p in plan):
@@ -11383,20 +11396,63 @@ def plan_source_progression(plan, ans, story):
     markers=[p for p in plan if p.get("story_target")]
     if (len(markers)!=3 or any(p.get("story_phase")!=phase or
             (p["story_target"].get("source"),p["story_target"].get("at"))!=
-            (story["anchors"][phase]["source"],story["anchors"][phase]["at"])
+            (anchors[phase]["source"],anchors[phase]["at"])
             for p,phase in zip(markers,director.STORY_PHASES))):
         policy["reason"]="missing or ambiguous anchor markers";return False
     regions=[]
-    for si,at in story["observed_cards"]:
+    for si,at in observed:
         if si not in sources:continue
-        an=ans[si];limit=min(an["dur"],an.get("dead_from",an["dur"]))-.05
-        cuts=an.get("cut_times") or []
-        # Search near inspected pictures, not unobserved chapters of the source.
+        an=ans[si]
+        try:
+            limit=min(float(an["dur"]),float(an.get("dead_from",an["dur"])))-.05
+            cuts=[float(t) for t in (an.get("cut_times") or [])]
+            if not math.isfinite(limit) or not all(math.isfinite(t) for t in cuts):
+                continue
+        except (KeyError,TypeError,ValueError,OverflowError):
+            continue
+        # Stay near inspected pictures inside the observed continuous scene.
         lo=max([0.,at-6.]+[t for t in cuts if t<=at])
         hi=min([limit,at+6.]+[t for t in cuts if t>at])
         if lo<=at<=hi and (si,lo,hi) not in regions:regions.append((si,lo,hi))
-    policy.update(sources=sources,regions=regions,reason="no feasible supported path")
+    if not all(any(si==a["source"] and lo<=a["at"]<=hi for si,lo,hi in regions)
+               for a in (anchors[phase] for phase in director.STORY_PHASES)):
+        policy["reason"]="anchor scene support not verified";return False
+    policy.update(sources=sources,regions=regions,reason=("grounded read-only source-clock audit"
+                  if read_only else "no feasible supported path"))
+    if read_only:policy["read_only"]=True
     for p in plan:p["_audit_progression"]=True
+    return True
+
+
+def configure_source_progression(plan, ans, story, brief, *, can_reorder):
+    """Explicit chronology only: try the safe planner or audit fixed windows.
+
+    A source order may be measured without authorizing any re-edit of
+    audio, dialogue, beat slots, camera or time effects. Unknown stage
+    evidence is not substituted with a source index.
+    """
+    if not director.explicit_chronology(brief):
+        return False
+    if can_reorder:
+        ordered=plan_source_progression(plan,ans,story)
+        if (story.get("progression_policy") or {}).get("sources"):
+            return ordered
+    return _ground_source_progression(plan,ans,story,read_only=True)
+
+
+def plan_source_progression(plan, ans, story):
+    """Bounded, atomic post-review pass for explicit untimed chronological montages.
+
+    Three distinct model-selected anchor sources, or three strictly increasing
+    observed anchors in the sole input, establish intended source progression,
+    not objective event dates. Only offer windows near actual story-sheet cards
+    inside the same continuous scene; preserve three exact rendered intentions,
+    cut times, speeds, ramps and identity. Unknown sources are not thrown away.
+    """
+    if not _ground_source_progression(plan,ans,story):
+        return False
+    policy=story["progression_policy"]
+    sources,regions=policy["sources"],policy["regions"]
     if director.source_progression(plan,story)["status"]=="consistent":
         policy["reason"]="already consistent";return True
     rows=[]
@@ -15315,11 +15371,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log("edit review failed (edit kept as planned):", e_r)
         if director.explicit_chronology(o.get("_music_brief")):
             story=style["_story"]=style.get("_story") or {}
-            if (not o.get("template") and not style.get("_tmpl") and not breaks and not dialogue
-                    and music is None and not o.get("sfx",True) and all(inf.get("has_audio") is False for inf in infos)):
-                plan_source_progression(plan,ans,story)
-            else:
-                story["progression_policy"]=dict(reason="template, audio or timed material: not evaluated")
+            can_reorder=(not o.get("template") and not style.get("_tmpl") and not breaks and not dialogue
+                         and music is None and not o.get("sfx",True) and
+                         all(inf.get("has_audio") is False for inf in infos))
+            configure_source_progression(plan,ans,story,o.get("_music_brief"),can_reorder=can_reorder)
             log("Chronological brief:",story["progression_policy"]["reason"])
         if style.get("_attacks"):
             momentum.clean_joins(plan, style["_attacks"], FPS)

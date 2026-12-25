@@ -1865,3 +1865,222 @@ class ExplicitNonlinearBriefTests(unittest.TestCase):
         self.assertNotIn('their times must strictly increase',ask.call_args.args[0])
         self.assertIsNone(director.story_treatment(cards,{},dict(brief='Do not use a flashback.'),ask,'image'))
         self.assertIn('their times must strictly increase',ask.call_args.args[0])
+
+
+class TimedGroundedChronologyTests(unittest.TestCase):
+    """Actual silent stage-labelled timed plans and final winner selection."""
+
+    ORDER=(2,0,1)              # deliberately unrelated to source ordinal
+    STAGES=("APPROACH","CONTACT","COMPLETE")
+    W,H,FPS=240,144,30
+    BRIEF="Show the story in chronological order."
+
+    @classmethod
+    def sources(cls,e,root):
+        import subprocess
+        import cv2
+        paths=[]
+        for si in range(3):
+            stage=cls.ORDER.index(si)
+            frames=[]
+            for j in range(220):
+                bg=45 if j<100 else 162
+                fr=np.full((cls.H,cls.W,3),bg,np.uint8)
+                y=5+stage*46;x=6+j%100
+                cv2.rectangle(fr,(x,y),(x+50,y+22),(240,240,240),-1)
+                cv2.rectangle(fr,(x+6,y+5),(x+10,y+17),(35,35,35),-1)
+                cv2.putText(fr,cls.STAGES[stage],(8,138),cv2.FONT_HERSHEY_SIMPLEX,.45,(218,218,218),1,cv2.LINE_AA)
+                q=25+int(30*np.sin(j/8.))+80;yy=70+int(14*np.cos(j/9.))
+                cv2.circle(fr,(q,yy),14,(90 if j<100 else 80,)*3,-1)
+                frames.append(fr)
+            path=root/f"fixture-stage-{si}.mkv"
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+               "-s",f"{cls.W}x{cls.H}","-r",str(cls.FPS),"-i","pipe:0","-an","-threads","1",
+               "-c:v","ffv1","-pix_fmt","bgr0",str(path)],input=np.stack(frames).tobytes(),
+               check=True,stderr=subprocess.PIPE,timeout=60)
+            paths.append(str(path))
+        return paths
+
+    @classmethod
+    def fixture(cls,e,backward):
+        early,middle,late=cls.ORDER
+        anchors={phase:dict(source=si,at=at) for phase,si,at in
+                 zip(director.STORY_PHASES,cls.ORDER,(1.5,1.5,5.5))}
+        # Independent procedural annotations of the visible fixture
+        # stages/actual times, not a local-model inference test.
+        story=dict(status="directed",anchors=anchors,observed_cards=[(si,t) for si in cls.ORDER for t in (1.5,5.5)])
+        rows=(((early,1.),(late,1.),(middle,1.),(early,5.),(middle,5.),(late,5.)) if backward else
+              ((early,1.),(early,5.),(middle,1.),(middle,5.),(late,1.),(late,5.)))
+        plan=[e.shot(si,at,1.,t0=float(i),no_track=True,zi=0.,zoom="static",base=1.,beats=[.4])
+              for i,(si,at) in enumerate(rows)]
+        for i,phase in zip((0,2,5),director.STORY_PHASES):
+            plan[i].update(story_phase=phase,story_target=anchors[phase])
+        return plan,story
+
+    @classmethod
+    def actual_render(cls,e,root,srcs,infos,ans,plan,story,label):
+        import subprocess
+        import cv2
+        from studio import competition
+        style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                   vignette=False,sharpen=0.)
+        out=root/(label+".mp4")
+        e.render(plan,srcs,infos,root,"silent.wav",None,out,style,"crop",None,None)
+        aligned=director.story_alignment(plan,story,rendered=True)
+        chronology=director.source_progression(plan,story,rendered=True)
+        qc=e.qc_render(out,plan,[],6.,srcs=srcs,ans=ans,black_policy=(0.,0.,0.))
+        # Same lightweight timeline boundary as the real candidate result.
+        timeline=[{k:p.get(k) for k in ("t0","dur","src","s","span","speed","zoom","tin","tout","tr_in","story_phase")}
+                  for p in plan]
+        result=dict(path=str(out),fps=cls.FPS,duration=6.,mode="montage",music=False,excerpt=None,
+                    sound=None,pace=.5,timeline=timeline,qc=qc,intentional_silence=True,
+                    story=story,story_alignment=aligned,chronology=chronology,transitions={},
+                    ai=None,w=cls.W,h=cls.H)
+        metrics=competition.inspect_render(result)
+        raw=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(out),"-an","-f","rawvideo",
+                                      "-pix_fmt","bgr24","pipe:1"],timeout=60)
+        frames=np.frombuffer(raw,np.uint8).reshape(-1,cls.H,cls.W,3)
+        assert len(frames)==180
+        stage=np.argmax(np.stack([frames[:,k*46:k*46+35].mean((1,2,3)) for k in range(3)],axis=1),axis=1)
+        visible=stage.reshape(6,cls.FPS)
+        assert np.all(visible==visible[:,0,None]),visible
+        return result,metrics,visible[:,0].tolist()
+
+    def test_timed_read_only_audit_changes_actual_candidate_winner_and_survives_resume(self):
+        import copy
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        import editor_ai as e
+        from studio import competition,checkpoints
+        with tempfile.TemporaryDirectory() as td, mock.patch.multiple(e,W=self.W,H=self.H,FPS=self.FPS,_ENC="libx264"), \
+             mock.patch.object(e,"master_audio",return_value="audio_master.m4a"), \
+             mock.patch.dict(os.environ,EDITOR_RIFE="off",EDITOR_SCENES="off",EDITOR_AI="off",EDITOR_CANDIDATES="2",EDITOR_REPAIR="0"):
+            root=Path(td)
+            srcs=self.sources(e,root)
+            hashes=[hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in srcs]
+            infos=[e.media_info(p) for p in srcs];ans=[]
+            for p,info in zip(srcs,infos):
+                self.assertFalse(info["has_audio"])
+                with mock.patch.object(e,"face_detector",return_value=None),mock.patch.object(e,"person_segmenter",return_value=None), \
+                     mock.patch.object(e,"person_size",return_value=None):
+                    analysis=e.analyze(p,info,None)
+                info["box"]=analysis["box"];ans.append(analysis)
+                self.assertGreater(len(analysis.get("cut_times",[])),0)
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
+                            "-t","6","-c:a","aac",str(root/"audio_master.m4a")],check=True)
+            actual=[];legacy=[];reports=[];old_metrics=[];stages=[];plans=[]
+            for j,backward in enumerate((True,False)):
+                plan,story=self.fixture(e,backward)
+                previous_plan,previous_story=copy.deepcopy(plan),copy.deepcopy(story)
+                # Reproduce the prior treatment guard's actual result;
+                # no need to change rendered pixels to compare old evidence.
+                self.assertFalse(e.plan_source_progression(previous_plan,ans,previous_story))
+                old_audit=director.source_progression(previous_plan,previous_story,rendered=True)
+                self.assertEqual(old_audit["status"],"unverified")
+                # Both the fixed-timing caller and untimed planner's
+                # timed-treatment fallback use the same read-only policy.
+                original=copy.deepcopy(plan)
+                self.assertTrue(e.configure_source_progression(plan,ans,story,self.BRIEF,can_reorder=bool(j)))
+                self.assertTrue(story["progression_policy"]["read_only"])
+                self.assertEqual(original,[{k:v for k,v in p.items() if k!="_audit_progression"} for p in plan])
+                self.assertTrue(all(p["_audit_progression"] for p in plan))
+                result,metrics,observed=self.actual_render(e,root,srcs,infos,ans,plan,story,"bad" if backward else "good")
+                self.assertTrue(all(r["retained"] for r in result["story_alignment"]))
+                self.assertTrue(metrics["silent"])
+                self.assertFalse(any(metrics["faults_s"].values()))
+                self.assertEqual(metrics["frames"],180)
+                self.assertEqual(result["chronology"]["status"],"violation" if backward else "consistent")
+                self.assertEqual(metrics["story_lost"],int(backward))
+                self.assertEqual(observed,[0,2,1,0,1,2] if backward else [0,0,1,1,2,2])
+                self.assertEqual(result["chronology"]["sequence"],[self.ORDER[k] for k in observed])
+                previous=dict(result,story=previous_story,chronology=old_audit)
+                previous_metrics=competition.inspect_render(previous)
+                self.assertEqual(previous_metrics["story_lost"],1)
+                actual.append(result);legacy.append(previous);reports.append(metrics)
+                old_metrics.append(previous_metrics);stages.append(observed);plans.append(plan)
+            self.assertEqual(hashes,[hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in srcs])
+            self.assertEqual(reports[0]["audio_hash"],reports[1]["audio_hash"])
+            self.assertEqual(competition.rank(old_metrics[0]),competition.rank(old_metrics[1]))
+            self.assertLess(old_metrics[0]["watch"]["mean_cost"],old_metrics[1]["watch"]["mean_cost"])
+            self.assertEqual(competition.rank(reports[0])[:3],competition.rank(reports[1])[:3])
+            self.assertLess(competition.rank(reports[1]),competition.rank(reports[0]))
+            self.assertTrue(director.preserves_progression(legacy[1]["chronology"],legacy[0]["chronology"]))
+            self.assertFalse(director.preserves_progression(actual[1]["chronology"],actual[0]["chronology"]))
+            self.assertEqual(sorted((p["src"],p["s"],p["span"]) for p in plans[0]),
+                             sorted((p["src"],p["s"],p["span"]) for p in plans[1]))
+            opts=dict(ai=False,pace="normal",preview=False,original=True,automusic=False,_music_brief=self.BRIEF)
+            def selection(folder,records,store=None,restore=False):
+                folder.mkdir(exist_ok=True)
+                def provider(paths,settings,progress,work,**kw):
+                    if restore:raise AssertionError("verified candidate unexpectedly rerendered")
+                    work.mkdir(parents=True,exist_ok=True)
+                    r=copy.deepcopy(records[kw["seed"]])
+                    shutil.copyfile(r["path"],kw["out_path"])
+                    r["path"]=str(kw["out_path"])
+                    return r
+                with mock.patch.object(competition,"refresh"):
+                    return competition.compete(provider,None,folder,folder,srcs,opts,None,folder,
+                        candidate_store=store,reference_loader=lambda *_:None,preview_factory=lambda *_:None)
+            old_winner=selection(root/"old-ranking",legacy)
+            self.assertEqual(old_winner["competition"]["winner"],0)
+            self.assertEqual(hashlib.sha256(Path(old_winner["path"]).read_bytes()).hexdigest(),
+                             hashlib.sha256(Path(actual[0]["path"]).read_bytes()).hexdigest())
+            saved=root/"new-ranking";saved.mkdir()
+            cp=checkpoints.Checkpoint(saved/"checkpoints","a"*32,"fixture-engine")
+            store=checkpoints.CandidateStore(cp,"fixture",saved,srcs,opts,0,"stage sequence",None,[],{})
+            new_winner=selection(saved,actual,store)
+            self.assertEqual(new_winner["competition"]["winner"],1)
+            digest=hashlib.sha256(Path(actual[1]["path"]).read_bytes()).hexdigest()
+            self.assertEqual(hashlib.sha256(Path(new_winner["path"]).read_bytes()).hexdigest(),digest)
+            self.assertEqual(checkpoints.result_summary(new_winner)["chronology"]["status"],"consistent")
+            for i,status in enumerate(("violation","consistent")):
+                record=json.loads(cp.path(f"candidate_{i}").read_text())
+                self.assertEqual(record["payload"]["result"]["chronology"]["status"],status)
+            restored=selection(saved,actual,store,restore=True)
+            self.assertEqual(restored["competition"]["resumed_trials"],[0,1])
+            self.assertEqual(restored["competition"]["winner"],1)
+            self.assertEqual(hashlib.sha256(Path(restored["path"]).read_bytes()).hexdigest(),digest)
+            # Missing evidence in this exact chronological checkpoint is
+            # never treated as "no chronology requested".
+            rec=cp.path("candidate_0")
+            data=json.loads(rec.read_text());data["payload"]["result"].pop("chronology")
+            rec.write_text(json.dumps(data))
+            self.assertIsNone(store.load(0,lambda *_:None,lambda *_:None))
+            # The actual bad picture had two scene windows not represented
+            # by these reduced observations. Their stage cannot be inferred
+            # from source number. Known remaining stages stay in order.
+            unknown_plan=copy.deepcopy(plans[0]);unknown=copy.deepcopy(actual[0]["story"])
+            unknown["observed_cards"]=[r for r in unknown["observed_cards"] if tuple(r) not in
+                                       ((self.ORDER[2],1.5),(self.ORDER[0],5.5))]
+            self.assertTrue(e.configure_source_progression(unknown_plan,ans,unknown,self.BRIEF,can_reorder=False))
+            unverified=director.source_progression(unknown_plan,unknown,rendered=True)
+            self.assertEqual(unverified["status"],"unverified")
+            self.assertEqual(unverified["unverified_shots"],[1,3])
+            self.assertEqual(unverified["violations"],[])
+            for brief in ("A stylish montage","Use a flashback montage","Show in reverse chronological order"):
+                ordinary_plan,ordinary=self.fixture(e,True)
+                original=copy.deepcopy((ordinary_plan,ordinary))
+                self.assertFalse(e.configure_source_progression(ordinary_plan,ans,ordinary,brief,can_reorder=True))
+                self.assertEqual(original,(ordinary_plan,ordinary))
+                self.assertIsNone(director.source_progression(ordinary_plan,ordinary,rendered=True))
+            # A requested/planned local time effect does not establish a
+            # global stage reversal. It is not deleted or silently certified.
+            effect_plan,effect_story=self.fixture(e,False)
+            effect_plan[1]["hits"]=[(.4,"rewind",3,None)]
+            self.assertTrue(e.configure_source_progression(effect_plan,ans,effect_story,self.BRIEF,can_reorder=False))
+            effect,effect_metrics,effect_stages=self.actual_render(e,root,srcs,infos,ans,effect_plan,effect_story,"local-replay")
+            self.assertEqual(effect_stages,[0,0,1,1,2,2])
+            self.assertTrue(effect_plan[1]["_progression_trace"]["rewound"])
+            self.assertEqual(effect_plan[1]["hits"],[(.4,"rewind",3,None)])
+            self.assertEqual(effect["chronology"]["status"],"unverified")
+            self.assertEqual(effect["chronology"]["local_time_effects_unverified"],[1])
+            self.assertEqual(effect["chronology"]["violations"],[])
+            print(json.dumps(dict(decoded_stages=stages,old_join_costs=[m["watch"]["mean_cost"] for m in old_metrics],
+                new_story_lost=[m["story_lost"] for m in reports],old_winner=0,new_winner=1,resumed_winner=1,
+                retained_anchors=3,frames=180,unknown_stage_shots=unverified["unverified_shots"],
+                planned_local_effects_unverified=effect["chronology"]["local_time_effects_unverified"])))

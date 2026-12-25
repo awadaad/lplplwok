@@ -383,29 +383,49 @@ def source_progression(plan, story, rendered=False):
         return dict(status="unverified",reason=policy.get("reason","insufficient distinct anchors"))
     rank={si:i for i,si in enumerate(sources)}
     regions=policy.get("regions",())
-    sequence=[]; errors=[];unknown=[];last_rank=-1;ends={}
+    read_only=policy.get("read_only") is True
+    sequence=[]; errors=[];unknown=[];local_effects=[];last_rank=-1;ends={}
     for i,p in enumerate(plan):
         si=p["src"];sequence.append(si)
         if p.get("card") or si not in rank:
             unknown.append(i);continue
+        rewound=False
         if rendered:
             tr=p.get("_progression_trace") or {}
             if tr.get("src")!=si or not tr.get("count") or tr["count"]!=tr.get("expected"):
                 unknown.append(i);continue
             a,b=tr["min"],tr["max"]
-            if tr.get("rewound"):errors.append((i,"reader rewind"))
+            rewound=bool(tr.get("rewound"))
         else:a=p["s"];b=a+p["span"]
         tol=.04 if rendered else 1e-6
-        if not any(k==si and lo-tol<=a and b<=hi+tol for k,lo,hi in regions):
+        supported=any(k==si and lo-tol<=a and b<=hi+tol for k,lo,hi in regions)
+        if not supported:
             unknown.append(i)
+            if read_only:continue  # a source index outside inspected scene support is not a stage observation
+        # A timed creative micro-replay is not evidence that the whole
+        # narrative went backwards. Audit its grounded source stage order
+        # but abstain on its local timestamp order, leaving the FX intact.
+        local_effect=read_only and (p.get("_callback_origin") or any(
+            isinstance(hit,(list,tuple)) and len(hit)>=2 and hit[1] in ("stutter","rewind")
+            for hit in p.get("hits",()) or ()))
+        if local_effect:
+            local_effects.append(i)
+            if i not in unknown:unknown.append(i)
+        elif rewound:
+            errors.append((i,"reader rewind"))
         if rank[si]<last_rank:errors.append((i,"earlier anchor source"))
-        if a<ends.get(si,-1)-tol:errors.append((i,"source time reused or reversed"))
-        ends[si]=max(ends.get(si,-1),b);last_rank=max(last_rank,rank[si])
-    return dict(status="violation" if errors else "unverified" if unknown else "consistent",
+        if not local_effect:
+            if a<ends.get(si,-1)-tol:errors.append((i,"source time reused or reversed"))
+            ends[si]=max(ends.get(si,-1),b)
+        last_rank=max(last_rank,rank[si])
+    report=dict(status="violation" if errors else "unverified" if unknown else "consistent",
                 evidence="source reader" if rendered else "planned windows",
                 scope=("sole-source timestamp order; not independent event semantics" if single else
                        "model anchor-source order; not independent event semantics"),
                 sequence=sequence,violations=errors,unverified_shots=unknown)
+    if read_only:
+        report.update(read_only=True,local_time_effects_unverified=local_effects)
+    return report
 
 
 def preserves_progression(before, after):

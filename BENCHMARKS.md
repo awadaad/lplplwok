@@ -1568,3 +1568,34 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Published 61-reference checkpoint and native target hardware
+
+The 61-work snapshot completed both hosted genuine Qwen3-VL:4B
+model-driven visual editing pilots. The family selected [1,1,2,0,0,0]
+source progression, with all three retained source-time anchors and the
+newborn reveal sampled at 8.616526 s; both family candidates decoded
+360 silent frames with no reported technical faults. NASA selected a
+clean 360-frame silent candidate with three retained source-time
+anchors (17/17 valid model calls); the frozen alternate was not selected.
+The corrected UTF-8 test-only snapshot completed the exact hosted Windows
+install/health and all 478 eligible tests (476 passes, two optional skips).
+
+An isolated native check of the preceding published 33-work checkpoint
+on the target RTX 3080 Ti/12 GiB Windows system verified:
+- PyTorch 2.6.0+cu124, CUDA available; 256×256 GPU matrix computation
+  produced exactly the expected value 256.
+- Existing Qwen3-VL:8B identified an in-memory red-square visual control.
+  The editor's own structured model request returned the correct
+  JSON color response in 5.03 s after the local model was available.
+- FFmpeg 9.1's h264_nvenc encoded 30 silent test frames, zero duplicate
+  or dropped frames, exit zero. The test was 320×180, not a 1080p speed
+  or resource-capacity benchmark.
+- Exact public source manifest verified 118/118 files; 66 native
+  visual/director/AV controls passed with AI downloading disabled,
+  excluding the historical non-silent marker fixture.
+
+These verify actual target components and native controls, not the
+complete Telegram delivery workflow, 1080×1920/60 fps performance,
+authorized soundtrack listening, or comparative human creative taste.
+No existing installation, private data, or model weights were modified.

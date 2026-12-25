@@ -697,7 +697,7 @@ jobs:
               decision=json.loads((ROOT/'gate_decision.json').read_text())
               need(digest(pinned_b)==decision['preflight_sha256'],'preflight record changed')
               pinned=json.loads(pinned_b)
-              need(pinned['source']==SOURCE and pinned['manual_review']['eligible_cards']==decision['eligible_cards'])
+              need(pinned['source']==SOURCE and pinned['manual_review']['eligible_cards']==decision['eligible_cards'],'preflight source or manual eligible cards changed')
               need(decision['specific_relationship_eligible'] is False,'unsupported scope must not be forced')
               return pinned,decision
           
@@ -829,7 +829,7 @@ jobs:
           
           if __name__=='__main__':main()
           HOLDOUT_FIXED_3
-          echo 'bbebc11b6547df3c2c8c1caa7fbb02144c497f1f85f055f762d2461452d05e2a  model_gate.py' | sha256sum -c -
+          echo '3dfd0fa31c0beb0939a2403ba45ac310cf6fe7653881167d587f38c8739f910e  model_gate.py' | sha256sum -c -
 
       - name: Install same checksum-verified CPU Ollama release
         run: |

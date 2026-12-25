@@ -605,3 +605,12 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Global visual effect clock
+
+Global layers use the actual sequential output frame clock instead of
+unquantized per-shot planned starts. Paired decoded silent masters verified
+both lingering and prematurely removed one-frame overlay errors at fractional
+joins, unchanged timed source samples and a byte-identical frame-aligned
+control. Shot-local effects and retime decisions remain unchanged. See
+BENCHMARKS.md for evidence and scope.

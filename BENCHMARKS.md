@@ -1247,3 +1247,33 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Absolute visual layer clock (decoded silent controls)
+
+The `5263a74` renderer sampled global overlays at the unquantized planned
+shot start plus local frame time, even when cumulative frame allocation put
+the actual cut slightly earlier or later. Global visual effects now use the
+written output frame index divided by FPS. Shot-local camera, retime and
+transition clocks, selected source windows, and frame allocation are unchanged.
+
+Paired Linux renders used a constructed 320×180, 60fps silent moving marker
+source, the actual TypeLayer typography compositor, frame writer, libx264
+encoder, and independent ffprobe presentation timestamps. The authored fully
+opaque visual layer had an explicit end timestamp, separate from the
+fractional first-shot duration. At output frame 42 (actual PTS 0.700 s):
+
+| Planned first shot / layer end | Legacy layer clock | Legacy bright ink pixels | Corrected ink pixels |
+|---|---:|---:|---:|
+| 0.479 / 0.700 s | 0.695667 | 1083 (unwanted) | 0 |
+| 0.488 / 0.701 s | 0.704667 | 0 (missing) | 1083 |
+
+Both joins are allocated at output frame 29 (0.483333 s); the corrected
+layer clock is exactly 0.700 s at frame 42. Each pair preserves all 72
+encoded frames, independently decoded PTS, and actual source reader traces.
+The final visible frame changes from 42 to 41 in the first case, and from 41
+to 42 in the mirrored case. A frame-aligned 0.500 s join produced a
+byte-identical decoded master. The test only substitutes a video-only mux
+for the audio master boundary and reconstructs the legacy global-clock input
+at the unchanged layer compositor. No soundtrack or model is involved.
+One focused regression passed; run `python -m unittest discover -s tests -p test_effect_clock.py -v`. This verifies global effect timing, not creative
+choice, arbitrary subtitle timing, or human preference.

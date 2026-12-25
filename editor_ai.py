@@ -9082,7 +9082,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                             out = cv2.GaussianBlur(out, (0, 0), e_ ** 1.5 * 5.0 * W / 1920)
                 if p["_reveal"] and not in_tr:
                     out = p["_reveal"].composite(out, img, t, cx, cy)
-                gt = p["t0"] + t
+                # Global overlays share the encoder's output frame clock.
+                # Planned shot starts can lie between the rounded frame boundaries.
+                gt = done / FPS
                 look = p.get("look")
                 active = [h for h in p.get("hits", ()) if h[0] <= t < h[0] + h[2] / FPS]
                 for h in active:

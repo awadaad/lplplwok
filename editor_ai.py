@@ -32,7 +32,7 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
-from studio.jobs import JobJournal,AlbumPersistenceError
+from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
@@ -4647,16 +4647,20 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             images.append(frame_by_col[j])
         slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
                                 energy=round(float(energy[i]),3)) for phase,i in slots.items()}
+        coverage = director.chronological_coverage(cards, len(ans), len(srcs)==len(ans) and
+                        director.explicit_chronology((story_context or {}).get("brief")))
+        if coverage:
+            story["chronological_coverage"] = coverage
         story_ask = ask_story
         if ask_story is ai_json:
             # The real local service gets a schema restricted to this exact
             # displayed card set. Injected test/alternate ask adapters retain
             # their original interface and the same grounded validator.
             def story_ask(prompt, images=None):
-                return ai_json(prompt, images=images, schema=director.story_schema(cards),
-                               accept=lambda answer: director.story_cards_reply(answer,cards) is not None)
+                return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
+                               accept=lambda answer: director.story_response_valid(answer,cards,coverage))
         reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
-                                         grid_jpeg(images) if images else None)
+                                         grid_jpeg(images) if images else None, coverage=coverage)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
@@ -4668,7 +4672,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             # a valid low-scoring moment can otherwise lose to the scale of
             # the ordinary quality costs, particularly when all v are negative.
         else:
-            story.update(status="fallback: no valid grounded model treatment")
+            story.update(status=("fallback: no supported distinct-source chronological treatment" if coverage else
+                                 "fallback: no valid grounded model treatment"))
 
     def assign(costs):
         if not forced:
@@ -15552,9 +15557,9 @@ class Bot:
                     self.cfg["offset"] = u["update_id"] + 1
                     save_cfg(self.cfg)
                     raise
-                except AlbumPersistenceError:
+                except JobPersistenceError:
                     # Do not advance the Telegram offset or send a managed
-                    # worker acknowledgement after an uncertain album write.
+                    # worker acknowledgement after any uncertain job write.
                     raise
                 except Exception:
                     log("handler error:\n" + traceback.format_exc())
@@ -15710,11 +15715,23 @@ class Bot:
 
     def submit_job(self, job):
         """Persist before admitting a job to the in-memory worker queue."""
+        event=getattr(self, "_incoming_event", None)
         try:
-            saved = self.journal.add(job, event=getattr(self, "_incoming_event", None))
-        except (OSError, sqlite3.Error, TypeError, ValueError):
+            saved = self.journal.add(job, event=event)
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            warning="⚠️ I could not save this job to the local queue. Check disk space and permissions."
+            if event is not None:
+                # Like durable album admission, fail closed even if our best
+                # effort warning cannot be sent. A managed worker must not ACK
+                # this update, and direct polling must retain the old offset.
+                try:
+                    if job.get("chat"):
+                        self.send(job["chat"],warning+" This request was not acknowledged. Restart once storage is repaired; Telegram can retry it.")
+                except Exception:
+                    log("Queue admission warning unavailable.")
+                raise JobPersistenceError("Unable to verify job admission; restart to retry Telegram handoff.") from exc
             if job.get("chat"):
-                self.send(job["chat"], "⚠️ I could not save this job to the local queue. Check disk space and permissions.")
+                self.send(job["chat"],warning)
             return None
         if saved is None:
             log("duplicate queued update ignored")

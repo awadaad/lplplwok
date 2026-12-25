@@ -127,6 +127,15 @@ also check the originating chat. This does not add replay history or durable alb
 
 ## Development private job controls
 
+The Telegram update offset for a plain video, person brief, remake or study
+request advances only after its durable job admission succeeds (or the same
+accepted update is recognized). If local queue storage fails, the worker stops the poll/handoff
+without advancing its Telegram update offset, even if its warning cannot be
+sent. Repair disk space or permissions and reopen the editor. An update still
+retained by Telegram can then be delivered again; the existing accepted-event
+ledger prevents duplicate durable jobs after an uncertain commit. An already
+accepted update is not an unlimited Telegram recovery archive.
+
 Send /jobs in the paired owner's private Telegram chat to see your durable
 queued and active jobs, and /jobs 2 (or another page number) for longer queues.
 Copy the complete 32-character ID into /cancel JOB_ID. A cancelled waiting

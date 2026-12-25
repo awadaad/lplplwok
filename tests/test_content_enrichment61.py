@@ -20,8 +20,16 @@ class ActualEnrichment61Tests(unittest.TestCase):
     def test_exact_actual_observation_merge_without_prior_numeric_changes(self):
         before,old,spec=enrichment.source_data();after,accepted,rejected=enrichment.build()
         self.assertEqual(set(accepted),set(range(49,61)));self.assertFalse(rejected)
-        self.assertEqual((enrichment.ROOT/'studio'/'reference_seed.json').read_bytes(),after)
-        self.assertEqual(hashlib.sha256(after).hexdigest(),references.BUNDLED_REFERENCE_SHA256)
+        # This exact historical comparison is frozen at 61 works, even when
+        # runtime appends more; retain original raw record bytes.
+        current=(enrichment.ROOT/'studio'/'reference_seed.json').read_text(encoding='utf-8')
+        old_text=after.decode('utf-8')
+        frozen=enrichment.record_spans(old_text)
+        self.assertEqual(len(frozen),61)
+        self.assertEqual([old_text[a:b] for a,b in frozen],
+                         [current[a:b] for a,b in enrichment.record_spans(current)[:61]])
+        self.assertEqual(hashlib.sha256(after).hexdigest(),
+                         '64b0b06ce73ba8ffa57de9faad197427b255a45483962bdc68e43989f55b963b')  # pragma: allowlist secret
         a=json.loads(after)['records'];b=old['records'];self.assertEqual(len(a),len(b))
         self.assertEqual(sum(bool(r['origin']['model']) for r in a),51)
         self.assertEqual(sum(bool(r['origin']['model']) for r in b),39)

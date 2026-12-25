@@ -12,8 +12,12 @@ ALBUM_MAX_GROUPS=128
 ALBUM_IDLE_SECONDS=2.5
 
 
-class AlbumPersistenceError(RuntimeError):
-    """Do not acknowledge this Telegram update; its admission is uncertain."""
+class JobPersistenceError(RuntimeError):
+    """Do not acknowledge this Telegram update; durable admission is uncertain."""
+
+
+class AlbumPersistenceError(JobPersistenceError):
+    """An album member or promotion could not be durably committed."""
 
 
 class JobJournal:

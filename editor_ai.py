@@ -18289,15 +18289,58 @@ class Bot:
             if not path.exists():
                 self.call("answerCallbackQuery", callback_query_id=q["id"], text="The HQ file is not on the PC anymore.")
                 return
-            mb = path.stat().st_size / 1e6
+            try:
+                mb = path.stat().st_size / 1e6
+            except OSError:
+                self.call("answerCallbackQuery", callback_query_id=q["id"], text="The HQ file is unavailable. Check the edits folder.")
+                return
             if mb > 49:
                 self.call("answerCallbackQuery", callback_query_id=q["id"],
                           text=f"The HQ file is {mb:.0f} MB, Telegram bots can only send 50 MB. It's in the edits folder.")
                 return
-            self.call("answerCallbackQuery", callback_query_id=q["id"], text="Sending the HQ file…")
-            with open(path, "rb") as f:
-                self.call("sendDocument", files={"document": (path.name, f, "video/mp4")}, timeout=900,
-                          chat_id=chat, caption=f"📁 {path.name} ({mb:.0f} MB, full quality)")
+            expected=rec.get("master_sha")
+            if not isinstance(expected,str) or not re.fullmatch(r"[a-f0-9]{64}",expected):
+                self.call("answerCallbackQuery", callback_query_id=q["id"],
+                          text="This older HQ file has no saved checksum. It stays in the edits folder; no unverified file was uploaded.")
+                return
+            try:
+                file_record=checkpoints.file_record(path,roots=(OUT_DIR,))
+                if path.is_junction() or file_record["sha256"]!=expected or file_record["size"]>49_000_000:
+                    raise ValueError("HQ file changed")
+                f=open(file_record["path"],"rb")
+            except (OSError,ValueError,TypeError,KeyError):
+                self.call("answerCallbackQuery", callback_query_id=q["id"],
+                          text="The HQ file no longer matches the verified edit. Not uploaded; check the edits folder.")
+                return
+            with f:
+                proof={"preview_sha":expected}  # same exact opened-byte verifier as the preview
+                try:
+                    valid=not path.is_symlink() and not path.is_junction() and preview_matches(f,proof)
+                except (OSError,ValueError,TypeError):
+                    valid=False
+                if not valid:
+                    self.call("answerCallbackQuery", callback_query_id=q["id"],
+                              text="The HQ file changed before upload. No file was sent.")
+                    return
+                self.call("answerCallbackQuery", callback_query_id=q["id"], text="Sending the verified HQ file…")
+                try:
+                    ok=self.call("sendDocument", files={"document": (path.name, f, "video/mp4")}, timeout=900,
+                                 chat_id=chat, caption=f"📁 {path.name} ({mb:.0f} MB, full quality)")
+                    unchanged=preview_matches(f,proof)
+                except (OSError,ValueError,TypeError):
+                    unchanged=False;ok=None
+            if not unchanged:
+                self.send(chat,"⚠️ HQ file changed during upload; delivery was not verified. Check the file on the PC.")
+                return
+            # A real document Message, not a truthy response or another chat.
+            dst=ok.get("chat") if isinstance(ok,dict) else None
+            doc=ok.get("document") if isinstance(ok,dict) else None
+            if (isinstance(dst,dict) and type(dst.get("id")) is int and dst["id"]==chat and dst.get("type")=="private"
+                    and type(ok.get("message_id")) is int and ok["message_id"]>0 and type(ok.get("date")) is int and ok["date"]>0
+                    and isinstance(doc,dict) and isinstance(doc.get("file_id"),str) and doc["file_id"].strip()):
+                self.send(chat,"✅ HQ file acknowledged by Telegram.")
+            else:
+                self.send(chat,"⚠️ HQ upload was not confirmed. Check this chat before retrying; the file stays on the PC.")
         else:
             self.call("answerCallbackQuery", callback_query_id=q["id"])
 
@@ -19560,9 +19603,20 @@ class Bot:
             size = Path(res["path"]).stat().st_size / 1e6
             lines.append(f"💾 HQ saved on PC: {Path(res['path']).name} ({size:.0f} MB) · made in {took / 60:.1f} min")
             oid = f"{int(time.time()) % 10 ** 8}{random.randint(10, 99)}"
+            # Reuse the already verified selected master digest for the HQ
+            # button. If compact preview review is unavailable (legacy or
+            # incomplete diagnostics), independently bind only our local HQ.
+            if not completed:
+                evidence=self.preview_review(chat,durable_id,res,wd)
+            master_sha=evidence["master_sha"] if valid_review(evidence) else None
+            if master_sha is None:
+                try:
+                    master_sha=checkpoints.file_record(res["path"],roots=(OUT_DIR,))["sha256"]
+                except (OSError,ValueError,TypeError,KeyError):
+                    log("HQ checksum unavailable; HQ button will not send unverified bytes.")
             outs = self.cfg.setdefault("outputs", {})
             outs[oid] = {"path": res["path"], "chat": chat, "time": time.time(),
-                         "sound": (res.get("sound") or {}).get("id"),
+                         "master_sha":master_sha,"sound": (res.get("sound") or {}).get("id"),
                          "token": self.hq.add(res["path"]) if getattr(self, "hq", None) else None}
             # Bind the button to the actual latest verified source job.
             # Previous source folders may have been pruned; never substitute
@@ -19590,8 +19644,6 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            if not completed:
-                evidence=self.preview_review(chat,durable_id,res,wd)
             # Query pending before receipt: if retry completes between them,
             # the atomic receipt succeeds where the pending lookup no longer can.
             def handed_off():

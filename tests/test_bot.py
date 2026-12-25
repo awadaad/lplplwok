@@ -480,6 +480,67 @@ class CommandAuditTests(unittest.TestCase):
         self.assertEqual(self.b.pending_opts[1][0],'from 1.125s')
         self.assertTrue(old.is_file())
 
+    def test_hq_callback_verifies_exact_bytes_and_private_document_ack(self):
+        import hashlib
+        out=self.folder/'edits';out.mkdir()
+        master=out/'selected.mp4';master.write_bytes(b'verified synthetic HQ')
+        digest=hashlib.sha256(master.read_bytes()).hexdigest()
+        self.b.cfg['outputs']={'hq':dict(chat=1,path=str(master),master_sha=digest)}
+        uploads=[]
+        def edge(method,**kw):
+            if method=='sendDocument':
+                uploads.append((kw['chat_id'],kw['files']['document'][1].read()))
+                return dict(chat=dict(id=1,type='private'),message_id=9,date=17,document=dict(file_id='fixture'))
+            return True
+        self.b.call=Mock(side_effect=edge)
+        q=dict(id='cb',data='hq:hq',message={'chat':{'id':1}},**{'from':{'id':1}})
+        with patch.object(self.e,'OUT_DIR',out):
+            self.b.on_button(q)
+            self.assertEqual(uploads,[(1,b'verified synthetic HQ')])
+            self.assertIn('acknowledged',self.b.send.call_args.args[1])
+            self.b.on_button(dict(q,**{'from':{'id':2}},message={'chat':{'id':2}}))
+            self.assertEqual(len(uploads),1)
+
+    def test_hq_callback_refuses_replaced_legacy_outside_and_oversize(self):
+        import hashlib
+        out=self.folder/'edits';out.mkdir()
+        master=out/'selected.mp4';master.write_bytes(b'verified synthetic HQ')
+        digest=hashlib.sha256(master.read_bytes()).hexdigest()
+        rec=dict(chat=1,path=str(master),master_sha=digest)
+        self.b.cfg['outputs']={'hq':rec}
+        q=dict(id='cb',data='hq:hq',message={'chat':{'id':1}},**{'from':{'id':1}})
+        with patch.object(self.e,'OUT_DIR',out):
+            master.write_bytes(b'replaced different synthetic HQ');self.b.on_button(q)
+            self.assertIn('no longer matches',self.b.call.call_args.kwargs['text'])
+            self.assertFalse(any(c.args[0]=='sendDocument' for c in self.b.call.call_args_list))
+            master.write_bytes(b'verified synthetic HQ');rec.pop('master_sha');self.b.call.reset_mock();self.b.on_button(q)
+            self.assertIn('no saved checksum',self.b.call.call_args.kwargs['text'])
+            self.assertFalse(any(c.args[0]=='sendDocument' for c in self.b.call.call_args_list))
+            outside=self.folder/'outside.mp4';outside.write_bytes(b'verified synthetic HQ');rec.update(path=str(outside),master_sha=digest)
+            self.b.call.reset_mock();self.b.on_button(q)
+            self.assertFalse(any(c.args[0]=='sendDocument' for c in self.b.call.call_args_list))
+            rec['path']=str(master)
+            with master.open('wb') as f:f.truncate(50_000_000)
+            self.b.call.reset_mock();self.b.on_button(q)
+            self.assertIn('50 MB',self.b.call.call_args.kwargs['text'])
+            self.assertFalse(any(c.args[0]=='sendDocument' for c in self.b.call.call_args_list))
+
+    def test_hq_callback_does_not_confirm_wrong_ack_or_changed_opened_stream(self):
+        import hashlib
+        out=self.folder/'edits';out.mkdir()
+        master=out/'selected.mp4';master.write_bytes(b'verified synthetic HQ')
+        self.b.cfg['outputs']={'hq':dict(chat=1,path=str(master),master_sha=hashlib.sha256(master.read_bytes()).hexdigest())}
+        q=dict(id='cb',data='hq:hq',message={'chat':{'id':1}},**{'from':{'id':1}})
+        self.b.call=Mock(return_value=dict(chat=dict(id=2,type='private'),message_id=9,date=17,document=dict(file_id='fixture')))
+        with patch.object(self.e,'OUT_DIR',out):
+            self.b.on_button(q)
+            self.assertIn('not confirmed',self.b.send.call_args.args[1])
+            self.b.send.reset_mock();self.b.call.reset_mock()
+            with patch.object(self.e,'preview_matches',side_effect=[True,False]):
+                self.b.on_button(q)
+            self.assertIn('changed during upload',self.b.send.call_args.args[1])
+            self.assertFalse(any('acknowledged' in x.args[1] for x in self.b.send.call_args_list))
+
     def test_stale_button_never_remakes_the_wrong_edit_or_other_chat(self):
         latest=self.folder/'latest.mp4'
         latest.touch()
@@ -623,6 +684,10 @@ class CommandAuditTests(unittest.TestCase):
         self.assertIn("Degraded: selected soundtrack missing or unverified",caption)
         record=self.b.cfg['last']['1']
         self.assertIn(record['output_id'],self.b.cfg['outputs'])
+        import hashlib
+        from pathlib import Path
+        output=self.b.cfg['outputs'][record['output_id']]
+        self.assertEqual(output['master_sha'],hashlib.sha256(Path(output['path']).read_bytes()).hexdigest())
         self.assertEqual(record['job_id'],job['_queue_id'])
         oid=record['output_id']
         self.b.on_button({'id':'cb','data':f'again:{oid}','from':{'id':1},'message':{'chat':{'id':1}}})

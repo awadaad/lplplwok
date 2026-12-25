@@ -2893,7 +2893,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
         measured,scene_advisory=index.route_measured_scene(visual_lookup,limit=12,
-            scene_query=visual_lookup)
+            scene_query=visual_lookup,visual_domain=True)
         general=index.general_profiles(exclude=[e["key"] for e in measured+scene_advisory],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()

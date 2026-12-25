@@ -1287,3 +1287,100 @@ class ReferenceUseFlowTests(unittest.TestCase):
         self.assertEqual(byid['new-artist-name']['clean']['route']['direct'],[])
         self.assertEqual(byid['country-river-sheep']['clean']['aggregates']['shot'],2.5)
         self.assertNotIn('shot',byid['new-artist-name']['clean']['aggregates'])
+
+
+# Exact independent user-visual-domain controls, frozen before candidate runs.
+# User brief safety is distinct from historical raw lexical scene evaluation.
+USER_VISUAL_DOMAIN_HOLDOUT_JSON = '''{
+  "schema":1,
+  "seed_sha256":"758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4",
+  "base":"fc39a6d3d6420a2e832965e827cccfcdd73b652c",
+  "protocol":"Freeze new independent realistic visual user-brief controls before candidate evaluation. Use actual parse_opts and find_inspiration, real68, no media/model/network. New user visual domain safety only: explicit automotive primary subject requires both primary source label and actual observed automobile content (or explicit owner reference label); secondary style/sound or mixed sport cues stay generic. Explicit rap-artist visual subject/portrait/tribute without separately reviewed source-bound rap evidence abstains, not soundtrack/style/inspired-by cues or arbitrary name matching. Keep old discovery/lexical/scene review APIs unchanged; new production route demotes incompatible direct votes to labeled content-only advice. Broad automotive evidence is not exact night/drift/identity verification. No ranking changes, no tuning this or earlier heldouts.",
+  "calibration":[
+    {"id":"actual-car-night","brief":"cinematic car night edit","acceptable":[49],"blocked":[21]},
+    {"id":"actual-tupac-role","brief":"Tupac rap artist edit","acceptable":[],"blocked":[52,59]}
+  ],
+  "holdout":[
+    {"id":"night-car-presentation","brief":"Urban car presentation with city lights at night","acceptable":[49],"blocked":[21]},
+    {"id":"lowrider-detail","brief":"Street lowrider detail montage under evening lighting","acceptable":[49],"blocked":[]},
+    {"id":"classic-automobile","brief":"Classic automobile driving through town", "acceptable":[49],"blocked":[]},
+    {"id":"cars-urban","brief":"Cars cruising the urban streets at sunset", "acceptable":[49],"blocked":[]},
+    {"id":"auto-with-rap-sound","brief":"Car detail montage with a rap soundtrack", "acceptable":[49],"blocked":[]},
+    {"id":"auto-unavailable-pit-scene","brief":"A car pit stop changing tires in a race", "acceptable":[],"blocked":[]},
+    {"id":"named-artist-tribute","brief":"Eminem rapper tribute edit", "acceptable":[],"blocked":[]},
+    {"id":"hiphop-portrait","brief":"Portrait of a hip-hop artist in the spotlight", "acceptable":[],"blocked":[52,59]},
+    {"id":"rapper-biography","brief":"Rapper biography through historical city portraits", "acceptable":[],"blocked":[]},
+    {"id":"emcee-montage","brief":"Hip-hop emcee visual montage", "acceptable":[],"blocked":[]},
+    {"id":"tribute-to-role","brief":"A visual tribute to a rapper named Nas", "acceptable":[],"blocked":[]},
+    {"id":"role-performance","brief":"Rapper delivering verses beside a microphone", "acceptable":[],"blocked":[]},
+    {"id":"style-inspired-fashion","brief":"Street fashion portrait inspired by rappers", "acceptable":[52],"blocked":[]},
+    {"id":"sound-not-subject","brief":"Fashion street style montage with a rap artist soundtrack", "acceptable":[52],"blocked":[]},
+    {"id":"gym-inspiration","brief":"Power rack strength training with rapper-inspired aesthetic", "acceptable":[50],"blocked":[]},
+    {"id":"skateboard-incidental-car","brief":"Skateboard downhill slides with a car in the background", "acceptable":[55],"blocked":[]},
+    {"id":"animated-style","brief":"Animated music video with animal characters in nightclub scenes", "acceptable":[59],"blocked":[]},
+    {"id":"football-practice","brief":"American football wide receiver practice and training camp", "acceptable":[66],"blocked":[]},
+    {"id":"basketball-supporters","brief":"Basketball city supporters fan footage in New York", "acceptable":[67],"blocked":[]},
+    {"id":"basketball-no-dunk","brief":"Basketball match replay of a slam dunk", "acceptable":[],"blocked":[]},
+    {"id":"drift-no-scene","brief":"Race car drifting around corners with tire smoke", "acceptable":[],"blocked":[]},
+    {"id":"visual-other-no-car","brief":"A night market food montage with automotive-inspired visual styling", "acceptable":[21],"blocked":[]}
+  ]
+}
+'''
+
+
+def evaluate_user_domain_holdout():
+    import hashlib,json,random
+    from contextlib import ExitStack
+    import editor_ai as e
+    def forbidden(*a,**k):raise AssertionError('external media/model prohibited')
+    raw=USER_VISUAL_DOMAIN_HOLDOUT_JSON.encode();controls=json.loads(raw);seed=Path(e.__file__).parent/'studio/reference_seed.json'
+    assert hashlib.sha256(seed.read_bytes()).hexdigest()==controls['seed_sha256'];rs=json.loads(seed.read_bytes())['records'];assert len(rs)==68
+    names={x['payload']['title']:i for i,x in enumerate(rs)}
+    output={}
+    for section in ('calibration','holdout'):
+     rows=[]
+     for case in controls[section]:
+      with tempfile.TemporaryDirectory() as td, ExitStack() as st:
+       root=Path(td)
+       for k,v in dict(CACHE=root,DATA=root,_search=mock.Mock(return_value=[]),_stream_reference_visual=forbidden,measure_clip=forbidden,ai_json=forbidden,sh=forbidden).items():st.enter_context(mock.patch.object(e,k,v))
+       st.enter_context(mock.patch.dict(e.AI,{'ok':False}));st.enter_context(mock.patch.dict(os.environ,{'EDITOR_REFERENCE_LIBRARY':str(root/'empty')}))
+       assert e.bootstrap_reference_knowledge()==68
+       opts=dict(e.DEFAULTS,**e.parse_opts(case['brief']));topic=opts.get('topic','');q=f'{topic} edit' if topic else 'velocity edit';style_q=' '.join(str(x) for x in (topic,opts.get('intent'),opts.get('preset')) if x)
+       p=e.find_inspiration(q,root,None,topic=topic,deep=0,extra_queries=[style_q+' edit'] if style_q else [])
+       direct=[names[x['title']] for x in references.prompt_profiles(p)];advisory=[names[x['title']] for x in p['reference_profiles'] if x.get('relevance')=='scene-unestablished lexical advisory'];
+       assert all(set(x['techniques'])<={'ai'} for x in p['reference_profiles'] if x['relevance']=='scene-unestablished lexical advisory')
+       ref=e.reference_style(None,p);style=e.make_style('montage',opts['pace'],p,ref,random.Random(741))
+       allowed=set(case['acceptable']);d=dict(id=case['id'],topic=topic,expected=case['acceptable'],blocked=case['blocked'],direct=direct,withheld=p['scene_withheld'],advisory=advisory,watched=p['watched'],style={k:style[k] for k in ('shot','palette','hits')},
+        first=bool(direct and direct[0] in allowed),top3=bool(allowed.intersection(direct[:3])),false_admit=not allowed and bool(direct),wrong_slots=sum(i not in allowed for i in direct),blocked_slots=sum(i in case['blocked'] for i in direct));rows.append(d)
+     out=dict(cases=len(rows),positive=sum(bool(x['expected']) for x in rows),absent=sum(not x['expected'] for x in rows),first=sum(x['first'] for x in rows),top3=sum(x['top3'] for x in rows),false_admit=sum(x['false_admit'] for x in rows),wrong_slots=sum(x['wrong_slots'] for x in rows),blocked_slots=sum(x['blocked_slots'] for x in rows),results=rows);output[section]=out
+    return dict(holdout_sha256=hashlib.sha256(raw).hexdigest(),seed_sha256=controls['seed_sha256'],no_network_model_media=True,**output)
+
+
+class UserVisualDomainTests(unittest.TestCase):
+    def test_exact_frozen_user_visual_domains_abstain_without_losing_relevance(self):
+        r=evaluate_user_domain_holdout()
+        self.assertEqual(r['holdout_sha256'],"5772d197e1e93642461fa751cda54a080011e8250939248c5ba48cb9f81d2e05")  # pragma: allowlist secret
+        self.assertEqual(r['seed_sha256'],references.BUNDLED_REFERENCE_SHA256)
+        self.assertEqual((r['calibration']['first'],r['calibration']['false_admit'],r['calibration']['wrong_slots']),(1,0,0))
+        h=r['holdout'];self.assertEqual((h['cases'],h['positive'],h['absent']),(22,13,9))
+        self.assertEqual((h['first'],h['top3'],h['false_admit'],h['wrong_slots'],h['blocked_slots']),(13,13,0,5,0))
+        byid={x['id']:x for k in ('calibration','holdout') for x in r[k]['results']}
+        self.assertEqual(byid['actual-car-night']['direct'],[49]);self.assertEqual(byid['actual-car-night']['advisory'],[21])
+        self.assertEqual(byid['actual-tupac-role']['direct'],[]);self.assertEqual(set(byid['actual-tupac-role']['advisory']),{52,59})
+        self.assertEqual(byid['skateboard-incidental-car']['direct'],[55])
+        self.assertEqual(byid['sound-not-subject']['direct'],[52]);self.assertEqual(byid['football-practice']['direct'],[66])
+        self.assertEqual(byid['basketball-supporters']['direct'],[67]);self.assertFalse(byid['drift-no-scene']['direct'])
+
+    def test_domain_evidence_requires_observed_primary_content_not_incidental_word(self):
+        primary=dict(mode='curated-visual-only',title='automotive film',tags=['car feature'],profile=dict(ai=dict(content='Classic cars driving through streets')))
+        unobserved=dict(primary,profile={})
+        incidental=dict(primary,title='Skateboard slides',tags=['skateboarding'],profile=dict(ai=dict(content='skateboarders, cars, logo')))
+        self.assertTrue(references.visual_domain_admitted('car night edit',primary))
+        self.assertFalse(references.visual_domain_admitted('car night edit',unobserved))
+        self.assertFalse(references.visual_domain_admitted('car night edit',incidental))
+        self.assertTrue(references.visual_domain_admitted('Skateboard downhill with a car in the background',incidental))
+        self.assertTrue(references.visual_domain_admitted('food montage with automotive-inspired styling',incidental))
+        self.assertFalse(references.visual_domain_admitted('portrait of a rap artist edit',primary))
+        self.assertTrue(references.visual_domain_admitted('car detail with rap artist soundtrack',primary))
+        owner=dict(mode='local-authorized',title='owner clip',aliases=['car style I supplied'],tags=[],profile={})
+        self.assertTrue(references.visual_domain_admitted('cars at night edit',owner))

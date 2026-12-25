@@ -4653,3 +4653,88 @@ The existing actual authorized silent planning control also verifies different
 valid nature vs luxury cadence priors reach the timeline, and explicit preset/
 pace suppress automatic cadence. Model perceptual acceptance and expert human
 preference are still unproven, as is a broad corpus across missing genres.
+
+
+## Explicit visual user domain: real car-night / rap-artist residuals
+
+The exact corrected compact reference-use source `fc39a6d3d6420a2e832965e827cccfcdd73b652c`
+still admitted a Bangkok night-market meal video alongside the actual lowrider
+car example on “cinematic car night edit”; “Tupac rap artist edit” admitted
+unrelated animated nightclub and fashion-contest references via the generic
+artist term. The ordinary lexical and existing explicit action/scene guards
+were insufficient for these real user briefs. No verified night-car specific
+or Tupac/rap artist scene is present in the measured 68.
+
+New actual user visual-brief guard only (not a change to historical lexical
+research, scene-only evaluator, ranking or threshold). Explicit automotive
+primary domain requires primary source title/tag automotive context **and**
+actual sampled automotive content for curated/licensed evidence. Incidental
+cars in a skateboard shot, generic noun/night words, discovery metadata, and
+unobserved external title/tag labels cannot supply an applicable direct vote.
+Explicit owner reference naming is an owner choice, not visual identity proof.
+Clear mixed-sport/secondary car cues and style/audio analogy do not force car-
+only coverage. A role explicitly requested as a rap artist subject, portrait,
+tribute, etc. has no separate affirmed source-bound role evidence and abstains;
+no particular name or identity shortcut, soundtrack/style/inspired-by cue
+preserved. Existing action-specific drift/pit/dunk/rap performance sports gates
+remain. Withheld rows are retained content-only in audit, not story/effect/
+critic prompts or direct color/pace/effect votes. Lowrider provides broad car
+context, not assertion of a nighttime drive or exact model. No new reference
+or viral quality proof.
+
+Frozen independent real68 cases before candidate evaluation (2 calibration
+actual-user-brief failures +22 held-out cases), exact bytes SHA256
+`5772d197e1e93642461fa751cda54a080011e8250939248c5ba48cb9f81d2e05`
+embedded verbatim with the actual `parse_opts`/`find_inspiration`/style
+benchmark helper in `tests/test_references.py`. No media/model/network. No
+ranking or threshold tuning. The prior 24-case complete reference-use receipt
+remains byte-identical SHA256 `06e9aeccf8fae7a72801dd0157adaf61b3e720f11d55de6f80c522776204ff90`.
+
+| Frozen set | Relevant first / top3 (positives) | False accepts (absent) | Unmatched / explicitly blocked slots |
+|---|---|---|---|
+| calibration before | 1/1 / 1/1 | 1/1 | 3 / 3 |
+| calibration after | 1/1 / 1/1 | 0/1 | 0 / 0 |
+| holdout before | 12/13 / 13/13 | 4/9 | 18 / 3 |
+| holdout after | 13/13 / 13/13 | 0/9 | 5 / 0 |
+
+Case direct measured indices in the frozen seed:
+
+| Case | Before | After |
+|---|---|---|
+| actual-car-night | [49, 21] | [49] |
+| actual-tupac-role | [59, 52] | [] |
+| night-car-presentation | [39, 49, 21] | [49] |
+| lowrider-detail | [49] | [49] |
+| classic-automobile | [49] | [49] |
+| cars-urban | [49] | [49] |
+| auto-with-rap-sound | [49] | [49] |
+| auto-unavailable-pit-scene | [] | [] |
+| named-artist-tribute | [] | [] |
+| hiphop-portrait | [59, 52] | [] |
+| rapper-biography | [17] | [] |
+| emcee-montage | [61, 9, 15, 6] | [] |
+| tribute-to-role | [61, 9, 15, 6] | [] |
+| role-performance | [] | [] |
+| style-inspired-fashion | [52] | [52] |
+| sound-not-subject | [52] | [52] |
+| gym-inspiration | [50, 51] | [50, 51] |
+| skateboard-incidental-car | [55] | [55] |
+| animated-style | [59, 65, 33, 46] | [59, 65, 33, 46] |
+| football-practice | [66] | [66] |
+| basketball-supporters | [67] | [67] |
+| basketball-no-dunk | [] | [] |
+| drift-no-scene | [] | [] |
+| visual-other-no-car | [21, 9] | [21, 9] |
+
+All 13 held-out positives retained (first improves 12→13), old exact 24
+unchanged, generic style/audio and incidental-sport controls unchanged. The
+five remaining unmatched slots persist in gym/animation/night-market style
+contexts; no claim of perfect semantic retrieval. Same-genre car context alone
+is not exact night-scene observation. The verified rap and elite/viral same-
+brief source gaps remain. No generated or decoded music, no model verdict,
+no artistic preference claim.
+
+Exact actual baseline/proposed JSON receipt hashes (reproducible through the
+embedded evaluator):
+* user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
+* user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.

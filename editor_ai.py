@@ -11141,32 +11141,132 @@ def _true_peak(path):
     """Legacy finite peak/None API; callers needing proof use _measure_true_peak."""
     return _measure_true_peak(path)["value"]
 
-def master_audio(wd, audio_name):
-    """Final AAC audio, made before the video render: the AAC encoder can overshoot the limiter by 1-2 dB (sub-bass
-    hits especially), so the ENCODED file is measured and the ceiling lowered until it is below -1 dBTP."""
-    src = Path(wd) / audio_name
-    out = Path(wd) / "audio_master.m4a"
-    base = loud_chain(src)
-    # the ending fades AFTER mastering: a fade before the compressor/limiter gets pumped back up and the music then
-    # stops dead at the last frame
+class AudioMasterRejected(ValueError):
+    """The fresh encoded mix was not verified; never mux an older file."""
+
+
+def _master_wav_samples(path):
+    """The writer's own PCM WAV header, not a second decode of its samples."""
     try:
-        dur_ = media_info(str(src))["duration"]
-        if dur_ > 6:
-            fo_ = min(1.2, dur_ * 0.08)
-            base = base + f",afade=t=out:st={dur_ - fo_:.3f}:d={fo_:.3f}:curve=qsin"
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Invalid prepared mix")
+        before=stat_signature(path)
+        with wave.open(str(path),"rb") as source:
+            if (source.getcomptype()!="NONE" or source.getnchannels()!=2
+                    or source.getsampwidth()!=2 or source.getframerate()!=SR
+                    or source.getnframes()<1):
+                raise ValueError("Invalid prepared stereo PCM mix")
+            samples=source.getnframes()
+        if stat_signature(path)!=before:
+            raise ValueError("Prepared mix changed")
+        return samples,before
+    except (OSError,ValueError,TypeError,wave.Error,EOFError) as error:
+        raise AudioMasterRejected("Prepared mix clock unavailable") from error
+
+
+def _master_attempt_signature(path):
+    if path.is_symlink() or not path.is_file():
+        raise AudioMasterRejected("Fresh AAC output missing")
+    signature=stat_signature(path)
+    if signature[2]<=0:
+        raise AudioMasterRejected("Fresh AAC output is empty")
+    return signature
+
+
+def _verify_master_aac(path,source_samples):
+    """Check actual new AAC stream metadata without loading audio samples.
+
+    Allow the existing coarse 80 ms A/V bound for container priming/padding.
+    Final candidate QC independently checks decoded waveform and clocks.
+    """
+    from fractions import Fraction
+    try:
+        result=sh([FFPROBE,"-v","error","-show_entries",
+                   "stream=codec_type,codec_name,sample_rate,channels,channel_layout,start_pts,duration_ts,time_base",
+                   "-of","json",str(path)],timeout=30)
+        if result.returncode!=0:
+            raise ValueError("AAC probe failed")
+        stream,=json.loads(result.stdout)["streams"]
+
+        def integer(value):
+            if type(value) is int or (type(value) is str and value.lstrip("-").isascii()
+                                      and value.lstrip("-").isdigit()):
+                return int(value)
+            raise ValueError("Ambiguous AAC clock/format")
+
+        if (stream["codec_type"]!="audio" or stream["codec_name"]!="aac"
+                or integer(stream["sample_rate"])!=SR or integer(stream["channels"])!=2
+                or stream.get("channel_layout") not in (None,"stereo")
+                or type(stream["time_base"]) is not str):
+            raise ValueError("Unexpected AAC stream format")
+        base=Fraction(stream["time_base"])
+        start=integer(stream["start_pts"])*base
+        duration=integer(stream["duration_ts"])*base
+        expected=Fraction(source_samples,SR)
+        if base<=0 or duration<=0 or max(abs(start),abs(duration-expected),
+                                       abs(start+duration-expected))>Fraction(2,25):
+            raise ValueError("Unexpected AAC stream duration/clock")
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.SubprocessError) as error:
+        raise AudioMasterRejected("Fresh AAC codec, stereo format or clock unverified") from error
+
+
+def master_audio(wd, audio_name):
+    """A new independently checked AAC mix, published only on success.
+
+    Each encode/retightening attempt uses a new private filename. A failed
+    encoder or true-peak probe cannot inherit a previous attempt's bytes
+    or measurement. Preserve the existing mix/limiter/encoder parameters.
+    """
+    wd=Path(wd)
+    src=wd/audio_name
+    out=wd/"audio_master.m4a"
+    source_samples,source_signature=_master_wav_samples(src)
+    base=loud_chain(src)
+    # The ending fades AFTER mastering, as before.
+    try:
+        dur_=media_info(str(src))["duration"]
+        if dur_>6:
+            fo_=min(1.2,dur_*0.08)
+            base=base+f",afade=t=out:st={dur_-fo_:.3f}:d={fo_:.3f}:curve=qsin"
+    except Cancelled:
+        raise
     except Exception:
         pass
-    limit = 0.80
-    for _ in range(4):
-        af = base.replace("alimiter=limit=0.80", f"alimiter=limit={limit:.3f}") if "alimiter=limit=0.80" in base else base
-        sh([FFMPEG, "-y", "-v", "error", "-i", str(src), "-af", af, "-ar", "48000", "-c:a", "aac",
-            "-aac_coder", "fast", "-b:a", "320k", str(out)])
-        tp = _true_peak(out)
-        if tp is None or tp <= -1.0 or "alimiter" not in af:
-            log(f"audio true peak: {tp} dBTP (limit {limit:.2f})")
-            break
-        limit *= 10 ** ((-1.2 - tp) / 20)
-    return out.name
+    limit=0.80
+    with tempfile.TemporaryDirectory(prefix="audio-master-",dir=str(wd)) as stage:
+        for attempt in range(4):
+            candidate=Path(stage)/f"attempt-{attempt}.m4a"
+            if candidate.exists() or candidate.is_symlink():
+                raise AudioMasterRejected("AAC attempt path already exists")
+            if stat_signature(src)!=source_signature:
+                raise AudioMasterRejected("Prepared mix changed before AAC encoding")
+            af=base.replace("alimiter=limit=0.80",f"alimiter=limit={limit:.3f}") if "alimiter=limit=0.80" in base else base
+            encoded=sh([FFMPEG,"-y","-v","error","-i",str(src),"-af",af,"-ar","48000","-c:a","aac",
+                        "-aac_coder","fast","-b:a","320k",str(candidate)])
+            if encoded.returncode!=0:
+                raise AudioMasterRejected("AAC encoding failed")
+            signature=_master_attempt_signature(candidate)
+            _verify_master_aac(candidate,source_samples)
+            evidence=_measure_true_peak(candidate)
+            _raise_native_cancelled(_native_media_activity([FFMPEG]))
+            if (_master_attempt_signature(candidate)!=signature
+                    or stat_signature(src)!=source_signature):
+                raise AudioMasterRejected("AAC attempt or prepared mix changed during verification")
+            if not isinstance(evidence,dict):
+                raise AudioMasterRejected("AAC true peak measurement unavailable")
+            status,tp=evidence.get("status"),evidence.get("value")
+            silence=status=="digital-silence" and tp is None
+            if not silence and (status!="measured" or type(tp) not in (int,float) or not math.isfinite(tp)):
+                raise AudioMasterRejected("AAC true peak measurement unavailable")
+            if silence or tp<=-1.0:
+                log(f"audio true peak: {'-inf' if silence else tp} dBTP (limit {limit:.2f})")
+                # Only this fully checked attempt may replace the old master.
+                os.replace(candidate,out)
+                return out.name
+            if "alimiter" not in af:
+                raise AudioMasterRejected("AAC true peak exceeds mastering ceiling")
+            limit*=10**((-1.2-tp)/20)
+        raise AudioMasterRejected("AAC true peak exceeds mastering ceiling after four attempts")
 
 
 def loud_chain(path):

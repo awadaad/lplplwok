@@ -5113,3 +5113,46 @@ Exact actual baseline/proposed JSON receipt hashes (reproducible through the
 embedded evaluator):
 * user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
 * user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.
+
+### Future review: transactional fresh AAC mastering
+
+Original frozen editor `e90f87a4cb1cf602af41906c316dc474f07965e6`
+(`editor_ai.py` SHA256 `e86bc40663a93465f343bf93a11f54a51a4c3b6d655d644880384066ee845d86`).
+Pure mocked execution of its exact `master_audio` body returned the reused
+`audio_master.m4a` filename on a nonzero encoder return with either a plausible
+prior-file peak or no peak measurement; a failed tighter second attempt also
+returned the filename. A subsequent mux could therefore read old or partial
+AAC when an actual encoder/backend/filter/IO failure leaves it present. This
+is a demonstrated unchecked-success path, not an observed platform failure
+or claim that any actual recording was replaced.
+
+The isolated future review creates a new private stage and distinct filename
+per encode attempt. Verify the prepared mix's own PCM WAV header/sample clock,
+then the encoder success, fresh regular nonempty output, single AAC audio
+stream at stereo 48 kHz and positive compatible PTS/duration (existing
+coarse 80 ms allowance for container priming/padding), and a successful
+typed true-peak measurement on those unchanged bytes. Accept the existing
+-1 dBTP mastering ceiling or a successful explicit digital-silence metric;
+unavailable/failed/malformed measurement does not authorize silence. Preserve
+the existing audio filters, fade, AAC parameters and four-attempt limit
+tightening. If the ceiling cannot be achieved, abort rather than publish an
+unverified attempt. The current successful attempt replaces the previous
+master atomically only after all checks; failures/cancellation keep any
+prior master untouched and clean the temporary attempts. A later render
+cannot receive that prior filename on failed mastering.
+
+15 focused transaction tests plus 5 separately verified parser controls passed (0.135 s). The transaction tests use inert text sentinels (not actual audio),
+mocked WAV metadata, encoder/FFprobe results and peak receipts only. They
+cover valid success, explicit measured-silence status, failed/partial/stale/
+missing or empty output, new-header/codec/sample-rate/channel/clock errors,
+unavailable peak, separate retry paths, failure during tightening, exhaustion,
+unchanged old master, source/output mutation and cancellation. The separately
+reviewed byte-safe metric parser (parent `526a1c7e4e85423d51fa07e6c1f8b609ad773eca`) supplies the typed peak status; it is not
+a digital sample identity proof. Existing exact recording/interval locks,
+final independent waveform checks, stream-copy master/preview logic and
+input stream selection are not changed here.
+
+Actual zero-silent AAC writer/peak/clock/preview tests on supported FFmpeg
+6.1/7.x/Windows and the exact integrated full suite remain required before
+adoption. No actual media/audio access, inference, song generation or
+audible-quality/human preference claim was made in this review.

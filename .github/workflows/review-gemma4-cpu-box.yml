@@ -1,0 +1,51 @@
+name: Review only Gemma4 QAT silent box CPU gate
+on:
+  push:
+    branches:
+      - review/v10-gemma4-hosted-cpu-box-probe
+    paths:
+      - .github/workflows/review-gemma4-cpu-box.yml
+permissions:
+  contents: read
+jobs:
+  isolated-cpu-box:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITORAI_APPROVED_MANIFEST: '38044be4f923e5a55264ed7df4eaac2676651a905f735197c504045140c02bd3'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact review-only source and offline guards
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/28e0c23db778ff9e6479002f6b4fae94fe4dbd8b.zip' -o "$RUNNER_TEMP/source.zip"
+          unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/source.zip"
+          cd "$RUNNER_TEMP/lplplwok-28e0c23db778ff9e6479002f6b4fae94fe4dbd8b"
+          sha256sum -c SHA256SUMS >/dev/null
+          command -v ffmpeg >/dev/null
+          command -v ffprobe >/dev/null
+          python -m pip install --no-cache-dir -q numpy==2.2.6 opencv-python-headless==4.12.0.88
+          python -m unittest discover -s tests -p test_hosted_story_alternative.py -v
+          python -m unittest discover -s tests -p test_native_story_model_compare.py -v
+          echo "SOURCE_COMMIT=28e0c23db778ff9e6479002f6b4fae94fe4dbd8b"
+      - name: One bounded actual local CPU model probe, no native device
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/lplplwok-28e0c23db778ff9e6479002f6b4fae94fe4dbd8b"
+          work=$(mktemp -d "$RUNNER_TEMP/gemma4-review-XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          python -u -m evaluation.hosted_story_alternative --work "$work"
+      - name: Do not publish models media or other artifacts
+        if: always()
+        run: |
+          echo 'Only structured receipts in job logs. No model/media publication, no production adoption, no native device or Telegram.'

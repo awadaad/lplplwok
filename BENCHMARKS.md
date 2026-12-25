@@ -3690,3 +3690,57 @@ No new audio was generated or accessed; the actual pipeline was
 exercised with inert authorized fixture identity files and numeric
 analyzer outputs. This verifies choice and exact source evidence,
 not actual music quality.
+
+### Recurrent short blackouts under an explicit no-flash brief
+
+On b62889b2, the residual blackout QC required each contiguous run to
+last at least .2 seconds; the source and output cut logic could also miss
+a flash that returned to the same picture. An actual authored silent
+60fps visual source with native black frames 57, 135 and 189 escaped
+both the 30fps dense cut and 4fps coarse source analyzers (no detected
+cuts; non-strict window penalty 1.2). The plain 240-frame renderer
+preserved all three single-frame blackouts. Previous decoded QC reported
+no black, unplanned cut, freeze, repeat or soft picture defect despite
+the explicit no-flash request. Actual shoulder-to-black jumps were
+approximately 125.8 levels, return differences approximately 3, and
+ordinary local motion approximately 2.9.
+
+The additional gate is enabled only by the explicit no-flash/flicker
+brief. It first removes precisely the same intended dark intervals as
+the existing long-run gate. At least two independent short residual
+black runs in the same writer-owned plain shot must each have real
+visible textured shoulders, enough ordinary local decoded motion
+evidence, the existing flashcut jump threshold (22 or five times local
+median, whichever is larger), return below half the smaller jump, and
+the existing .96 repeated-picture likeness threshold. It abstains on
+a lone brief blackout, unrelated picture shoulders, cut boundaries,
+planned effects/template/transition ambiguity or insufficient evidence.
+The existing .2-second long-run threshold and ordinary creative flash
+policy are unchanged.
+
+The portable test independently decodes native frame-index bars to
+select frames omitted by that installed FFmpeg's two source analysis
+rates. With the local 60fps source, omissions 55, 133 and 189 survived
+the real writer at .9167s, 2.2167s and 3.15s, each one frame (.0167s).
+Their decoded jumps were 125.841, 125.838 and 125.735; returns 2.889,
+2.895 and 2.988. Ordinary QC remains unchanged, while explicit
+no-flash QC records exactly three recurrent blackout spans on shot 0
+and admits it to the existing repair gate. An actual clean alternate
+window in the very same source file, with matching 240-frame output
+clock and verified silent output, removes all three defects and is
+accepted by the existing measured shot-repair rule. The independently
+hashed source file is unchanged. This control exercises the repair
+gate, not automatic choice of a particular replacement by a model.
+
+Actual decoded controls retain exact planned black hits/breaks, ordinary
+creative flashes, intentional transitions, known cut boundaries,
+visible dark texture and ambiguous unrelated returns. They also show
+that a third recurrent blink must not be traded for removal of a
+different blackout shot merely because .033 seconds falls within a
+previous .04-second duration tolerance. The separate verified
+recurrence count may not increase in either shot or transition
+acceptance, without changing audio/story or the existing long-run
+gates. Scope is measured recurring residual dark interruptions under
+an explicit brief, not classification of source intent, detection of
+all single frames, white flashes, every styled transition or human
+preference. No external media, music or learned model was used.

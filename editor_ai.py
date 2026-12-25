@@ -10645,7 +10645,8 @@ def freeze_cause(p, t_in, dur, src, held=(), out_ar=16 / 9):
     return "pipeline"                                      # the source moves in that region, the output does not
 
 
-def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None, *, black_policy=None):
+def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None, *,
+              black_policy=None, no_flash=False):
     """Check the RENDERED edit: frozen pictures (film grain ignored), unplanned black frames, audio peaks /
     loudness / music dropouts, monotone pacing. -> {"frozen": [shot idx], "black": [shot idx], "notes": [...]}"""
     res = {"frozen": [], "black": [], "notes": []}
@@ -10707,11 +10708,16 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         else:
             i += 1
     dark = (lum < 5) & (F.reshape(len(F), -1).std(1) < 3)      # truly black (a dark shot still has detail)
-    res["black_spans"]=competition.critic.unexpected_black_spans(dark,plan,fps,total,breaks,end_card,black_policy)
+    sustained,flicker=competition.critic.black_evidence(dark,plan,fps,total,breaks,end_card,black_policy,
+                                                         frames=F,no_flash=bool(no_flash))
+    res["black_flicker_spans"]=flicker
+    res["black_spans"]=sorted(sustained+flicker)
     for t0,dur,k in res["black_spans"]:
         if k not in res["black"]:
             res["black"].append(k)
             res["notes"].append(f"unplanned black {t0:.2f}-{t0 + dur:.2f}s (shot {k})")
+    for k,count in competition.critic.black_flicker_counts(res).items():
+        res["notes"].append(f"{count} recurrent brief blackouts in shot {k} violate no-flash brief")
     # unplanned cuts (v9.16): the picture jumps to something else and STAYS different, at a moment where no cut,
     # transition, beat hit or effect was planned -> a cut of the source video inside our shot (a 2-6 frame flash
     # of another scene / another person). That shot gets a new moment and the edit is rendered again.
@@ -15478,7 +15484,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     black_policy=competition.critic.black_timing(style,bool(has_ass and style.get("end_card")
         and str(o.get("watermark") or WATERMARK or "").lstrip("@")))
     qc = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
-                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans,black_policy=black_policy)
+                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans,black_policy=black_policy,
+                   no_flash=bool(style.get("no_flash")))
     for n_ in qc["notes"]:
         log("QC:", n_)
     story_before_repair=director.story_alignment(plan,style.get("_story"),rendered=True)
@@ -15627,7 +15634,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 render(plan,srcs,infos,wd,audio_input,"captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
+                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy,
+                              no_flash=bool(style.get("no_flash")))
                 log("QC after the fix:",qc2["notes"])
                 if needs_remix:
                     final_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,remix_receipts)
@@ -15703,7 +15711,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         render(edited, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, candidate,
                local_style, o["layout"], progress, fonts, breaks, titles=tfx)
         checked = qc_render(candidate,edited,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
+                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy,
+                            no_flash=bool(local_style.get("no_flash")))
         current=director.story_alignment(plan,style.get("_story"),rendered=True)
         measured=director.story_alignment(edited,style.get("_story"),rendered=True)
         if not director.preserves_story(current,measured):

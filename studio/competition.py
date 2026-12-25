@@ -208,6 +208,7 @@ def inspect_render(result):
                 frames=len(frames), av_length_gap_s=round(delta,5),
                 video_error_s=round(abs(duration-result['duration']),5),
                 near_static_s=holds, faults_s=faults, over_full_scale=int((abs(samples)>1).sum()),
+                black_flicker_counts=critic.black_flicker_counts(qc),
                 silent=bool(abs(samples).max()<1e-5), intentional_silence=bool(result.get("intentional_silence")),
                 freeze_duration=round(sum(critic.freeze_lengths(qc).values()),2),
                 story_lost=sum(not r.get("retained") or r.get("measured_impulse_retained") is False

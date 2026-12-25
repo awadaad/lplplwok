@@ -9435,6 +9435,10 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         fr_ = (cv2.GaussianBlur(b_, (0, 0), 6) * 0.26).astype(np.uint8)
                     else:
                         fr_ = np.zeros((H, W, 3), np.uint8)
+                    # Cards must honor the same requested picture break as
+                    # ordinary frames. FFmpeg subtitles still overlay later.
+                    if any(a <= done / FPS < b for a, b in breaks):
+                        fr_ = (fr_.astype(np.float32) * .06).astype(np.uint8)
                     proc.stdin.write(np.ascontiguousarray(fr_).tobytes())
                     done += 1
                 continue
@@ -16694,10 +16698,12 @@ class Bot:
                             + " Details are in .editor_cache\\crash_trace.txt."
                             + ("\n\n" + trace if trace else ""))
         if retry:
-            if saved_id:
-                self.journal.update(saved_job)
-            else:
-                self.journal.add(rec["job"])
+            # The journal is authoritative for a durable job. A diagnostic
+            # running marker can precede a later committed source checkpoint
+            # or album member and must never roll that progress back. The
+            # normal restore_jobs() path requeues its committed payload.
+            if not saved_id:
+                self.journal.add(rec["job"])  # Legacy, pre-journal marker.
         elif saved_id:
             self.journal.finish(saved_id)
 

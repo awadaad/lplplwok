@@ -999,3 +999,93 @@ class DialogueEffectPriorityTests(unittest.TestCase):
         self.assertEqual(g[0],1.)
         self.assertAlmostEqual(float(g[sr]),.08/.30,places=4)
         self.assertFalse(np.any(out))
+
+
+class GlobalBreakFrameClock(unittest.TestCase):
+    """Decode the actual CFR pictures; soundtrack input is entirely silent."""
+
+    def test_fractional_boundaries_ramp_and_card_use_emitted_break_clock(self):
+        from unittest import mock
+        import editor_ai as e
+        from studio import competition,timing
+        import copy
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);src=root/'visual.mp4'
+            grid=np.tile(np.array([100,180],np.uint8),(64,32))
+            frames=np.repeat(grid[None,:,:,None],90,axis=0).repeat(3,3)
+            subprocess.run(['ffmpeg','-v','error','-f','rawvideo','-pix_fmt','bgr24','-s','64x64',
+                            '-r','30','-i','-','-an','-c:v','libx264','-pix_fmt','yuv420p',str(src)],
+                           input=frames.tobytes(),check=True)
+            subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                            '-t','2.175','-c:a','aac',str(root/'audio_master.m4a')],check=True)
+            infos=[e.media_info(src)]
+            base=[e.shot(0,0,.518,t0=0.,no_track=True,zi=0.),
+                  e.shot(0,.8,.957,t0=.518,no_track=True,zi=0.),
+                  e.shot(0,2.,.7,t0=1.475,no_track=True,zi=0.)]
+            self.assertEqual(timing.frame_counts([p['dur'] for p in base],30),[16,28,21])
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            breaks=[(1.025,1.475)]
+            hashes=[]
+            for kind in ('linear','ramp','card'):
+                with self.subTest(kind=kind):
+                    plan=copy.deepcopy(base)
+                    if kind=='ramp':
+                        plan[1].update(ramp=True,span=plan[1]['dur']*e.ramp_avg())
+                    elif kind=='card':
+                        plan[1].update(card=True)
+                    out=root/f'{kind}.mp4'
+                    with mock.patch.multiple(e,W=64,H=64,FPS=30,_ENC='libx264'), \
+                         mock.patch.dict(os.environ,EDITOR_RIFE='off'), \
+                         mock.patch.object(e,'master_audio',return_value='audio_master.m4a'):
+                        e.render(plan,[str(src)],infos,root,'silent.wav',None,out,dict(style),'crop',None,None,breaks)
+                    decoded=np.frombuffer(competition.decode_video(str(out)),np.uint8).reshape(-1,54,96)
+                    self.assertEqual(len(decoded),65)
+                    expected=[k for k in range(len(decoded)) if 1.025<=k/30<1.475]
+                    self.assertEqual(expected,list(range(31,45)))
+                    self.assertEqual(np.flatnonzero(decoded.mean((1,2))<20).tolist(),expected)
+                    m=competition.inspect_render(dict(path=str(out),fps=30,duration=2.175,timeline=plan,
+                                                     qc={},intentional_silence=True))
+                    hashes.append(m['audio_hash'])
+                    self.assertTrue(m['silent'])
+                    self.assertEqual(m['frames'],65)
+            self.assertEqual(len(set(hashes)),1)  # visual-only clock leaves exact decoded silence alone
+            # Compare the same intentional card and its existing FFmpeg ASS
+            # overlay, with and without the requested break. The picture is
+            # dimmed underneath; the subtitle timing and visibility are not.
+            (root/'check.ass').write_text("""[Script Info]
+ScriptType: v4.00+
+PlayResX: 64
+PlayResY: 64
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,11,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,2,2,2,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.60,0:00:01.40,Default,,0,0,0,,TEST
+""",encoding='utf-8')
+            outputs=[]
+            for i,intervals in enumerate(([],breaks)):
+                plan=copy.deepcopy(base);plan[1].update(card=True)
+                out=root/f'caption-{i}.mp4'
+                with mock.patch.multiple(e,W=64,H=64,FPS=30,_ENC='libx264'), \
+                     mock.patch.dict(os.environ,EDITOR_RIFE='off'), \
+                     mock.patch.object(e,'master_audio',return_value='audio_master.m4a'):
+                    e.render(plan,[str(src)],infos,root,'silent.wav','check.ass',out,dict(style),'crop',None,None,intervals)
+                outputs.append(np.frombuffer(competition.decode_video(str(out)),np.uint8).reshape(-1,54,96))
+            untouched,interrupted=outputs
+            self.assertEqual((len(untouched),len(interrupted)),(65,65))
+            outside=[k for k in range(65) if not 1.025<=k/30<1.475]
+            unchanged=float(np.abs(untouched[outside].astype(float)-interrupted[outside]).mean())
+            self.assertLess(unchanged,2.)
+            # This is a pixel-readability guard, not OCR or human judgment.
+            # At 1.133s the ASS text is still visibly bright in the same
+            # pixels, even though its card background is now dimmed.
+            a,b=untouched[34]>190,interrupted[34]>190
+            self.assertGreater(int(a.sum()),5)
+            iou=float((a&b).sum()/(a|b).sum())
+            self.assertGreater(iou,.8)
+            before,after=float(np.median(untouched[34])),float(np.median(interrupted[34]))
+            self.assertLess(after,.2*before)
+            print(f"Card break: outside mean pixel error={unchanged:.3f}; subtitle mask IoU={iou:.3f}; "
+                  f"background median={before:.1f}->{after:.1f}")

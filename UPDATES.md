@@ -154,6 +154,14 @@ legacy launcher that has not acquired the compatibility guard.
 
 ## Development pilot album recovery
 
+When recovering a durable job after interruption, the saved SQLite job payload
+is authoritative. The running-stage crash marker is diagnostic only for an
+existing job ID; it cannot overwrite a more recent committed album member or
+source checkpoint. A committed member will not be replayed because the marker
+was written before its completion. Work not yet durably committed may still
+be retried. Finished or cancelled jobs are not recovered from stale markers;
+legacy markers without a durable ID retain their one-time recovery path.
+
 Video-album members are stored in the private SQLite journal with their
 Telegram update IDs before the worker acknowledges delivery. A restart can
 continue assembling an incomplete album from buffered messages. Members are

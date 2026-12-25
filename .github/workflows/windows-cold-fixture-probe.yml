@@ -1,0 +1,55 @@
+name: Windows binary supervisor protocol (review-only)
+on:
+  push:
+    branches:
+      - review/windows-cold-fixture-probe-8e68dbae
+    paths:
+      - .github/workflows/windows-cold-fixture-probe.yml
+permissions:
+  contents: read
+jobs:
+  supervisor:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact public review source ZIP
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'cold-fixture.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI review source'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/8e68dbae6f1f98b913b325aa7ea54309d4227c1f.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected public source archive structure' }
+          $dir = $folders[0].FullName
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('REVIEW_SOURCE=' + $dir) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host 'Exact source: 8e68dbae6f1f98b913b325aa7ea54309d4227c1f'
+      - name: Verify manifest and actual Windows supervisor reaping tests
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          $env:EDITOR_AI = 'off'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'Disposable EditorAI data'
+          $env:PYTHONPATH = 'tests;.'
+          @'
+          from pathlib import Path
+          import hashlib, sys, unittest
+          assert sys.version_info[:2] == (3, 12), sys.version
+          print("Python:", sys.version)
+          for line in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+              expected, name = line.split("  ", 1)
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == expected, name
+          print("Exact archive SHA256 manifest verified.")
+          def offline(event, args):
+              if event in {"socket.connect", "socket.connect_ex", "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.sendto"}:
+                  raise RuntimeError("Network forbidden during supervisor fixtures")
+          sys.addaudithook(offline)
+          suite = unittest.defaultTestLoader.loadTestsFromName("test_supervisor")
+          assert suite.countTestCases() == 38, suite.countTestCases()
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful())
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE

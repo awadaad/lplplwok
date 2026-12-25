@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "scope": "Fresh independent authored silent short-frame controls; different textures, scene patterns and landscape/portrait/VFR geometry from prior detector audit. Ground truth actual authored hard boundary indices only; graphic/lighting effects, camera motion, flashes and dissolves are not hard source cuts.",
+  "fixtures": [
+    {
+      "id": "landscape24_layout",
+      "width": 352,
+      "height": 198,
+      "fps": 24,
+      "frames": 288,
+      "hard_cut_indices": [48, 96, 132, 180, 183, 240],
+      "foreign_insert_ranges": [[180, 183]],
+      "flash_ranges": [[72, 73]],
+      "dissolve_ranges": [[216, 228]]
+    },
+    {
+      "id": "portrait30_chroma",
+      "width": 198,
+      "height": 352,
+      "fps": 30,
+      "frames": 270,
+      "hard_cut_indices": [60, 105, 150, 152, 225],
+      "foreign_insert_ranges": [[150, 152]],
+      "flash_ranges": [[195, 196]],
+      "dissolve_ranges": []
+    },
+    {
+      "id": "landscape60_micro",
+      "width": 352,
+      "height": 198,
+      "fps": 60,
+      "frames": 300,
+      "hard_cut_indices": [60, 120, 180, 181, 240, 244],
+      "foreign_insert_ranges": [[180, 181], [240, 244]],
+      "flash_ranges": [[150, 151]],
+      "dissolve_ranges": []
+    },
+    {
+      "id": "short_vfr_layout",
+      "width": 352,
+      "height": 198,
+      "fps": null,
+      "frames": 110,
+      "frame_duration_groups": [[30, 0.04], [30, 0.12], [30, 0.08], [20, 0.16]],
+      "hard_cut_indices": [18, 40, 65, 68, 95],
+      "foreign_insert_ranges": [[65, 68]],
+      "flash_ranges": [[55, 56]],
+      "dissolve_ranges": [[80, 90]]
+    },
+    {
+      "id": "negative_whip_pan",
+      "width": 352,
+      "height": 198,
+      "fps": 30,
+      "frames": 330,
+      "hard_cut_indices": [],
+      "foreign_insert_ranges": [],
+      "flash_ranges": [[150, 151], [240, 241]],
+      "dissolve_ranges": [[180, 210]],
+      "motion_context": "Continuous stepped/accelerating camera pan across texture, lighting fluctuation, returning flashes and a gradual overlay transition; no actual source replacement."
+    },
+    {
+      "id": "negative_grade_wipe",
+      "width": 352,
+      "height": 198,
+      "fps": 24,
+      "frames": 240,
+      "hard_cut_indices": [],
+      "foreign_insert_ranges": [],
+      "flash_ranges": [[72, 73]],
+      "dissolve_ranges": [[150, 174]],
+      "motion_context": "Same continuous subject with abrupt chroma grade change and moving graphic wipe overlay, intentionally not a hard source cut."
+    }
+  ],
+  "comparison": {
+    "baseline": "Current short gate adaptive disabled; exact current dense detector and union.",
+    "candidate": "Exact corrected native Adaptive detector and cache, enable for these short fixtures only as review; union same dense and 0.06s merge, no altered thresholds/min scene length.",
+    "native_match_tolerance_s": 0.05,
+    "native_exact_tolerance_s": 0.0015,
+    "scope_grid_center_step_s": 0.25,
+    "scope_grid_window_lengths_s": [0.4, 0.8]
+  },
+  "activation_gate": {
+    "minimum_additional_matched_hard_cuts": 2,
+    "maximum_lost_previously_matched_hard_cuts": 0,
+    "maximum_additional_unsafe_window_admits": 0,
+    "maximum_additional_safe_window_excludes": 0,
+    "maximum_additional_unmatched_events": 0,
+    "maximum_added_cold_seconds_per_local_fixture": 1.0,
+    "maximum_added_warm_seconds_per_local_fixture": 0.05,
+    "qualification": "Finite independent synthetic evidence only. If any criterion fails, preserve current short gate; do not tune thresholds or relabel expectation. Even if all pass, real source/hardware/creative validation remains separate."
+  }
+}

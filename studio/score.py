@@ -35,7 +35,12 @@ def excerpt(music, total, sound):
     if music is None:
         return None, {}
     a = round(music['start']*48000)
-    audio = music['audio'][a:a+round(total*48000)]
+    audio = np.asarray(music['audio'][a:a+round(total*48000)])
+    # The reference outlives the source analysis during candidate competition.
+    # A short NumPy view would otherwise keep the entire decoded recording
+    # alive. Own only the exact selected samples, not their backing buffer.
+    if not audio.flags.owndata or not audio.flags.c_contiguous:
+        audio=audio.copy(order="C")
     return audio, dict(title=(sound or {}).get('title'),source=(sound or {}).get('source'),
                        selection={k:sound[k] for k in ('artist','license','filename','id','target','auditions','trend_matches','section_reason','fit_confidence') if sound and k in sound},
-                       start_sample=a,samples=len(audio),sha256=hashlib.sha256(audio.tobytes()).hexdigest())
+                       start_sample=a,samples=len(audio),sha256=hashlib.sha256(audio.reshape(-1).view(np.uint8)).hexdigest())

@@ -203,6 +203,62 @@ class SpeechLocalModels(unittest.TestCase):
         self.assertEqual(result,([],[],None))
         progress.assert_called_once_with(speech.SPEECH_UNAVAILABLE,stage=True)
 
+    def test_actual_decoded_speech_clock_rejects_bad_model_times_but_retains_valid(self):
+        import wave
+        import numpy as np
+        from types import SimpleNamespace as N
+        path=self.home/'silent-duration-control.wav'
+        with wave.open(str(path),'wb') as f:
+            f.setnchannels(1);f.setsampwidth(2);f.setframerate(16000)
+            f.writeframes(np.zeros(32000,np.int16).tobytes())
+        self.assertEqual(len(speech._speech_audio(path)),32000)
+        segments=[
+            N(start=.3,end=.9,text='valid speech fixture',words=[
+                N(start=.3,end=.5,word='valid',probability=.9),
+                N(start=.65,end=.9,word='fixture',probability=.8)]),
+            N(start=-4.,end=99.,text='invalid timestamp control',words=[
+                N(start=-4.,end=99.,word='outside',probability=.9),
+                N(start=float('nan'),end=.5,word='nonfinite',probability=.75)]),
+            N(start=1.95,end=2.02,text='rounded end',words=[
+                N(start=1.95,end=2.02,word='last',probability=.7)]),
+        ]
+        model=Mock();model.transcribe.return_value=(iter(segments),N(language='en'))
+        progress=Mock()
+        with patch.object(speech,'get_whisper',return_value=(model,'cpu')):
+            words,sents,language=speech._transcribe(path,3.,progress)
+        self.assertEqual([(w['w'],w['s'],w['e'],w['p']) for w in words],
+                         [('valid',.3,.5,.9),('fixture',.65,.9,.8),('last',1.95,2.,.7)])
+        self.assertEqual(sents,[dict(start=.3,end=.9,text='valid speech fixture'),
+                                dict(start=1.95,end=2.,text='rounded end')])
+        self.assertEqual(language,'en')
+        self.assertTrue(all(0<=kw['frac']<=1 for _,kw in progress.call_args_list if 'frac' in kw))
+        progress.assert_any_call(speech.SPEECH_PARTIAL,stage=True)
+        model.transcribe.return_value=(iter(segments[1:2]),N(language='en'))
+        progress.reset_mock()
+        with patch.object(speech,'get_whisper',return_value=(model,'cpu')):
+            words,sents,_=speech._transcribe(path,3.,progress)
+        self.assertEqual((words,sents),([],[]))
+        progress.assert_called_once_with(speech.SPEECH_UNAVAILABLE,stage=True)
+
+    def test_failed_real_decode_is_unavailable_not_silence(self):
+        path=self.home/'invalid.wav';path.write_bytes(b'Not a media file')
+        progress=Mock();model=Mock()
+        with patch.object(speech,'get_whisper',return_value=(model,'cpu')):
+            self.assertEqual(speech._transcribe(path,3.,progress),([],[],None))
+        model.transcribe.assert_not_called()
+        progress.assert_called_once_with(speech.SPEECH_UNAVAILABLE,stage=True)
+
+    def test_isolated_worker_transports_partial_timestamp_notice(self):
+        fixture=self.home/'partial-child.py'
+        fixture.write_text('import sys,json\njson.loads(sys.stdin.readline())\n'
+                           'print(json.dumps(dict(notice="speech_partial")))\n'
+                           'print(json.dumps(dict(result=[[{"s":0.1,"e":0.4,"w":"fixture","p":0.8}],[],"en"])))\n')
+        progress=Mock()
+        with patch.object(speech,'__file__',str(fixture)):
+            result=speech.isolated(sys.executable,'metadata only',1,progress,None,True)
+        self.assertEqual(result,([dict(s=.1,e=.4,w="fixture",p=.8)],[],"en"))
+        progress.assert_called_once_with(speech.SPEECH_PARTIAL,stage=True)
+
     def test_requested_talk_edit_does_not_silently_render_montage_on_missing_speech_model(self):
         import editor_ai as e
         self.fake.download_model.side_effect=OSError('missing local cache')

@@ -187,6 +187,20 @@ actual video-only clips decoded to 4.133333s, within the documented section
 completion tolerance. This tests the real transport syntax and local admission,
 not external provider availability, source rights or creative quality.
 
+Explicit video links and symbolic B-roll use the same staged byte-bound
+verification. A link is restricted to one completed result, binds its original
+requested URL (and known individual platform video ID), ignores stale files and
+arbitrary downloader-reported paths, and retains max-one/no-playlist and
+video-only options on a rebuilt retry command even when local JS runtime
+capability changes. A playlist-only URL, embedded credentials and extra
+arbitrary downloader options are not accepted. The explicit whole-link attempt
+is limited to 900 seconds, with at most one retry; a format-unavailable result
+is not repeatedly retried without a changed installed runtime. No access
+restriction is bypassed. B-roll uses its original category/query choices (no
+symbolic B-roll for cars), takes the first unused ranked result and makes at
+most one missing-section retry, never a full-video fallback. Both expose actual
+video-only SHA-256 metadata, not a rights clearance or creative-quality claim.
+
 ## Actual render encoder capability (development)
 
 Before a normal render, test the current output size and frame rate with the

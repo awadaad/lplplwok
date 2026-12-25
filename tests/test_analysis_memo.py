@@ -503,3 +503,93 @@ class SourceMetadataReuseTests(unittest.TestCase):
             info,hit=e.library_source_metadata(path,inf,None)
             self.assertFalse(hit);self.assertEqual(info,inf)
             self.assertEqual(probe.call_count,3)
+
+
+class MemoryRetentionTests(unittest.TestCase):
+    """All-zero arrays; no real soundtrack, speech or generated non-silent audio."""
+
+    def test_selected_reference_owns_only_exact_samples_and_releases_full_backing_array(self):
+        import gc,hashlib,weakref
+        from studio import score
+        source=np.zeros((20*48000,2),np.float32)
+        start=2.123;total=1.+.75/48000
+        a,count=round(start*48000),round(total*48000)
+        expected=source[a:a+count].copy()
+        full=weakref.ref(source)
+        audio,receipt=score.excerpt(dict(audio=source,start=start),total,dict(title="silent fixture"))
+        self.assertEqual((receipt["start_sample"],receipt["samples"]),(a,count))
+        self.assertEqual(receipt["sha256"],hashlib.sha256(expected.tobytes()).hexdigest())
+        np.testing.assert_array_equal(audio,expected)
+        self.assertTrue(audio.flags.owndata and audio.flags.c_contiguous)
+        self.assertFalse(np.shares_memory(audio,source))
+        del source
+        gc.collect()
+        self.assertIsNone(full())
+        # Exact short/empty ranges and noncontiguous source geometry keep
+        # their previous sample/digest semantics; never pad or substitute.
+        base=np.zeros((100,4),np.float32)[:,::2]
+        for offset,requested in ((90,20),(100,20),(0,10)):
+            with self.subTest(offset=offset,requested=requested):
+                expected=base[offset:offset+requested]
+                out,p=score.excerpt(dict(audio=base,start=offset/48000),requested/48000,{})
+                self.assertEqual((p["start_sample"],p["samples"]),(offset,len(expected)))
+                self.assertEqual(p["sha256"],hashlib.sha256(expected.tobytes()).hexdigest())
+                self.assertTrue(out.flags.owndata and out.flags.c_contiguous)
+                np.testing.assert_array_equal(out,expected)
+
+    def test_lru_entry_is_released_before_new_copy_with_same_budget_and_isolation(self):
+        import copy,weakref
+        from studio.analysis_memo import size_of
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/"source";source.write_bytes(b"fixture")
+            memo=AnalysisMemo();sig=memo.source(source)
+            old=np.zeros(200,np.float32);recent=np.zeros_like(old);new=np.zeros_like(old)
+            key=lambda kind:(sig[0],sig[2],kind,())
+            n=lambda kind,value:size_of(key(kind))+size_of(value)
+            memo.max_bytes=max(n("oldest",old)+n("recent",recent),n("recent",recent)+n("new",new))
+            memo.get(sig,"oldest",(),lambda:old)
+            memo.get(sig,"recent",(),lambda:recent)
+            evicted=weakref.ref(memo.entries[key("oldest")][0])
+            self.assertIsNotNone(evicted())
+            real=copy.deepcopy
+            def measured_copy(value):
+                self.assertIsNone(evicted(),"old LRU object retained during new allocation")
+                self.assertNotIn(key("oldest"),memo.entries)
+                self.assertLessEqual(memo.bytes+n("new",new),memo.max_bytes)
+                return real(value)
+            with mock.patch("studio.analysis_memo.copy.deepcopy",side_effect=measured_copy):
+                result,hit=memo.get(sig,"new",(),lambda:new)
+            self.assertIs(result,new)
+            self.assertFalse(hit)
+            self.assertEqual(list(memo.entries),[key("recent"),key("new")])
+            self.assertEqual(memo.bytes,sum(x[1] for x in memo.entries.values()))
+            self.assertLessEqual(memo.bytes,memo.max_bytes)
+            fresh,hit=memo.get(sig,"new",(),lambda:None)
+            self.assertTrue(hit);self.assertIsNot(fresh,new)
+            self.assertFalse(np.shares_memory(fresh,new))
+            np.testing.assert_array_equal(fresh,new)
+
+    def test_copy_allocation_failure_keeps_budget_and_returns_only_real_analysis(self):
+        from studio.analysis_memo import size_of
+        with tempfile.TemporaryDirectory() as d:
+            source=Path(d)/"source";source.write_bytes(b"fixture")
+            memo=AnalysisMemo();sig=memo.source(source)
+            raw=np.zeros(200,np.float32)
+            key=lambda kind:(sig[0],sig[2],kind,())
+            n=lambda kind:size_of(key(kind))+size_of(raw)
+            memo.max_bytes=max(n("oldest")+n("recent"),n("recent")+n("new"))
+            memo.get(sig,"oldest",(),lambda:raw)
+            memo.get(sig,"recent",(),lambda:raw)
+            compute=mock.Mock(return_value=raw)
+            with mock.patch("studio.analysis_memo.copy.deepcopy",side_effect=MemoryError):
+                value,hit=memo.get(sig,"new",(),compute)
+            self.assertIs(value,raw)
+            self.assertFalse(hit)
+            self.assertNotIn(key("new"),memo.entries)
+            self.assertLessEqual(memo.bytes,memo.max_bytes)
+            self.assertEqual(memo.bytes,sum(x[1] for x in memo.entries.values()))
+            value,hit=memo.get(sig,"new",(),compute)
+            self.assertIs(value,raw)
+            self.assertFalse(hit)
+            self.assertEqual(compute.call_count,2)
+            self.assertEqual(list(memo.entries),[key("recent"),key("new")])

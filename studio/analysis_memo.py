@@ -140,12 +140,16 @@ class AnalysisMemo:
             n=size_of(value)+size_of(key)
             if n>self.max_bytes:
                 return value,False
+            # Reserve the same LRU space before allocating the isolated
+            # copy. Do not retain the evicted object in a local variable;
+            # otherwise even an eviction here would not reduce peak RAM.
+            while self.entries and self.bytes+n>self.max_bytes:
+                self.bytes-=self.entries.popitem(last=False)[1][1]
             stored=copy.deepcopy(value)
         except (TypeError,ValueError,MemoryError,RecursionError):
+            # A failed copy yields the actual new analysis uncached. Any
+            # reserved LRU space remains free; no partial entry survives.
             return value,False
-        while self.entries and self.bytes+n>self.max_bytes:
-            _,(_,removed)=self.entries.popitem(last=False)
-            self.bytes-=removed
         self.entries[key]=(stored,n)
         self.bytes+=n
         return value,False

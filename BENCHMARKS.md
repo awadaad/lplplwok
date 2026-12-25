@@ -4224,3 +4224,74 @@ fails before library registration rather than copying stale
 geometry/identity evidence. The control uses real silent video
 files with mocked confirmation, not evidence of actual face/person
 recognition. No footage download, model or soundtrack was accessed.
+
+### Avoid retaining full soundtrack buffers and overlapping cache copies
+
+On c454b7b the exact selected waveform reference was a NumPy slice,
+holding the full decoded recording backing storage until the candidate
+result was released. Candidate revisions already use the selected mixed
+audio file and do not need that whole recording retained in the reference.
+The private memo also allocated its isolated new entry before evicting
+old entries to make room, temporarily holding both the full old LRU
+budget and the new stored copy.
+
+The selected reference now owns only its exact available sample range
+(copying a view when necessary, not copying an already owning contiguous
+array). Its SHA-256 is computed directly from the same contiguous bytes
+without a separate tobytes allocation; source start, sample count,
+selection metadata and each sample are unchanged, including short or
+empty ranges. With two separate all-zero numeric 240-second stereo
+float32 backing buffers and two six-second references, the exact old
+function retained both backing arrays and increased local process RSS
+by 177.98 MiB. The production correction retained only the 4,608,000
+selected bytes, released both backing arrays, and increased RSS by
+4.43 MiB: approximately 173.55 MiB less retained memory in that control.
+The exact SHA-256 for each six-second reference was unchanged
+(0d2039545940e7775d22c8d82079282c91be29af0203faa77e2bff78a67bed0f).
+
+The memo now reserves the same LRU space before copying an admitted
+value, dropping the evicted object reference immediately rather than
+retaining it in a local variable. With a 96 MiB budget, two existing
+40 MiB numeric arrays and a new 48 MiB array, independent local
+process measurements put the previous peak RSS at 201.07 MiB and the
+revised peak at 160.75 MiB. Both retain the same 88 MiB final cache,
+same LRU keys (recent, new), identical raw return and isolated cache
+copy; final RSS delta is the same 136.04 MiB. A failed copy returns
+the actual new analysis uncached, leaves the reserved LRU space free,
+and recomputes on the next request rather than retaining a partial
+or old result. Existing quality, source hashing, model freshness
+and candidate render paths are unchanged.
+
+These are isolated RSS and object-retention controls on local Linux
+processes with zero-valued numeric arrays, not a measurement of the
+owner's Windows memory, music performance or total application/RAM
+use. No non-silent audio, actual recording or external media was
+generated or accessed. The two measured savings are separate cases,
+not an assertion that both peaks coincide.
+
+## Speech timestamp and decoded-PCM evidence (development)
+
+The existing Faster-Whisper adapter accepted unchecked model-provided timing.
+An independently encoded two-second all-zero WAV decoded to exactly 32,000
+16-kHz mono samples. On that actual decoded source, a controlled model double
+returned two valid words, a sentence/word from -4 to 99 seconds, and a word
+with NaN start. The old adapter admitted all four words and both sentences:
+these invalid times could contaminate speech-duration, story/caption and
+music/voice timing calculations. This is a pipeline-contract regression
+fixture, not actual recognition of speech in silence or a model-accuracy test.
+
+The corrected adapter keeps independently valid timed words/sentences and
+rejects nonfinite, reversed or materially outside-source time intervals.
+It uses the minimum of declared positive finite duration and actual decoded
+sample duration. A tiny <=25ms rounded terminal timestamp is clipped to the
+observed end; the existing minimum caption duration never extends past it.
+Invalid confidence becomes zero rather than invented assurance. A partial
+result emits an explicit notice through the managed speech worker, is labeled
+partial in source review and is not shared as complete cached speech evidence.
+All-invalid intervals report speech unavailable rather than proving silence.
+A real FFmpeg invalid-file decode also reports unavailable and never feeds
+partial or missing PCM into the model. The nine targeted SpeechLocalModels
+tests pass, including the actual silent decoded boundary, partial worker
+notice, missing local model and explicit talk-mode refusal. This does not
+prove actual speech recognition quality or GPU performance; use a separately
+authorized spoken-dialogue holdout for those questions.

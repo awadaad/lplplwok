@@ -2808,3 +2808,35 @@ Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
 intro timing, soundtrack landmarks, hard identity/quality gates and cut
 constraints are not changed. This establishes real influence on unmetered
 planning, not better artistic preference or music synchronization.
+
+### Verified selected-window silence in source-only edits
+
+On 80f0d01, two otherwise identical actual source-only three-second renders
+used the same six-second visual source and the same two 1.5-second source
+windows at offsets .35 and 3.2 seconds. One input container had no audio
+stream, the other had an all-zero AAC stream. Both yielded 90 frames of
+decoded video and identical silent output PCM. The existing rank penalized
+the latter (first hard-rank component 1 instead of 0), solely because the
+container advertised audio.
+
+The correction retains existing no-stream intent and only extends silence
+proof for explicitly source-only montage settings with no expected music
+or effects and no requested talk mode. The actual input decoder must report
+successful, error-free decoding and supply the complete selected source
+window, whose measured peak before resampling, fades and mixing must be
+below the existing decoded silence threshold (1e-5). Proof is bound to the
+source ID, start/span and output placement/duration; post-mix replacement
+or retiming of a different window cannot inherit this evidence. Inputs that
+are not selected do not override evidence from selected windows. The
+finished master still needs independent decoded silence and all other QC
+checks; a silent export or a silence classifier label alone proves nothing.
+
+Both matched three-second masters now have the same decoded audio hash and
+rank (0,0,0,0,0,0,0.0,0). The silent-stream controls explicitly asking for
+talk, sound effects or an unavailable automatic soundtrack remain flagged
+(first hard-rank component 1); the soundtrack-required check still fails.
+Numeric evidence checks reject nonzero peak above the established limit,
+NaN/Inf, decoder errors, short/missing windows and changed source/timing;
+all locally decoded or mocked PCM in this validation is silence. No
+non-silent audio generation, protected recordings, downloaded models or
+human-preference result is implied.

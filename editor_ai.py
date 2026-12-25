@@ -270,14 +270,17 @@ def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None):
             pass
 
 
-def load_audio(path, sr, ch, start=None, dur=None):
+def load_audio(path, sr, ch, start=None, dur=None, *, decode_status=None):
     cmd = [FFMPEG, "-v", "error", "-nostdin"]
     if start is not None:
         cmd += ["-ss", f"{max(0.0, start):.3f}"]
     if dur is not None:
         cmd += ["-t", f"{max(0.02, dur):.3f}"]
     cmd += ["-i", str(path), "-vn", "-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"]
-    a = np.frombuffer(sh(cmd).stdout, np.float32)
+    decoded = sh(cmd)
+    if decode_status is not None:
+        decode_status["ok"] = decoded.returncode == 0 and not decoded.stderr.strip()
+    a = np.frombuffer(decoded.stdout, np.float32)
     if ch > 1:
         a = a[: len(a) // ch * ch].reshape(-1, ch)
     return a.copy()
@@ -6203,7 +6206,24 @@ def _add_sound_effect(mix, fx, offset, gain=1.0, speech_gain=None):
         mix[a0:a0 + n] += fx[:n] * gain
 
 
-def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
+def _source_window_key(p):
+    # Also bind the output interval: a subsequent picture repair cannot
+    # inherit proof for a different source window or output placement.
+    return tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
+
+
+def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+    return bool(ok and expected_samples >= 10 and decoded_samples >= expected_samples
+                and math.isfinite(peak) and 0 <= peak < 1e-5)
+
+
+def _selected_source_silence(plan, infos, silent_windows):
+    return bool(plan) and all(infos[p["src"]].get("has_audio") is False
+                              or _source_window_key(p) in silent_windows for p in plan)
+
+
+def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
+                *, source_silence=None):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
@@ -6229,10 +6249,15 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
-        a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02)
+        decoded = {} if source_silence is not None else None
+        a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
+                       **({"decode_status": decoded} if decoded is not None else {}))
         if len(a) < 10:
             continue
         want_src = int(round(p["span"] * SR))
+        if decoded is not None and _silent_source_measurement(decoded.get("ok"),len(a),want_src,
+                float(np.abs(a[:want_src]).max(initial=0.))):
+            source_silence.add(_source_window_key(p))
         a = a[:want_src] if len(a) >= want_src else a
         a = edge_fade(resample_to(a, n_out), 0.006)
         o = int(round(p["t0"] * SR))
@@ -14359,8 +14384,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception:
         pass
     progress("🔊 Mixing sound, music and effects…", stage=True)
+    source_only = (music is None and not o.get("sfx")
+                   and (o.get("original") or not o.get("automusic",True)))
+    # An explicit source-only montage can legitimately select silent sound
+    # windows in a container with an audio stream. Prove that at the input,
+    # before mixing/mastering; never infer intent from a silent export.
+    source_silence = set() if source_only and mode == "montage" and o["mode"] != "talk" else None
     mix = build_audio(plan, srcs, infos, music, mode, total, nrng, breaks, drop_fx=style.get("drop_fx"),
-                      loop=bool(style.get("loop")))
+                      loop=bool(style.get("loop")),source_silence=source_silence)
     write_wav(wd / "audio.wav", mix)
     hook = (o.get("hook") or brief.get("hook") or "").strip()
     caps_on = bool(o["captions"]) and (mode == "talk" or bool(dialogue))
@@ -14839,8 +14870,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "pace": round(float(np.median([p["dur"] for p in plan])), 2) if plan else None,
             "review": o.get("_review"), "qc": o.get("_qc"),
             "music": bool(music), "sound": sound, "hook": hook, "language": lang,
-            "intentional_silence":bool(music is None and not any(i.get("has_audio") for i in infos)
-                and not o.get("sfx") and (o.get("original") or not o.get("automusic",True))),
+            "intentional_silence":bool(source_only and (not any(i.get("has_audio") for i in infos)
+                or (source_silence is not None and _selected_source_silence(plan,infos,source_silence)))),
             "effects": sorted({x for p in plan for x in (
                 ["velocity ramp"] if p.get("ramp") else []) + ([f"{p['tin']} transition"] if p.get("tin") else [])
                 + (["flash"] if p.get("flash") else []) + (["RGB split"] if p.get("rgb") else [])

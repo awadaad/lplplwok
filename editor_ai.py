@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence
-from studio.outbox import PreviewOutbox, valid_payload
+from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
 
@@ -14296,7 +14296,7 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /diagnostics — model status and last error
 /feedback — ratings and reference statistics
 /library [genre] [brief] — private measured vs discovery evidence inventory
-/review — private delivery review availability
+/review — private verified preview delivery, candidate and measured QC evidence
 /help — these commands, even if the Telegram menu is out of date
 
 *Defaults*
@@ -14585,45 +14585,84 @@ class Bot:
             raise UserError("Telegram download failed") from None
         return dest
 
-    def send_preview(self, chat, source, caption, width, height, duration, markup, master):
+    def preview_review(self, chat, job_id, result, wd):
+        if not checkpoints.valid_id(job_id) or not getattr(self, "bot_key", None):
+            return None
+        try:
+            return build_review(self.bot_key, chat, job_id, result, (OUT_DIR, wd))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            log("Preview delivery review unavailable; no verified receipt will be inferred.")
+            return None
+
+    def send_preview(self, chat, source, caption, width, height, duration, markup, master, review=None):
         payload = dict(chat=chat, caption=caption, width=width, height=height,
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
+            if review is not None and (not valid_review(review) or review["bot"] != getattr(self,"bot_key",None)
+                                       or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
+                self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
+                return False
             ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                            timeout=600, chat_id=chat, caption=caption, supports_streaming=True,
                            width=width, height=height, duration=duration, reply_markup=markup)
-        if ok:
+            if review is not None and not preview_matches(f, review):
+                self.send(chat, "⚠️ Preview changed during upload; delivery review unavailable. HQ edit stays on the PC.")
+                return False
+        if review is not None and acknowledged(chat, ok):
+            try:
+                self.outbox.record_delivery(chat, review, ok)
+            except (OSError, sqlite3.Error, TypeError, ValueError):
+                # Telegram already accepted the preview; do not resend merely
+                # because the local receipt could not be saved.
+                log("Telegram accepted preview, but verified delivery receipt could not be saved.")
+            return True
+        if review is None and ok:
+            # Legacy uploads can still work, but are never review evidence.
             return True
         try:
-            self.outbox.add(source, payload)
-            self.send(chat, "⚠️ Upload failed. I saved the preview and will retry automatically.")
+            self.outbox.add(source, payload, review=review)
+            self.send(chat, "⚠️ Upload was not confirmed. I saved the preview and will retry automatically.")
         except (OSError, sqlite3.Error, TypeError, ValueError):
-            self.send(chat, f"⚠️ Upload failed and I could not save a retry. The HQ edit is on the PC: {master}")
+            self.send(chat, f"⚠️ Upload was not confirmed and I could not save a retry. The HQ edit is on the PC: {master}")
         return False
 
     def retry_deliveries(self, now=None):
         for item in self.outbox.due(now):
-            data = item["payload"]
-            if not valid_payload(data):
+            data, review = item["payload"], item.get("review")
+            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"])):
                 log("pending preview metadata is invalid")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if not self.is_allowed(data["chat"], data["chat"], ""):
-                log("pending preview recipient is no longer authorized")
+            if (not self.is_allowed(data["chat"], data["chat"], "") or
+                    (review is not None and review["bot"] != getattr(self,"bot_key",None))):
+                log("pending preview recipient or bot is no longer authorized")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
             try:
-                with self.outbox.path(item["id"]).open("rb") as f:
+                path = self.outbox.path(item["id"])
+                with path.open("rb") as f:
+                    if review is not None and (path.is_symlink() or not preview_matches(f, review)):
+                        raise ValueError("Queued preview hash changed")
                     ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                                    timeout=600, chat_id=data["chat"], caption=data["caption"],
                                    supports_streaming=True, width=data["width"], height=data["height"],
                                    duration=data["duration"], reply_markup=data["markup"])
-            except OSError:
-                log("pending preview could not be read; retry deferred")
+                    if review is not None and not preview_matches(f, review):
+                        raise ValueError("Queued preview changed during upload")
+            except (OSError, ValueError):
+                log("pending preview could not be verified; retry deferred")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if ok:
+            if review is None and ok:
                 self.outbox.complete(item["id"])
+            elif review is not None and acknowledged(data["chat"], ok):
+                # Successful receipt and removal of the pending row commit in
+                # one SQLite transaction. A failure leaves the row for retry.
+                try:
+                    self.outbox.complete(item["id"], response=ok, review=review)
+                except (OSError, sqlite3.Error, TypeError, ValueError):
+                    log("Successful preview acknowledgement not committed; retry deferred.")
+                    self.outbox.defer(item["id"], item["attempts"], now)
             else:
                 self.outbox.defer(item["id"], item["attempts"], now)
 
@@ -15467,7 +15506,8 @@ class Bot:
             if cmd == "/library":
                 self.send(chat, telegram_evidence.library_report(CACHE, DATA, " ".join(parts[1:])))
             else:
-                self.send(chat, telegram_evidence.REVIEW_UNAVAILABLE)
+                self.send(chat, telegram_evidence.review_report(getattr(self,"outbox",None), chat,
+                                                               getattr(self,"bot_key",None)))
         elif cmd == "/settings":
             s = "\n".join(f"{k}: {c.get(k)}" for k in DEFAULTS)
             s += f"\nmusic: {c.get('music_name') or 'none'}"
@@ -15992,8 +16032,12 @@ class Bot:
                 paths=acquired["paths"] if acquired else []
                 title=completed.get("title","")
                 local_subject=bool(acquired and acquired.get("local_subject"))
+                # Old "delivered" checkpoints are only local handoff markers;
+                # a retry can have been queued without Telegram acceptance.
                 receipt=cp.load("delivered",request)
-                if receipt and receipt.get("master")==completed["result"]["path"]:
+                evidence=self.preview_review(chat,durable_id,completed["result"],wd)
+                if ((receipt and receipt.get("master")==completed["result"]["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True)):
                     if mid:self.call("deleteMessage",chat_id=chat,message_id=mid)
                     return
                 progress("Resuming previously verified render; no new rendering.",stage=True)
@@ -16284,13 +16328,21 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            already_queued=bool(completed and self.outbox.contains_master(chat,res["path"]))
+            if not completed:
+                evidence=self.preview_review(chat,durable_id,res,wd)
+            # Query pending before receipt: if retry completes between them,
+            # the atomic receipt succeeds where the pending lookup no longer can.
+            def handed_off():
+                return (self.outbox.contains_master(chat,res["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
+            already_queued=bool(completed and handed_off())
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
-                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"])
-            if cp and (sent_now or self.outbox.contains_master(chat,res["path"])):
+                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
+                                         review=evidence)
+            if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
                 except (OSError,ValueError,TypeError):
-                    log("Delivery receipt checkpoint unavailable.")
+                    log("Preview handoff checkpoint unavailable.")
             # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
                 eid = f"{int(time.time())}_{oid}"

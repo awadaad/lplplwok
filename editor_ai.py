@@ -33,7 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal
-from studio import checkpoints
+from studio import checkpoints, telegram_evidence
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
@@ -14127,6 +14127,8 @@ I search relevant footage and research, plan, render and compare alternatives wh
 /settings — saved defaults
 /diagnostics — model status and last error
 /feedback — ratings and reference statistics
+/library [genre] [brief] — private measured vs discovery evidence inventory
+/review — private delivery review availability
 /help — these commands, even if the Telegram menu is out of date
 
 *Defaults*
@@ -15103,6 +15105,14 @@ class Bot:
 
         if cmd in ("/start", "/help"):
             self.send(chat, HELP, md=True)
+        elif cmd in ("/library", "/review"):
+            if not telegram_evidence.owner_only(chat, self.cfg, getattr(self, "allowed", set())):
+                self.send(chat, "This private evidence command is only available to the verified owner.")
+                return
+            if cmd == "/library":
+                self.send(chat, telegram_evidence.library_report(CACHE, DATA, " ".join(parts[1:])))
+            else:
+                self.send(chat, telegram_evidence.REVIEW_UNAVAILABLE)
         elif cmd == "/settings":
             s = "\n".join(f"{k}: {c.get(k)}" for k in DEFAULTS)
             s += f"\nmusic: {c.get('music_name') or 'none'}"

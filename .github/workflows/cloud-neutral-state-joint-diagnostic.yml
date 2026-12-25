@@ -1,0 +1,278 @@
+name: Neutral visual states and joint brief-aware sequence
+on:
+  push:
+    branches:
+      - review/v10-neutral-state-joint-sequence-80f0d01
+    paths:
+      - .github/workflows/cloud-neutral-state-joint-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  neutral-state-joint-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Install exact source dependencies (targeted diagnostic only)
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Prepare independent reviewed silent makeup visual control
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/holdout"
+          cd "$PILOT_ROOT/holdout"
+          # Ksenia Pechinina; CC BY 3.0. Exact reviewed silent source, used in prior independent source-order fixture.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          echo '14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4  makeup.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 makeup.webm)"
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Observe neutral actual states and infer sequence jointly from visible evidence
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/neutral_state_joint_probe.py <<'PY'
+          """Genuine factual single-card state descriptions followed by joint textual story inference."""
+          import base64, hashlib, itertools, json, os, random, sys, time
+          from pathlib import Path
+          import cv2
+          import requests
+          ROOT=Path(sys.argv[1]).resolve()
+          os.environ.update(EDITOR_DATA=str(ROOT/"neutral-state-data"),EDITOR_REFERENCE_LIBRARY=str(ROOT/"references"),
+              EDITOR_AI="auto",EDITOR_AI_MODEL="qwen3-vl:4b-instruct",EDITOR_VISION="off",EDITOR_POSE="off",
+              EDITOR_MATTE="off",EDITOR_RIFE="off")
+          sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+          import editor_ai as editor
+          from studio import director
+          CASES=json.loads("[{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":3.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.342,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":2,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.15,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":0,\"at\":0.625,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.417,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":1,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.767,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4,5],\"payoff\":[1,2,3,4,5,6],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]},\"sheet_sha256\":\"7b147be835ffac7d2fc2a6d8d583e999ad07bbcae8385c9834dfe42d0a8f0982\",\"previous_actual_closing\":6,\"prior_notes\":[{\"card\":1,\"observation\":\"Two people in motion blur, no baby visible, no clear pregnancy or newborn reveal.\"},{\"card\":2,\"observation\":\"Pregnant woman measures belly; man stands nearby. No baby or newborn visible, no clear narrative progression or payoff.\"},{\"card\":3,\"observation\":\"Pregnant woman stands with man measuring belly, setting up the narrative of pregnancy progression.\"},{\"card\":4,\"observation\":\"Pregnant woman stands with measuring tape; man pumps air—no baby or clear narrative progression visible.\"},{\"card\":5,\"observation\":\"No pregnancy, baby, or chronological progression visible; subject is a standing woman in a room with bookshelves.\"},{\"card\":6,\"observation\":\"Image shows couple holding newborn; no visible pregnancy or prior stages to establish narrative progression.\"}]},{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":0.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.457,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":1,\"at\":1.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.921,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":1,\"at\":9.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.354,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":2,\"at\":0.375,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.192,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4],\"payoff\":[1,2,3,4,5],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0]]},\"sheet_sha256\":\"fcff987c2e5db05eddca42b582e489828a2129fb83c475141f66631878320eef\",\"previous_actual_closing\":6,\"prior_notes\":[{\"card\":1,\"observation\":\"Two people in motion blur, no baby visible, no clear pregnancy or newborn reveal.\"},{\"card\":2,\"observation\":\"Pregnant woman stands beside man inflating something; no baby or clear reveal visible.\"},{\"card\":3,\"observation\":\"Woman stands in room, no visible pregnancy or baby, no clear narrative progression or reveal.\"},{\"card\":4,\"observation\":\"No baby or pregnancy indicators visible; couple stands in room, no clear narrative progression or reveal.\"},{\"card\":5,\"observation\":\"No pregnancy, baby, or clear narrative progression visible; couple appears in neutral pose without obvious event context\"},{\"card\":6,\"observation\":\"Image shows couple holding newborn; no visible pregnancy or prior stages to establish narrative progression.\"}]}]")
+          HELDOUT_PRIOR=json.loads("[{\"source_sample_s\":10.801,\"observation\":\"Only one frame shows makeup application; no before/after or progression visible.\"},{\"source_sample_s\":90.006,\"observation\":\"Close-up shows makeup brush applying eyeshadow, indicating active application process.\"},{\"source_sample_s\":163.811,\"observation\":\"Single image shows finished makeup look; no evidence of before/progress stages or narrative sequence.\"}]")
+          PHASES=("hook","payoff","resolution")
+          assert editor.ai_ready(lambda m,*a,**k:print(m,flush=True)),editor.AI.get("issue")
+          assert editor.AI["model"]=="qwen3-vl:4b-instruct"
+          assert editor.AI["verified_digest"]==os.environ["EDITOR_MODEL_SHA256"]
+          print("VERIFIED MODEL",editor.AI["model"],editor.AI["verified_digest"],flush=True)
+          srcs=[str(p) for p in sorted((ROOT/"sources").glob("*.mp4"))]
+          assert len(srcs)==3
+          infos=[editor.media_info(p) for p in srcs]
+          assert all(x["has_video"] and not x["has_audio"] for x in infos)
+          def sha(path):
+              with open(path,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          print("EXACT SILENT SOURCE SHA256",json.dumps([sha(p) for p in srcs]),flush=True)
+          def model_json(prompt,images,schema,stage,timeout=120):
+              body=editor._ai_payload(prompt,images,fmt=schema,think=False,budget=128)
+              start=time.monotonic();report=dict(stage=stage,budget=128,request_sha256=editor._payload_digest(body))
+              reply=None
+              try:
+                  response=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=(5,timeout),allow_redirects=False)
+                  response.raise_for_status()
+                  result=response.json();message=result.get("message") or {}
+                  report.update(seconds=round(time.monotonic()-start,2),done=result.get("done_reason"),
+                                prompt_tokens=result.get("prompt_eval_count"),completion_tokens=result.get("eval_count"))
+                  if result.get("done_reason")=="stop":reply=editor._json_from(message.get("content"))
+              except (requests.RequestException,ValueError) as exc:
+                  report.update(seconds=round(time.monotonic()-start,2),error=type(exc).__name__)
+              return reply,report
+          
+          materials={};states={}
+          def register(frame):
+              success,encoded=cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,85]);assert success
+              raw=encoded.tobytes();digest=hashlib.sha256(raw).hexdigest()
+              materials.setdefault(digest,base64.b64encode(raw).decode())
+              return digest
+          
+          def state(digest):
+              # No brief, source/time/file names, story phases, previous state, or
+              # desired outcome. Describe the actual visible state of ONE image.
+              prompt=("Describe only this single actual picture. Mention visible subjects' appearance, pose, "
+                      "salient body or object state, distinctive visible objects, and setting when present. "
+                      "Do not identify people, infer event order, speculate about facts, or make story judgments. "
+                      "Visible details alone are sufficient; no need to prove a whole narrative. "
+                      "Set unclear true only if the salient visual content cannot be described reliably. "
+                      "Return JSON exactly visible (one concrete sentence max 160 characters), unclear (boolean).")
+              schema=director.json_object_schema({"visible":{"type":"string","minLength":1,"maxLength":160},
+                                                  "unclear":{"type":"boolean"}})
+              reply,report=model_json(prompt,[materials[digest]],schema,"neutral single-image visible state")
+              valid=bool(isinstance(reply,dict) and set(reply)=={"visible","unclear"} and type(reply.get("unclear")) is bool
+                         and isinstance(reply.get("visible"),str) and 1<=len(reply["visible"].strip())<=160
+                         and all(ord(c)>=32 for c in reply["visible"]))
+              report.update(image_sha256=digest,valid=valid,visible=reply["visible"] if valid else None,
+                            unclear=reply["unclear"] if valid else True)
+              print("ACTUAL NEUTRAL VISIBLE STATE "+json.dumps(report),flush=True)
+              states[digest]=report
+          
+          family=[]
+          for trial,data in enumerate(CASES,1):
+              cov=director.chronological_coverage(data["cards"],3,director.explicit_chronology(data["brief"]))
+              assert cov==data["coverage"]
+              by={c["n"]:c for c in data["cards"]};frames=[]
+              for c in data["cards"]:
+                  f=editor.grab_frame(srcs[c["source"]],c["at"]);assert f is not None
+                  frames.append(f)
+              sheet=editor.grid_jpeg(frames);digest=hashlib.sha256(base64.b64decode(sheet)).hexdigest()
+              assert digest==data["sheet_sha256"],"Exact previously viewed card pixels not reproduced"
+              keys={c["n"]:register(f) for c,f in zip(data["cards"],frames)}
+              arcs=[]
+              for ids in itertools.product(*(cov["phase_candidates"][p] for p in PHASES)):
+                  selected=[by[n] for n in ids]
+                  if len({c["source"] for c in selected})!=3:continue
+                  if [c["source"] for c in selected] not in cov["feasible_source_assignments"]:continue
+                  assert all(p in c["fits"] for p,c in zip(PHASES,selected))
+                  arcs.append(list(ids))
+              assert len(arcs)==(32 if trial==1 else 15)
+              # Condition on the genuine previous closing model choice from this exact
+              # sheet, not on independent fixture truth. Joint model may still abstain.
+              close=data["previous_actual_closing"]
+              legal=[x for x in arcs if close is None or x[-1]==close]
+              family.append(dict(name=f"family-{trial}",trial=trial,brief=data["brief"],by=by,keys=keys,
+                                 image_set_sha256=digest,legal=legal,previous_actual_closing=close,
+                                 prior={c["card"]:c["observation"] for c in data["prior_notes"]}))
+          # Separate prior reviewed silent authored makeup source. Its predeclared
+          # source-time controls independently calibrate sequence selection; card IDs
+          # are deliberately not chronological, and time/filename never enter model.
+          hold=ROOT/"holdout"/"makeup.webm"
+          assert sha(hold)=="14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4"
+          hi=editor.media_info(hold);assert hi["has_video"] and not hi["has_audio"]
+          hold_brief="A silent short showing face before makeup, visible makeup application and progress, and a completed makeup look as the conclusion."
+          hold_by={1:dict(at=90.006),2:dict(at=163.811),3:dict(at=10.801)}
+          hold_keys={};hold_notes={}
+          for n,metadata in hold_by.items():
+              f=editor.grab_frame(hold,metadata["at"]);assert f is not None
+              hold_keys[n]=register(f)
+              hold_notes[n]=next(x["observation"] for x in HELDOUT_PRIOR if x["source_sample_s"]==metadata["at"])
+          held=dict(name="heldout-makeup",brief=hold_brief,by=hold_by,keys=hold_keys,prior=hold_notes,
+                    legal=[list(ids) for ids in itertools.permutations(hold_by)],previous_actual_closing=None,
+                    image_set_sha256=hashlib.sha256("".join(hold_keys[n] for n in sorted(hold_keys)).encode()).hexdigest())
+          
+          def joint(case,notes,mode):
+              # These are actual visible observations of the current exact images,
+              # never fabricated labels or predictions. Do not rank unknown pictures.
+              legal=[ids for ids in case["legal"] if all(n in notes and notes[n] for n in ids)]
+              report=dict(case=case["name"],mode=mode,observations=notes,legal_arcs=legal,
+                          previous_actual_closing=case["previous_actual_closing"])
+              if not legal:
+                  print("JOINT STATE ARC "+json.dumps(dict(report,consensus=None,correct=False)),flush=True)
+                  return dict(report,consensus=None,correct=False)
+              first=list(legal);rng=random.Random(int(case["image_set_sha256"][:16],16));rng.shuffle(first)
+              orders=[first]+([first[1:]+first[:1]] if len(first)>1 else [])
+              outcomes=[]
+              for position,order in enumerate(orders,1):
+                  ids=list(notes);random.Random(int(case["image_set_sha256"][:16],16)^position).shuffle(ids)
+                  options={str(i+1):triple for i,triple in enumerate(order)}
+                  observations={str(n):notes[n] for n in ids}
+                  context=dict(brief=case["brief"],visible_states=observations,legal_arcs=options,
+                               prior_independent_visual_closing=case["previous_actual_closing"])
+                  prompt=("Select one coherent visual story arc matching the brief. Each candidate arc is three exact "
+                          "image card citations [hook, payoff, resolution] with observed visible states, not known time order. "
+                          "Consider the states TOGETHER; no single still is required to show the full sequence. "
+                          "Use only stated visible evidence and the brief, not card number or list order. "
+                          "If the combined evidence does not establish a meaningful arc, choose 0. "
+                          "Return exactly JSON arc (integer) and why (one concise reason grounded in specific visible card observations). "
+                          "Data: "+json.dumps(context,separators=(",",":"),ensure_ascii=True))
+                  schema=director.json_object_schema({"arc":{"type":"integer","enum":list(range(len(order)+1))},
+                                                      "why":{"type":"string","minLength":1,"maxLength":180}})
+                  reply,transport=model_json(prompt,None,schema,"joint brief-aware textual sequence",timeout=60)
+                  code=reply.get("arc") if isinstance(reply,dict) and set(reply)=={"arc","why"} else None
+                  valid=bool(type(code) is int and 0<=code<=len(order) and isinstance(reply.get("why"),str)
+                             and 1<=len(reply["why"].strip())<=180)
+                  choice=order[code-1] if valid and code else None
+                  transport.update(position=position,valid=valid,allowed_arc_citations=options,actual_arc=code if valid else None,
+                                   selected_cards=choice,why=reply["why"] if valid else None)
+                  outcomes.append(transport)
+                  print("ACTUAL JOINT STATE CHOICE "+json.dumps(dict(case=case["name"],mode=mode,**transport)),flush=True)
+              # For multiple alternatives, require the same actual cited arc after
+              # changing every option's position. No automatic choice if inconsistent.
+              chosen=outcomes[0]["selected_cards"] if outcomes and outcomes[0]["selected_cards"] is not None and all(
+                  x["valid"] and x["selected_cards"]==outcomes[0]["selected_cards"] for x in outcomes) else None
+              if chosen:
+                  selected=[dict(phase=p,card=n,**({k:case["by"][n][k] for k in ("source","at") if k in case["by"][n]}))
+                            for p,n in zip(PHASES,chosen)]
+                  report["selected"]=selected
+              else:selected=None
+              # Independent known visual source-time fixture gate only AFTER actual
+              # choices. Nothing here enters either vision or text model prompts.
+              correct=bool(selected and (([a["source"] for a in selected]==[1,2,0] and abs(selected[-1]["at"]-8.582)<=.6)
+                           if case["name"].startswith("family-") else [a["at"] for a in selected]==[10.801,90.006,163.811]))
+              report.update(outcomes=outcomes,consensus=chosen,correct=correct)
+              print("JOINT STATE ARC "+json.dumps(report),flush=True)
+              return report
+          
+          cases=family+[held]
+          # Existing factual-ish visual observations, stripped of prior role labels,
+          # provide one transparent diagnostic. They are genuine prior model outputs,
+          # but can contain narrative uncertainty; do not invent or edit their claims.
+          prior_results=[joint(c,c["prior"],"prior actual isolated observations, no role labels") for c in cases]
+          # Fresh independent role-free visible state observation on each exact image.
+          # Request order is based only on pixel digest, not actual source order.
+          for digest in sorted(materials):
+              state(digest)
+          neutral_results=[]
+          for case in cases:
+              notes={n:states[d]["visible"] for n,d in case["keys"].items() if states[d]["valid"] and not states[d]["unclear"]}
+              neutral_results.append(joint(case,notes,"fresh neutral visible state"))
+          print("JOINT STATE SUMMARY "+json.dumps(dict(prior_correct=[r["correct"] for r in prior_results],
+                neutral_correct=[r["correct"] for r in neutral_results],unique_images=len(states),
+                valid_neutral=sum(r["valid"] for r in states.values()),clear_neutral=sum(r["valid"] and not r["unclear"] for r in states.values()))),flush=True)
+          assert all(x["correct"] for x in neutral_results),"Fresh role-free visible states did not establish all independent arcs"
+          
+          PY
+          python -u evaluation/neutral_state_joint_probe.py "$PILOT_ROOT"
+      - name: Numeric-only result
+        if: always()
+        run: echo 'No source content, model blobs, audio, video or image uploads.'

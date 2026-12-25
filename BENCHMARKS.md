@@ -1568,3 +1568,28 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Creative evidence is independent of model readiness and technical output
+
+The owner-PC silent synthetic pilot on the earlier `5263a74` checkpoint
+completed two candidates, 270 decoded frames in nine seconds, and technically
+clean output. The configured model tag was `qwen3-vl:8b` and `degraded` was
+false, but only 3 of 10 observed model calls returned valid responses; both
+creative-director calls failed, no story-anchor alignment was recorded, and
+the selection used technical QC. Model presence was not creative success.
+
+New offline controls reproduce that result shape with a configured/paused
+model, invalid grounded story replies, no validated comparison, intentional
+silence and a technically usable master. The result and both trial journal
+rows report `creative_evidence.status=fallback` while `degraded=false`.
+Validated style or alternate-pacing advice without a complete story is
+`partial`, not a directed success. A valid three-phase treatment with actual
+source-reader observations for all three selected anchors is `directed`;
+missing, only planned, reversed, or otherwise unverified observations cannot
+receive that status. Accepted repairs re-evaluate alignment on the retained
+master. This checks source-time retention, not whether the intended subject
+remains visually unobscured, storytelling quality, or human preference.
+The mocked Telegram delivery assertion confirms the fallback and technical
+selection are visible in the preview caption instead of "Local AI helped".
+No protected media, model downloads, live Telegram sends or new inference
+were performed for these controls.

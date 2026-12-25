@@ -356,3 +356,17 @@ Time coordinates identify the selected decoder-grid samples. The original
 seed and existing indexed observations remain for audit/retrieval, while
 unobservable motion/effect guesses are excluded from director advice. No
 actual model quality gain or human preference has been demonstrated.
+
+### Creative evidence versus technical QC
+
+The `ai` tag continues to identify available model configuration, and
+`degraded` continues to mean the selected soundtrack is missing or unverified.
+Neither field certifies model reasoning or artistic quality. `creative_evidence`
+records bounded validated advice, model availability/pause, applicable
+three-beat direction, and actual reader-observed anchor retention; older
+uninstrumented results abstain. A full treatment must retain all intended
+anchors and any recorded action points in order. A valid rule-based fallback,
+short, talk, template or intentionally silent edit remains deliverable.
+Per-trial evidence and saved result summaries survive checkpointing; visual
+comparison evidence is separate. This does not substitute for visual review,
+real model reliability checks, or genuine blinded human comparisons.

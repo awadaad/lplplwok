@@ -33,7 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence
+from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
@@ -13134,7 +13134,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     srcs = [p for p, _ in pairs]
     infos = [i for _, i in pairs]
 
-    if AI_MODE != "off" and o.get("ai", True):
+    creative_model_requested = AI_MODE != "off" and bool(o.get("ai", True))
+    if creative_model_requested:
         if not ai_ready(progress):
             progress("Continuing with local audio and motion analysis. Qwen unavailable.",stage=True)
             o["ai"] = False
@@ -14170,7 +14171,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if record["status"] == "candidate":
             record["status"] = "evaluated, not selected"
     reference, provenance = soundtrack.excerpt(music,total,sound)
-    return {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
+    result = {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
@@ -14205,6 +14206,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 + (["shake"] if p["zoom"] == "shake" and not p.get("_reveal") else []) + (["slow-mo"] if p["speed"] < 1 else [])
                 + (["twixtor beat pulse"] if p.get("pulse") else []) + (["impact shakes"] if p.get("impact") and not p.get("_reveal") else [])
                 + ([f"keyframed {p['reveal_review']['decision']} reveal"] if p.get("_reveal") else [])})}
+    result["creative_evidence"] = creative_status.capture(result,model_requested=creative_model_requested,
+        model_ready=AI.get("ok"),model_paused=bool(AI.get("ok")) and time.time()<AI.get("pause_until",0),
+        story_expected=creative_status.expects_story(mode,style.get("_tmpl"),len(plan),style.get("_story")),
+        title_suggestion=text_suggestion)
+    return result
 
 
 LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian",
@@ -16388,8 +16394,9 @@ class Bot:
                 repair = comparison["revision"]
                 outcome = "kept" if repair["accepted"] else "rejected"
                 lines.append(f"Clean cut at {repair['time_s']:.2f}s {outcome}.")
-            if not res.get("ai"):
-                lines.append("Local reasoning was off or unavailable.")
+            lines.append(creative_status.message(res))
+            if comparison.get("visual_review_evidence")=="no_validated_pairwise_votes":
+                lines.append("No validated visual comparison; selected by technical QC.")
             if comparison["metrics"]["silent"]:
                 lines.append("Warning: the decoded soundtrack is silent.")
             if res.get("language"):
@@ -16417,8 +16424,9 @@ class Bot:
             if res.get("videos_used"):
                 lines.append(f"🎞 {res['moments']} different moments from {res['videos_used']} video(s)"
                              + (": " + " · ".join(f[:30] for f in res["footage"]) if res.get("footage") else ""))
+            # The model tag means available, not proven creative contribution.
             if res.get("ai"):
-                lines.append(f"🧠 Local AI ({res['ai']}) helped" + (": " + res["ai_notes"][0] if res.get("ai_notes") else ""))
+                lines.append(f"Local model configured: {res['ai']}")
             if res.get("viewers"):
                 lines.append(f"💬 Viewers love: {res['viewers'][:120]}")
             lines.append(f"🎨 Look: {res.get('palette')} · {'16:9' if res.get('w', 0) > res.get('h', 1) else '9:16'}")

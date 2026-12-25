@@ -1,7 +1,7 @@
 """Bounded full-render trials with a separate decoder and an append-only local journal."""
 import hashlib
 import json
-from . import score as soundtrack, critic, director
+from . import score as soundtrack, critic, director, creative_status
 from .speech import Cancelled
 from .analysis_memo import AnalysisMemo
 import os
@@ -296,10 +296,12 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
             result['degraded'] = required and not metrics['soundtrack']['verified']
+            result["creative_evidence"] = creative_status.update(result,proposal=proposal)
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
                           story=result.get('story'), story_alignment=result.get('story_alignment'), chronology=result.get('chronology'),
+                          creative_evidence=result['creative_evidence'],
                           story_before_repair=result.get('story_before_repair'), shot_repairs=result.get('shot_repairs'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
             critique = None
             if best:
@@ -369,6 +371,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 info.setdefault("original_rank",info["rank"])
                 info.update(metrics=new,timeline=revised,rank=(0,)+rank(new)+(new["watch"]["mean_cost"],),
                             chronology=revised_result.get("chronology"), story_alignment=revised_result.get("story_alignment"))
+                best["creative_evidence"]=creative_status.update(best)
+                info["creative_evidence"]=best["creative_evidence"]
                 old=new
             repairs.append(record)
             info["repairs"]=repairs
@@ -397,6 +401,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
                     metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,
                     failed_trials=failed_trials,resumed_trials=resumed_trials))
+        best["competition"]["visual_review_evidence"] = ("not_applicable" if len(report)<2 else
+            "validated_pairwise_votes" if any(r.get("critique") for r in report.values()) else "no_validated_pairwise_votes")
         if winner in resumed_trials and weak:
             best["competition"]["repair_deferred"]="restored master; live repair plan unavailable"
         if 'repair' in info:

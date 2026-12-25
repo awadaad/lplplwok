@@ -1,0 +1,48 @@
+name: Exact silent NASA fit-motion gate ad5aaf04
+on:
+  push:
+    branches:
+      - review/v10-fit-motion-hosted-ad5aaf04
+permissions:
+  contents: read
+jobs:
+  silent-fit-motion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.16'
+      - name: Verify pinned editor and reproduce silent fit-motion
+        shell: bash
+        env:
+          EDITOR_AI: off
+          EDITOR_VISION: off
+          EDITOR_POSE: off
+          EDITOR_MATTE: off
+          EDITOR_RIFE: off
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 --proto '=https' --proto-redir '=https' 'https://github.com/awadaad/lplplwok/archive/6f727267c6a051f361623bbaf62420850fdf2a0e.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-6f727267c6a051f361623bbaf62420850fdf2a0e"
+          sha256sum -c SHA256SUMS >/dev/null
+          python --version
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          ffmpeg -version | sed -n '1p'
+          python -m pip install -q -r requirements.txt
+          PILOT_ROOT="$RUNNER_TEMP/fit-motion"
+          mkdir -p "$PILOT_ROOT/sources"
+          trap 'rm -rf "$PILOT_ROOT"' EXIT
+          curl -fsSL --retry 0 --max-time 180 --max-filesize 100000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Footage_-_Roman_Integration_Mezzinine_View_-_no_audio.webm' -o "$PILOT_ROOT/nasa-roman.webm"
+          printf 'abd7355ea1aa9ef271ba61f070811b278d39d662a9383d5a273ef88d0ee44f9b  %s/nasa-roman.webm\n' "$PILOT_ROOT" | sha256sum -c -
+          test "$(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$PILOT_ROOT/nasa-roman.webm")" = video
+          ffmpeg -y -v error -threads 3 -ss 5 -i "$PILOT_ROOT/nasa-roman.webm" -t 12 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast "$PILOT_ROOT/sources/01-wide-setup.mp4"
+          ffmpeg -y -v error -threads 3 -ss 113 -i "$PILOT_ROOT/nasa-roman.webm" -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast "$PILOT_ROOT/sources/02-telescope-lift.mp4"
+          sha256sum "$PILOT_ROOT"/sources/*.mp4
+          rm "$PILOT_ROOT/nasa-roman.webm"
+          for p in "$PILOT_ROOT"/sources/*.mp4; do test "$(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$p")" = video; done
+          python -u evaluation/fit_motion_probe.py "$PILOT_ROOT"

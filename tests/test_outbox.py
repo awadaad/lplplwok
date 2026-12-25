@@ -298,20 +298,22 @@ class VerifiedReviewTests(unittest.TestCase):
 
     def test_run_job_queued_handoff_is_not_a_review_until_real_retry_acknowledgement(self):
         from studio.jobs import JobJournal
+        import queue
         e=self.editor
         work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
         for path in (work,out,inbox,last): path.mkdir()
         bot=self.bot;bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
-        bot.journal=JobJournal(self.root/"jobs.sqlite3")
+        bot.journal=JobJournal(self.root/"jobs.sqlite3");bot.jobs=queue.Queue()
         job=bot.journal.add(dict(chat=1,text="6s",items=[dict(kind="local",path=str(inbox/"source.mp4"))],seed=2))
         (inbox/"source.mp4").write_bytes(b"not-media")
+        bot.jobs.put(job);bot.jobs.put(None)
         def render(paths,*a,**kw):
             res=self.result("a",work/("job_"+job["_queue_id"]))
             master=out/"master.mp4";Path(res["path"]).rename(master);res["path"]=str(master)
             return res
-        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,LIBRARY_DIR=self.root/"library",AI_MODE="off"), \
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json"), \
              mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
-            bot.run_job(job)
+            bot.worker()
         make.assert_called_once()
         self.assertEqual(bot.outbox.count(),1)
         self.assertIn("not proof of delivery",self.report())
@@ -355,6 +357,55 @@ class VerifiedReviewTests(unittest.TestCase):
             bot.run_job(job)
         bot.send_preview.assert_not_called();bot.call.assert_not_called()
         self.assertTrue(master.exists());self.assertEqual(bot.outbox.latest_receipt(1,bot.bot_key)["message"],42)
+
+
+    def test_worker_retains_completed_checkpoint_until_durable_finish_and_restart_does_not_duplicate(self):
+        import queue
+        from studio import checkpoints
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        journal_path=self.root/"jobs.sqlite3"
+        bot=self.bot;bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+        bot.journal=JobJournal(journal_path);bot.jobs=queue.Queue()
+        source=inbox/"source.mp4";source.write_bytes(b"not-media")
+        job=bot.journal.add(dict(chat=1,text="6s",items=[dict(kind="local",path=str(source))],seed=2))
+        wd=work/("job_"+job["_queue_id"])
+        bot.jobs.put(job);bot.jobs.put(None);bot.call.return_value=self.ack(77)
+        def render(paths,*a,**kw):
+            res=self.result("a",wd);master=out/"master.mp4"
+            Path(res["path"]).rename(master);res["path"]=str(master)
+            return res
+        # Interrupt the real worker at its durable DELETE boundary. No
+        # manufactured checkpoint restoration, network or media decoding.
+        with closing(sqlite3.connect(journal_path)) as db,db:
+            db.execute("CREATE TRIGGER fail_finish BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT,'interrupted finish'); END")
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json"), \
+             mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            with self.assertRaisesRegex(sqlite3.IntegrityError,"interrupted finish"):
+                bot.worker()
+        make.assert_called_once()
+        self.assertTrue(bot.journal.contains(job["_queue_id"]))
+        self.assertEqual(bot.outbox.latest_receipt(1,bot.bot_key)["message"],77)
+        self.assertTrue((wd/"checkpoints"/"rendered.json").exists(),"resume evidence was deleted before the durable job commit")
+        self.assertTrue((wd/"checkpoints"/"delivered.json").exists())
+        with closing(sqlite3.connect(journal_path)) as db,db:
+            db.execute("DROP TRIGGER fail_finish")
+        restored=self.new_bot();restored.hq=None;restored.cancel_flag=threading.Event();restored.mark_running=mock.Mock()
+        restored.journal=JobJournal(journal_path);restored.jobs=queue.Queue()
+        restored.restore_jobs();restored.jobs.put(None)
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,
+                                 LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json"), \
+             mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")) as make, \
+             mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            restored.worker()
+        make.assert_not_called();restored.call.assert_not_called()
+        self.assertFalse(restored.journal.contains(job["_queue_id"]))
+        self.assertEqual(restored.outbox.latest_receipt(1,restored.bot_key)["message"],77)
+        self.assertFalse(wd.exists())
+        self.assertTrue((out/"master.mp4").is_file());self.assertEqual(source.read_bytes(),b"not-media")
 
 
 if __name__ == "__main__":

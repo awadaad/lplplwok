@@ -17123,6 +17123,11 @@ class Bot:
                     self._job_finalizing = None
                     self.cancel_flag.clear()
                     CANCEL.clear()
+                # Never discard durable resume evidence until the journal's
+                # completion transaction has returned successfully. A crash
+                # before DELETE commits leaves the verified workspace intact.
+                if checkpoints.valid_id(job_id):
+                    shutil.rmtree(WORK/("job_"+job_id),ignore_errors=True)
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -17749,7 +17754,10 @@ class Bot:
                 pass
         finally:
             stop.set()
-            shutil.rmtree(wd, ignore_errors=True)
+            # The worker owns durable workspace disposal after journal.finish.
+            # A local/non-journal replay still owns its temporary workspace.
+            if not checkpoints.valid_id(durable_id):
+                shutil.rmtree(wd, ignore_errors=True)
 
 
 def _norm(t):

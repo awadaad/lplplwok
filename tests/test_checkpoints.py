@@ -110,12 +110,9 @@ class CheckpointTests(unittest.TestCase):
         self.assertTrue(master.exists())
         # Simulated restart after an acknowledged delivery but before the
         # journal cleanup boundary. Do not send the same preview again.
-        wd.mkdir(exist_ok=True)
-        preview.write_bytes(b"preview")
-        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
         key=checkpoints.request_key(job)
-        cp.save("rendered",key,dict(title="Test",result=result),[master,preview],roots=(out,wd))
-        cp.save("delivered",key,dict(master=str(master)),[])
+        self.assertIsNotNone(cp.load("rendered",key,roots=(out,wd)))
+        self.assertEqual(cp.load("delivered",key),dict(master=str(master)))
         with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=data,LIBRARY_DIR=data/"library"), \
              mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")), \
              mock.patch.object(e,"save_cfg"):

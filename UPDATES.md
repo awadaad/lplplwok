@@ -259,6 +259,23 @@ queued/running source files and checkpoint directories. This is simulated
 transport and local process-termination evidence, not a live Telegram or
 native-Windows validation.
 
+## Durable render handoff cleanup order
+
+A durable editing job retains its private acquisition, rendered and handoff
+checkpoints until the worker's SQLite completion transaction actually commits.
+Previously the render function deleted that workspace on return, creating a
+window where a crash before journal completion left a pending job but no
+verified resume evidence, even after an acknowledged preview. A restart of
+the same validated engine can now reuse its verified completed render and
+existing acknowledgement/handoff without reacquiring footage or sending a
+second preview. Only after the journal removal commits does the worker delete
+its temporary job workspace; interrupted cleanup remains eligible for normal
+startup pruning. Original user footage, HQ outputs and independent outbox
+records are unchanged. Non-journal local replays keep their normal cleanup.
+The regression uses a real SQLite DELETE failure and reopened journal with
+mock transport. This does not claim that Telegram supports exactly-once
+external delivery if the process dies before recording a server response.
+
 ## Development admission snapshots
 
 Each newly accepted editing job freezes the saved creative defaults, AI

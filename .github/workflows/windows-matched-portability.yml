@@ -12,20 +12,16 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - name: Checkout exact review source commit
-        uses: actions/checkout@v4
-        with:
-          ref: d75853a321c5b60b37f6517f20cf6320834d8aad
-          persist-credentials: false
-      - name: Verify exact source and its manifest
+      - name: Extract exact public review ZIP and verify its manifest
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD).Trim() -ne 'd75853a321c5b60b37f6517f20cf6320834d8aad') { throw 'Incorrect source commit' }
           $zip=Join-Path $env:RUNNER_TEMP 'exact-matched-source.zip'
-          $dir=Join-Path $env:RUNNER_TEMP 'Exact matched source'
-          git archive --format=zip --output=$zip HEAD
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $unpack=Join-Path $env:RUNNER_TEMP 'Exact matched source'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/d75853a321c5b60b37f6517f20cf6320834d8aad.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders=@(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1 -or $folders[0].Name -notlike '*d75853a321c5b60b37f6517f20cf6320834d8aad') { throw 'Unexpected exact archive layout' }
+          $dir=$folders[0].FullName
           $env:EXACT_SOURCE=$dir
           Add-Content -LiteralPath $env:GITHUB_ENV -Value ('EXACT_SOURCE=' + $dir) -Encoding utf8
           py -3.12 -B -c "import sys,struct; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8; print(sys.version)"

@@ -7403,7 +7403,15 @@ class ShotReader:
         self.sample_time = k_actual / self.fps
         if blur >= 1.5:                                  # fast playback: blend the frames passed (motion blur)
             n = int(min(4, blur))
-            fs = [self.frame(k0 - j) for j in range(n)]
+            fs = [f0]
+            for j in range(1, n):
+                previous = self.frame(k0 - j)
+                # A trailing shutter must stop at a scene boundary; otherwise
+                # fast playback dissolves the previous scene into the new one.
+                if previous is None or (previous is not fs[-1] and
+                                        not _same_temporal_scene(previous, fs[-1])):
+                    break
+                fs.append(previous)
             acc = np.zeros(f0.shape, np.float32)
             for f_ in fs:
                 acc += f_

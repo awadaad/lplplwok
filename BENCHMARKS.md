@@ -1247,3 +1247,37 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Fast retime shutter at a source cut (visual-only)
+
+The `5263a74` stream reader averaged trailing native frames for fast playback
+without the decoded-scene guard already used by DIS and RIFE. It could mix a
+previous scene into the first frame of the new one. The fast shutter now stops
+at the first adjacent frame pair with an unsupported scene-continuity check;
+this leaves timing, other interpolation, and intentional edit effects alone.
+
+Paired Linux renders used constructed silent 192×108, 60fps sources with a
+moving landmark, an eight-bit native frame code and a known source hard cut.
+The real frame writer, reader, DIS fallback and libx264 encode ran. Only the
+audio master/mux boundary was substituted with video-only output; optional
+RIFE inference was disabled for this test. Source background decoded luma
+was 62 before and 181 after the cut. In the first new-scene output frame:
+
+| Treatment | Native/output frame | Legacy luma | Corrected luma |
+|---|---:|---:|---:|
+| Constant 3.2× | 96 / 30 | 99 | 179 |
+| Integrated variable-speed ramp | 54 / 81 | 120 | 179 |
+
+Both corrected frames decoded the exact native time-code index. The old/new
+reader traces were identical (60 and 108 output frames respectively), and
+background luma outside the two-frame cut window was unchanged. Continuous
+fast-motion masters were decoded byte-identical with and without deliberate
+stutter/rewind, including repeated and backward source samples. An A-B-A
+control also rejects blending across the latest boundary despite a similar
+earlier picture. Three focused tests passed. Reproduce with
+`python -m unittest discover -s tests -p test_fast_shutter.py -v`.
+
+The existing visual continuity heuristic is conservative, not a complete cut
+classifier; abrupt within-scene motion can also shorten the trailing shutter.
+These controls verify a specific unwanted dissolve, not all scene detection,
+actual RIFE/NVIDIA performance, or improved creative preference.

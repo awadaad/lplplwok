@@ -605,3 +605,12 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Cut-safe fast retime shutter
+
+Fast native-frame averaging stops at the latest unsupported temporal scene
+boundary rather than dissolving unrelated source pictures. Actual decoded
+constant-speed and ramp controls preserve their frame counts and native source
+times, and remove the cross-cut mixture. Continuous motion and deliberate
+rewind/stutter controls are unchanged; the existing DIS/RIFE interpolation
+routes are not modified. See BENCHMARKS.md for evidence and limitations.

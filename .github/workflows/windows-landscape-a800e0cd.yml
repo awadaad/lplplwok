@@ -110,6 +110,7 @@ jobs:
           findstr /x /c:"audio" "%RUNNER_TEMP%\pilot-streams.txt" >nul
           if not errorlevel 1 exit /b 1
           echo Encoded and decoded the silent video-only fixture using launcher PATH.
+          exit /b 0
       - name: Exact snapshot install and health check without generated soundtrack
         shell: cmd
         run: |

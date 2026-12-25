@@ -16551,7 +16551,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     log(f"typography like the reference: {len(evs_)} text moments, {tm_['typo_style']['font']} font, "
                         f"colour {tm_['typo_style']['main']}")
     if mode == "montage" and not tm_:
-        timing.align(plan, srcs, infos, music, FPS, visual_impulses)
+        timing.align(plan, srcs, infos, music, FPS, visual_impulses,
+                     attacks=style.get("_attacks") or style.get("_reveal_events") or ())
         composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),
                            H > W and o["layout"] == "crop" and os.getenv("EDITOR_REVEAL", "1") != "0",
                            preferred=(style.get("_effect_plan") or {}).get("reveal"))
@@ -16709,7 +16710,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             remix_evidence=None
             try:
                 if not tm_ and fit_retime is None:
-                    timing.align(plan,srcs,infos,music,FPS,visual_impulses)
+                    timing.align(plan,srcs,infos,music,FPS,visual_impulses,
+                                 attacks=style.get("_attacks") or style.get("_reveal_events") or ())
                     composition.direct(plan,infos,style.get("_reveal_events"),FPS,style.get("intent"),
                                        H>W and o["layout"]=="crop" and os.getenv("EDITOR_REVEAL","1")!="0",
                                        preferred=(style.get("_effect_plan") or {}).get("reveal"))

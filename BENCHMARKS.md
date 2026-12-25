@@ -4744,3 +4744,49 @@ red opening falsely claimed, and no decoded QC notes. Additional controls
 abstain for ungrounded/timed/occupied windows and anchored fillers. This is
 specific objective preservation evidence, not proof of model taste or human
 preference. No external media or non-silent generated/protected audio used.
+
+### Preserve source actions already landing on independently measured off-grid accents
+
+The ramp-action anchor planner formerly enumerated only beat-tracker grid
+frames, even when the audio analyzer had independently measured a stronger
+kick/snare between them. The real source action could already land on that
+strong off-grid transient, yet the subsequent anchor application warped it
+onto a weaker nominal beat. Ramp candidates now retain all prior legal
+matched beat frames and include measured kick/snare or independently measured
+selected-excerpt attack frames. These use the same source-offset, known RMS
+and actual onset observation checks as final cut evidence, and must lie in
+the selected excerpt and recording. A phrase/drop is still a bounded tie
+break only at an independently supported frame. Unmetered, unsupported,
+known-silent, wrong-clock, weak/label-only and outside-window events cannot
+create an anchor. Existing dialogue/card/rewind/stutter/normal-speed exclusions
+stay unchanged. For an already-aligned action, the exact original time and
+velocity arrays are returned only after the existing velocity bounds and
+numerical derivative consistency checks, avoiding unnecessary retiming from
+source-clock floating-point subtraction.
+
+Numeric control through actual production `time_map`, `timing.align` and
+`align_render_curve`: 2-second 60 fps ramp, selected recording offset
+10.125 s, source shot starts 5.000 s, source-action observation at the original
+integrated ramp sample. Grid measurements at edit .5, 1.0 and 1.5 s have
+strength .12; the independently measured snare of strength 1.0 is exactly
+where the source action already lands. Three separately tested positions:
+
+| Strong off-grid event | Previous action frame | Previous error / max local strain | Revised action frame / error |
+|---|---:|---:|---:|
+| .750 s (frame 45) | 30 | 250 ms / 25.54% | 45 / 0 ms |
+| .800 s (frame 48) | 60 | 200 ms / 29.79% | 48 / 0 ms |
+| .850 s (frame 51) | 60 | 150 ms / 22.34% | 51 / 0 ms |
+
+In each revised control, the full source-time and speed arrays are exactly
+identical to the already-aligned original map (zero additional strain), with
+unchanged source bounds, shot duration, selected music offset and observed
+story target. Independent excerpt-local attack timestamps and source-absolute
+kick times also produce the same once-rounded absolute frame on a nonzero
+slot boundary. Opposite strong grid-supported control remains on the original
+grid hit rather than being forced to the weaker subdivision. Existing cut
+accent validation and anticipation pickup regressions remain numerically
+unchanged. Five new and fourteen related lightweight numeric tests passed;
+no full suite or heavy render was run on this independent review while the
+shared sequential integrated gate was running. These are analyzer/timeline
+controls, not audio generation, listening or human quality evidence. No
+recording or model was fetched or accessed, and no owner PC was used.

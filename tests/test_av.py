@@ -644,6 +644,117 @@ class SoundtrackEvidenceTests(unittest.TestCase):
             self.assertNotIn('_anchor',p)
 
 
+class OffGridActionAccentTests(unittest.TestCase):
+    """Numeric measured source-event and song-clock controls; no media/audio."""
+
+    def baseline(self, target=.75, grid=.12, percussion=True):
+        fps=60;offset=10.125;source=5.;beats=np.asarray([.5,1.,1.5])
+        music=dict(start=offset,L=2.,dur=20.,beats=beats,strength=np.full(3,grid),
+                   beats_abs=beats+offset,strength_abs=np.full(3,grid),rms=np.full(40,-18.),
+                   phrases=np.asarray([target]),drop=None,
+                   acc=dict(events=[(offset+target,'snare',1.)] if percussion else []))
+        return fps,source,music
+
+    def test_real_ramp_action_keeps_measured_offgrid_frame_and_exact_speed_map(self):
+        import copy
+        import editor_ai as editor
+        from studio import timing
+        from unittest.mock import patch
+        for target,legacy_frame in ((.75,30),(.8,60),(.85,60)):
+            with self.subTest(target=target):
+                fps,source,music=self.baseline(target);original=copy.deepcopy(music)
+                p=editor.shot(0,source,2.,t0=0.,ramp=True,ramp_peak=.45,span=2.)
+                with patch.object(editor,'FPS',fps):
+                    tau,speed=editor.time_map(p,120);k=round(target*fps);event=float(tau[k])
+                    p['story_target']=dict(source=0,at=source+event)
+                    old=copy.deepcopy(p);plan=[p];calls=[]
+                    def detect(path,start,end,fps_):
+                        calls.append((path,start,end,fps_));return [(source+event,1.)]
+                    with patch.object(timing,'_action_anchor_evidence',side_effect=lambda m,f,a=():timing._beat_evidence(m,f)):
+                        timing.align([old],['numeric-source'],[dict(duration=10.,fps=60,cut_times=[])],music,fps,detect)
+                    previous,previous_speed=editor.align_render_curve(old,tau,speed)
+                    self.assertTrue(old['anchor_applied'])
+                    self.assertEqual(int(np.argmin(abs(previous-event))),legacy_frame)
+                    self.assertGreater(float(np.max(abs(previous_speed/speed-1))),.2)
+                    timing.align(plan,['numeric-source'],[dict(duration=10.,fps=60,cut_times=[])],music,fps,detect)
+                    mapped,v=editor.align_render_curve(p,tau,speed)
+                self.assertEqual(len(calls),2);self.assertEqual(calls[0],calls[1])
+                self.assertTrue(p['anchor_applied']);self.assertEqual(p['anchor_status'],'applied')
+                self.assertAlmostEqual(p['_anchor'][1],target)
+                self.assertEqual(int(np.argmin(abs(mapped-event))),k)
+                # Exact no-op, not another weak-grid retiming or ULP drift.
+                np.testing.assert_array_equal(mapped,tau);np.testing.assert_array_equal(v,speed)
+                np.testing.assert_array_equal(previous[[0,-1]],tau[[0,-1]])
+                self.assertTrue(np.all(np.diff(mapped)>0))
+                for key in ('src','s','span','t0','dur','story_target'):
+                    self.assertEqual(p[key],old[key])
+                for key in ('beats','strength','beats_abs','strength_abs','phrases','rms'):
+                    np.testing.assert_array_equal(music[key],original[key])
+                self.assertEqual(music['acc'],original['acc'])
+                self.assertEqual((music['start'],music['L']),(10.125,2.))
+
+    def test_independent_excerpt_attack_and_nonzero_slot_round_absolute_once(self):
+        from studio.timing import align
+        p=dict(s=3.,src=0,span=1.,dur=1.,t0=.49,ramp=True)
+        plan=[dict(dur=.49),p]
+        music=dict(start=10.125,L=1.49,dur=20.,beats=[],strength=[],rms=np.full(40,-18.))
+        align(plan,['fixture'],[dict(duration=5.,fps=30)],music,30,lambda *a,**kw:[(3.5,1.)],
+              attacks=[(1.01,.92)])
+        self.assertEqual(p['_anchor'],(.5,.5))
+        # Same actual event measured on absolute recording clock.
+        music['acc']=dict(events=[(11.135,'kick',.92)])
+        align(plan,['fixture'],[dict(duration=5.,fps=30)],music,30,lambda *a,**kw:[(3.5,1.)])
+        self.assertEqual(p['_anchor'],(.5,.5))
+
+    def test_silent_weak_wrong_clock_unmetered_labels_and_outside_excerpt_abstain(self):
+        from studio.timing import align
+        for case in ('no measured hit','wrong source clock','known silent bin','weak hit',
+                     'hat label','outside selected interval','unmetered','outside source duration','invalid duration'):
+            with self.subTest(case=case):
+                fps,source,m=self.baseline(grid=0.)
+                if case=='no measured hit':m['acc']['events']=[];m['moments']=dict(bass_hits=[10.875],vocal_entries=[10.875])
+                if case=='wrong source clock':m['acc']['events']=[(.75,'snare',1.)]
+                if case=='known silent bin':m['rms'][21]=-99.
+                if case=='weak hit':m['acc']['events']=[(10.875,'snare',.01)]
+                if case=='hat label':m['acc']['events']=[(10.875,'hat',1.)]
+                if case=='outside selected interval':m['L']=.70
+                if case=='outside source duration':m['dur']=10.7
+                if case=='invalid duration':m['dur']=float('inf')
+                if case=='unmetered':m['_unmetered_excerpt']=True;m['strength_abs'][:]=1.
+                p=dict(s=source,src=0,span=2.,dur=2.,t0=0.,ramp=True)
+                calls=[]
+                align([p],['fixture'],[dict(duration=10.)],m,fps,lambda *a,**kw:calls.append(1) or [(5.678,1.)])
+                self.assertEqual(calls,[]);self.assertNotIn('_anchor',p);self.assertNotIn('_pairs',p)
+
+    def test_exact_identity_fast_path_does_not_bypass_speed_bounds(self):
+        from studio.timing import anchor
+        tau=np.arange(60)/60;event=tau[30]
+        self.assertIsNone(anchor(tau,np.full(60,.2),60,event,.5))
+        mapped,speed=anchor(tau,np.ones(60),60,event,.5)
+        np.testing.assert_array_equal(mapped,tau);np.testing.assert_array_equal(speed,np.ones(60))
+
+    def test_supported_grid_and_protected_shots_are_unchanged(self):
+        import editor_ai as editor
+        from studio import timing
+        from unittest.mock import patch
+        fps,source,m=self.baseline(.75,grid=0.)
+        m['strength_abs'][1]=1.;m['acc']['events']=[(10.875,'snare',.1)]
+        with patch.object(editor,'FPS',fps):
+            p=editor.shot(0,source,2.,t0=0.,ramp=True,ramp_peak=.45,span=2.)
+            tau,speed=editor.time_map(p,120);event=float(tau[60])
+            timing.align([p],['fixture'],[dict(duration=10.)],m,fps,lambda *a,**kw:[(source+event,1.)])
+            mapped,v=editor.align_render_curve(p,tau,speed)
+            self.assertEqual(p['_anchor'][1],1.)
+            np.testing.assert_array_equal(mapped,tau);np.testing.assert_array_equal(v,speed)
+        for special in (dict(dialogue=True),dict(card=True),dict(hits=[(.4,'rewind')]),
+                        dict(hits=[(.4,'stutter')]),dict(ramp=False)):
+            p=dict(s=source,src=0,span=2.,dur=2.,t0=0.,ramp=True,_pairs=[(1.,1.,1.)]);p.update(special)
+            calls=[]
+            timing.align([p],['fixture'],[dict(duration=10.)],self.baseline()[2],fps,
+                         lambda *a,**kw:calls.append(1) or [(5.678,1.)])
+            self.assertEqual(calls,[]);self.assertNotIn('_anchor',p);self.assertNotIn('_pairs',p)
+
+
 class ReframeTests(unittest.TestCase):
     def test_isolated_target(self):
         from editor_ai import isolated_focus

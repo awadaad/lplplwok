@@ -11,6 +11,13 @@ def anchor(tau, speed, fps, event, accent):
     # adjustment budget. Preserve the legacy curve when it already fits.
     if not np.isfinite(event) or not 0 < tau[k] < tau[-1]:
         return None
+    # The source-clock subtraction can leave a few floating-point ULPs.
+    # An already aligned event should not perturb any frame or velocity.
+    if abs(event - tau[k]) <= 1e-9:
+        unchanged = np.diff(tau)*fps
+        if (np.isfinite(speed).all() and np.allclose(unchanged, speed[:-1], rtol=1e-10, atol=1e-12)
+                and np.all((unchanged >= speed[:-1] * .55) & (unchanged <= speed[:-1] * 1.65))):
+            return tau, speed
     t = np.arange(len(tau))
     for clock in (t, tau):
         q = np.where(t <= k, clock / clock[k],
@@ -113,28 +120,17 @@ def _beat_evidence(music, fps):
     return frames, weight, cue
 
 
-def cut_accent_strengths(music, cuts, fps, attacks=()):
-    """Independent measured accent strength on final cut frames (within one frame).
-
-    Cut scheduler weights can include an opening sentinel, structural bonuses,
-    or invented subdivision weights. They are not measurements. Reuse the
-    matched beat evidence and actual kick/snare or measured attack times.
-    """
-    cut_times = _axis(cuts)
-    out = np.zeros(len(cut_times))
-    if not music or not np.isfinite(fps) or fps <= 0:
-        return out
-    cut_times = np.rint(cut_times * fps) / fps
-    _, strengths, _ = _beat_evidence(music, fps)
-    beats = _axis(music.get('beats'))
-    valid = np.isfinite(beats) & (strengths > 0)
-    observations = list(zip(beats[valid], strengths[valid]))
+def _measured_accent_observations(music, attacks=()):
+    """Existing measured percussion/attack events on the selected source clock."""
+    observations = []
+    if not music:
+        return observations
     try:
         start = float(music.get('start', 0.))
     except (TypeError, ValueError, OverflowError):
-        return out
+        return observations
     if not np.isfinite(start) or start < 0:
-        return out
+        return observations
     rms = _axis(music.get('rms'))
 
     def add(t, weight):
@@ -163,14 +159,83 @@ def cut_accent_strengths(music, cuts, fps, attacks=()):
     for row in attacks or ():
         if isinstance(row, (tuple, list)) and len(row) >= 2:
             add(row[0], row[1])
+    return observations
+
+
+def cut_accent_strengths(music, cuts, fps, attacks=()):
+    """Independent measured accent strength on final cut frames (within one frame).
+
+    Cut scheduler weights can include an opening sentinel, structural bonuses,
+    or invented subdivision weights. They are not measurements. Reuse the
+    matched beat evidence and actual kick/snare or measured attack times.
+    """
+    cut_times = _axis(cuts)
+    out = np.zeros(len(cut_times))
+    if not music or not np.isfinite(fps) or fps <= 0:
+        return out
+    cut_times = np.rint(cut_times * fps) / fps
+    _, strengths, _ = _beat_evidence(music, fps)
+    beats = _axis(music.get('beats'))
+    valid = np.isfinite(beats) & (strengths > 0)
+    observations = list(zip(beats[valid], strengths[valid]))
+    observations.extend(_measured_accent_observations(music, attacks))
     for t, weight in observations:
         mask = np.abs(cut_times - t) <= 1 / fps + 1e-9
         out[mask] = np.maximum(out[mask], weight)
     return out
 
 
-def align(plan, paths, infos, music, fps, detect):
-    frames, strengths, structure = _beat_evidence(music or {}, fps)
+def _action_anchor_evidence(music, fps, attacks=()):
+    """Keep the matched beat grid, and admit real off-grid attack frames too.
+
+    A ramp can already carry its source action on an observed subdivision.
+    Ignoring that observation and forcing a nominal beat can warp the action
+    hundreds of milliseconds away from the stronger actual musical event.
+    """
+    frames, strengths, structure = _beat_evidence(music, fps)
+    if music.get('_unmetered_excerpt'):
+        return frames, np.zeros_like(strengths), np.zeros_like(structure)
+    actual = _measured_accent_observations(music, attacks)
+    if not actual:
+        return frames, strengths, structure
+    try:
+        start = float(music.get('start', 0.))
+        # Do not admit real events from outside the chosen interval, even
+        # where the recording itself carries other nearby attacks.
+        length = float(music['L']) if music.get('L') is not None else float('inf')
+        duration = float(music['dur']) if music.get('dur') is not None else float('inf')
+        if not (np.isfinite(start) and start >= 0 and length > 0 and duration > start
+                and (music.get('L') is None or np.isfinite(length))
+                and (music.get('dur') is None or np.isfinite(duration))):
+            return frames, strengths, structure
+    except (TypeError, ValueError, OverflowError):
+        return frames, strengths, structure
+    phrases = _axis(music.get('phrases'))
+    drops = _axis([music.get('drop')])
+    cues = {}
+    for axis, bonus in ((phrases, .045), (drops, .09)):
+        for f in np.rint(axis[np.isfinite(axis)] * fps):
+            cues[int(f)] = max(cues.get(int(f), 0.), bonus)
+    for t, g in actual:
+        if t >= length or start + t >= duration:
+            continue
+        frame = round(t * fps)
+        # Structure is only a bounded tie-breaker at an independently
+        # supported frame, not an attack manufactured from a song label.
+        bonus = cues.get(frame, 0.) if g >= .2 else 0.
+        existing = frames == frame
+        if existing.any():
+            strengths[existing] = np.maximum(strengths[existing], g)
+            structure[existing] = np.maximum(structure[existing], bonus)
+        else:
+            frames = np.r_[frames, frame]
+            strengths = np.r_[strengths, g]
+            structure = np.r_[structure, bonus]
+    return frames, strengths, structure
+
+
+def align(plan, paths, infos, music, fps, detect, *, attacks=()):
+    frames, strengths, structure = _action_anchor_evidence(music or {}, fps, attacks)
     if not plan:
         return
     counts = frame_counts([p["dur"] for p in plan], fps)

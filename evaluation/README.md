@@ -282,7 +282,9 @@ reviewers, or invents votes.
    in the ballot JSON; no reviewer name, author label or presentation mapping
    is disclosed. Verify the actual reviewer identity separately.
 5. Collect unchanged ballot files and filenames into a fresh private directory.
-   Never fill a missing assignment by renaming or copying a different ballot:
+   Keep the original retained A.mp4 and B.mp4 copies in every assigned packet
+   directory next to private.json; do not re-encode or swap them. Never fill
+   a missing assignment by renaming or copying a different ballot:
 
        python -m evaluation.matched tally PRIVATE_PACKETS/private.json BALLOTS KEY_DIGEST
 
@@ -300,8 +302,15 @@ reviewers, or invents votes.
    valid; code binding catches assignment errors, not dishonest people or
    altered JSON. A historical key without either inventory or without the
    ballot-binding schema can reproduce explicitly named numerical thresholds,
-   but cannot authorize a human-panel preference claim. An unbound key cannot
-   authorize the generic preference threshold either. These subgroup
+   but cannot authorize a human-panel preference claim. Tally also hashes
+   every retained A/B file against the sealed playback hash of that case and
+   assigned side. The report counts exact matches, missing/unreadable and
+   mismatched copies. Missing packets, modified bytes, swapped sides or
+   missing/invalid sealed playback hashes block human and generic preference
+   authorization while keeping the numerical ballot arithmetic visible.
+   A byte-identical retained copy is valid. These are local retained-file
+   checks, not proof of the actual files watched by a reviewer. An unbound
+   key cannot authorize the generic preference threshold either. These subgroup
    checks prevent a pooled win from masking an editor
    matchup; they are not per-subgroup tests of significance or a power calculation.
    The report distinguishes the historical case-mix threshold, numerical panel

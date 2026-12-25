@@ -359,6 +359,47 @@ class MatchedStudyTests(unittest.TestCase):
         self.assertTrue(r["case_mix_numerical_threshold"])
         self.assertFalse(r["preference_threshold_passed"])
 
+    def test_retained_packet_mutation_blocks_panel_but_preserves_numeric_arithmetic(self):
+        # Synthetic panel bookkeeping only: no real people or audio.
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=self.vote("ai")
+        keypath=self.out/"private.json"
+        clean=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(clean["retained_packet_hashes_verified"])
+        self.assertEqual(clean["retained_packet_hashes"]["matching_files"],144)
+        self.assertTrue(clean["human_panel_preference_threshold_passed"])
+        code=next(iter(key["assignments"]));a=self.out/code/"A.mp4"
+        original=a.read_bytes()
+        a.write_bytes(b"changed retained fixture contents")
+        changed=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(changed["complete"])
+        self.assertEqual(changed["case_wins"],12)
+        self.assertTrue(changed["panel_numerical_threshold"])
+        self.assertFalse(changed["retained_packet_hashes_verified"])
+        self.assertEqual(changed["retained_packet_hashes"]["matching_files"],143)
+        self.assertEqual(changed["retained_packet_hashes"]["mismatched_files"],1)
+        self.assertFalse(changed["human_panel_preference_threshold_passed"])
+        self.assertFalse(changed["preference_threshold_passed"])
+        a.unlink()
+        missing=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(missing["panel_numerical_threshold"])
+        self.assertEqual(missing["retained_packet_hashes"]["missing_or_unreadable"],1)
+        self.assertFalse(missing["human_panel_preference_threshold_passed"])
+        a.write_bytes(original)
+        self.assertTrue(m.tally(keypath,self.ballots,kd)["human_panel_preference_threshold_passed"])
+        # Historical seal lacking exact playback map can retain arithmetic
+        # but cannot provide new evidence of the files actually assigned.
+        del key["playback"]
+        keypath.write_text(json.dumps(key),encoding="utf-8")
+        legacy=m.tally(keypath,self.ballots,m.digest(key))
+        self.assertTrue(legacy["panel_numerical_threshold"])
+        self.assertFalse(legacy["retained_packet_hashes_verified"])
+        self.assertEqual(legacy["retained_packet_hashes"]["status"],
+                         "sealed playback hash inventory missing or invalid")
+        self.assertFalse(legacy["human_panel_preference_threshold_passed"])
+
     def test_ties_count_against_gate(self):
         self.prepare(12, 6)
         token, frozen = self.frozen()
@@ -462,6 +503,53 @@ class MatchedStudyTests(unittest.TestCase):
                 path=self.out / code / (side+".mp4")
                 m.media_check(path,case)
                 self.assertEqual(m.playback_essence(path,case),identity[label])
+
+    def test_real_retained_silent_packet_copies_detect_mutation_rename_and_swap(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        token,frozen=self.frozen()
+        self.masters(frozen,real=True)
+        kd=m.pack(self.study,self.out,token)
+        key=self.vote("tie")
+        cases=key["frozen"]["protocol"]["cases"]
+        self.assertEqual(len(cases),1)
+        keypath=self.out/"private.json"
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(report["retained_packet_hashes_verified"])
+        self.assertEqual(report["retained_packet_hashes"]["matching_files"],4)
+        code,other=tuple(key["assignments"])
+        a=self.out/code/"A.mp4";b=self.out/code/"B.mp4"
+        m.media_check(a,cases[0]);m.media_check(b,cases[0])
+        label=key["assignments"][code]["order"]["A"]
+        donor_side=next(side for side,l in key["assignments"][other]["order"].items() if l==label)
+        donor=self.out/other/(donor_side+".mp4")
+        # A legitimate separate copy from the correct counterpart is valid.
+        self.assertEqual(m.filehash(a),m.filehash(donor))
+        a.unlink();shutil.copyfile(donor,a)
+        self.assertTrue(m.tally(keypath,self.ballots,kd)["retained_packet_hashes_verified"])
+        # A real silent file's bytes are changed; no need to re-encode or
+        # decode audio again to detect the sealed byte-hash mismatch.
+        with a.open("ab") as out:out.write(b"changed fixture trailing bytes")
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertFalse(report["retained_packet_hashes_verified"])
+        self.assertEqual(report["retained_packet_hashes"]["mismatched_files"],1)
+        shutil.copyfile(donor,a)
+        renamed=a.with_name("old-A.mp4")
+        a.rename(renamed)
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertEqual(report["retained_packet_hashes"]["missing_or_unreadable"],1)
+        self.assertFalse(report["retained_packet_hashes_verified"])
+        renamed.rename(a)
+        a.rename(renamed);b.rename(a);renamed.rename(b)
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertEqual(report["retained_packet_hashes"]["mismatched_files"],2)
+        self.assertFalse(report["retained_packet_hashes_verified"])
+        b.rename(renamed);a.rename(b);renamed.rename(a)
+        report=m.tally(keypath,self.ballots,kd)
+        self.assertTrue(report["retained_packet_hashes_verified"])
+        self.assertEqual(report["retained_packet_hashes"]["matching_files"],4)
+        self.assertEqual(report["presentation_choice_counts"],{"A":0,"B":0,"tie":2})
 
     def rewrite_master(self, case, label, source, tag, *, distinct=False):
         folder=self.study/"cases"/case["id"]

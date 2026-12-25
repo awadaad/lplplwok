@@ -35,6 +35,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 ESSENCE_SCHEMA = "decoded_av_v1"
 SOURCE_SCHEMA = "decoded_visual_source_v1"
 BALLOT_SCHEMA = "anonymous_packet_code_v1"
+PAGE_SCHEMA = "anonymous_packet_page_sha256_v1"
 # Only self-contained local demuxers. No playlists, concat or external URLs.
 SOURCE_FORMATS = ("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,ogg,flv,asf,gif,"
                   "png_pipe,jpeg_pipe,bmp_pipe,webp_pipe,tiff_pipe,wav,mp3,flac,aac,aiff,ac3,eac3,opus")
@@ -565,7 +566,7 @@ def pack(root, output, preregistered):
     all_hashes = [h for pair in masters.values() for h in pair.values()]
     require(len(set(all_hashes)) == len(all_hashes), "Repeated masters across cases")
     rng = secrets.SystemRandom()
-    assignments, playback, essence = {}, {}, {}
+    assignments, playback, essence, pages = {}, {}, {}, {}
     seen_essence = set()
     output.parent.mkdir(parents=True, exist_ok=True)
     # Stage entire packet atomically; failures leave no half-built study.
@@ -601,13 +602,17 @@ def pack(root, output, preregistered):
                 assignments[code] = {"case": c["id"], "reviewer": reviewer, "order": mapping}
                 for letter, label in mapping.items():
                     shutil.copyfile(renders[label], public / (letter + ".mp4"))
-                (public / "index.html").write_text(
+                page = public / "index.html"
+                page.write_text(
                     packet_page((folder / "brief.txt").read_text(encoding="utf-8"), code, c["audio"]),
                     encoding="utf-8")
+                pages[code] = filehash(page)
             require(inputs(root, c) == frozen["inputs"][c["id"]], "Inputs changed while packaging")
         key = {"frozen": frozen, "preregistered": preregistered, "masters": masters,
                "playback": playback, "playback_essence": {"schema": ESSENCE_SCHEMA, "cases": essence},
-               "ballot_schema": BALLOT_SCHEMA, "assignments": assignments}
+               "ballot_schema": BALLOT_SCHEMA,
+               "packet_pages": {"schema": PAGE_SCHEMA, "hashes": pages},
+               "assignments": assignments}
         write_new(stage / "private.json", key)
         stage.rename(output)
     return digest(key)
@@ -657,6 +662,45 @@ def retained_packet_hashes(root, key, cases):
     report["verified"]=(report["matching_files"]==report["expected_files"])
     report["status"]=("exact retained playback copies verified" if report["verified"] else
                       "retained playback copies missing, unreadable or mismatched")
+    return report
+
+
+def retained_packet_page_hashes(root, key):
+    """Seal the actual brief, neutral presentation and ballot-export page.
+
+    Retaining an exact page is not proof of what any viewer saw. Missing or
+    changed pages with otherwise valid media and votes cannot authorize a
+    blinded claim. Historical keys without this inventory reproduce numbers only.
+    """
+    codes = set(key["assignments"])
+    report = {"verified": False, "expected_pages": len(codes), "checked_pages": 0,
+              "matching_pages": 0, "missing_or_unreadable": 0, "mismatched_pages": 0}
+    entry = key.get("packet_pages")
+    if (not isinstance(entry,dict) or set(entry)!={"schema","hashes"} or entry["schema"]!=PAGE_SCHEMA
+            or not isinstance(entry["hashes"],dict) or set(entry["hashes"])!=codes
+            or any(not isinstance(h,str) or not SHA256.fullmatch(h) for h in entry["hashes"].values())):
+        return dict(report,status="sealed presentation page inventory missing or invalid")
+    hashes=entry["hashes"]
+    if len(set(hashes.values()))!=len(hashes):
+        return dict(report,status="sealed presentation page inventory repeats a page")
+    for code, expected in hashes.items():
+        folder=root/code
+        if not root.is_dir() or root.is_symlink() or not folder.is_dir() or folder.is_symlink():
+            report["missing_or_unreadable"] += 1
+            continue
+        try:
+            actual=filehash(folder/"index.html")
+        except (OSError,ValueError):
+            report["missing_or_unreadable"] += 1
+            continue
+        report["checked_pages"] += 1
+        if actual==expected:
+            report["matching_pages"] += 1
+        else:
+            report["mismatched_pages"] += 1
+    report["verified"]=(report["matching_pages"]==report["expected_pages"])
+    report["status"]=("exact retained presentation pages verified" if report["verified"] else
+                      "retained presentation pages missing, unreadable or mismatched")
     return report
 
 
@@ -713,6 +757,7 @@ def tally(keypath, ballots, recorded_key):
         display_choices[vote["overall"]] += 1
         row["received"] += 1
     retained = retained_packet_hashes(keypath.parent,key,cases)
+    pages = retained_packet_page_hashes(keypath.parent,key)
     wins = 0
     genre_wins, editor_wins, audio_wins = {}, {}, {}
     complete = True
@@ -746,7 +791,7 @@ def tally(keypath, ballots, recorded_key):
     panel_numeric = bool(gate and design["eligible"] and
                          all(w > total/2 for w, total in editor_wins.values()))
     panel_passed = (mode == PANEL and panel_numeric and essence_recorded and source_recorded
-                    and ballot_bound and retained["verified"])
+                    and ballot_bound and retained["verified"] and pages["verified"])
     # Keep historical frozen keys reproducible, but never upgrade them to panel
     # evidence. Rehearsals disclose the arithmetic and cannot pass a human gate.
     return {"build": plan["build"], "study_mode": mode, "cases": per_case, "case_wins": wins,
@@ -757,15 +802,17 @@ def tally(keypath, ballots, recorded_key):
             "anonymous_ballot_binding_recorded": ballot_bound,
             "retained_packet_hashes_verified": retained["verified"],
             "retained_packet_hashes": retained,
+            "retained_packet_pages_verified": pages["verified"],
+            "retained_packet_page_hashes": pages,
             "presentation_choice_counts": display_choices,
             "case_mix_numerical_threshold": bool(gate),
             "panel_numerical_threshold": panel_numeric,
             "human_panel_preference_threshold_passed": panel_passed,
             "case_count": n, "genre_wins": genre_wins, "complete": complete,
             "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
-            "preference_threshold_passed": bool(gate and ballot_bound and retained["verified"]) if mode == LEGACY else panel_passed,
+            "preference_threshold_passed": bool(gate and ballot_bound and retained["verified"] and pages["verified"]) if mode == LEGACY else panel_passed,
             "limitation": "Anonymous packet codes detect misassigned files, not a person's identity. "
-                          "Retained-file hashes do not establish what a viewer watched. "
+                          "Retained-file and presentation-page hashes do not establish what a viewer saw or watched. "
                           "Conditional on organizer-verified independence, expertise, authorization, "
                           "representativeness and matched source use. Not universal human superiority."}
 

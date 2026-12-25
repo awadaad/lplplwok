@@ -3748,3 +3748,31 @@ the real control is silent generated visual material and all votes
 are synthetic bookkeeping fixtures. Retained-file verification is
 not proof that a reviewer actually watched that copy, or proof of
 the reviewer's identity, independent judgment or the authors' skill.
+
+### The blinded presentation page itself needs a sealed identity
+
+On 94eddd1, exact A/B playback hashes and anonymous ballot-code binding
+still allowed a retained packet's index.html to be edited without
+detection. In a synthetic complete crossed panel, adding a line
+revealing Entry A's author to an otherwise correct original packet
+left the A/B hashes, code and all ballots unchanged. Tally still
+reported complete evidence, 12 case wins and a true human-panel
+threshold, despite the altered presentation.
+
+Packing now seals the exact byte hash of every generated anonymous
+page (the frozen brief, neutral presentation and assigned-code export
+logic). Before authorizing a blind preference threshold, tally
+independently checks the retained index.html in every assigned packet
+against that key's externally recorded inventory. In synthetic arithmetic
+tests all 72 unchanged pages retain the calculated gate. Revealing
+an author or changing the frozen brief on one page leaves all 144
+media copies valid and the same complete 12/12 case-win arithmetic,
+but reports 71/72 matching pages and withholds human/generic
+authorization. Copying another packet's page, removing it, or
+supplying an absent/duplicated page inventory likewise abstains.
+Restoring the original exact page restores the calculated gate.
+The page contains no reviewer identity or author assignment; hashes
+do not establish what a person actually watched, independent reviewer
+identity or genuine editorial skill. All ratings were synthetic
+protocol controls; no real reviewers, music or protected media were
+acquired.

@@ -274,7 +274,10 @@ reviewers, or invents votes.
    interpretation. It rejects identical presented cuts within or across cases
    even when container bytes differ, before publishing any packets. This is
    exact identity, not a perceptual-duplicate or source-leakage detector.
-   Record the printed key digest before sending packets. Give each
+   The private key also seals the exact generated index.html of each
+   anonymous packet, including its frozen brief, neutral presentation and
+   assigned-code export logic. Record the printed key digest before sending
+   packets. Give each
    reviewer only their assigned random-code folder (not private.json);
    privately track delivery by reviewer pseudonym. The viewer opens index.html
    locally, watches A then B with the same display and volume, and saves the
@@ -282,8 +285,9 @@ reviewers, or invents votes.
    in the ballot JSON; no reviewer name, author label or presentation mapping
    is disclosed. Verify the actual reviewer identity separately.
 5. Collect unchanged ballot files and filenames into a fresh private directory.
-   Keep the original retained A.mp4 and B.mp4 copies in every assigned packet
-   directory next to private.json; do not re-encode or swap them. Never fill
+   Keep the original retained index.html, A.mp4 and B.mp4 in every assigned
+   packet directory next to private.json; do not edit the page, re-encode or
+   swap the files. Never fill
    a missing assignment by renaming or copying a different ballot:
 
        python -m evaluation.matched tally PRIVATE_PACKETS/private.json BALLOTS KEY_DIGEST
@@ -308,9 +312,14 @@ reviewers, or invents votes.
    mismatched copies. Missing packets, modified bytes, swapped sides or
    missing/invalid sealed playback hashes block human and generic preference
    authorization while keeping the numerical ballot arithmetic visible.
-   A byte-identical retained copy is valid. These are local retained-file
-   checks, not proof of the actual files watched by a reviewer. An unbound
-   key cannot authorize the generic preference threshold either. These subgroup
+   A byte-identical retained copy is valid. Tally independently verifies
+   each retained index.html against its sealed packet-specific page hash;
+   a missing/altered/swapped page or absent/invalid page inventory also
+   blocks authorization even with unchanged media and bound ballots.
+   The original frozen brief and anonymous playback instructions must remain
+   intact. These are local retained-file checks, not proof of the actual
+   page or files seen or watched by a reviewer. An unbound key cannot
+   authorize the generic preference threshold either. These subgroup
    checks prevent a pooled win from masking an editor
    matchup; they are not per-subgroup tests of significance or a power calculation.
    The report distinguishes the historical case-mix threshold, numerical panel

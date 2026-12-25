@@ -1568,3 +1568,29 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Attack onset deduplication and rendered cut clock
+
+The production `momentum.attacks` compared a candidate's later energy crest
+against already backtracked onset timestamps, before resolving the new
+candidate's onset. Two numeric 5 ms RMS controls on 0041a113 demonstrate
+opposite errors. In the first, the 82nd crest passed the 16-bin separation
+check against onset 65, but backtracked to onset 80. The returned 0.325 s
+and 0.400 s events were only 75 ms apart, violating suppression. In the
+second, a real measured-bin candidate at onset 65 was rejected because
+its crest 66 was only 75 ms from stronger onset 81, although the two
+reported onset times would be 80 ms apart. The actual `momentum.refine`
+then snapped a planned 0.330 s cut to output 0.400 s at 60 fps, 75 ms
+away from the earlier measured onset 0.325 s. Comparing the final onset
+indices restores that candidate and the cut now lands on frame 20
+(0.333333 s, 8.33 ms offset): the nearest output frame, a 4-frame error
+reduction in this timing control. Strength ranking, transient filtering,
+existing spacing threshold and excerpt-relative time base are unchanged.
+
+Three focused controls exercise both asymmetries, the production cut
+refinement, nonzero excerpt offsets and genuine silent measurement. The
+RMS arrays are numerical features returned by a measurement mock on
+all-zero inputs; no musical or speech signal, recording, soundtrack
+acquisition or playback was generated or used. The existing silence and
+protected-intro timing cases also pass. This demonstrates clock correctness,
+not onset accuracy for actual music or audience preference.

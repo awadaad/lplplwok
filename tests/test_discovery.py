@@ -141,7 +141,7 @@ class DiscoveryTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(e,fn,side_effect=AssertionError(fn)))
             stack.enter_context(mock.patch.object(socket,"create_connection",side_effect=AssertionError("network")))
             stack.enter_context(mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(Path(cache)/"absent")}))
-            self.assertEqual(e.bootstrap_reference_knowledge(),22)
+            self.assertEqual(e.bootstrap_reference_knowledge(),29)
             seed=ROOT/"studio/reference_seed.json"
             before=hashlib.sha256(seed.read_bytes()).digest()
             def get():
@@ -154,7 +154,7 @@ class DiscoveryTests(unittest.TestCase):
                 self.assertEqual(len(catalog.report("football")["candidates"]),1)
             self.assertEqual(a,get())
             with references.Index(Path(cache)/"reference_index.sqlite3") as idx:
-                self.assertEqual(idx.stats(),dict(indexed=22,measured=22))
+                self.assertEqual(idx.stats(),dict(indexed=29,measured=29))
             self.assertEqual(before,hashlib.sha256(seed.read_bytes()).digest())
 
 

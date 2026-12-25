@@ -1044,3 +1044,8 @@ prior. None supplies evidence of music, popularity, perfect editing, or
 human preference. Only genuine content descriptions and bounded numerical
 visual features are bundled; unverified grid layouts/effects are excluded.
 Original 22 records are unchanged. No source footage is retained.
+
+The expanded 29-reference snapshot passed 378 eligible offline regression
+tests, including fresh import, preserving existing owner records, exact
+title retrieval, and no unrelated football-penalty match. The existing
+metadata-only catalog remains unable to change measured style priors.

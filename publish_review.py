@@ -59,6 +59,7 @@ def scan(folder):
 # Exact range endpoints bind every intervening first-parent commit. Before a
 # release, the integrator records the actual verified main checkpoint here.
 DEV_RANGES = {
+    'c4268b399c7b77d7b4d71514137d3dc03e7c63b4': '93d91f1542e44298d590013483ea82185b774c3f',  # pragma: allowlist secret
     '15c61de4be12bbf6ac877c166d0a31edaaa03874': 'c4268b399c7b77d7b4d71514137d3dc03e7c63b4',  # pragma: allowlist secret
     '31f7fba7ba7267830fa02fcfeaa47edbb4549e90': '15c61de4be12bbf6ac877c166d0a31edaaa03874',  # pragma: allowlist secret
     'db7d062673a49f2490bf58fb08f1d4e296b785ff': '31f7fba7ba7267830fa02fcfeaa47edbb4549e90',  # pragma: allowlist secret

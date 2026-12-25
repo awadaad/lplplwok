@@ -22,10 +22,24 @@ def anchor(tau, speed, fps, event, accent):
     return None
 
 
-def tracked_centers(path, tau):
-    """Sample source-space framing once, including holds and reversals."""
+def tracked_centers(path, tau, *, source_width=None, crop_left=0, crop_width=None):
+    """Sample source-space framing once, including holds and reversals.
+
+    Trackers observe the full decoded source, before the active-picture
+    border crop. Convert to the actual integer crop's horizontal coordinates
+    only after source-time interpolation. A full-width crop is an identity.
+    """
     times, centers = zip(*path)
-    return np.interp(tau, times, centers)
+    result=np.interp(tau,times,centers)
+    if source_width is None and crop_width is None:
+        return result
+    if (not all(isinstance(v,(int,np.integer)) and not isinstance(v,(bool,np.bool_))
+                for v in (source_width,crop_left,crop_width))
+            or not 0<crop_width<=source_width or not 0<=crop_left<=source_width-crop_width):
+        raise ValueError("Invalid source crop geometry")
+    if crop_left==0 and crop_width==source_width:
+        return result
+    return np.clip((result*source_width-crop_left)/crop_width,0.,1.)
 
 
 def choose_anchor(tau, speed, fps, options):

@@ -8977,10 +8977,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
                     fr = cv2.LUT(fr, color_luts[pi])
+                source_width=fr.shape[1]
+                crop_left=0
                 if box != (0.0, 0.0, 1.0, 1.0):          # letterbox / black bars cut away
                     hb, wb = fr.shape[:2]
+                    crop_left=int(box[0]*wb)
                     fr = fr[int(box[1] * hb):max(int(box[1] * hb) + 2, int(box[3] * hb)),
-                            int(box[0] * wb):max(int(box[0] * wb) + 2, int(box[2] * wb))]
+                            crop_left:max(crop_left + 2, int(box[2] * wb))]
                 img = fit.compose(fr, i) if fit else fr
                 fh, fw = img.shape[:2]
                 if fit:
@@ -8997,6 +9000,11 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     probes = {index: None for _, index in indices}
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
+                            # Both trackers observe the uncropped source
+                            # thumbnails. Their clamp ratio is in raw pixels;
+                            # the camera below uses the active-picture width.
+                            raw_ratio=cw0/source_width
+                            geometry=dict(source_width=source_width,crop_left=crop_left,crop_width=fw)
                             window = None if pending or p.get("face") else tracking.scene_window(
                                 info, p["s"], p["span"])
                             if window:
@@ -9007,18 +9015,18 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                                                   ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
                                                                 dur=window[1],fps=composition.TRACK_FPS)]
                                         scene_paths[key] = tracking.foreground_path(
-                                            frames, composition.TRACK_FPS, cw0/fw)
+                                            frames, composition.TRACK_FPS, raw_ratio)
                                         del frames
                                     except (cv2.error, OSError):
                                         scene_paths[key] = None
                                 if scene_paths[key]:
-                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]))
+                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]),**geometry)
                             if centers is None:
                                 path = subject_path(srcs[p["src"]], p["s"], p["span"],
-                                                    p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
+                                                    p["cx"], raw_ratio, prior_w=0.6 if p.get("face") else 0.0,
                                                     probes=probes if pending else None)
                                 if path:
-                                    centers = timing.tracked_centers(path, tau)
+                                    centers = timing.tracked_centers(path, tau,**geometry)
                             if centers is not None:
                                 track_n[0] += 1
                         except Exception as ex_:

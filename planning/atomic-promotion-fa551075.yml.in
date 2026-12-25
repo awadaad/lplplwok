@@ -1,0 +1,234 @@
+# INERT TEMPLATE ONLY. NOT AN AUTHORIZED WORKFLOW. Keep outside .github/workflows.
+# Parent must independently verify a new exact candidate, all receipts, destination,
+# actor, and reviewer approval, then explicitly approve the transaction. Defaults fail.
+name: EditorAI exact approved atomic source promotion
+on:
+  push:
+    branches: [review/atomic-promotion-fa551075]
+    paths: [.github/workflows/atomic-promotion-fa551075.yml]
+permissions: {}
+concurrency:
+  group: editorai-10.0-atomic-promotion
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository_id == '1500521373' && github.repository == 'awadaad/lplplwok' && github.ref == 'refs/heads/review/atomic-promotion-fa551075' && github.event_name == 'push' && github.actor == '__EXACT_APPROVED_ACTOR__'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout only approved immutable candidate (never execute candidate source)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # official signed v6.1.0
+        with:
+          repository: awadaad/lplplwok
+          ref: e90f87a4cb1cf602af41906c316dc474f07965e6
+          fetch-depth: 0
+          persist-credentials: true # built-in ephemeral repo token, standard checkout only
+          lfs: false
+          submodules: false
+          sparse-checkout: /SHA256SUMS
+          sparse-checkout-cone-mode: false
+      - name: Verify explicit release authorization and independent public Windows receipt; static source only; exact refs; one atomic transaction
+        env:
+          GH_TOKEN: ${{ github.token }} # standard read-only GitHub REST API requests below, never inspected or logged
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import ast, hashlib, json, os, pathlib, re, subprocess, tempfile
+
+          # All constants must be reviewed together and re-bound to any new candidate.
+          REPO='awadaad/lplplwok'; REPO_ID=1500521373
+          URL='https://github.com/'+REPO+'.git'
+          C='e90f87a4cb1cf602af41906c316dc474f07965e6'
+          T='fa551075b97c0a249f7e3d960b4c75a0cb359406'
+          MANIFEST='d34be2cf185160216804be19288ebc6c3fa4f6bb6f4569c3026a00f8f6d6f31c'
+          VERSION='10.0-dev'; ENGINE='10.0.0-dev'; COUNT=256; BYTES=5372493
+          M0='0041a113d552b94002e07ca0e2fff8e7d3279577'
+          BRANCH='review/atomic-promotion-fa551075'; ACTOR='__EXACT_APPROVED_ACTOR__'
+          APPROVED=False # deliberate hard stop; root explicit final release decision needed
+          RECEIPTS={
+            'release_authorization':'__FINAL_RELEASE_DECISION_SHA256__',
+            'local_eligible_log':'__INDEPENDENT_ROOT_LOCAL_LOG_SHA256__',
+            'scanner_raw':'__FRESH_RAW_SCAN_SHA256__',
+            'scanner_review':'__FRESH_PER_FINDING_REVIEW_SHA256__',
+            'scanner_approval':'__ROOT_EXACT_SCANNER_APPROVAL_SHA256__',
+            'creative_evidence':'__ROOT_APPROVED_REAL_CREATIVE_RECEIPT_SHA256__',
+            'windows_log':'__ROOT_VERIFIED_NORMALIZED_WINDOWS_LOG_SHA256__',
+          }
+          # Private receipts are independently checked by root, not uploaded; these are
+          # nonsecret bindings. Their presence alone does not establish creative success.
+          EXPECTED_WINDOWS={
+            'run_id':51780213195, 'job_id':160077681307, 'attempt':1,
+            'head_sha':'6715faa777e896b5c65b73462be4c6f45150b326',
+            'head_branch':'review/windows-final-fa551075',
+            'path':'.github/workflows/windows-final-fa551075.yml',
+          }
+          # Replace only with exact markers independently observed in the final log.
+          REQUIRED_WINDOWS_MARKERS=['__EXACT_SOURCE_TREE_MANIFEST_MARKER__',
+            '__EXACT_FULL_ELIGIBLE_COUNT_MARKER__','__EXACT_NATIVE_DECODE_BOTH_FORMATS_MARKER__',
+            '__EXACT_REQUIRED_SCENE_NATIVE_TESTS_MARKER__','__EXACT_NO_PAIRING_MARKER__']
+          STEPS=['Set up job','Extract exact public pilot ZIP in a path with spaces',
+            'Inventory before setup and run existing prerequisite tests','Actual prerequisite batch',
+            'Compare ordinary shell resolution',
+            'Silent video-only round trip with exact launcher PATH (no global PATH change)',
+            'Exact snapshot install and health check without generated soundtrack',
+            'Full eligible offline suite, exact native proof, landscape/portrait and pinned optional scene detector',
+            'Verify no live pairing or managed selection was used']
+          OLD_BUILD={
+            '9.26':'635399a81c5308bae1246bd36b3bf496c4dcbff1',
+            '9.27':'f7994e5acdf841f78da44f36799fb3d6b03ebfe5',
+            '9.28':'bfb9a6a06a361f1a3672d4bf3a6d7d23f70d5659',
+            '9.29':'86a35cb304359d1a811c0168911520636a117a18',
+            '9.30':'d9005166a23300527e484081f7bd67117ab62e75',
+            '9.31':'84e3de21eb83f02ec326068555c6136fd8fa2670',
+            '9.32':'9718b25c3c77ea8c7635a8938b96d9bfd3e549c7',
+            '9.33':'e2d06bbadd07a9a6540319c043d49ea680010bbb',
+            '9.34':'61f9b8291a7ba1f76e391e95b7a5c23fde9517f8',
+            '9.35':'eaad7847dc87aab124a92bbced6eee7e2cd80a79',
+            '9.36':'05c7f8c307794fe7033febe8ebb9592023bac8f1',
+            '9.37':'1c26ba13530d8439dcdb854eb64a0458fd7fc85a',
+            '9.38':'ecae4ef5835dec6d70ebd8a005d422695ba8457d',
+            '9.39':'3a2aaf11e5d22f38bf9c1a4f5b1d16867d3a9d66',
+            '9.40':'c271b8e1049979a4ada1145f5528bb22575fbb99',
+          }
+          OLD_BUILDS={'refs/heads/builds/'+k+'-dev':v for k,v in OLD_BUILD.items()}
+          MAIN='refs/heads/main'; CREATIVE='refs/heads/v10-creative-engine'
+          BUILD='refs/heads/builds/'+VERSION; ZERO='0'*40
+          def require(ok,label):
+            if not ok: raise SystemExit('Release guard failed: '+label)
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def hex64(v): return isinstance(v,str) and re.fullmatch('[a-f0-9]{64}',v) is not None
+          def git(*args,input_bytes=None):
+            return subprocess.check_output(['git','-c','http.followRedirects=false',*args],input=input_bytes)
+          def gt(*args): return git(*args).decode('utf-8','strict').strip()
+          def gh_api(suffix):
+            # Never print the API body or raw logs. No credential command or token access.
+            return subprocess.check_output(['gh','api','-H','Accept: application/vnd.github+json',
+              '-H','X-GitHub-Api-Version: 2022-11-28','repos/'+REPO+suffix])
+          def api_json(suffix): return json.loads(gh_api(suffix))
+          require(APPROVED is True and not ACTOR.startswith('__') and
+            all(hex64(v) for v in RECEIPTS.values()) and all(x and not x.startswith('__') for x in REQUIRED_WINDOWS_MARKERS),
+            'inert template or missing independently reviewed receipts')
+          require(os.environ.get('GITHUB_REPOSITORY')==REPO and os.environ.get('GITHUB_REPOSITORY_ID')==str(REPO_ID)
+            and os.environ.get('GITHUB_EVENT_NAME')=='push' and os.environ.get('GITHUB_REF')=='refs/heads/'+BRANCH
+            and os.environ.get('GITHUB_ACTOR')==ACTOR and os.environ.get('GITHUB_TRIGGERING_ACTOR')==ACTOR,
+            'repository, actor or trigger drift')
+          r=api_json(''); require(r.get('id')==REPO_ID and r.get('full_name')==REPO and r.get('visibility')=='public', 'verified public repository identity')
+          # Standard checkout may store the same HTTPS repository without the .git suffix.
+          allowed_origin={URL,URL.removesuffix('.git')}
+          require(gt('remote','get-url','origin') in allowed_origin and gt('remote','get-url','--push','origin') in allowed_origin
+            and gt('ls-remote','--get-url','origin') in allowed_origin,'canonical checkout origin, no URL rewrite')
+          git('remote','set-url','origin',URL)  # same verified public repo; never embeds credentials
+          require(gt('remote','get-url','origin')==gt('remote','get-url','--push','origin')==gt('ls-remote','--get-url','origin')==URL,
+            'exact canonical fetch/push target')
+          # Current public restrictions must still be empty; do not change any policy.
+          require(api_json('/rulesets?includes_parents=true')==[],'active ruleset or unverifiable rules')
+          for branch in ('main','v10-creative-engine'):
+            require(api_json('/branches/'+branch).get('protected') is False,'protected target branch')
+          for branch in ('main','v10-creative-engine','builds%2F'+VERSION):
+            require(api_json('/rules/branches/'+branch)==[],'target branch rules')
+          w=EXPECTED_WINDOWS; run=api_json('/actions/runs/'+str(w['run_id']))
+          require(all(run.get(k)==v for k,v in {'id':w['run_id'],'run_attempt':w['attempt'],
+              'head_sha':w['head_sha'],'head_branch':w['head_branch'],'path':w['path'],
+              'event':'push','status':'completed','conclusion':'success'}.items())
+            and run.get('repository',{}).get('id')==REPO_ID,'exact successful Windows run')
+          jobs=api_json('/actions/runs/'+str(w['run_id'])+'/jobs?per_page=100&filter=latest')
+          require(jobs.get('total_count')==1 and len(jobs.get('jobs',[]))==1,'one expected Windows smoke job')
+          job=jobs['jobs'][0]
+          require(all(job.get(k)==v for k,v in {'id':w['job_id'],'run_id':w['run_id'],
+            'name':'smoke','status':'completed','conclusion':'success'}.items()),'exact successful Windows smoke job')
+          got={x['name']:x.get('conclusion') for x in job.get('steps',[])}
+          require(all(got.get(k)=='success' for k in STEPS),'every required Windows install, runtime, native, suite and isolation step')
+          log_bytes=gh_api('/actions/jobs/'+str(w['job_id'])+'/logs')
+          # Normalize only CRLF, and compare exact root-reviewed SHA256. No raw log output.
+          log=log_bytes.decode('utf-8','strict').replace('\r\n','\n')
+          require(sha(log.encode('utf-8'))==RECEIPTS['windows_log']
+            and all(x in log for x in REQUIRED_WINDOWS_MARKERS),'exact independently reviewed Windows log evidence')
+          del log,log_bytes
+          # Static Git blob inspection: don't import, launch or execute anything in C.
+          require(gt('rev-parse','HEAD')==C and gt('rev-parse',C+'^{commit}')==C
+            and gt('rev-parse',C+'^{tree}')==T,'exact immutable candidate')
+          rows=git('ls-tree','-rlz',C).split(b'\0'); files={}; folded=set(); total=0
+          for row in rows:
+            if not row: continue
+            mode,kind,oid,sizepath=row.split(b' ',3); size_s,pathb=sizepath.split(b'\t',1)
+            path=pathb.decode('ascii','strict'); size=int(size_s.strip()); obj=oid.decode('ascii')
+            require(mode==b'100644' and kind==b'blob' and re.fullmatch(r'[A-Za-z0-9_./-]+',path)
+              and not path.startswith('/') and not any(x in ('.','..','') for x in path.split('/'))
+              and path.casefold() not in folded and not path.startswith('.github/'),'regular safe source-only path')
+            b=git('cat-file','blob',obj); require(len(b)==size,'blob length')
+            require(hashlib.sha1(b'blob '+str(size).encode()+b'\0'+b).hexdigest()==obj,'exact Git blob identity')
+            files[path]=b; folded.add(path.casefold()); total+=size
+          require(len(files)==COUNT<=256 and total==BYTES<=16000000,'complete byte/file bound')
+          m=files['SHA256SUMS']; require(sha(m)==MANIFEST,'exact manifest digest')
+          checks={}
+          for line in m.decode('ascii','strict').splitlines():
+            h,p=line.split('  ',1); require(hex64(h) and p not in checks,'unique valid manifest line'); checks[p]=h
+          require(set(checks)==set(files)-{'SHA256SUMS'} and all(sha(files[p])==h for p,h in checks.items()), 'every exact manifest entry')
+          p=ast.parse(files['publish_review.py']); assigns=[n.value for n in p.body if isinstance(n,ast.Assign)
+            and len(n.targets)==1 and isinstance(n.targets[0],ast.Name) and n.targets[0].id=='FILES']
+          require(len(assigns)==1,'one static source allowlist'); a=assigns[0]
+          require(isinstance(a,ast.Call) and isinstance(a.func,ast.Name) and a.func.id=='set' and len(a.args)==1 and not a.keywords,'literal set allowlist')
+          b=a.args[0]; require(isinstance(b,ast.Call) and isinstance(b.func,ast.Attribute) and b.func.attr=='split'
+            and isinstance(b.func.value,ast.Constant) and isinstance(b.func.value.value,str) and not b.args and not b.keywords,'literal split allowlist')
+          require(set(b.func.value.value.split())==set(checks),'publisher allowlist equals manifest')
+          require(json.loads(files['compatibility.json'])=={'version':VERSION,'data_schema':1,'bootstrap':3,'python':'3.12'},'managed version, bootstrap, schema and Python')
+          require(('VERSION = "'+ENGINE+'"').encode() in files['editor_ai.py']
+            and ("LAUNCHER='"+VERSION+"'").encode() in files['updater.py']
+            and ('set "EDITOR_BAT_V='+VERSION+'"\r\n').encode() in files['start_editor_bot.bat']
+            and ('/tree/builds/'+VERSION).encode() in files['RELEASE.md'],'version constants and CRLF BAT')
+          # Root scanner receipt has exact candidate binding; don't reclassify findings here.
+          # No private logs/raw findings or credentials are transferred to GitHub by this workflow.
+          del files,checks
+          def refs():
+            out={}
+            for line in gt('ls-remote','--heads','origin').splitlines():
+              oid,ref=line.split('\t'); require(ref not in out,'duplicate remote ref'); out[ref]=oid
+            return out
+          def require_old_builds(refs_now,new=None):
+            expected=dict(OLD_BUILDS)
+            if new is not None: expected[BUILD]=new
+            require({r:h for r,h in refs_now.items() if r.startswith('refs/heads/builds/')}==expected,'immutable build ref set unchanged')
+          def before():
+            r=refs(); require(r.get(MAIN)==r.get(CREATIVE)==M0 and BUILD not in r,'exact pre-submit head leases and absent build')
+            require_old_builds(r); return r
+          before()
+          # No force, no branch policy bypass, no arbitrary source execution. Root snapshot
+          # has no parent. Promotion is a fast-forward from BOTH identical old heads.
+          require(gt('rev-parse',M0+'^{commit}')==M0,'local object for frozen old head')
+          require(subprocess.run(['git','merge-base','--is-ancestor',M0,C]).returncode==0,'candidate descends from old main')
+          env=dict(os.environ,GIT_AUTHOR_NAME='EditorAI verified publication',GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com',
+                   GIT_COMMITTER_NAME='github-actions[bot]',GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com')
+          def ct(message,*parents):
+            cmd=['git','commit-tree',T]
+            for parent in parents: cmd+=['-p',parent]
+            return subprocess.check_output(cmd,input=(message+'\n').encode(),env=env).decode().strip()
+          B=ct('EditorAI builds/'+VERSION+' verified source snapshot')
+          P=ct('Promote builds/'+VERSION,M0,B)
+          require(gt('rev-list','--parents','-n','1',B)==B and gt('rev-list','--parents','-n','1',P)==P+' '+M0+' '+B
+            and gt('rev-parse',B+'^{tree}')==gt('rev-parse',P+'^{tree}')==T,'exact root snapshot and two-parent promotion')
+          require(subprocess.run(['git','merge-base','--is-ancestor',M0,P]).returncode==0,'normal fast-forward')
+          before() # last read-only listing, immediately before atomic negotiation
+          with tempfile.TemporaryDirectory(prefix='editorai-atomic-guard-') as td:
+            hook=pathlib.Path(td)/'pre-push'
+            hook.write_text('#!/usr/bin/env python3\nimport sys\nexpected='+repr({MAIN:(P,M0),CREATIVE:(P,M0),BUILD:(B,ZERO)})+
+              '\nif sys.argv[1:] != '+repr(['origin',URL])+': raise SystemExit(1)\nseen=set()\nfor line in sys.stdin:\n'
+              ' fields=line.split()\n if len(fields)!=4: raise SystemExit(1)\n local,localsha,remote,remotesha=fields\n'
+              ' if remote in seen or expected.get(remote)!=(localsha,remotesha): raise SystemExit(1)\n seen.add(remote)\n'
+              'if seen != set(expected): raise SystemExit(1)\n',encoding='utf-8')
+            hook.chmod(0o700)
+            result=subprocess.run(['git','-c','core.hooksPath='+td,'-c','push.followTags=false','-c','http.followRedirects=false',
+              'push','--atomic','--no-follow-tags','--recurse-submodules=no','origin',P+':'+MAIN,P+':'+CREATIVE,B+':'+BUILD],check=False)
+          # Never retry, force, or fall back to per-ref writes. Even an ambiguous response
+          # is resolved ONLY by exact readback, not a second transaction.
+          after=refs(); require_old_builds(after,B if after.get(BUILD)==B else None)
+          verified=(after.get(MAIN)==after.get(CREATIVE)==P and after.get(BUILD)==B)
+          if not verified:
+            require(after.get(MAIN)==after.get(CREATIVE)==M0 and BUILD not in after,'unexpected remote drift; stop, read-only investigation')
+            raise SystemExit('Atomic transaction did not publish; no retry or fallback (exit '+str(result.returncode)+')')
+          print('ATOMIC_READBACK_VERIFIED source='+C+' tree='+T+' manifest='+MANIFEST+' build='+B+' promotion='+P)
+          if result.returncode: print('Push response was nonzero; exact remote transaction readback nevertheless confirmed, no retry')
+          PY

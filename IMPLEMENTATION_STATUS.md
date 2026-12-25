@@ -555,3 +555,11 @@ distinguishes planned window membership from retrieved native/interpolated
 source-time samples and validates output phase order, including under
 source-end time stretching. This validates execution of a chosen arc,
 not semantic understanding, cropped-subject visibility or human preference.
+
+### Source quality evidence separation
+
+Limited moving area and persistent edge measurements are no longer
+treated as proven UI or overlay defects. Source review records separate
+quality advisories without letting ambiguous clues bias every source
+window. Real NASA source excerpts and lower-resolution paired controls
+verify the distinction. This does not claim semantic overlay detection.

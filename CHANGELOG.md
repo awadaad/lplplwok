@@ -342,3 +342,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
   with provenance. The CLI and Telegram engine import missing profiles
   once into their selected data directory, without downloading source media
   or replacing an existing reference record.
+
+### Source-quality evidence (development)
+
+- Do not silently downgrade useful source windows because still scenery
+  resembles a screen recording in a motion heuristic, or persistent
+  scenery edges resemble an overlay. Surface observations separately.
+- Keep measured physical quality penalties and test real same-source
+  lower-resolution controls.

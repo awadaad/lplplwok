@@ -1072,15 +1072,14 @@ def quality_scores(v, extra, box=(0.0, 0.0, 1.0, 1.0)):
     f_blk = _ramp(extra.get("block", 1.3), [(1.5, 1.0), (1.9, 0.55), (2.2, 0.35)])
     ef = extra.get("eff_fps", 30)
     f_fps = 1.0 if ef >= 22 else (0.7 if ef >= 15 else 0.3)
-    cont = v.get("q_content", 1.0)
-    f_cont = _ramp(cont, [(0.5, 0.2), (0.6, 0.35), (0.85, 1.0)])
-    if v.get("q_border_ui", 0.0) > 0.03:         # lots of text/icons around the picture: app screen recording,
-        #                                          re-upload with caption bars (a small logo on a letterbox bar is fine)
-        f_cont = min(f_cont, 0.25)
-    wm = v.get("q_wm", 0.0)
-    f_wm = _ramp(wm, [(0.02, 1.0), (0.035, 0.4)])
-    clip_f = {"resolution": f_res, "compression": f_blk, "frame rate": f_fps, "screen recording / borders": f_cont,
-              "watermark / overlay": f_wm}
+    # Motion coverage cannot identify a screen capture: a locked-off camera
+    # on a small moving subject has precisely the same signature. Persistent
+    # gradients also include real scenery and machinery, not just overlays.
+    # Keep both as review evidence, not a deduction from every source window.
+    # Verified black bars still reduce the effective resolution above.
+    # Two neutral terms preserve the scale of the established quality model.
+    clip_f = {"resolution": f_res, "compression": f_blk, "frame rate": f_fps,
+              "layout (unverified)": 1.0, "overlay (unverified)": 1.0}
     det_c = float(np.median(det[real])) if real.any() else float(np.median(det))
     light_c = float(np.median(light[real])) if real.any() else float(np.median(light))
     allf = list(clip_f.values()) + [det_c, light_c]
@@ -1091,6 +1090,18 @@ def quality_scores(v, extra, box=(0.0, 0.0, 1.0, 1.0)):
     cmin = min(clip_f.values())
     qbin = 0.65 * np.minimum(np.minimum(det, light), cmin) + 0.35 * (det + light + sum(clip_f.values())) / 7.0
     return np.clip(qbin, 0, 1), float(np.clip(qclip, 0, 1)), reasons
+
+
+def quality_advisories(v):
+    """Describe ambiguous pixel observations without asserting their cause."""
+    result = []
+    if v.get("q_content", 1.0) < 0.7:
+        result.append("limited moving area (layout unverified)")
+    if v.get("q_border_ui", 0.0) > 0.03:
+        result.append("edges outside picture area (UI unverified)")
+    if v.get("q_wm", 0.0) > 0.03:
+        result.append("persistent edges (overlay unverified)")
+    return result
 
 
 
@@ -1251,10 +1262,10 @@ def analyze_video(path, info, progress=None):
         S = S[:, bx[1]:bx[3], bx[0]:bx[2]]               # inside the picture (black letterbox bars excluded)
         std = S.std(0)
         if np.percentile(std, 90) > 6:                   # the picture moves: static parts can be judged
-            q_content = float((std > 4.0).mean())        # share of the picture that is real moving content
+            q_content = float((std > 4.0).mean())        # proportion showing measured motion, not content area
             E = np.stack([np.hypot(cv2.Sobel(x_, cv2.CV_32F, 1, 0), cv2.Sobel(x_, cv2.CV_32F, 0, 1)) for x_ in S])
             persist = np.percentile(E, 15, axis=0)       # edges that are there in (almost) every frame
-            q_wm = float(((persist > 40) & (std > 8)).mean())   # ...while the picture under them changes
+            q_wm = float(((persist > 40) & (std > 8)).mean())   # persistent edges amid change; cause unknown
     return {"motion": np.array(motion), "mx": np.array(mx), "faces": faces, "scene": np.array(scene), "box": box,
             "card": np.array(card_),
             "lum": np.array(lums), "detail": np.array(details), "embs": embs, "bodies": bodies,
@@ -1297,6 +1308,7 @@ def analyze(path, info, progress):
         qb, qc, qr = quality_scores(v, extra, an["box"])
         an["qbin"] = fit_len(qb, n, 1.0)
         an["qclip"], an["qreasons"], an["qinfo"] = qc, qr, extra
+        an["qadvisories"] = quality_advisories(v)
     except Exception as e_:
         log("quality check failed:", e_)
         an["qbin"], an["qclip"], an["qreasons"] = np.ones(n), 1.0, []
@@ -12758,7 +12770,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         source_review[source_indices[k]]["analysis_reused"]=reused
         ans[-1]["source_index"] = source_indices[k]
         source_review[source_indices[k]].update(quality=round(float(ans[-1].get("qclip", 1)), 4),
-            quality_reasons=list(ans[-1].get("qreasons") or []))
+            quality_reasons=list(ans[-1].get("qreasons") or []),
+            quality_advisories=list(ans[-1].get("qadvisories") or []))
         inf["cut_times"] = ans[-1].get("cut_times", [])
         inf["box"] = ans[-1].get("box", (0.0, 0.0, 1.0, 1.0))
 

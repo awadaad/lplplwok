@@ -852,3 +852,31 @@ and identical silent audio in its pair. The source hashes and times
 are pinned. This tests deterministic retention of a specified arc, not
 recognition of narrative meaning, visual quality, or creator preference.
 No model was used for this test.
+
+## Source-quality false-positive correction
+
+The verified full Qwen story-order run (51685844909) selected a complete
+360-frame edit with three actual source-time anchors, no flagged frozen,
+black, unintended cuts, repeated or soft shots, 10.67 ms AV gap, no sound,
+and 17 parsed real model calls. All 325 regression tests and the three
+independently decoded ordered/reversed cases passed. Hosted Windows
+validation (51685852919) passed. This does not certify narrative meaning.
+
+That pilot exposed incorrect source quality deductions: still scenery and
+a moving telescope against the clean room produced "screen recording /
+borders" and "watermark / overlay" flags despite the measured picture
+filling the original canvas. At the sampled six-second moments, three
+source excerpts visibly contain the room and equipment, not app UI or
+superimposed watermarks. Existing motion-area and persistent-edge metrics
+are observations, not proof of those causes.
+
+The local real source-quality probe on three original silent NASA excerpts
+(854x480, 30 fps) reported old material layout/overlay deductions for
+all three. Their previous pilot clip scores were 0.395, 0.395 and 0.565.
+The revised quality model reports 0.79 for each and preserves the uncertain
+observations as separate advisories. Each same-source 428x240 re-encode
+scores 0.44 and retains the measured resolution reason. The genuinely
+measured compression, sharpness, exposure, effective frame rate and
+picture-area resolution deductions remain. This is a conservative
+abstention, not a validated watermark or UI classifier. Actual final
+render validation remains a separate gate.

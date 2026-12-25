@@ -295,3 +295,8 @@ with native-frame tolerance, rather than a visual identity or semantic
 verification. The independently decoded story-order test uses known
 source times, not an AI-derived judge. Arbitrary inter-source chronology,
 visual occlusion by effects and creative preference remain unverified.
+
+- Static-background and persistent-edge heuristics cannot establish
+  whether source media is a screen capture or contains an unwanted
+  watermark. Treat their observations as advisory; a calibrated semantic
+  classifier and independently labeled diverse controls remain needed.

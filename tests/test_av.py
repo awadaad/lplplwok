@@ -400,3 +400,37 @@ class RenderedStoryEvidenceTests(unittest.TestCase):
                 self.assertFalse(evidence[0]["retained"],evidence)
                 self.assertEqual(evidence[0]["rendered_evidence"],"outside tolerance")
                 self.assertGreater(evidence[0]["source_error_s"],.5)
+
+
+class SourceQualityEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        from editor_ai import quality_scores, quality_advisories
+        self.score = quality_scores
+        self.advice = quality_advisories
+        self.visual = dict(q_ratio=[.34]*12, q_lap=[120]*12, q_mf=[4]*12,
+                           q_lum=[100]*12, q_p95=[190]*12)
+        self.extra = dict(h_native=1080,block=1.3,eff_fps=30)
+
+    def test_motion_and_edge_evidence_does_not_discard_real_scenery(self):
+        baseline = self.score(self.visual,self.extra)
+        uncertain = dict(self.visual,q_content=.4,q_wm=.08,q_border_ui=.05)
+        observed = self.score(uncertain,self.extra)
+        np.testing.assert_array_equal(baseline[0], observed[0])
+        self.assertEqual(baseline[1:],observed[1:])
+        self.assertEqual(len(self.advice(uncertain)),3)
+        self.assertTrue(all("unverified" in line for line in self.advice(uncertain)))
+        self.assertEqual(self.advice(self.visual),[])
+
+    def test_resolution_compression_and_frame_rate_still_penalized(self):
+        uncertain = dict(self.visual,q_content=.4,q_wm=.08)
+        baseline = self.score(uncertain,self.extra)
+        for extra, reason in [(dict(h_native=240),"resolution"),
+                              (dict(block=2.2),"compression"),
+                              (dict(eff_fps=10),"frame rate")]:
+            result = self.score(uncertain,dict(self.extra,**extra))
+            self.assertLess(result[1],baseline[1]-.3)
+            self.assertIn(reason,result[2])
+        result = self.score(dict(uncertain,q_area=.25),self.extra)
+        self.assertLess(result[1],baseline[1])
+        result = self.score(dict(uncertain,q_ratio=[.2]*12),self.extra)
+        self.assertIn("sharpness",result[2])

@@ -18841,8 +18841,8 @@ def fetch_facts(name):
 
 # ----------------------------------------------------------------------------- footage research, stage A (v9.3)
 # Before anything is downloaded, every candidate gets: full metadata (channel id, tags, description, resolution),
-# a look at real frames (thumbnail, YouTube's 3 auto-captured frames at 25/50/75 %, storyboard tiles across the
-# whole video), and two separate scores: RELEVANCE (is it them?) and QUALITY (is it good enough to edit?).
+# a look at bounded provider preview images (untimed auto previews and approximate storyboard spacing, not
+# decoded source frames; custom thumbnail is not identity evidence), and two separate scores: RELEVANCE (is it them?) and QUALITY (is it good enough to edit?).
 UNCERTAIN_MODE = os.environ.get("EDITOR_UNCERTAIN", "fill").strip().lower()   # fill (only when short) / skip / allow
 CHANNEL_MEM = CACHE / "channel_memory.json"
 _RX_BROADCAST = re.compile(r"(?i)vevo|records\b|recordings|music group|entertainment|\bsports?\b|\btv\b|network|"
@@ -18929,7 +18929,7 @@ def yt_meta(e):
     if sb:
         b = max(sb, key=lambda x: (x.get("width") or 0) * (x.get("height") or 0))
         keep["storyboard"] = {"w": b.get("width"), "h": b.get("height"), "rows": b.get("rows") or 1,
-                              "cols": b.get("columns") or 1,
+                              "cols": b.get("columns") or 1, "fps": b.get("fps"),
                               "frags": [{"url": fr.get("url"), "dur": fr.get("duration")} for fr in b["fragments"]]}
     try:
         f.write_text(json.dumps(keep), "utf-8")
@@ -18944,38 +18944,34 @@ def _dhash(img):
 
 
 def preview_frames(e, m, max_tiles=24):
-    """Real frames of the video without downloading it: YouTube's auto-captured frames (25/50/75 %) and storyboard
-    tiles spread over the whole video. -> [(time or None, image, kind)]; the custom thumbnail is kept separately
-    (it is often an edited picture, not footage)."""
-    dur = float((m or {}).get("duration") or e.get("duration") or 0)
+    """Bounded distinct provider stills, not decoded source verification.
+
+    Storyboard times are extractor spacing estimates only. Numbered auto
+    previews have no established source timestamps; custom hqdefault is never
+    submitted as footage identity evidence.
+    """
+    from studio import preview_evidence as pv
+    budget = pv.tile_budget(max_tiles)
+    ident = e.get("id")
+    if not budget or not pv.video_id(ident):
+        return []
     out = []
-    for k, frac in (("hq1", 0.25), ("hq2", 0.5), ("hq3", 0.75)):
-        img = _get_image(f"https://i.ytimg.com/vi/{e['id']}/{k}.jpg")
-        if img is not None and img.std() > 6:
-            out.append((dur * frac if dur else None, img, "auto frame"))
-    sb = (m or {}).get("storyboard")
-    if sb and sb.get("frags"):
-        frags = sb["frags"]
-        per = sb["rows"] * sb["cols"]
-        want = max(1, min(len(frags), max(2, max_tiles // max(1, per))))
-        t0 = 0.0
-        starts = []
-        for fr in frags:
-            starts.append(t0)
-            t0 += float(fr.get("dur") or 0)
-        for fi in sorted(set(np.linspace(0, len(frags) - 1, want).astype(int).tolist())):
-            img = _get_image(frags[fi]["url"]) if frags[fi].get("url") else None
-            if img is None:
-                continue
-            th, tw = img.shape[0] // sb["rows"], img.shape[1] // sb["cols"]
-            fd = float(frags[fi].get("dur") or 0)
-            for r in range(sb["rows"]):
-                for c in range(sb["cols"]):
-                    tile = img[r * th:(r + 1) * th, c * tw:(c + 1) * tw]
-                    if tile.size and tile.std() > 6:
-                        k = r * sb["cols"] + c
-                        out.append((starts[fi] + fd * (k + 0.5) / per if fd else None, tile, "storyboard"))
-    return out
+    plan = pv.storyboard_plan(ident, m, e.get("duration"))
+    groups = pv.sampled_cells(plan, max(1, budget - 3)) if plan else {}
+    if plan:
+        # Keep room for up to three higher-resolution untimed provider stills,
+        # while always admitting at least one valid storyboard sample.
+        for fi, cells in groups.items():
+            image = _get_image(plan.urls[fi])
+            out.extend(pv.sprite_frames(plan, fi, image, cells))
+    # Count image work, including repeated or malformed observations, not just
+    # returned unique tiles, against the total bound.
+    used = sum(len(cells) for cells in groups.values())
+    for k in ("hq1", "hq2", "hq3")[:max(0, min(3, budget - used))]:
+        img = _get_image(f"https://i.ytimg.com/vi/{ident}/{k}.jpg")
+        if pv.pixel_key(img) is not None:
+            out.append((None, img, pv.AUTO))
+    return pv.unique_frames(out, budget)
 
 
 def prescreen(cands, name, ref, progress=None, limit=16):
@@ -19023,33 +19019,45 @@ def prescreen(cands, name, ref, progress=None, limit=16):
         if nn and nn in tags_desc:
             R += 0.15
             why.append("name in tags/description")
-        # visual (only possible with reference faces)
-        frames = preview_frames(e, m) if G is not None else []
-        match_t, other_n, face_n = [], 0, 0
+        # Visual identity is advisory until actual downloaded frames are checked.
+        from studio import preview_evidence as pv
+        thumb = _get_image(f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg") if pv.video_id(e.get("id")) else None
+        frames = pv.unique_frames(preview_frames(e, m), 24, custom=thumb) if G is not None else []
+        match_t, other_n, face_n, auto_match = [], 0, 0, 0
         for t_, img, kind in frames:
             sims = [_gallery_sim(G, f_) for f_ in face_embeds(img, 3)]
             if not sims:
                 continue
             face_n += 1
             if max(sims) >= ID_MATCH:
-                match_t.append(t_)
+                if kind == pv.STORYBOARD and t_ is not None:
+                    match_t.append(t_)  # nominal spacing estimate, NOT exact source PTS
+                else:
+                    auto_match += 1
             elif max(sims) < ID_OTHER:
                 other_n += 1
-        e["preview_match_t"] = [t_ for t_ in match_t if t_ is not None]
-        if frames:
-            if len(match_t) >= 2:
-                R += 0.45
-                why.append(f"seen in {len(match_t)}/{len(frames)} preview frames")
-            elif len(match_t) == 1:
-                R += 0.25
-                why.append(f"seen in 1/{len(frames)} preview frames")
-            elif other_n >= 2 and face_n >= 2:
-                R -= 0.5
-                why.append(f"only other faces in {other_n} preview frames")
-            else:
-                why.append(f"no clear face in {len(frames)} preview frames")
+        e["preview_match_t"] = match_t
+        e["preview_identity"] = dict(unique_images=len(frames), face_images=face_n,
+            storyboard_matches=len(match_t), untimed_matches=auto_match, other_face_images=other_n,
+            timing="estimated storyboard spacing only; no verified frame time or identity")
+        if len(match_t) >= 2:
+            R += 0.45
+            why.append(f"advisory match in {len(match_t)} distinct storyboard images")
+        elif match_t or auto_match:
+            # Multiple unlocated provider images do not establish multiple
+            # independent source-time observations.
+            R += 0.25
+            why.append("advisory match in preview image(s), not confirmed footage identity")
+        elif other_n:
+            # Sparse negative samples can be presenters, opponents, cutaways
+            # or guests. Never eliminate a metadata-supported candidate merely
+            # because the target was not observed in these limited previews.
+            why.append(f"target not observed; other faces in {other_n} sampled images (not exhaustive)")
+        elif frames:
+            why.append(f"no clear face in {len(frames)} distinct preview images")
         else:
             why.append("metadata only (no preview frames checked)")
+        R = round(R, 2)  # .30 + .15 must reach the documented .45 class boundary
         cls = "highly relevant" if R >= 0.7 else "probably relevant" if R >= 0.45 else \
             "uncertain" if R >= 0.2 else "irrelevant"
         # quality prior (metadata): real resolution, screen recordings, livestream recordings
@@ -19063,7 +19071,6 @@ def prescreen(cands, name, ref, progress=None, limit=16):
             Q -= 0.15
             qwhy.append("livestream")
         e.update(R=round(R, 2), Q=round(Q, 2), cls=cls, why=why, qwhy=qwhy)
-        thumb = _get_image(f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg")
         e["dhash"] = _dhash(thumb) if thumb is not None else None
         done.append(e)
     return done

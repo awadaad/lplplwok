@@ -3160,7 +3160,26 @@ def set_music_window(mus, L, lead, start=None):
         mus[k_] = (a_[(a_ >= start) & (a_ < start + L)] - start) if a_ is not None else np.zeros(0)
     mus["sections"] = [(max(0.0, a_ - start), min(L, z_ - start), lab_) for a_, z_, lab_ in mus.get("sections_abs", [])
                        if z_ > start and a_ < start + L]
+    if mus.get("_rms_only_excerpt"):
+        # An audible-window rescue verifies power, not a phrase, bar or drop.
+        mus.update(drop=None,phrases=np.zeros(0),downbeats=np.zeros(0),sections=[])
+        if mus.get("_unmetered_excerpt"):
+            mus.update(beats=np.zeros(0),strength=np.zeros(0),kinds=[])
     return mus
+
+
+def apply_ranked_music_window(mus,L,start,sound):
+    """Keep the exact auditioned source interval and its evidence on replay."""
+    if sound.get("section_evidence")=="rms-backed":
+        if picker.rms_backed_window(mus,L,SR,exact_start=start) is None:
+            raise UserError("The fixed RMS-backed source window no longer has complete measured audio evidence.")
+        if sound.get("metered") is True and not picker.measured_beat_support(mus,start,L):
+            raise UserError("The fixed source window no longer has measured beat support.")
+        mus["_rms_only_excerpt"]=True
+        mus["_unmetered_excerpt"]=sound.get("metered") is not True
+        mus["section_why"]=sound.get("why","RMS-backed alternate; structural timing unverified")
+        sound["section_reason"]=mus["section_why"]
+    set_music_window(mus,L,0,start=start)
 
 
 def shot(src, s, dur, speed=1.0, zoom="static", base=1.0, cx=0.5, cy=0.5, face=False, **kw):
@@ -5122,7 +5141,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         log(f"template '{tmpl['name']}': {len(cuts) - 1} shots on this music")
     else:
         cuts, strengths = montage_cuts(L, st, music, rng, t_from=intro_end, slow_until=slow_until)
-        if (st.get("fast_flow") or st.get("intent") in ("aura", "hard")) and music and not dialogue and not st.get("flicker"):
+        if (st.get("fast_flow") or st.get("intent") in ("aura", "hard")) and music and not music.get("_unmetered_excerpt") and not dialogue and not st.get("flicker"):
             events = momentum.attacks(music, L, SR)
             if st.get("intent") in ("aura", "hard"):
                 st["_reveal_events"] = events
@@ -5131,7 +5150,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if events and st.get("fast_flow"):
                 st["_attacks"] = events
                 cuts, strengths = momentum.refine(cuts, strengths, events, music["period"], slow_until, FPS)
-    if st.get("anticipate") and music and len(cuts)>5:
+    if st.get("anticipate") and music and not music.get("_unmetered_excerpt") and len(cuts)>5:
         # Let a single angle breathe through the pickup, then reveal on the strongest early hit.
         options = [i for i in range(2,len(cuts)-2) if cuts[i] <= L*.65
                    and cuts[i]-cuts[i-2] <= 1.8 and cuts[i-1]>slow_until]
@@ -5141,7 +5160,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             strengths.pop(payoff-1)
     # The alternative can deliberately breathe through one or two regular
     # beats; the original cut treatment remains available for comparison.
-    if not tmpl and not dialogue and music and st.get("anticipate") and not st.get("flicker") and st.get("rhythm")!="even":
+    if not tmpl and not dialogue and music and not music.get("_unmetered_excerpt") and st.get("anticipate") and not st.get("flicker") and st.get("rhythm")!="even":
         cuts,strengths,st["_rhythm_contrast"]=momentum.shape_rhythm(
             cuts,strengths,music["period"],music.get("sections"),music.get("phrases") if music.get("phrases") is not None else (),
             drop_t or None,slow_until,FPS)
@@ -5424,7 +5443,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
     # musical speed ramps (v9.17): a ramp belongs on a shot that HAS a musical moment to land on - a bass hit,
     # the voice coming in, or the drop right after it - with the speed peak exactly on that moment
     mev_ = []
-    if music is not None:
+    if music is not None and not music.get("_rms_only_excerpt"):
         st0_ = float(music.get("start", 0.0))
         mm_ = music.get("moments") or {}
         mev_ = sorted([float(x) - st0_ for x in list(mm_.get("bass_hits", ())) + list(mm_.get("vocal_entries", ()))])
@@ -13640,12 +13659,17 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
         audible=[s for s in secs if picker.audible_excerpt(mus,s["start"],L)]
         if audible:
             best=max(audible,key=section_fit)
+        else:
+            alternate=picker.rms_backed_window(mus,L,SR)
+            if alternate is not None:
+                alternate["metered"]=picker.measured_beat_support(mus,alternate["start"],L)
+                best=alternate
     score=section_fit(best)
     if mus["dur"] < L * 0.8:
         score -= 1.0                                          # too short for this edit
     bpm = float(mus.get("bpm") or 120)
     rate = (style or {}).get("rate")                         # learned cutting rate of the style, if any
-    if rate:
+    if rate and not (best.get("section_evidence")=="rms-backed" and best.get("metered") is False):
         # fast-cutting styles want energetic tempos; slow styles want calmer ones (half/double time both fine)
         want = 140 if rate > 3.5 else (110 if rate > 2 else 85)
         d = min(abs(bpm - want), abs(bpm * 2 - want), abs(bpm / 2 - want))
@@ -13886,9 +13910,9 @@ def automatic_music(o,topic,style,ans,insp,L,wd,seed,progress):
     brief=" ".join(str(x or "") for x in (subject,topic,category,o.get("pace"),o.get("preset"),o.get("style"),o.get("_music_brief")))
     mus,sound=picker.pick(CACHE,wd,brief,energy,(insp or {}).get("bpm"),trends,L,
         o.get("avoid_sounds") or [],o["inspire"],lambda path,seconds:prepare_music(path,seconds,max_seconds=240),track_fit,
-        {"rate":1/max(.1,style["shot"])},progress,seed)
+        {"rate":1/max(.1,style["shot"]),"require_metered":bool(o.get("style_profile"))},progress,seed)
     if mus:
-        set_music_window(mus,L,0,start=sound["section"])
+        apply_ranked_music_window(mus,L,sound["section"],sound)
         sound["trend_matches"]=len(trends)
         progress(f"Picked {sound['title']} from {len(sound['auditions'])} auditions, starting at {mus['start']:.1f}s.")
         if sound.get("fit_confidence")=="low":
@@ -14419,8 +14443,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 music["context"] = section_context(music, o, insp, progress)
             user_song_window(music, L, o)
         if o.get("_locked_start") is not None:
-            set_music_window(music,L,0,start=o["_locked_start"])
             sound=o["_locked_sound"]
+            apply_ranked_music_window(music,L,o["_locked_start"],sound)
         music["fixed"] = True
     # what sound the footage itself carries (music / speech / crowd / ambience / silence)
     for i_, inf_ in enumerate(infos):
@@ -14564,7 +14588,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if dialogue:
                     progress(f"🗣 Opening with a strong line: “{dialogue[0][3][:60]}”")
         style["_srcs"] = list(srcs)
-        if o.get("style_profile") and music is not None and not style.get("_tmpl"):
+        if o.get("style_profile") and music is not None and not music.get("_unmetered_excerpt") and not style.get("_tmpl"):
             sp = o["style_profile"] if isinstance(o["style_profile"], dict) else load_style(o["style_profile"])
             if sp is not None and music.get("acc") is not None:
                 gt = style_template(sp, music, L, nrng, name=f"style_{sp['name']}")

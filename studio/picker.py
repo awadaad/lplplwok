@@ -133,6 +133,87 @@ def audible_excerpt(mus, start, seconds):
     return bool(np.any(np.isfinite(window) & (window >= -55)))
 
 
+def rms_backed_window(mus,seconds,sample_rate=48000,*,exact_start=None):
+    """One bounded legal alternate from complete measured RMS bins.
+
+    This is used only when all existing section candidates are inaudible.
+    Require a majority of measured bins, an audible opening and at least
+    a second of consecutive audible evidence, with no unexplained silence
+    longer than one second. Unlike a known structural build, an isolated
+    pulse or long unknown hole cannot justify rescue.
+    No rhythm, chorus, lyric or drop inferred from power alone.
+    On replay, validate the locked sample without looking elsewhere.
+    """
+    dur=float(mus["dur"])
+    seconds=float(seconds)
+    if not (math.isfinite(dur) and math.isfinite(seconds) and 1.<=seconds<=dur and sample_rate>0):
+        return None
+    rms=np.asarray(mus["rms"],dtype=float)
+    if rms.ndim!=1:
+        return None
+    # Automatic auditions decode at most the first 240 seconds; never
+    # rank an unmeasured or out-of-bounds section.
+    bins=min(len(rms),math.floor(dur*2+1e-7),480)
+    last=math.floor((dur-seconds)*sample_rate+1e-6)
+    if last<0 or bins<2:
+        return None
+    if exact_start is None:
+        starts={round(i*.5*sample_rate) for i in range(bins) if round(i*.5*sample_rate)<=last}
+        starts.add(last)  # legal fractional tail, if its full bins are measured
+    else:
+        try:
+            value=float(exact_start)
+            if not math.isfinite(value):
+                return None
+            sample=round(value*sample_rate)
+        except (TypeError,ValueError,OverflowError):
+            return None
+        if not (0<=sample<=last and abs(sample/sample_rate-value)<=1e-6):
+            return None
+        starts={sample}
+    best=None
+    for sample in sorted(starts):
+        start=sample/sample_rate
+        lo=math.ceil(2*start-1e-7)
+        hi=math.floor(2*(start+seconds)+1e-7)
+        if not (0<=lo<hi<=bins and hi-lo>=2):
+            continue
+        observed=rms[lo:hi]
+        if not np.isfinite(observed).all():
+            continue
+        audible=observed>=-55.
+        n=int(audible.sum())
+        if (n*2<len(observed) or not np.any(audible[:2])
+                or not np.any(audible[:-1]&audible[1:])
+                or np.any(~audible[:-2]&~audible[1:-1]&~audible[2:])):
+            continue
+        coverage=n/len(observed)
+        score=(coverage,n,-sample)
+        if best is None or score>best[0]:
+            best=(score,dict(start=start,score=coverage,
+                why=f"RMS-backed alternate ({n}/{len(observed)} measured audible bins; structural timing unverified)",
+                section_evidence="rms-backed"))
+    return None if best is None else best[1]
+
+
+def measured_beat_support(mus,start,seconds):
+    """Actual onset-strength pairs inside measured audio, not a fallback grid."""
+    times=np.asarray(mus.get("beats_abs",[]),dtype=float)
+    gains=np.asarray(mus.get("strength_abs",[]),dtype=float)
+    rms=np.asarray(mus.get("rms",[]),dtype=float)
+    if (times.ndim!=1 or gains.shape!=times.shape or rms.ndim!=1
+            or not len(times) or not len(rms) or not np.isfinite(times).all()
+            or np.any(np.diff(times)<=0)):
+        return False
+    valid=(times>=start)&(times<start+seconds)&np.isfinite(gains)&(gains>=.3)
+    t=times[valid]
+    ix=np.floor(2*t).astype(int)
+    ok=(ix>=0)&(ix<len(rms))
+    t=t[ok];ix=ix[ok]
+    t=t[np.isfinite(rms[ix])&(rms[ix]>=-55.)]
+    return bool(len(t)>=4 and t[-1]-t[0]>=.8 and np.all(np.diff(t)>=.1))
+
+
 def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
     best=None
     report=[]
@@ -147,21 +228,32 @@ def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
             if not audible_excerpt(mus, section['start'], seconds):
                 report.append(dict(title=item['title'],id=item['id'],status='rejected: no audible excerpt evidence'))
                 continue
-            bpm=float(mus['bpm'])
-            delta=min(abs(bpm*k-profile['bpm']) for k in (.5,1,2))
+            rms_only=section.get("section_evidence")=="rms-backed"
+            unmetered=rms_only and section.get("metered") is not True
+            if unmetered and (profile['energy']>=.8 or (style.get('rate') or 0.)>3.5 or style.get('require_metered')):
+                report.append(dict(title=item['title'],id=item['id'],
+                    status="rejected: unmetered RMS alternate does not support requested timed treatment",
+                    start=section['start'],reason=section.get('why','')))
+                continue
+            bpm=None if unmetered else float(mus['bpm'])
+            delta=0. if unmetered else min(abs(bpm*k-profile['bpm']) for k in (.5,1,2))
             context=' '.join(str(item.get(k,'')) for k in ('title','tags','artist')).lower()
             affinity=max((.55/(i+1) for i,g in enumerate(profile['genres']) if g in context),default=0)
             value=quality+affinity+trend_fit(context,trends)-delta/55
             if not math.isfinite(value):
                 report.append(dict(title=item['title'],id=item['id'],status="rejected: invalid section score"))
                 continue
-            confidence="low" if quality<.1 or value<.15 else "measured candidate"
+            confidence="low" if rms_only or quality<.1 or value<.15 else "measured candidate"
             if item['id'] in avoid[-6:]:
                 value-=1.5
+            evidence=dict(section_evidence="rms-backed",metered=not unmetered) if rms_only else {}
+            shown_bpm=None if unmetered else round(bpm)
             report.append(dict(title=item['title'],id=item['id'],status='auditioned',score=round(value,3),
-                               confidence=confidence,start=section['start'],bpm=round(bpm),reason=section.get('why','')))
+                               confidence=confidence,start=section['start'],bpm=shown_bpm,
+                               reason=section.get('why',''),**evidence))
             if best is None or value>best[0]:
-                best=value,mus,dict(item,section=section['start'],why=section['why'],bpm=round(bpm),fit_confidence=confidence)
+                best=value,mus,dict(item,section=section['start'],why=section['why'],
+                                    bpm=shown_bpm,fit_confidence=confidence,**evidence)
         except (ValueError,KeyError,IndexError,TypeError,OSError,subprocess.SubprocessError) as error:
             report.append(dict(title=item['title'],id=item['id'],status='rejected: '+type(error).__name__))
             continue

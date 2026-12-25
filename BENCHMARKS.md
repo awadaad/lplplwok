@@ -3055,3 +3055,50 @@ gates. These controls use inert local placeholder bytes and numerical
 analyzer metadata only, not decoded or generated non-silent audio.
 They demonstrate candidate coverage and exact selected-section
 provenance, not preference for any real song or artist.
+
+### Measured RMS alternate when no structural candidate covers real sound
+
+On 86942bdd, automatic audition could only rescue an audible alternate
+from the existing phrase/downbeat/drop candidates. A 20-second numeric
+analyzer record with no available structural candidate except its
+silent opening had a genuinely measured, fully audible 8–14-second
+window. The actual automatic picker rejected the authorized recording
+for a calm montage, whether or not its accent map was available; it
+also rejected the same later window with valid measured beat support
+for a hard treatment. The usable later interval was never considered.
+
+Only after all existing structural candidates fail the measured
+audibility gate, the picker may now select one RMS-backed source
+interval. The search uses complete finite half-second measurement
+bins within the first 240 seconds of actual automatic-analysis data
+and the legal full excerpt/sample range, with a majority of measured
+audible bins, evidence near the opening, two consecutive audible bins
+and no unexplained silence longer than one second. A solitary peak,
+missing data or unsupported tail cannot authorize a recommendation.
+The fallback score is its measured coverage, with no phrase, chorus or
+drop bonus; it is always reported as low confidence. A hard/highly
+timed or explicitly metered requested treatment rejects an RMS-only
+unmetered candidate. Existing measured structural selections are
+unaffected, including purposeful quiet builds.
+
+The actual numeric automatic-music controls now commit exactly the
+eight-second source offset and six-second excerpt on the authorized
+local recording, with a measured low-confidence RMS reason and no
+claimed structural drop or phrase. Where no sufficiently supported
+within-window beat pairs exist, relative beats, kinds and strength
+vectors are empty and no measured BPM is reported. Actual supported
+beat pairs remain available in the separate metered control, but
+unverified structural timing is still omitted. The RMS evidence and
+unmetered planning policy survive actual locked-candidate replay and
+subsequent section-length/lead handling. Replay rechecks the same
+locked source sample against the new measured RMS evidence and,
+where claimed, the within-window beat evidence. Missing measurement
+rejects the candidate instead of relocating it or fabricating timing.
+An explicit named timestamp of 4.125 seconds remains unchanged.
+Numeric controls reject isolated
+energy, disjoint/long silent gaps, incomplete/nonfinite measurement,
+out-of-analysis windows and malformed or unsupported beat evidence.
+No audio or music was generated or accessed; the controls use only
+analyzer feature arrays and inert authorized-library identity bytes.
+This verifies legal excerpt candidate coverage and honest timing
+claims, not the artistic value of a real recording.

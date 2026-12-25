@@ -1,13 +1,15 @@
 """Inert diagnostic of two previously authorized exact NASA reference encodes.
 
 No download, model, editor pipeline, music generation or subprocess at import.
-Only a separately approved isolated hosted workflow can obtain the pinned
-silent/previously reviewed near-silent raw inputs and execute this diagnostic.
+Only a separately approved isolated hosted workflow can inspect the exact
+official editions' header-only track inventory. A full conditional raw GET
+is permitted only after BOTH are independently video-only, then exact
+historical source SHA is checked. No audio decoding and no unknown media.
 All generated derivatives are disposable; compressed identity is never waived.
 """
 import argparse
-import array
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -18,14 +20,17 @@ import shutil
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 from fractions import Fraction
 
 CASES = (
     dict(name="supercomputer", raw="nasa-supercomputer.m4v", duration=25,
+         url="https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v",
          raw_sha="c190f68a562c24e02327cb499910f197e521a8e44a99e0eca1c745777133178a",
          expected="45acf69f5d43ffce03ee30055a4c13112b5a28225ae5f946a3e14a0cfe94c106",
          output="technology supercomputer montage.mp4"),
     dict(name="visualization", raw="nasa-hyperwall.m4v", duration=30,
+         url="https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v",
          raw_sha="c6767bae55d5915acded83c05770de352b8c1417bbabb2e4b77d9c7455da0905",
          expected="387339f645172629db0bd5c77e7cc4112d559fd73cb983110d95a47586cf8676",
          output="technology visualization lab montage.mp4"),
@@ -46,8 +51,9 @@ HISTORICAL_GATES = dict(prior_visual_job=160037718079, failed_visual_job=1600972
 MAX_SECONDS=600
 MAX_RAW_BYTES=10_000_000
 MAX_FRAMES=3600
-MAX_AUDIO_PEAK=0.001  # only previously reviewed near-silent source, no music
-MAX_AUDIO_RMS=0.0001
+MAX_HEADER_REQUESTS=256
+MAX_HEADER_BYTES=4096
+NASA_HOST="assets.science.nasa.gov"
 
 def sha(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -82,29 +88,207 @@ def video_meta(path,ffprobe):
     audio=[s for s in info["streams"] if s.get("codec_type")=="audio"]
     return meta, audio, info["format"].get("start_time"), duration
 
-def audio_preflight(raw,ffmpeg,ffprobe):
-    # Raw source is exactly the previously reviewed public silent/near-silent
-    # bytes; we do not play, retain, use, or forward its audio. Numeric
-    # in-memory audit is conservative and any signal above bounds stops.
-    _,streams,_,_=video_meta(raw,ffprobe)
-    emit("RAW_REFERENCE_STREAM_INVENTORY",raw=raw.name,audio_streams=[
-        {k:s[k] for k in ("index","codec_name","sample_rate","channels","duration","disposition") if k in s}
-        for s in streams],audio_not_used_or_played=True)
-    if len(streams)>1:raise ValueError("Unexpected raw audio stream count")
+class HeaderInventoryError(ValueError):
+    pass
+
+
+def box_children(read_at,start,end):
+    """Only box headers, never box payload (except fixed hdlr metadata).
+
+    Returns start/header_end/end/fourcc. Declared size is checked against
+    parent extent. A zero-size box extends exactly to the parent end.
+    """
+    offset=start
     rows=[]
-    for s in streams:
-        data=cmd((ffmpeg,"-nostdin","-v","error","-xerror","-i",raw,"-map",f'0:{s["index"]}',"-vn","-sn","-dn","-c:a","pcm_f32le","-f","f32le","-"))
-        if not data or len(data)%4 or len(data)>100_000_000:raise ValueError("Incomplete/unbounded numeric raw silence preflight")
-        vals=array.array("f");vals.frombytes(data)
-        if sys.byteorder!="little":vals.byteswap()
-        if not all(math.isfinite(x) for x in vals):raise ValueError("Nonfinite raw audio")
-        peak=max(map(abs,vals));rms=math.sqrt(sum(float(x)*float(x) for x in vals)/len(vals))
-        rows.append(dict(stream=s["index"],samples=len(vals),peak=peak,rms=rms,
-                         below_predeclared_silence_bound=(peak<=MAX_AUDIO_PEAK and rms<=MAX_AUDIO_RMS)))
-        if not rows[-1]["below_predeclared_silence_bound"]:
-            emit("RAW_REFERENCE_SILENCE_UNSUPPORTED",raw=raw.name,rows=rows)
-            raise ValueError("Unexpected raw signal; do not process or use reference")
-    return dict(audio_streams=len(streams),numeric_preflight=rows,never_used_as_soundtrack=True)
+    while offset<end:
+        if end-offset<8 or len(rows)>=128:
+            raise HeaderInventoryError("Malformed/unbounded box inventory")
+        h=read_at(offset,8)
+        if len(h)!=8:raise HeaderInventoryError("Incomplete box header")
+        size=int.from_bytes(h[:4],"big")
+        kind=h[4:]
+        if not all(32<=v<=126 for v in kind):
+            raise HeaderInventoryError("Unknown binary box type")
+        kind=kind.decode("ascii")
+        hlen=8
+        if size==1:
+            if end-offset<16:raise HeaderInventoryError("Extended header crosses container boundary")
+            ext=read_at(offset+8,8)
+            if len(ext)!=8:raise HeaderInventoryError("Incomplete extended size")
+            size=int.from_bytes(ext,"big")
+            hlen=16
+        elif size==0:size=end-offset
+        if kind=="uuid" or size<hlen or offset+size>end:
+            raise HeaderInventoryError("Unknown UUID or invalid box extent")
+        rows.append((offset,offset+hlen,offset+size,kind))
+        offset+=size
+    if offset!=end:raise HeaderInventoryError("Unbound container extent")
+    return rows
+
+
+def only_box(rows,kind):
+    found=[row for row in rows if row[3]==kind]
+    if len(found)!=1:raise HeaderInventoryError("Missing or repeated "+kind)
+    return found[0]
+
+
+def inspect_inventory(read_at,length):
+    """Independent header-only ISO BMFF inventory; fail closed.
+
+    Never enter mdat, moof, sample data or any non-inventory payload.
+    Only fixed-size box headers and first 12 bytes of hdlr are requested.
+    A declared soun, unknown track or unresolved container is not video-only.
+    """
+    top=box_children(read_at,0,length)
+    kinds=[x[3] for x in top]
+    only_box(top,"ftyp")
+    moov=only_box(top,"moov")
+    if "mdat" not in kinds or any(k not in ("ftyp","free","skip","wide","mdat","moov") for k in kinds):
+        raise HeaderInventoryError("Unsupported/fragmented/unknown top-level box")
+    movie=box_children(read_at,moov[1],moov[2])
+    if any(x[3] in ("mvex","moof","mfra") for x in movie):
+        raise HeaderInventoryError("Fragmented inventory not supported")
+    tracks=[x for x in movie if x[3]=="trak"]
+    if not 1<=len(tracks)<=8:
+        raise HeaderInventoryError("Missing/unbounded track inventory")
+    handlers=[]
+    for track in tracks:
+        children=box_children(read_at,track[1],track[2])
+        media=only_box(children,"mdia")
+        info=box_children(read_at,media[1],media[2])
+        hdlr=only_box(info,"hdlr")
+        if hdlr[2]-hdlr[1]<12:raise HeaderInventoryError("Incomplete track handler")
+        h=read_at(hdlr[1],12)
+        if len(h)!=12 or h[:4]!=bytes(4):
+            raise HeaderInventoryError("Unsupported handler version/flags")
+        handler=h[8:12]
+        if not all(32<=x<=126 for x in handler):
+            raise HeaderInventoryError("Unrecognized handler type")
+        handlers.append(handler.decode("ascii"))
+    return dict(top_level_boxes=kinds,track_handlers=handlers,video_tracks=handlers.count("vide"),
+                audio_tracks=handlers.count("soun"),exact_video_only_inventory=handlers==["vide"])
+
+
+class PinnedHeader:
+    """HTTPS exact byte ranges, no redirects and no full payload on preflight."""
+
+    def __init__(self,url):
+        parsed=urlsplit(url)
+        if (parsed.scheme!="https" or parsed.hostname!=NASA_HOST or parsed.netloc!=NASA_HOST
+                or parsed.query or parsed.fragment or not parsed.path.startswith("/content/dam/science/cds/svs/")):
+            raise HeaderInventoryError("Unapproved source URL")
+        self.path=parsed.path
+        self.requests=0
+        self.requested_header_bytes=0
+        self.deadline=time.monotonic()+120
+        conn=http.client.HTTPSConnection(NASA_HOST,timeout=12)
+        try:
+            conn.request("HEAD",self.path,headers={"Accept-Encoding":"identity","Connection":"close"})
+            resp=conn.getresponse()
+            length=resp.getheader("Content-Length")
+            etag=resp.getheader("ETag")
+            if (resp.status!=200 or not length or not length.isdecimal()
+                    or not 1<=int(length)<=MAX_RAW_BYTES
+                    or not etag or not re.fullmatch(r'"[^"\r\n]+"',etag)
+                    or "bytes" not in (resp.getheader("Accept-Ranges") or "").lower().split()
+                    or (resp.getheader("Content-Encoding") or "identity").lower()!="identity"):
+                # No body is read, and no redirect/GET follows.
+                raise HeaderInventoryError("Strong ETag/exact length/byte-range HEAD unavailable")
+            self.length=int(length)
+            self.etag=etag
+        finally:
+            conn.close()
+
+    def read_at(self,start,count):
+        if (type(start) is not int or type(count) is not int or count not in (8,12)
+                or start<0 or start+count>self.length
+                or self.requests>=MAX_HEADER_REQUESTS or self.requested_header_bytes+count>MAX_HEADER_BYTES
+                or time.monotonic()>self.deadline):
+            raise HeaderInventoryError("Header range outside strict bound")
+        self.requests+=1
+        self.requested_header_bytes+=count
+        end=start+count-1
+        conn=http.client.HTTPSConnection(NASA_HOST,timeout=12)
+        try:
+            conn.request("GET",self.path,headers={"Range":f"bytes={start}-{end}",
+                "If-Match":self.etag,"Accept-Encoding":"identity","Connection":"close"})
+            resp=conn.getresponse()
+            if (resp.status!=206 or resp.getheader("Content-Range")!=f"bytes {start}-{end}/{self.length}"
+                    or resp.getheader("Content-Length")!=str(count) or resp.getheader("ETag")!=self.etag
+                    or (resp.getheader("Content-Encoding") or "identity").lower()!="identity"):
+                # Never read the body of an ignored range, changed entity,
+                # redirect, or unexpected representation.
+                raise HeaderInventoryError("Exact conditional range response unavailable")
+            h=resp.read(count)
+            if len(h)!=count:raise HeaderInventoryError("Truncated header range")
+            return h
+        finally:conn.close()
+
+    def inventory(self):
+        row=inspect_inventory(self.read_at,self.length)
+        row.update(content_length=self.length,strong_etag_sha256=hashlib.sha256(self.etag.encode()).hexdigest(),
+                   header_range_requests=self.requests,header_bytes_requested=self.requested_header_bytes,
+                   media_payload_requested=False,audio_decoded=False)
+        return row
+
+    def obtain_verified_video_only(self,path,expected,inventory):
+        # Caller must confirm BOTH approved raw inventories before any full
+        # body request. Exact entity is conditioned on the strong ETag from
+        # the video-only header inventory.
+        if inventory.get("exact_video_only_inventory") is not True:
+            raise HeaderInventoryError("Unverified or audio-bearing source; no full GET")
+        conn=http.client.HTTPSConnection(NASA_HOST,timeout=120)
+        digest=hashlib.sha256()
+        try:
+            conn.request("GET",self.path,headers={"If-Match":self.etag,
+                "Accept-Encoding":"identity","Connection":"close"})
+            resp=conn.getresponse()
+            if (resp.status!=200 or resp.getheader("ETag")!=self.etag
+                    or resp.getheader("Content-Length")!=str(self.length)
+                    or (resp.getheader("Content-Encoding") or "identity").lower()!="identity"):
+                raise HeaderInventoryError("Pinned video-only entity changed; no full body read")
+            remain=self.length
+            with path.open("xb") as f:
+                while remain:
+                    chunk=resp.read(min(remain,262144))
+                    if not chunk:raise HeaderInventoryError("Truncated verified video-only entity")
+                    digest.update(chunk);f.write(chunk);remain-=len(chunk)
+            if digest.hexdigest()!=expected:
+                raise HeaderInventoryError("Exact previously authorized raw SHA mismatch")
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        finally:conn.close()
+
+
+def header_preflight(work):
+    rows=[]
+    for spec in CASES:
+        try:
+            reader=PinnedHeader(spec["url"])
+            inv=reader.inventory()
+            emit("RAW_REFERENCE_HEADER_INVENTORY",case=spec["name"],**inv)
+            rows.append((spec,reader,inv))
+        except (HeaderInventoryError,OSError,http.client.HTTPException,ValueError) as exc:
+            emit("RAW_REFERENCE_HEADER_UNVERIFIED",case=spec["name"],
+                 error=str(exc)[:240],full_payload_fetched=False,audio_decoded=False)
+    confirmed=len(rows)==len(CASES) and all(inv["exact_video_only_inventory"] for _,_,inv in rows)
+    emit("RAW_REFERENCE_HEADER_GATE",both_video_only=confirmed,full_payload_fetched=False,
+         audio_decoded=False,protection_scope="Header-only until both exact official editions are video-only")
+    if not confirmed:
+        raise HeaderInventoryError("No exact verified video-only inventory for both; STOP before any media payload")
+    for spec,reader,inv in rows:
+        reader.obtain_verified_video_only(work/spec["raw"],spec["raw_sha"],inv)
+    return rows
+
+
+def raw_video_only(raw,ffprobe):
+    _,streams,_,_=video_meta(raw,ffprobe)
+    if streams:
+        emit("RAW_REFERENCE_STREAM_INVENTORY",raw=raw.name,audio_streams=len(streams),audio_decoded=False)
+        raise HeaderInventoryError("Actual raw stream inventory unexpectedly includes audio; stop without decoding audio")
+    return dict(audio_streams=0,numeric_audio_decode=False,verified_header_and_ffprobe_video_only=True)
+
 
 def native_frames(path,ffmpeg,ffprobe):
     meta,audio,format_start,duration=video_meta(path,ffprobe)
@@ -183,17 +367,18 @@ def diagnostic(work):
     started=time.monotonic()
     ffmpeg=Path(shutil.which("ffmpeg") or "").resolve();ffprobe=Path(shutil.which("ffprobe") or "").resolve()
     emit("REFERENCE_ENCODER_ENVIRONMENT",**env_receipt(ffmpeg,ffprobe))
+    header_preflight(work)
     results=[]
     for spec in CASES:
         raw=work/spec["raw"]
         if not raw.is_file() or raw.stat().st_size>MAX_RAW_BYTES or sha(raw)!=spec["raw_sha"]:
             raise ValueError("Approved exact raw reference bytes unavailable")
-        silence=audio_preflight(raw,ffmpeg,ffprobe)
+        silence=raw_video_only(raw,ffprobe)
         native=native_frames(raw,ffmpeg,ffprobe)
         begin,end=Fraction(2),Fraction(2+spec["duration"])
         interval=summarize(native,window=(begin,end))
         emit("EXACT_RAW_REFERENCE_INTERVAL",case=spec["name"],raw_sha256=spec["raw_sha"],
-             preflight=silence,native_interval=interval)
+             video_only_preflight=silence,native_interval=interval)
         records=[]
         for variant,flags in CONFIGS:
             if time.monotonic()-started>MAX_SECONDS:raise TimeoutError("Diagnostic wall budget exhausted")
@@ -246,7 +431,7 @@ def main():
     args=parser.parse_args()
     if (os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_OS")!="Linux"
             or os.environ.get("EDITORAI_APPROVED_REFERENCE_DIAGNOSTIC")!="c4ecaef49afe8f97091bf7f98eb08398a86f66be"
-            or os.environ.get("EDITORAI_APPROVED_RAW_AUDIO_SCOPE")!="official-no-audio-exact-reviewed-editions"):
+            or os.environ.get("EDITORAI_APPROVED_RAW_AUDIO_SCOPE")!="header-only-until-both-video-only"):
         raise RuntimeError("Only separately approved exact c4 diagnostic and confirmed raw audio provenance")
     raise SystemExit(0 if diagnostic(args.work.resolve(strict=True)) else 1)
 

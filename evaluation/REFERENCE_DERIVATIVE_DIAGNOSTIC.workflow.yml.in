@@ -53,23 +53,19 @@ jobs:
           print("REFERENCE_DIAGNOSTIC_PREFLIGHT",available,free,flush=True)
           assert available>=2**31 and free>=2**30
           PY
-      - name: Obtain only previously approved exact NASA silent reference source bytes
+      - name: Pure header inventory admission controls (no network/media)
         run: |
           set -euo pipefail
-          test "$EDITORAI_APPROVED_RAW_AUDIO_SCOPE" = 'official-no-audio-exact-reviewed-editions'
-          cd "$DIAGNOSTIC_WORK"
-          # Official original page https://science.nasa.gov/svs/nccs-video-files/
-          # Previous exact source SHA comparison and near-silent raw-track
-          # review in visual job160037718079; all raw pins again matched
-          # failed visual job160097271805. No external soundtrack/reference
-          # search or other raw media; native diagnostic strips all audio.
-          curl -fsSL --retry 0 --max-time 120 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v' -o nasa-supercomputer.m4v
-          echo 'c190f68a562c24e02327cb499910f197e521a8e44a99e0eca1c745777133178a  nasa-supercomputer.m4v' | sha256sum -c -
-          curl -fsSL --retry 0 --max-time 120 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v' -o nasa-hyperwall.m4v
-          echo 'c6767bae55d5915acded83c05770de352b8c1417bbabb2e4b77d9c7455da0905  nasa-hyperwall.m4v' | sha256sum -c -
-      - name: Run bounded source-only exact derivative diagnostic (no model or editor render)
+          cd "$DIAGNOSTIC_ROOT"
+          python -B -m unittest discover -s tests -p test_reference_header_inventory.py
+      - name: Header-only exact source inventory and conditional video-only derivative diagnostic
         run: |
           set -euo pipefail
+          test "$EDITORAI_APPROVED_RAW_AUDIO_SCOPE" = 'header-only-until-both-video-only'
+          # Exact official NASA editions only. Script performs conditional
+          # tiny header ranges with strong ETag; it does not request media
+          # payload unless BOTH inventory results are exactly video-only.
+          # No numeric/audio decode, no external model or editor render.
           timeout 780 python -u "$DIAGNOSTIC_ROOT/evaluation/reference_derivative_diagnostic.py" --work "$DIAGNOSTIC_WORK"
       - name: Remove disposable raw and derived media without artifacts
         if: always()

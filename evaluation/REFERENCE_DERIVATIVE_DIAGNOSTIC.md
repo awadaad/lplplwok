@@ -1,6 +1,8 @@
 # Preparation-only exact NASA reference derivative recovery
 
-This is **inert** review-only source. Authorized dispatch, if any, must bind
+**Supersedes unlaunched numeric-audio-preflight draft 6688ce0e.** This is
+inert review-only source, header-only unless both exact official editions
+are independently verified video-only. Authorized dispatch, if any, must bind
 the immutable diagnostic commit/tree/manifest and exact c4 source
 `c4ecaef49afe8f97091bf7f98eb08398a86f66be`, tree
 `fcf8e99f681108772ad7be9e26bccad1e97a17f4`. No default route, model,
@@ -28,28 +30,41 @@ https://ffmpeg.org/doxygen/6.0/libx264_8c_source.html and x264 source
 https://github.com/mirror/x264/blob/master/x264.h and
 https://github.com/mirror/x264/blob/master/common/base.c.
 
-Only the two previously approved exact NASA raw files from the official
-silent footage page https://science.nasa.gov/svs/nccs-video-files/ may
-be used. The already reviewed exact raw editions may include near-silent
-tracks; the prior workflow explicitly discarded audio before using
-references. Do not equate `-an` with raw no-audio evidence. The official
-page explicitly identifies these two 320x180 ipod_sm editions as no-audio
-material and credits the production team; NASA media-use conditions and
-third-party/publicity marks remain applicable (https://www.nasa.gov/nasa-brand-center/images-and-media/).
-This disposable nonpromotional evaluation is not blanket redistribution,
-commercial/identity endorsement, or training license. Resolve the
-`@RAW_AUDIO_SCOPE@` inert placeholder only after root explicitly confirms
-this exact already-reviewed official no-audio/near-silent edition scope
-contains no protected soundtrack. Otherwise no dispatch or raw fetch.
-Inventory actual raw streams first; only within confirmed nonprotected
-exact scope may the bounded in-memory numeric preflight run.
+Only the two previously approved exact NASA raw URLs from the official
+silent footage page https://science.nasa.gov/svs/nccs-video-files/ may be
+inspected. Page explicitly lists 320×180 ipod_sm editions and describes
+them as no audio; credits/conditions remain applicable
+(https://www.nasa.gov/nasa-brand-center/images-and-media/). Historical
+comments say a near-silent track was discarded, but no independently
+bound prior numeric/track-provenance receipt was retained. Therefore do
+**not** fetch either full audiovisual object while ambiguous. Prior
+source-page metadata is not actual container track inventory. No broad
+redistribution/commercial/training or endorsement claim.
+
+First preflight each exact HTTPS URL with HEAD, no redirect/auth/cookies,
+strong entity ETag, exact content length and byte-range support. Conditional
+206 exact tiny Range requests only on declared ISO BMFF container/track
+headers (8 bytes, optional next8 extended length, fixed first12 hdlr
+metadata). Skip mdat payload by declared box size; never enter it, or
+enter unknown/fragmented payload. Reject malformed box parent bounds,
+unknown/fragmented/ambiguous/no video track, any soun/other track, changed
+ETag/ignored or redirected range; validate status/Content-Range/length/
+encoding/ETag before reading bounded header bytes. At most256 header ranges,
+4096 header bytes and 120s per source. Only if **both actual header inventories
+are exactly one vide, zero audio/other tracks**, allow full conditional
+same strong ETag GET (check status/length/encoding/ETag before body), exact
+old raw SHA, then independent ffprobe confirms actual video-only. If either
+fails, stop before any media payload. No audio decode or playback at all.
+Resolve `@RAW_AUDIO_SCOPE@` only as `header-only-until-both-video-only`.
 
 | Raw file | Exact raw SHA256 | Prior exact old reference SHA256 |
 |---|---|---|
 | broll_supercomputer-ipod_sm.m4v | c190f68a562c24e02327cb499910f197e521a8e44a99e0eca1c745777133178a | 45acf69f5d43ffce03ee30055a4c13112b5a28225ae5f946a3e14a0cfe94c106 |
 | broll_vis_wall-ipod_sm.m4v | c6767bae55d5915acded83c05770de352b8c1417bbabb2e4b77d9c7455da0905 | 387339f645172629db0bd5c77e7cc4112d559fd73cb983110d95a47586cf8676 |
 
-No other auto discovery, public media, unknown recording or model.
+No other auto discovery, public media, unknown recording or model;
+if header-only preflight cannot establish both genuine video-only containers,
+no full-source recovery diagnostic can run.
 Two exact local reference files in old visual case are **not bundled
 seed68**; they were genuinely newly measured temporary local references,
 including actual title-blind still content observations and numeric profiles
@@ -75,10 +90,9 @@ pin before/after, one verified nonattached video stream, actual stream
 geometry/pixfmt/SAR/color/rotation/clock, independent full native-frame
 PTS list and direct native raster SHA (framehash without fps/scale or
 autorotation), exact count and cryptographic chain for source interval
-[2,27)/[2,32) and each derived clip. Raw audio numeric preflight only
-on previously reviewed exact source bytes, bounded peak≤.001 and
-RMS≤.0001; no playback, retained audio, or reuse. Derived video-only
-verified, unsupported source signal/origin/geometry/encoder log stops.
+[2,27)/[2,32) and each derived clip. Header-only plus independent actual
+raw video-only inventory required; no audio decode or playback. Derived
+video-only verified, unsupported source origin/geometry/encoder log stops.
 Lossy old encode need not match raw native raster, and a similar picture
 or source interval is not compressed identity.
 
@@ -91,7 +105,14 @@ no retry/other source/model, no artifacts; all temporary media removed.
 
 ## If old compressed identity cannot be recovered
 
-Do not replace historical expected hashes with new arbitrary lossy hashes,
+If ambiguous original raw edition stops at header gate, consider a
+distinct previously authorized independent genuinely video-only technology
+reference with fresh preregistered source, e.g. existing measured
+seed68 UVM/Tufts Living Robots or Bright Side Network 4K Reel **only**
+after independent licensed exact picture-only edition/header and visual
+relevance verification. Do not fetch them under this diagnostic; do not
+count them as new works or same NCCS fixture. Do not replace historical
+expected hashes with new arbitrary lossy hashes,
 assume decoded equivalence, or merge reference seed/profile claims. Explicit
 new preregistration only, source exact raw pin and official authorization,
 two raw-source windows [2,27)/[2,32), independent native nonattached stream
@@ -116,3 +137,12 @@ pre-existing criteria. Only after separately approved fresh full actual
 default visual gate on the newly preregistered source scope may it be
 reported as a new actual model visual test. No historical equivalence
 claim, no quality downgrade or blind human preference proof.
+
+Pure controls: five actual in-memory header/inventory/HTTP-response tests
+passed (0.003s test body, no socket/native process). Synthetic container
+headers only: mdat sentinel protected from any range; one video-only, audio,
+unknown or repeated track; malformed extended parent and fragmented containers;
+ignored/redirected/changed validator/content-range/length/encoding responses
+never read a body; missing/weak HEAD validator fails; if either track
+inventory has audio neither full request is attempted. These are logic
+tests, not an actual remote inventory, source or encoder result.

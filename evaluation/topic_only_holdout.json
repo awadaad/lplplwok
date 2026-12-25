@@ -1,0 +1,386 @@
+{
+  "schema": 1,
+  "seed_sha256": "7d218a6ba75bfc31df14d17a9684b3c5d73fd7df658a081ab1922716542063e6",
+  "protocol": "New no-tuning challenger: compare current topic + duplicated query + style expansion + optional track metadata lexical retrieval; narrow topic-only lexical retrieval; and a full brief stress sensitivity. Label direct requested subject/scene or explicitly style-only inspiration, not title-copy identity or quality. Intended topic sometimes ambiguous; full brief disambiguates. No model/media/music access. Source-informed hand labels, not independent human consensus. Cases differ from prior preregistered sets.",
+  "cases": [
+    {
+      "id": "t01",
+      "scope": "travel",
+      "topic": "island fort",
+      "brief": "Cut together a sense of island history from old military fortifications and the land surrounding them.",
+      "style_expansion": "heritage architectural documentary",
+      "track_metadata": "",
+      "expected": [
+        "Guadeloupe fortress architecture montage"
+      ]
+    },
+    {
+      "id": "t02",
+      "scope": "travel",
+      "topic": "sail ships in a Dutch port",
+      "brief": "Capture an aerial maritime celebration with many boats in a busy harbor.",
+      "style_expansion": "aerial cinematic motion",
+      "track_metadata": "",
+      "expected": [
+        "Port of Amsterdam - SAIL 2015 (no audio)"
+      ]
+    },
+    {
+      "id": "t03",
+      "scope": "travel",
+      "topic": "Burning Man desert event",
+      "brief": "Show festival crowds and cyclists reshaping the desert via moving hyperlapse.",
+      "style_expansion": "travel kinetic hyperlapse",
+      "track_metadata": "",
+      "expected": [
+        "Black Rock City 2013 Hyperlapse"
+      ]
+    },
+    {
+      "id": "t04",
+      "scope": "nature",
+      "topic": "coastal country drone",
+      "brief": "Sweeping cliffs, water and coastline rather than a city travel reel.",
+      "style_expansion": "ocean cinematic landscape",
+      "track_metadata": "",
+      "expected": [
+        "Oksval Nesodden (2018-05-26)",
+        "Coastal montage",
+        "Olsenfilms- Drone Reel - 2018"
+      ]
+    },
+    {
+      "id": "t05",
+      "scope": "science",
+      "topic": "cell-built living machines",
+      "brief": "Show the story of scientists assembling new organisms from living cells.",
+      "style_expansion": "science documentary motion",
+      "track_metadata": "",
+      "expected": [
+        "UVM and Tufts Team Builds First Living Robots"
+      ]
+    },
+    {
+      "id": "t06",
+      "scope": "science",
+      "topic": "Solar System animation",
+      "brief": "A visual explanation of the varied surfaces and appearance of neighboring planets.",
+      "style_expansion": "space cinematic storytelling",
+      "track_metadata": "",
+      "expected": [
+        "Cosmic Cycles 5 Planetary Fantasia"
+      ]
+    },
+    {
+      "id": "t07",
+      "scope": "science",
+      "topic": "blue planet",
+      "brief": "A science documentary about a living Earth and the natural environment.",
+      "style_expansion": "cinematic documentary animation",
+      "track_metadata": "",
+      "expected": [
+        "Cosmic Cycles 2 Earth Our Home"
+      ]
+    },
+    {
+      "id": "t08",
+      "scope": "sport",
+      "topic": "mixed adaptive competition",
+      "brief": "Highlight several different adaptive athletics events and competitor effort.",
+      "style_expansion": "sports kinetic emotional",
+      "track_metadata": "",
+      "expected": [
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "t09",
+      "scope": "sport",
+      "topic": "cross-country cyclists",
+      "brief": "A travel/action reel about bicycling long distances through changing scenery.",
+      "style_expansion": "sports adventure documentary",
+      "track_metadata": "",
+      "expected": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+      ]
+    },
+    {
+      "id": "t10",
+      "scope": "food",
+      "topic": "corn chip advert",
+      "brief": "A physical animated product spot where snack ingredients appear and combine.",
+      "style_expansion": "product stop motion typography",
+      "track_metadata": "",
+      "expected": [
+        "NACHO STOP MOTION"
+      ]
+    },
+    {
+      "id": "t11",
+      "scope": "food",
+      "topic": "family cooking heritage",
+      "brief": "An animated story of family culture expressed through food preparation.",
+      "style_expansion": "emotional animated narrative",
+      "track_metadata": "",
+      "expected": [
+        "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t12",
+      "scope": "animation",
+      "topic": "battery and neon metaphor",
+      "brief": "A stylized illustrated narrative evoking low energy through battery imagery.",
+      "style_expansion": "2D animation character story",
+      "track_metadata": "",
+      "expected": [
+        "Montserrat Diaz and Millaray Robles - Bateria baja (2023) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t13",
+      "scope": "animation",
+      "topic": "cartoon banana thief",
+      "brief": "Playful animated comedic action around stolen fruit and little animal characters.",
+      "style_expansion": "animation quick comedy",
+      "track_metadata": "",
+      "expected": [
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t14",
+      "scope": "animation",
+      "topic": "cartoon dog comedy",
+      "brief": "Use simple expressive animated dog character staging and humor.",
+      "style_expansion": "cutout animation story",
+      "track_metadata": "",
+      "expected": [
+        "\u00c7izgili Adam - Benjamin the Dog (2019) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t15",
+      "scope": "animation",
+      "topic": "witch and forest creature friendship",
+      "brief": "A drawn humorous tale of a witch meeting another unusual forest character.",
+      "style_expansion": "cinematic animated storytelling",
+      "track_metadata": "",
+      "expected": [
+        "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t16",
+      "scope": "animation",
+      "topic": "casino cartoon action",
+      "brief": "Energetic drawn imagery of an animated character associated with card games.",
+      "style_expansion": "abstract stylized action",
+      "track_metadata": "",
+      "expected": [
+        "NotSoProish - Casino Royale (2023) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t17",
+      "scope": "beauty",
+      "topic": "make-up tutorial timelapse",
+      "brief": "Show a quick time-compressed makeover demonstrating cosmetics.",
+      "style_expansion": "fashion portrait montage",
+      "track_metadata": "",
+      "expected": [
+        "Makeup demonstration - Time Lapse"
+      ]
+    },
+    {
+      "id": "t18",
+      "scope": "story",
+      "topic": "new baby time-lapse",
+      "brief": "Time-compress the evolution of a couple awaiting a new member of their family.",
+      "style_expansion": "emotional storytelling",
+      "track_metadata": "",
+      "expected": [
+        "Time Lapse Pregnancy - 6800 pictures in 37 seconds"
+      ]
+    },
+    {
+      "id": "t19",
+      "scope": "style",
+      "topic": "commercial product presentation",
+      "brief": "Technique-only inspiration for a simple presentation advert without specifying a brand.",
+      "style_expansion": "product visual showcase",
+      "track_metadata": "",
+      "expected": [
+        "A 4K Video Reel by Bright Side Network Inc.",
+        "NACHO STOP MOTION",
+        "Harir, a modern Arabic typeface",
+        "LONCO LECHE",
+        "-stopmotion"
+      ]
+    },
+    {
+      "id": "t20",
+      "scope": "style",
+      "topic": "geometric abstract design",
+      "brief": "Technique-only inspiration for graphic pattern movement and geometric transitions.",
+      "style_expansion": "minimalist effects motion graphics",
+      "track_metadata": "",
+      "expected": [
+        "Abstract Motion graphics"
+      ]
+    },
+    {
+      "id": "t21",
+      "scope": "style",
+      "topic": "dance performance parody",
+      "brief": "Technique-only inspiration for humorous performance montages using varied locations.",
+      "style_expansion": "dance choreography cinematic",
+      "track_metadata": "",
+      "expected": [
+        "NASA Johnson Style (audio muted)"
+      ]
+    },
+    {
+      "id": "t22",
+      "scope": "style",
+      "topic": "animated coming of age",
+      "brief": "Technique-only inspiration for an animated emotional character growth story, no named character.",
+      "style_expansion": "animation emotion montage",
+      "track_metadata": "",
+      "expected": [
+        "Melissa Flores - Indigo (2016) (without audio variant)",
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)"
+      ]
+    },
+    {
+      "id": "t23",
+      "scope": "absent identity",
+      "topic": "Travis Scott",
+      "brief": "Create a portrait of the rapper using live stage performance and dark visuals.",
+      "style_expansion": "artist performance cinematic",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t24",
+      "scope": "absent identity",
+      "topic": "Jayson Tatum",
+      "brief": "Create an NBA basketball tribute with game highlights and celebration.",
+      "style_expansion": "sports action cinematic",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t25",
+      "scope": "absent identity",
+      "topic": "Storm",
+      "brief": "An X-Men tribute to superhero Storm, using dramatic lightning and battle clips.",
+      "style_expansion": "cinematic animation action",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t26",
+      "scope": "absent identity",
+      "topic": "Indigo",
+      "brief": "An artist portrait of an independent musician named Indigo, not the animated short.",
+      "style_expansion": "artist performance emotional",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t27",
+      "scope": "absent identity",
+      "topic": "Benjamin",
+      "brief": "A portrait of a boxer named Benjamin, not a fictional animated dog.",
+      "style_expansion": "sports portrait fight",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t28",
+      "scope": "absent genre",
+      "topic": "skateboard tricks",
+      "brief": "A skatepark sequence showing skateboard tricks and competition.",
+      "style_expansion": "sports motion tracking",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t29",
+      "scope": "absent genre",
+      "topic": "motorcycle racing",
+      "brief": "Track racers leaning motorcycles into corners in competitive race footage.",
+      "style_expansion": "sports speed travel",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t30",
+      "scope": "absent genre",
+      "topic": "runway catwalk",
+      "brief": "Fashion models walking a designer runway with full-body presentation.",
+      "style_expansion": "fashion makeup portrait",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t31",
+      "scope": "absent genre",
+      "topic": "first-person racing game",
+      "brief": "A racing videogame highlights edit from on-board gameplay.",
+      "style_expansion": "action gaming abstract",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t32",
+      "scope": "absent scene",
+      "topic": "wild penguins underwater",
+      "brief": "A wildlife edit about the submerged hunting behavior of swimming penguins. Do not use above-water colony shots.",
+      "style_expansion": "nature ocean documentary",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t33",
+      "scope": "absent scene",
+      "topic": "hand crafting Arabic jewelry",
+      "brief": "A close-up craft documentary of jewelry artisans engraving metal Arabic motifs, not typography animation.",
+      "style_expansion": "Arabic motion design product",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t34",
+      "scope": "absent scene",
+      "topic": "boxing in a military gym",
+      "brief": "A training edit of service members boxing and sparring indoors, not other sports.",
+      "style_expansion": "sports Team Navy highlights",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t35",
+      "scope": "absent scene",
+      "topic": "solar eclipse observation",
+      "brief": "A documentary of people observing a near-total solar eclipse rather than planetary illustrations.",
+      "style_expansion": "cosmic space documentary",
+      "track_metadata": "",
+      "expected": []
+    },
+    {
+      "id": "t36",
+      "scope": "absent scene",
+      "topic": "office retirement speech",
+      "brief": "A live-action farewell speech and retirement celebration in a workplace, not an animated story.",
+      "style_expansion": "emotional office narrative",
+      "track_metadata": "",
+      "expected": []
+    }
+  ]
+}

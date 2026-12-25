@@ -1,4 +1,5 @@
 from contextlib import closing
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -10,6 +11,18 @@ import numpy as np
 from studio.competition import direction, compare_sheets, rank, decode_video
 from studio.runtime import digest, check_manifest
 from studio.timing import anchor, frame_counts, align
+
+
+def synthetic_review(sheet, sequence=None, *, frames=2, fps=1.):
+    """Protocol-only mock inputs; real decoded coverage is tested separately."""
+    from studio.critic import sequence_sample_plan
+    sequence=Path(sequence or sheet)
+    samples,owners=sequence_sample_plan([frames],fps)
+    record=dict(schema=1,frames=frames,fps=fps,duration_s=round(frames/fps,6),shot_count=1,shot_frame_counts=[frames],
+                sample_frames=samples,sample_shots=owners,sample_times_s=[round(k/fps,6) for k in samples],
+                represented_shots=1,complete_shot_coverage=True,max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),
+                image_sha256=hashlib.sha256(sequence.read_bytes()).hexdigest())
+    return dict(sheet=sheet,_sequence_sheet=sequence,_sequence_review=record,ai=True)
 
 
 class Tests(unittest.TestCase):
@@ -49,10 +62,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(direction(first,'',lambda _:dict(pace='fast',intent='rise'))['pace'],'fast')
 
     def test_judge_schema(self):
-        result = dict(sheet=__file__)
+        first,second=synthetic_review(__file__),synthetic_review(Path(__file__).with_name('test_critic.py'))
         for answer in (True,0,'2',3):
-            self.assertIsNone(compare_sheets(result,result,'',lambda *a,**k:dict(winner=answer,reason='test')))
-        self.assertEqual(compare_sheets(result,result,'',lambda *a,**k:dict(winner=2,reason='test'))['winner'],2)
+            self.assertIsNone(compare_sheets(first,second,'',lambda *a,**k:dict(winner=answer,reason='test')))
+        self.assertEqual(compare_sheets(first,second,'',lambda *a,**k:dict(winner=2,reason='test'))['winner'],2)
 
     def test_silence(self):
         m = dict(silent=False,av_length_gap_s=.01,video_error_s=0,over_full_scale=0,
@@ -360,18 +373,18 @@ class CreativeTests(unittest.TestCase):
 
     def test_visual_comparison(self):
         from studio.competition import review_pair, prefers_challenger
-        shot = dict(sheet=__file__,ai='fake')
+        shot=synthetic_review(__file__);other=synthetic_review(Path(__file__).with_name('test_critic.py'))
         ask = mock.Mock()
         for winner in (1,2):
             ask.side_effect = [dict(winner=i,reason='test') for i in (winner,3-winner)]
-            result,_ = review_pair(shot,shot,(0,.12),(0,.11),'subject',ask,True)
+            result,_ = review_pair(shot,other,(0,.12),(0,.11),'subject',ask,True)
             self.assertEqual(prefers_challenger((0,.11),(0,.12),result),winner==2)
         ask.reset_mock(side_effect=True)
-        for other, enabled in [((1,.12),True),((0,.24),True),((0,.12),False)]:
-            self.assertIsNone(review_pair(shot,shot,(0,.12),other,'',ask,enabled)[0])
+        for other_rank, enabled in [((1,.12),True),((0,.24),True),((0,.12),False)]:
+            self.assertIsNone(review_pair(shot,other,(0,.12),other_rank,'',ask,enabled)[0])
         ask.assert_not_called()
         ask.return_value = None
-        result,_ = review_pair(shot,shot,(0,.12),(0,.11),'',ask,True)
+        result,_ = review_pair(shot,other,(0,.12),(0,.11),'',ask,True)
         self.assertTrue(prefers_challenger((0,.11),(0,.12),result))
 
     def test_preview_only_for_final_winner(self):
@@ -412,7 +425,7 @@ class BlindReviewTests(unittest.TestCase):
                 seen.append((json.loads(prompt.split('Brief data: ')[1])['measurements'], images))
                 return dict(winner=len(seen), reason='portrait more legible')
             context = dict(measurements=['left','right'])
-            decision, status = review_pair(dict(sheet=a,ai=True),dict(sheet=b,ai=True),
+            decision, status = review_pair(synthetic_review(a),synthetic_review(b),
                                            (0,.1),(0,.12),context,ask,True,audit)
             self.assertEqual(status, 'visual comparison')
             self.assertEqual(decision['winner'], 1)
@@ -422,17 +435,17 @@ class BlindReviewTests(unittest.TestCase):
 
     def test_abstention_and_order_bias(self):
         from studio.competition import review_pair, prefers_challenger
-        shot = dict(sheet=__file__, ai=True)
+        shot=synthetic_review(__file__);second=synthetic_review(Path(__file__).with_name('test_critic.py'))
         for response, expected in [(dict(winner=1,reason='same slot'), 'order disagreement'),
                                    (dict(winner=2,reason='  '), 'missing sheets or invalid response'),
                                    (dict(refusal=True), 'missing sheets or invalid response'),
                                    (None, 'missing sheets or invalid response')]:
-            decision, status = review_pair(shot,shot,(0,.02),(0,.03),{},mock.Mock(return_value=response),True)
+            decision, status = review_pair(shot,second,(0,.02),(0,.03),{},mock.Mock(return_value=response),True)
             self.assertIsNone(decision)
             self.assertEqual(status, expected)
             self.assertFalse(prefers_challenger((0,.03),(0,.02),decision))
         ask = mock.Mock(side_effect=TimeoutError)
-        for other in (dict(ai=False), shot):
+        for other in (dict(ai=False), second):
             self.assertEqual(review_pair(shot,other,(0,.1),(0,.1),{},ask,True), (None,'model unavailable'))
         ask.assert_called_once()
 
@@ -454,8 +467,8 @@ class BlindReviewTests(unittest.TestCase):
                 by_image[path.read_bytes()]=key
             def render(srcs,settings,progress,work,**kw):
                 key=order[kw["seed"]]; work.mkdir(); kw["out_path"].write_bytes(key.encode())
-                return dict(path=kw["out_path"],sheet=root/(key+".png"),mode="montage",timeline=[],
-                            excerpt={},music=False,ai=True,pace=ord(key)-64,qc={})
+                return dict(synthetic_review(root/(key+".png"),frames=90,fps=30.),path=kw["out_path"],mode="montage",timeline=[],
+                            excerpt={},music=False,pace=ord(key)-64,qc={})
             def inspect(result):
                 key=Path(result["path"]).read_text()
                 metric=dict(soundtrack=dict(verified=True),watch=dict(joins=[],weak=None,mean_cost=costs[key]),
@@ -465,7 +478,8 @@ class BlindReviewTests(unittest.TestCase):
                 metric.update((faults or {}).get(key,{}))
                 return metric
             def ask(prompt,images=None):
-                pair=[by_image[base64.b64decode(image)] for image in images]
+                pair=[by_image[base64.b64decode(image)] for image in images[::2]]
+                self.assertEqual(pair,[by_image[base64.b64decode(image)] for image in images[1::2]])
                 measurements=json.loads(prompt.split("Brief data: ")[1])["measurements"]
                 self.assertEqual([int(x["median_shot_s"]) for x in measurements],[ord(k)-64 for k in pair])
                 winner=choose(pair)
@@ -545,19 +559,19 @@ class BlindReviewTests(unittest.TestCase):
     def test_explicit_abstention_invalid_evidence_and_optional_failure(self):
         from studio.competition import review_pair
         from studio.speech import Cancelled
-        shot=dict(sheet=__file__,ai=True);audit=[]
+        shot=synthetic_review(__file__);second=synthetic_review(Path(__file__).with_name('test_critic.py'));audit=[]
         ask=mock.Mock(return_value=dict(winner=None,reason="indistinguishable from stills"))
-        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),{},ask,True,audit),(None,"model abstained"))
+        self.assertEqual(review_pair(shot,second,(0,.1),(0,.11),{},ask,True,audit),(None,"model abstained"))
         ask.assert_called_once()
         self.assertEqual(audit,[dict(order=[1,2],winner=None,reason="indistinguishable from stills")])
         ask=mock.Mock(side_effect=RuntimeError("optional reviewer failed"))
-        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),{},ask,True),(None,"model unavailable"))
-        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),dict(measurements=[1]),ask,True),
+        self.assertEqual(review_pair(shot,second,(0,.1),(0,.11),{},ask,True),(None,"model unavailable"))
+        self.assertEqual(review_pair(shot,second,(0,.1),(0,.11),dict(measurements=[1]),ask,True),
                          (None,"invalid comparison evidence"))
         ask.assert_called_once()
         with self.assertRaises(Cancelled):
-            review_pair(shot,shot,(0,.1),(0,.11),{},mock.Mock(side_effect=Cancelled),True)
-        self.assertEqual(review_pair(shot,shot,(0,float("nan")),(0,.11),{},ask,True),
+            review_pair(shot,second,(0,.1),(0,.11),{},mock.Mock(side_effect=Cancelled),True)
+        self.assertEqual(review_pair(shot,second,(0,float("nan")),(0,.11),{},ask,True),
                          (None,"outside comparison window"))
 
     def test_final_confirmation_abstention_keeps_technical_render(self):

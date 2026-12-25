@@ -2477,3 +2477,34 @@ compatibility retries never seed an initial-request memo entry. Failed and
 partial responses cannot seed it. The digest is transient and no image, prompt,
 or hidden reasoning is logged. Local replay covers the matching accepted body,
 changed prediction budget, failed/hidden-only responses, and a distinct retry.
+
+### Endpoint-inclusive actual sequence evidence for candidate review
+
+On checkpoint `2b1995b39908a92e475e3a3cef3a77ff47ec5514`, two actual
+encoded silent 60-frame, 30-fps, two-second visual controls had identical
+first 59 decoded frames but distinct final picture locations. Both old
+color midpoint JPEGs and old four-sample temporal JPEGs were byte-identical;
+numerical review evidence was also identical. The old actual two-order
+comparator nevertheless admitted a controlled model reply claiming that the
+unseen ending resolved better. This demonstrates the review evidence gap,
+not a measured Qwen failure or artistic preference.
+
+Candidate comparison now uses a separate chronological overview of actual
+decoded frames, including frame 0, the actual last frame, and a representative
+from every writer-allocated shot when the 48-tile budget permits. It spends
+spare tiles on the largest unsampled interval (adaptive four-per-shot and
+approximately four-per-second target, maximum 48), preserving the existing
+portrait/landscape tile geometry and four total model images per pair. For
+the two-second control, nine actual samples include the closing picture;
+independently measured bright endpoint pixels occupy distinct final-tile
+locations, and the controlled reversed-order comparator receives the exact
+new image bytes and time/shot coverage. The complete sample plan, frame
+counts, sample timestamps, max gap, decoded duration and sheet SHA-256 are
+bound and recorded; missing, stale, indistinguishable or incomplete
+sequence evidence abstains before asking the model. A control with 47
+one-frame inserts plus a last shot preserves all 48 writer-owned shot
+windows, while a 60-shot/48-tile control explicitly cannot justify global
+visual selection. Numerical QC and the existing independent story/hard
+comparison gates remain unchanged. The separate prior temporal sheet is
+still used by the local transition-repair path. Sparse views cannot certify
+unsampled activity, audio, creative quality or human viewer preference.

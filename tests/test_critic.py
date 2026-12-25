@@ -499,15 +499,21 @@ class TemporalEvidenceTests(unittest.TestCase):
             self.assertIsNone(critic.validate_repair(bad,joins))
 
     def test_ordered_temporal_review_and_bounded_model_proposal(self):
-        import base64,tempfile
+        import base64,tempfile,hashlib
         from pathlib import Path
         from studio import competition
         seen=[]
         with tempfile.TemporaryDirectory() as td:
             paths=[Path(td)/f"{k}.jpg" for k in range(4)]
             for k,p in enumerate(paths): p.write_bytes(str(k).encode())
-            a=dict(sheet=paths[0],_motion_sheet=paths[1],ai=True,timeline=[{}],pace=.5)
-            b=dict(sheet=paths[2],_motion_sheet=paths[3],ai=True,timeline=[{}],pace=.5)
+            def fixture(color,sequence):
+                # Mock bytes only verify the ordered-review schema.
+                record=dict(schema=1,frames=2,fps=1.,duration_s=2.,shot_count=1,shot_frame_counts=[2],
+                     sample_frames=[0,1],sample_shots=[0,0],sample_times_s=[0.,1.],represented_shots=1,
+                     complete_shot_coverage=True,max_gap_frames=1,image_sha256=hashlib.sha256(sequence.read_bytes()).hexdigest())
+                return dict(sheet=color,_motion_sheet=sequence,_sequence_sheet=sequence,_sequence_review=record,
+                            ai=True,timeline=[{}],pace=.5)
+            a=fixture(paths[0],paths[1]);b=fixture(paths[2],paths[3])
             def ask(prompt,images):
                 seen.append([base64.b64decode(x) for x in images])
                 return dict(winner=len(seen),reason="visible progression")

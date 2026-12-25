@@ -463,3 +463,16 @@ inputs, genuine independent skilled editors/reviewers, authorized material
 and that author-visible cues are absent. An older assignment key without
 decoded identity evidence cannot be promoted to a new human-panel claim.
 No actual human preference results have been collected by this test.
+
+### Whole-sequence comparison scope
+
+The optional global visual comparator now requires an endpoint-inclusive
+decoded sequence overview with complete writer shot-window representation,
+verified sample schedule/clock and matching sheet hash. A sequence over the
+48-tile budget with omitted shots remains a technical-only comparison, never
+claimed as a complete model review. Color midpoint sheets may omit late
+shots or cards; the grayscale sequence overview preserves chronology but
+not continuous motion or full-resolution color. Even when all shot windows
+are sampled, unsampled events or audiovisual timing require separate
+evidence. The existing local transition critic remains distinct. No model
+quality or human preference is inferred from silent controls.

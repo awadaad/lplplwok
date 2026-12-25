@@ -114,7 +114,12 @@ def measure(path,fps,root):
     # Confirm the actual comparison's image bytes and diagnostic-layout
     # warning, without pretending a mocked model proves a preference.
     ask=Mock(return_value={"winner":1,"reason":"fixture"})
-    competition.compare_sheets({"sheet":path_new},{"sheet":path_new},{},ask)
+    decoded=np.frombuffer(competition.decode_video(str(path)),np.uint8).reshape(-1,54,96)
+    overview,coverage=critic.sequence_review(decoded,fps,rows,root/"sequence.jpg",display_aspect=competition.review_display_aspect(path))
+    # Distinct diagnostic contacts of the same encoded fixture test exact
+    # image transport/layout wording, not a genuine preference vote.
+    comparison=lambda sheet:dict(sheet=sheet,_sequence_sheet=overview,_sequence_review=coverage)
+    competition.compare_sheets(comparison(path_new),comparison(single),{},ask)
     prompt=ask.call_args.args[0]
     result["review_receives_exact_sheet"]=base64.b64decode(ask.call_args.kwargs["images"][0])==path_new.read_bytes()
     result["review_layout_warning"]="diagnostic layout, not on-screen content" in prompt
@@ -172,6 +177,110 @@ class ColorReviewSheetTests(unittest.TestCase):
             self.assertIsNone(critic.color_midpoint_sheet("fixture.mp4",[dict(t0=0.,dur=1.)],dest))
             self.assertFalse(dest.exists())
         cap.release.assert_called_once()
+
+
+class SequenceReviewEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def ending_master(path,x):
+        """Two matched visual controls differ only in their actual final frame."""
+        n=60;fps=30
+        frames=np.full((n,54,96),55,np.uint8)
+        for i in range(n): frames[i,16:30,4+i%58:18+i%58]=195
+        frames[-1]=65;frames[-1,10:38,x:x+18]=230
+        subprocess.run(['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pix_fmt','gray','-s','96x54','-r','30',
+                    '-i','pipe:0','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-map','0:v:0','-map','1:a:0',
+                    '-t','2','-g','1','-qp','0','-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-c:a','aac',str(path)],
+                    input=frames.tobytes(),check=True,stderr=subprocess.PIPE,timeout=60)
+        sheet=critic.color_midpoint_sheet(path,[dict(t0=0.,dur=2.,status='',source='fixture')],path.with_suffix('.color.jpg'),fps)
+        return dict(path=path,sheet=sheet,ai=True,fps=fps,duration=2.,timeline=[dict(t0=0.,dur=2.,tin=None)],
+                    pace=2.,qc={},intentional_silence=True)
+
+    def test_actual_unseen_ending_now_reaches_model_or_abstains(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            results=[self.ending_master(root/(name+'.mp4'),x) for name,x in [('A',8),('B',70)]]
+            metrics=[competition.inspect_render(r) for r in results]
+            decoded=[np.frombuffer(competition.decode_video(str(r['path'])),np.uint8).reshape(60,54,96) for r in results]
+            self.assertTrue(np.array_equal(decoded[0][:-1],decoded[1][:-1]))
+            self.assertFalse(np.array_equal(decoded[0][-1],decoded[1][-1]))
+            self.assertTrue(all(m['silent'] and m['frames']==60 for m in metrics))
+            # Both legacy evidence pictures (and numeric evidence) really
+            # were identical despite distinct decoded resolution pictures.
+            for field in ('sheet','_motion_sheet'):
+                self.assertEqual(Path(results[0][field]).read_bytes(),Path(results[1][field]).read_bytes())
+            evidence=[competition.evidence(r,m) for r,m in zip(results,metrics)]
+            self.assertEqual(evidence[0],evidence[1])
+            cover=[r['_sequence_review'] for r in results]
+            self.assertEqual(cover[0]['sample_frames'],cover[1]['sample_frames'])
+            self.assertEqual((cover[0]['sample_frames'][0],cover[0]['sample_frames'][-1]),(0,59))
+            self.assertEqual(cover[0]['duration_s'],2.)
+            self.assertEqual(len(cover[0]['sample_frames']),9)  # 2s time coverage, no unnecessary 48-tile sheet
+            self.assertTrue(all(c['complete_shot_coverage'] for c in cover))
+            seq=[Path(r['_sequence_sheet']).read_bytes() for r in results]
+            self.assertNotEqual(seq[0],seq[1])
+            # Independently locate the bright endpoint sample in the actual
+            # last tiles. This proves visible pixels, not just changed labels.
+            from PIL import Image
+            centers=[]
+            for r in results:
+                with Image.open(r['_sequence_sheet']) as im: picture=np.asarray(im.convert('L'))
+                row,col=divmod(len(r['_sequence_review']['sample_frames'])-1,4);top=5+row*103+17;left=5+col*149
+                _,x=np.where(picture[top:top+81,left:left+144]>190)
+                centers.append(float(x.mean()))
+            self.assertGreater(centers[1]-centers[0],80.)
+            seen=[]
+            def ask(prompt,images):
+                payload=json.loads(prompt.split('Brief data: ')[1])
+                seen.append(([base64.b64decode(im) for im in images],payload['sequence_coverage']))
+                self.assertIn('sparse stills, not continuous video',prompt)
+                return dict(winner=2 if len(seen)==1 else 1,reason='mocked sampled ending control')
+            reply,status=competition.review_pair(*results,(0,.10),(0,.11),dict(measurements=evidence),ask,True)
+            self.assertEqual(status,'visual comparison')
+            self.assertEqual(reply['winner'],2)
+            self.assertEqual(seen[0][0][1::2],seq)
+            self.assertEqual(seen[1][0][1::2],seq[::-1])
+            self.assertEqual(seen[0][1][0]['duration_s'],2.)
+            self.assertEqual(seen[1][1],seen[0][1][::-1])
+            # No temporal overview (or a stale hash) cannot promote a model
+            # preference using arbitrary midpoint pictures.
+            ask=Mock(return_value=dict(winner=2,reason='unobserved ending'))
+            stale=dict(results[1],_sequence_review=dict(cover[1],image_sha256='0'*64))
+            for bad in (dict(results[1],_sequence_sheet=None),stale):
+                self.assertEqual(competition.review_pair(results[0],bad,(0,.1),(0,.11),{},ask,True),
+                                 (None,'incomplete sequence evidence'))
+            self.assertEqual(competition.review_pair(results[0],results[0],(0,.1),(0,.11),{},ask,True),
+                             (None,'indistinguishable sampled evidence'))
+            ask.assert_not_called()
+
+    def test_writer_allocated_single_frame_shots_and_bounded_coverage(self):
+        # Fifty-plus actual frames, including one-frame inserts. Compare
+        # precisely the writer's allocation, not nominal rounded t0 values.
+        from PIL import Image
+        frames=np.stack([np.full((54,96),i%255,np.uint8) for i in range(60)])
+        timeline=[dict(t0=i/30,dur=1/30) for i in range(47)]+[dict(t0=47/30,dur=13/30)]
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            sheet,c=critic.sequence_review(frames,30,timeline,root/'portrait.jpg',display_aspect=9/16)
+            self.assertEqual(len(c['sample_frames']),48)
+            self.assertEqual(c['sample_frames'][:47],list(range(47)))
+            self.assertEqual(c['sample_frames'][-1],59)
+            self.assertEqual(c['sample_shots'],list(range(48)))
+            self.assertTrue(c['complete_shot_coverage'])
+            with Image.open(sheet) as im:
+                self.assertEqual(im.size,(409,1997))  # 12 rows, portrait tiles, bounded legacy grid area
+            # A >48-shot montage can't be falsely described as completely
+            # observed in a 48-tile budget. Technical QC remains independent.
+            dense=[dict(t0=i/30,dur=1/30) for i in range(60)]
+            path,partial=critic.sequence_review(frames,30,dense,root/'dense.jpg',display_aspect=9/16)
+            self.assertEqual(partial['represented_shots'],48)
+            self.assertFalse(partial['complete_shot_coverage'])
+            incomplete=dict(ai=True,sheet=sheet,_sequence_sheet=path,_sequence_review=partial)
+            ask=Mock(return_value=dict(winner=2,reason='imagined dense motion'))
+            self.assertEqual(competition.review_pair(incomplete,incomplete,(0,.1),(0,.11),{},ask,True),
+                             (None,'incomplete sequence evidence'))
+            ask.assert_not_called()
+            with self.assertRaisesRegex(ValueError,'match decoded sequence'):
+                critic.sequence_review(frames,30,[dict(t0=0.,dur=1.)],root/'wrong.jpg')
 
 
 if __name__=="__main__":

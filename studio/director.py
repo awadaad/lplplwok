@@ -509,7 +509,7 @@ def near_anchor_sample(shot, source_time, source_fps):
 
 def exact_factual_target(target):
     """Exact picture provenance, including incomplete receipts (fail closed)."""
-    return isinstance(target,dict) and any(k in target for k in ("source_sha256","source_frame","image_sha256","source_pts","source_origin_pts","source_clock_verified"))
+    return isinstance(target,dict) and any(k in target for k in ("source_sha256","source_frame","source_video_stream","image_sha256","source_pts","source_origin_pts","source_clock_verified"))
 
 
 def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None, erasure_geometry=None, factual_picture=None):

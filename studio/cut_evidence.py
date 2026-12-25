@@ -90,20 +90,22 @@ def report_cached(raw,dur,cache_dir,config_fn,compute):
     return events
 
 
-def native_frame_clock(path,duration,ffprobe,run):
+def native_frame_clock(path,duration,ffprobe,run,*,stream_index=None):
     """Exact source-local presentation ticks; independent decoder count
     validation is performed by map_scene_boundaries. Only one selected video
     stream, monotonic decoded PTS, and verified file-local origin.
     """
     if not 0<duration<=24*60*60:return None
-    proc=run([ffprobe,'-v','error','-select_streams','v:0','-show_frames','-show_streams','-show_format',
-              '-show_entries','stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp',
+    if stream_index is not None and (type(stream_index) is not int or stream_index<0):return None
+    proc=run([ffprobe,'-v','error','-select_streams',str(stream_index) if stream_index is not None else 'v:0','-show_frames','-show_streams','-show_format',
+              '-show_entries','stream=index,time_base,start_pts:format=start_time:frame=best_effort_timestamp',
               '-of','json',str(path)],timeout=180)
     if proc.returncode or len(proc.stdout)>MAX_CLOCK_BYTES:return None
     try:
         d=json.loads(proc.stdout);streams=d.get('streams',[])
         ticks=[f.get('best_effort_timestamp') for f in d.get('frames',[])]
         if len(streams)!=1 or not 1<=len(ticks)<=MAX_NATIVE_FRAMES or any(type(t) is not int for t in ticks):return None
+        if stream_index is not None and streams[0].get('index')!=stream_index:return None
         if streams[0].get('start_pts')!=0 or ticks[0]!=0 or any(b<=a for a,b in zip(ticks,ticks[1:])):return None
         tb=Fraction(streams[0]['time_base'])
         if tb<=0 or tb>1:return None

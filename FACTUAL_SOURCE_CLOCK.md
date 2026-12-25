@@ -36,3 +36,71 @@ The child correction uses explicit `trim=end_frame=1` in the independent relativ
 ## Exact hosted independent decoder-only success
 
 Run 51770957934 / job 160047946759 on exact corrected source `6848416c90b8bf6a9dfc2b414104deee76381365` / tree `b57673096ca824d42f5e02b5a822109c0fa8a20e` succeeded on the original hosted FFmpeg/FFprobe6.1.1-3ubuntu5. Full independent eligible suite 849 discovered, 842 run, 840 pass and two optional skips (309.506 s; exact seven prior exclusions) passed **before** any source acquisition. Raw SHA and all three previous hosted-derived SHAs matched exactly. The old zero-origin rejection is conclusively reproduced on the byte-identical late/newborn source A: actual format start0.033008s, origin507 / time base1/15360, first PTS507, 353 decoded frames. Source B/C zero origins360/390 actual frames. All eight fixed actual source-card samples passed; four positive-origin samples independently matched the indexed absolute PTS and exact JPEG through the explicitly one-picture relative seek. Wrong-origin verification rejected. Actual A ordinal259, absolute133115, relative8.633333s, exact hosted JPEG456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053. This is the exact decoder-only fix, **zero model calls**, no source/media artifacts, not proof of model semantic understanding, full actual narrative, or human preference. Complete numeric actual receipts in `evaluation/factual_source_clock_actual.json`.
+
+## Future review only: canonical global video stream binding (pure controls)
+
+**Not an actual corrected-picture result or release.** Parent exact
+`e90f87a4cb1cf602af41906c316dc474f07965e6` / tree
+`fa551075b97c0a249f7e3d960b4c75a0cb359406`. Previously measured silent
+baseline, frozen script and numeric receipt:
+[review 7dc385c1383b688b8d8f5c5edfcd70ad4b88cfdf](https://github.com/awadaad/lplplwok/commit/7dc385c1383b688b8d8f5c5edfcd70ad4b88cfdf).
+The first non-attached primary (red global stream 0, 96×160,24fps) supplied
+metadata and story PTS/JPEG; FFmpeg auto selection and actual ShotReader
+instead decoded blue stream 1 (320×180,30fps), with exact independent
+hashes. Native single-track and real+attached-art (mux reordered artwork
+last) controls were safe. Factual picture matching correctly refused the
+wrong raster; logical zero PTS alone did not establish stream identity.
+
+This isolated proposed runtime binds the established first non-attached
+policy to a validated global stream index, never default/high-resolution
+alternate. Explicit FFmpeg maps cover source frames, ShotReader, dense
+cuts, direct grabs, repair thumbnails, local section cutting, and visual
+reference/template analysis. The multi-video selected duration/origin
+must be explicit and compatible with the file-local clock; unknown or
+invalid selected geometry/rate/index refuses admission rather than
+silently stretching a longer alternate. Existing single-temporal-track
+clock, SAR/rotation and raster logic remains the intended unchanged
+control. OpenCV source samples remain unchanged for unambiguous single
+video; multiple-video native samples explicitly map through FFmpeg and
+optional native PySceneDetect abstains where its stream is unbound (the
+mapped dense cut evidence remains available). No audio stream selection
+or master QC changes. Existing source-byte and tool identities continue
+to apply, with stream-aware analysis/cut cache schemas and source-review
+indices. Factual Sample, exact card clock receipt and actual picture
+comparison carry the global index; mixed indices for the same source
+hash reject, and a legacy receipt lacking stream index is interpretable
+only for an unambiguous single-video file. New visual reference profiles
+retain the verified input-byte hash, selected index/count/policy solely
+as audit provenance, not technique scoring. Older observations remain
+historical/unbound; no retroactively reassigned track or reference count.
+Explicit local RefDB rebuild reuses only the bound content+stream, without
+losing historical evidence when an attempted refresh fails. Separate
+genre/window aggregation provenance changes remain an independent lane.
+
+**Executed now:** six tests in
+`test_cut_evidence.SourceStreamBindingPureControls`, all passed (0.604s on the final stable-local-key guard). Mock FFprobe/FFmpeg transports only, no subprocess, encoded
+media, owner PC, model, music, or network. Checks include primary global
+index5 with earlier attached artwork/audio and larger default index9,
+selected 2s versus container5s, actual metadata rotation/SAR calculation,
+key change and ambiguity refusal, map/ShotReader command equality,
+exact receipt index/PTS/JPEG + legacy multitrack rejection, native detector
+abstention, stream-aware factual/cache and visual reference hashes,
+immutable receipt re-registration and legacy profile behavior. Pure
+assertions prove command/provenance wiring, not real codec pixels.
+
+**Required next acceptance, not yet run:** recreate the exact previous
+silent fixture and compare against independent explicit native stream
+reads and existing baseline hashes. For dual track, both actual raw
+stream and actual ShotReader must now equal prior primary red index0
+(BGR hash `265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8`),
+never alternate blue index1. Exact indexed JPEG and factual reader pixel
+must match the same selected source/clock with explicit index; legacy
+multi/contradictory index must abstain. Verify actual primary16 native
+frames and later source clock 2/24, unchanged single+cover picture and
+clock, meaningful directed grabs, reference frames and repaired source
+windows. Reproduce actual global nonzero primary if a container can keep
+attached art before it; earlier controls did not establish such a case.
+Validate unequal durations and ambiguous starts separately. Run existing
+eligible complete local suite, native Windows software checks, and actual
+Telegram end-to-end gates before integrating or advancing main. No new
+human-preference or creative-quality claim.

@@ -41,6 +41,8 @@ def still_advice_profile(profile):
     model claims to the director as evidence; never replace by invented zeros.
     """
     result = dict(profile)
+    # Audit provenance is not an artistic metric or useful model prompt.
+    result.pop("source_video_binding",None)
     ai = profile.get("ai")
     if isinstance(ai, dict):
         safe = {k: ai[k] for k in STILL_OBSERVATION_TEXT + ("sample_progression", "sample_times") if k in ai}
@@ -223,6 +225,15 @@ def compact_profile(style, audio_allowed=False):
             result[k]=style[k][:40]
     if type(style.get("fade_out")) is bool:
         result["fade_out"]=style["fade_out"]
+    stream=style.get("source_video_binding")
+    if (isinstance(stream,dict) and set(stream)=={"sha256","index","video_count","policy"}
+            and isinstance(stream.get("sha256"),str) and re.fullmatch(r"[0-9a-f]{64}",stream["sha256"])
+            and type(stream.get("index")) is int and stream["index"]>=0
+            and type(stream.get("video_count")) is int and stream["video_count"]>=1
+            and stream["policy"]=="first-nonattached-global-v1"):
+        result["source_video_binding"]=dict(stream)
+    elif "source_video_binding" in style:
+        return {}  # never silently strip a malformed new provenance claim
     # Model descriptions summarize techniques only, never raw frames or audio.
     ai=style.get("ai")
     if isinstance(ai,dict):
@@ -348,6 +359,8 @@ class Index:
             payload["source_group"]=source_group
         data=compact_profile(style,audio_allowed=mode=="local-authorized")
         if not data: return False
+        stream=data.get("source_video_binding")
+        if stream is not None and mode=="local-authorized" and key!="local:"+stream["sha256"]:return False
         with self.db:
             # Discovery never sets this field. Only a successful explicit
             # measured registration may add a cohort; ordinary refresh keeps it.
@@ -400,6 +413,8 @@ class Index:
         path=Path(path)
         if not path.is_file() or path.is_symlink(): return False
         with path.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+        stream=compact.get("source_video_binding")
+        if stream is not None and stream["sha256"]!=digest:return False
         key="curated:"+digest
         data={k:source[k].strip() for k in ("url","rights_url","title","credit","license")}
         data.update(site="curated",source_duration=round(duration,3),sample_windows=windows,

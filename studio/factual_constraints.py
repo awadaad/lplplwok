@@ -62,6 +62,7 @@ class Sample:
     source_frame: int
     source_time_us: int  # source-relative decoded presentation time; independently verified origin, not FPS
     image_sha256: str    # exact image supplied for this observation
+    source_video_stream: int = 0  # global stream index; legacy standalone single-video controls
 
 
 @dataclass(frozen=True)
@@ -199,14 +200,14 @@ def _brief_ok(brief, proposal, confirmation, trusted):
 def _sample_ok(s):
     return (type(s) is Sample and _integer(s.card_id, 1) and _sha(s.source_sha256)
             and _integer(s.source_frame, 0) and _integer(s.source_time_us, 0)
-            and _sha(s.image_sha256))
+            and _integer(s.source_video_stream,0) and _sha(s.image_sha256))
 
 
 def _pool(cards, stage_count):
     """Reject duplicate physical source frames and inconsistent decoded PTS ordering."""
     if not _tuple(cards, 1, MAX_CARDS):
         return None
-    by_id, frames, sources = {}, set(), {}
+    by_id, frames, sources, source_streams = {}, set(), {}, {}
     for card in cards:
         if (type(card) is not Card or not _sample_ok(card.sample)
                 or not _tuple(card.fits, 0, stage_count)
@@ -214,7 +215,9 @@ def _pool(cards, stage_count):
                 or len(set(card.fits)) != len(card.fits)):
             return None
         s = card.sample
-        physical = (s.source_sha256, s.source_frame)
+        physical = (s.source_sha256, s.source_video_stream, s.source_frame)
+        if s.source_sha256 in source_streams and source_streams[s.source_sha256]!=s.source_video_stream:return None
+        source_streams[s.source_sha256]=s.source_video_stream
         if s.card_id in by_id or physical in frames:
             return None
         by_id[s.card_id] = s

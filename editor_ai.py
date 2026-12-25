@@ -314,7 +314,88 @@ def _square_pixel_size(w, h, sar):
     return max(1,dw),max(1,dh)
 
 
+# Bounded successful stream admission only; never keep picture data. Keys bind
+# the actual local file identity and ffprobe executable stat. Existing analysis
+# and exact factual caches also bind content hashes, independently of this hint.
+_VIDEO_STREAM_BINDINGS = {}
+
+
+def _video_probe_key(path):
+    try:
+        src=Path(path).resolve(strict=True)
+        tool=Path(shutil.which(str(FFPROBE)) or str(FFPROBE)).resolve(strict=True)
+        if not src.is_file() or not tool.is_file():return None
+        return str(src),stat_signature(src),str(tool),stat_signature(tool)
+    except (OSError,ValueError,TypeError):return None
+
+
+def _canonical_video_stream(streams):
+    """The existing primary policy: first non-attached video, *global* index.
+
+    Never substitute a higher-resolution/default alternate or attached art.
+    Invalid global indices/dispositions cannot establish this binding.
+    """
+    if not isinstance(streams,list) or any(not isinstance(x,dict) for x in streams):return None,0,0
+    indices=[x.get("index") for x in streams]
+    if any(type(x) is not int or x<0 for x in indices) or len(set(indices))!=len(indices):return None,0,0
+    videos=[x for x in streams if x.get("codec_type")=="video"]
+    visible=[]
+    for x in videos:
+        d=x.get("disposition") or {}
+        if not isinstance(d,dict) or d.get("attached_pic",0) not in (0,1):return None,len(videos),0
+        if not d.get("attached_pic",0):visible.append(x)
+    return (visible[0] if visible else None),len(videos),len(visible)
+
+
+def _finite_metadata_number(v):
+    try:
+        out=float(v)
+        return out if math.isfinite(out) else None
+    except (ValueError,TypeError,OverflowError):return None
+
+
+def _selected_video_duration(v,fmt,temporal_count):
+    """Different temporal tracks need an independently admitted local clock.
+
+    A longer alternate/container is not a usable duration of the selected
+    picture. Fail closed if its declared duration/origin cannot be related to
+    the container; preserve the historical one-temporal-track behavior.
+    """
+    if temporal_count<=1:return None,True
+    duration=_finite_metadata_number(v.get("duration"))
+    start=_finite_metadata_number(v.get("start_time"))
+    container_start=_finite_metadata_number(fmt.get("start_time"))
+    if (duration is None or duration<=0 or start is None or container_start is None
+            or start<0 or abs(start-container_start)>1e-6):return None,False
+    container_duration=_finite_metadata_number(fmt.get("duration"))
+    if container_duration is not None and container_duration>0 and duration>container_duration+.1:return None,False
+    return duration,True
+
+
+def _source_video_info(path, expected=None):
+    """Return a proven canonical selection, never an implicit FFmpeg choice."""
+    key=_video_probe_key(path)
+    if key is None:raise ValueError("Source stream requires a stable local file and probe tool")
+    info=_VIDEO_STREAM_BINDINGS.get(key)
+    if info is None:info=media_info(path)
+    if _video_probe_key(path)!=key:raise SourceChanged("Source or probe tool changed before video decode")
+    index=info.get("video_stream_index")
+    if (info.get("_probe_success") is not True or not info.get("has_video")
+            or type(index) is not int or index<0):
+        raise ValueError("No verified temporal video stream; source picture unavailable")
+    if expected is not None and type(expected.get("video_stream_index")) is int:
+        if any(info.get(k)!=expected.get(k) for k in ("video_stream_index","video_stream_count",
+                "temporal_video_stream_count","_video_source_stat","_video_probe_stat","w","h","native_w","native_h","fps","duration")):
+            raise SourceChanged("Source picture stream or admitted geometry/clock changed")
+    return dict(info)
+
+
+def _video_map(path,expected=None):
+    return ["-map",f"0:{_source_video_info(path,expected)['video_stream_index']}"]
+
+
 def media_info(path):
+    binding_key=_video_probe_key(path)
     p = sh([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", path], timeout=60)
     try:
         j = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
@@ -323,11 +404,13 @@ def media_info(path):
     if not isinstance(j, dict):
         j = {}
     streams = j.get("streams", [])
-    v = next((s for s in streams if s.get("codec_type") == "video"
-              and not (s.get("disposition") or {}).get("attached_pic")), None)
-    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    v,video_count,temporal_count=_canonical_video_stream(streams)
+    if not isinstance(streams,list):streams=[]
+    a = next((s for s in streams if isinstance(s,dict) and s.get("codec_type") == "audio"), None)
+    fmt=j.get("format") or {}
+    if not isinstance(fmt,dict):fmt={}
     dur = 0.0
-    for src in (j.get("format", {}), v or {}, a or {}):
+    for src in (fmt, v or {}, a or {}):
         try:
             dur = float(src.get("duration") or 0)
         except Exception:
@@ -335,9 +418,18 @@ def media_info(path):
         if dur > 0:
             break
     info = {"duration": dur, "has_audio": a is not None, "has_video": v is not None, "w": 0, "h": 0, "fps": 30.0,
-            "_probe_success": getattr(p,"returncode",None)==0}
+            "_probe_success": getattr(p,"returncode",None)==0,"video_stream_index":None,
+            "video_stream_count":video_count,"temporal_video_stream_count":temporal_count}
+    if v is None and any(isinstance(x,dict) and x.get("codec_type")=="video" for x in streams):
+        info["video_stream_reason"]="no unambiguous non-attached video stream"
     if v:
-        native_w, native_h = int(v.get("width") or 0), int(v.get("height") or 0)
+        selected_duration,clock_ok=_selected_video_duration(v,fmt,temporal_count)
+        if not clock_ok:
+            info.update(has_video=False,video_stream_reason="ambiguous selected track duration or origin")
+            return info
+        if selected_duration is not None:info["duration"]=selected_duration
+        try:native_w, native_h = int(v.get("width") or 0), int(v.get("height") or 0)
+        except (ValueError,TypeError,OverflowError):native_w=native_h=0
         w,h = _square_pixel_size(native_w,native_h,v.get("sample_aspect_ratio"))
         rot = 0
         try:
@@ -369,8 +461,20 @@ def media_info(path):
         # prove native PTS/cadence or full-resolution image identity.
         if len(rates)==2 and max(rates)<=30.5 and abs(rates[0]-rates[1])<=.1:
             info["_duplicate_clock_rate"]=rates[0]
-        if w <= 0 or h <= 0:
+        if w <= 0 or h <= 0 or (temporal_count>1 and not rates):
             info["has_video"] = False
+        elif info["_probe_success"]:
+            info["video_stream_index"]=v["index"]
+    if binding_key is not None and info["has_video"] and info["_probe_success"]:
+        if _video_probe_key(path)!=binding_key:
+            raise SourceChanged("Source or probe tool changed during stream admission")
+        info["_video_source_stat"]=binding_key[1]
+        info["_video_probe_stat"]=(binding_key[2],binding_key[3])
+        if len(_VIDEO_STREAM_BINDINGS)>=512 and binding_key not in _VIDEO_STREAM_BINDINGS:
+            _VIDEO_STREAM_BINDINGS.pop(next(iter(_VIDEO_STREAM_BINDINGS)))
+        # Never allow candidate metadata edits (cuts, active box etc.) to
+        # mutate the stream/geometry/clock observation reused by decoders.
+        _VIDEO_STREAM_BINDINGS[binding_key]=dict(info)
     return info
 
 
@@ -380,7 +484,7 @@ def _source_probe_config(memo,refresh=False):
         tool=memo.tool_identity(shutil.which(str(FFPROBE)) or str(FFPROBE),refresh=refresh)
     except (OSError,ValueError):
         return None
-    return ("ffprobe-native-display-metadata-v2",tool,
+    return ("ffprobe-native-display-stream-metadata-v3",tool,
             ("-v","error","-show_streams","-show_format","-of","json"),60)
 
 
@@ -395,6 +499,7 @@ def source_metadata(path,memo,refresh_tool=True):
 
     def complete(info):
         return (info.get("_probe_success") is True and type(info.get("has_audio")) is bool
+                and type(info.get("video_stream_index")) is int and info["video_stream_index"]>=0
                 and all(isinstance(info.get(k),(int,float)) and not isinstance(info[k],bool)
                         and math.isfinite(info[k]) and info[k]>0
                         for k in ("w","h","native_w","native_h","fps","duration")))
@@ -432,6 +537,7 @@ def library_source_metadata(path,admitted,signature):
 
     guard()
     if (admitted.get("_probe_success") is True
+            and type(admitted.get("video_stream_index")) is int and admitted["video_stream_index"]>=0
             and all(isinstance(admitted.get(k),(int,float)) and not isinstance(admitted[k],bool)
                     and math.isfinite(admitted[k]) and admitted[k]>0 for k in ("w","h","duration"))):
         return admitted,True
@@ -445,14 +551,15 @@ def even(x):
     return max(2, int(round(x / 2.0)) * 2)
 
 
-def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None):
+def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None, *, expected=None):
     """Yield decoded frames (BGR uint8, h x w) from ffmpeg."""
     cmd = [FFMPEG, "-v", "error", "-nostdin"]
     if start is not None:
         cmd += ["-ss", f"{max(0.0, start):.3f}"]
     if dur is not None:
         cmd += ["-t", f"{max(0.05, dur):.3f}"]
-    cmd += ["-i", str(path), "-an", "-sn", "-dn"]
+    binding=_video_probe_key(path)
+    cmd += ["-i", str(path), *_video_map(path,expected), "-an", "-sn", "-dn"]
     vf = []
     if pre_vf:
         vf.append(pre_vf)
@@ -479,6 +586,8 @@ def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None):
             p.wait(timeout=5)
         except Exception:
             pass
+        if binding is not None and _video_probe_key(path)!=binding:
+            raise SourceChanged("Source picture stream changed during decode")
 
 
 def load_audio(path, sr, ch, start=None, dur=None, *, decode_status=None):
@@ -1385,19 +1494,30 @@ def clip_extra_quality(path, info):
     out = {"h_native": min(info.get("native_w",info["w"]),info.get("native_h",info["h"])) or 0,
            "block": 1.3, "eff_fps": info.get("fps", 30)}
     try:
-        cap = cv2.VideoCapture(str(path))
-        n0 = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        verified=_source_video_info(path,info)
+        cap=None
         bl = []
-        for k in (0.2, 0.5, 0.8):
-            if n0 > 3:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, int(n0 * k))
-            ok, fr = cap.read()
-            if ok and fr is not None:
-                g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY).astype(np.float32)
-                if g.shape[1] > 1920:
-                    g = g[:, :1920]
-                bl.append(_blockiness(g))
-        cap.release()
+        try:
+            if verified["video_stream_count"]==1:
+                cap=cv2.VideoCapture(str(path))
+                n0=int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            for k in (0.2,0.5,0.8):
+                if cap is not None:
+                    if n0>3:cap.set(cv2.CAP_PROP_POS_FRAMES,int(n0*k))
+                    ok,fr=cap.read()
+                else:
+                    # No OpenCV backend stream-selection assertion. Decode
+                    # the explicitly selected native-size raster instead.
+                    gen=ffmpeg_frames(path,verified['native_w'],verified['native_h'],
+                                      start=verified['duration']*k,dur=.1,expected=verified)
+                    try:fr=next(gen,None);ok=fr is not None
+                    finally:gen.close()
+                if ok and fr is not None:
+                    g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                    if g.shape[1] > 1920:g = g[:, :1920]
+                    bl.append(_blockiness(g))
+        finally:
+            if cap is not None:cap.release()
         if bl:
             out["block"] = float(np.median(bl))
     except Exception:
@@ -1528,7 +1648,7 @@ def analyze_video(path, info, progress=None):
     q_small=None
     q_small_count=0
     expected = max(1, int(info["duration"] * 4))
-    for i, fr in enumerate(ffmpeg_frames(path, aw, ah, fps=4)):
+    for i, fr in enumerate(ffmpeg_frames(path, aw, ah, fps=4,expected=info)):
         g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), (aw // 4, ah // 4), interpolation=cv2.INTER_AREA)
         if prev_g is None:
             m, cx = 0.0, 0.5
@@ -2412,24 +2532,33 @@ def align_to_song(clip, song_env, dt, sr=22050):
 def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, visual_only=False, start_sec=0.):
     """Watch an edit like a human would and measure its style. `src` is a file path or the video bytes in memory.
     Returns pace (content shots vs. beat hits), black & white use, brightness, tint, format, tempo, drop, loudness."""
-    data = src if isinstance(src, (bytes, bytearray)) else None
+    data = bytes(src) if isinstance(src, (bytes, bytearray)) else None
     inp = "pipe:0" if data is not None else str(src)
     if not math.isfinite(start_sec) or start_sec<0 or (data is not None and start_sec):
         raise ValueError("Invalid reference sample offset")
+    try:
+        binding=None if data is not None else cut_evidence.source_binding(src)
+        source_sha=hashlib.sha256(data).hexdigest() if data is not None else binding[2]
+    except (OSError,ValueError,TypeError):return None
     seek=["-ss",str(start_sec)] if start_sec else []
 
     def run(cmd):
         return subprocess.run([str(c) for c in cmd], input=data, capture_output=True, creationflags=NO_WIN,
                               timeout=180).stdout
-    probe = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                            "-of", "csv=p=0", inp], input=data, capture_output=True, creationflags=NO_WIN, timeout=60)
+    probe = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", inp],
+                           input=data, capture_output=True, creationflags=NO_WIN, timeout=60)
     try:
-        vw, vh = [int(x) for x in probe.stdout.decode().strip().split(",")[:2]]
-    except Exception:
+        packet=json.loads(probe.stdout)
+        v,video_count,count=_canonical_video_stream(packet.get("streams",[]))
+        if probe.returncode or v is None or not _selected_video_duration(v,packet.get("format") or {},count)[1]:return None
+        vw,vh=int(v["width"]),int(v["height"])
+        if vw<=0 or vh<=0:return None
+        mapping=["-map",f"0:{v['index']}"]
+    except (ValueError,TypeError,KeyError,AttributeError):
         return None
     w = 160
     h = even(w * vh / vw)
-    raw = run([FFMPEG, "-v", "error", *seek, "-i", inp, "-t", str(max_sec), "-an", "-vf", f"fps=10,scale={w}:{h}",
+    raw = run([FFMPEG, "-v", "error", *seek, "-i", inp, *mapping, "-t", str(max_sec), "-an", "-vf", f"fps=10,scale={w}:{h}",
                "-f", "rawvideo", "-pix_fmt", "bgr24", "-"])
     n = len(raw) // (w * h * 3)
     if n < 30:
@@ -2473,7 +2602,9 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
         hue = 0.0
     res = {"dur": dur, "shot": shot, "hits": hits / dur, "cuts": len(content), "bw": bw / n,
            "lum": float(np.mean(lums)), "sat": float(np.mean(sats)), "hue": hue, "aspect": vw / vh,
-           "format": "landscape" if vw > vh * 1.1 else "vertical"}
+           "format": "landscape" if vw > vh * 1.1 else "vertical",
+           "source_video_binding":{"sha256":source_sha,"index":v['index'],"video_count":video_count,
+                                    "policy":"first-nonattached-global-v1"}}
     res["palette"] = _hue_palette(hue, res["sat"])
     # Compact technique profile, not stored frames: tempo distribution and
     # progression of visual motion/detail over the four quarters of the edit.
@@ -2485,7 +2616,7 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
     if thumbs:                             # bigger frames for the AI (memory only)
         tw = 384
         th = even(tw * vh / vw)
-        raw2 = run([FFMPEG, "-v", "error", *seek, "-i", inp, "-t", str(max_sec), "-an", "-vf", f"fps=4,scale={tw}:{th}",
+        raw2 = run([FFMPEG, "-v", "error", *seek, "-i", inp, *mapping, "-t", str(max_sec), "-an", "-vf", f"fps=4,scale={tw}:{th}",
                     "-f", "rawvideo", "-pix_fmt", "bgr24", "-"])
         n2 = len(raw2) // (tw * th * 3)
         res["_thumbs"] = np.frombuffer(raw2[: n2 * tw * th * 3], np.uint8).reshape(n2, th, tw, 3) if n2 else None
@@ -2493,7 +2624,7 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
     tail = [float(np.mean(f)) for f in frames[-15:]]
     res["fade_out"] = bool(len(tail) > 5 and tail[-1] < 0.4 * max(tail[:5]) + 1)
     if visual_only:
-        return res
+        return res if binding is None or cut_evidence.same_binding(src,binding) else None
     pcm = run([FFMPEG, "-v", "error", *seek, "-i", inp, "-t", str(max_sec), "-vn", "-ac", "1", "-ar", "22050", "-f", "f32le", "-"])
     a = np.frombuffer(pcm[: len(pcm) // 4 * 4], np.float32)
     if len(a) > 22050 * 4:
@@ -2516,7 +2647,7 @@ def measure_clip(src, max_sec=40, song_env=None, song_dt=None, thumbs=False, vis
             al = align_to_song(a, song_env, song_dt)
             if al:
                 res.update(song_at=al[0], song_rate=al[1], song_conf=al[2])
-    return res
+    return res if binding is None or cut_evidence.same_binding(src,binding) else None
 
 
 def measure_reference(path):
@@ -5263,7 +5394,7 @@ def aesthetic_scores(imgs):
 def _dense_cut_config():
     import inspect
     implementation=hashlib.sha256(inspect.getsource(_dense_cut_observation).encode()).hexdigest()
-    return dict(detector="dense-gray-v2",implementation_sha256=implementation,ffmpeg_sha256=cut_evidence.tool_digest(FFMPEG),
+    return dict(detector="dense-gray-selected-stream-v3",implementation_sha256=implementation,ffmpeg_sha256=cut_evidence.tool_digest(FFMPEG),
                 numpy_version=np.__version__,fps=30,width=48,height=27,max_duration_s=600,
                 hardware="auto",luma_threshold=14.,local_multiplier=3.5,histogram_threshold=.25,return_ratio=.5)
 
@@ -5282,7 +5413,7 @@ def _dense_cut_observation(path, dur):
     try:
         # Same decoding/filter/threshold configuration as the audited
         # detector. Use the job-local native command cancellation boundary.
-        r=sh([FFMPEG,"-v","error","-hwaccel","auto","-threads","0","-i",str(path),
+        r=sh([FFMPEG,"-v","error","-hwaccel","auto","-threads","0","-i",str(path),*_video_map(path),
               "-t",f"{min(dur,600):.2f}","-vf","fps=30,scale=48:27,format=gray",
               "-f","rawvideo","-"],timeout=180)
         fr = np.frombuffer(r.stdout, np.uint8)
@@ -5320,7 +5451,7 @@ def _adaptive_cut_config():
     from scenedetect import detect,AdaptiveDetector,SceneManager
     implementation=hashlib.sha256("\n".join(inspect.getsource(f) for f in
         (_adaptive_native_observation,cut_evidence.native_frame_clock,cut_evidence.map_scene_boundaries,detect,AdaptiveDetector,SceneManager.detect_scenes)).encode()).hexdigest()
-    return dict(detector="adaptive-native-zero-origin-v2",implementation_sha256=implementation,scenedetect_version=scenedetect.__version__,
+    return dict(detector="adaptive-native-selected-stream-zero-origin-v3",implementation_sha256=implementation,scenedetect_version=scenedetect.__version__,
                 opencv_version=cv2.__version__,opencv_build_sha256=hashlib.sha256(cv2.getBuildInformation().encode()).hexdigest(),
                 ffprobe_sha256=cut_evidence.tool_digest(FFPROBE),adaptive_threshold=3.0,min_scene_len=15,
                 frame_skip=0,start_in_scene=True,max_native_frames=cut_evidence.MAX_NATIVE_FRAMES)
@@ -5331,8 +5462,13 @@ def _adaptive_native_observation(path,dur):
         from scenedetect import detect,AdaptiveDetector
         # Same pinned detector/threshold. Include the first scene for an
         # exact total ordinal count even if there are no cuts.
+        info=_source_video_info(path)
+        # PySceneDetect's backend cannot attest its selected stream in a
+        # multi-video container. Keep mapped dense candidates, never label
+        # an unknown detector ordinal as exact selected-stream PTS.
+        if info["video_stream_count"]!=1:return [],False
         sc=detect(str(path),AdaptiveDetector(adaptive_threshold=3.0,min_scene_len=15),start_in_scene=True)
-        clock=cut_evidence.native_frame_clock(path,dur,FFPROBE,sh)
+        clock=cut_evidence.native_frame_clock(path,dur,FFPROBE,sh,stream_index=info["video_stream_index"])
         events=cut_evidence.map_scene_boundaries(sc,clock,dur)
         if events is None:
             log("Adaptive native frame clock unavailable; omitting nominal-time cut candidates.")
@@ -5578,7 +5714,7 @@ def _story_file_digest(path):
     return h.hexdigest()
 
 
-def _story_frame_index(path, duration, diagnostics=None):
+def _story_frame_index(path, duration, diagnostics=None, *, stream_index=None):
     """Decoded ordinal/absolute PTS; positive origin only with exact clock agreement.
 
     FFmpeg's normal input seek is relative to the container start. Admit an
@@ -5592,15 +5728,18 @@ def _story_frame_index(path, duration, diagnostics=None):
         return None
     if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
         return fail('source_duration_out_of_bounds')
-    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams','-show_format',
-             '-show_entries','stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp',
+    try:selected=_source_video_info(path)['video_stream_index']
+    except (OSError,ValueError,subprocess.SubprocessError):return fail('canonical_video_stream_unavailable')
+    if stream_index is not None and (type(stream_index) is not int or stream_index!=selected):return fail('source_video_stream_mismatch')
+    proc=sh([FFPROBE,'-v','error','-select_streams',str(selected),'-show_frames','-show_streams','-show_format',
+             '-show_entries','stream=index,time_base,start_pts:format=start_time:frame=best_effort_timestamp',
              '-of','json',str(path)], timeout=25)
     if proc.returncode or len(proc.stdout)>2*1024*1024:
         return fail('frame_index_probe_failed_or_oversized')
     info=json.loads(proc.stdout)
     streams=info.get('streams',[])
     ticks=[f.get('best_effort_timestamp') for f in info.get('frames',[])]
-    if len(streams)!=1 or not 1<=len(ticks)<=7200 or any(type(t) is not int for t in ticks):
+    if len(streams)!=1 or streams[0].get('index')!=selected or not 1<=len(ticks)<=7200 or any(type(t) is not int for t in ticks):
         return fail('missing_or_invalid_decoded_pts')
     origin=streams[0].get('start_pts')
     if type(origin) is not int or origin<0 or ticks[0]!=origin or any(b<=a for a,b in zip(ticks,ticks[1:])):
@@ -5617,7 +5756,7 @@ def _story_frame_index(path, duration, diagnostics=None):
     return tb,ticks
 
 
-def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
+def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None, *, stream_index=None):
     """Decode the indexed frame and match actual absolute FFmpeg PTS.
 
     Positive-offset support additionally performs an independent, ordinary
@@ -5630,6 +5769,9 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
     def fail(reason):
         if diagnostics is not None:diagnostics.update(reason=reason)
         return None
+    try:selected=_source_video_info(path)['video_stream_index']
+    except (OSError,ValueError,subprocess.SubprocessError):return fail('canonical_video_stream_unavailable')
+    if stream_index is not None and (type(stream_index) is not int or stream_index!=selected):return fail('source_video_stream_mismatch')
     width=320
     height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({width}/dar/2)*2),-2)"
     scaling=f"scale={width}:'{height}',setsar=1"
@@ -5647,7 +5789,7 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
         # -frames:v 1 at the encoder. Trim in the filter graph *before*
         # showinfo, so the verified PTS is the one actual output image.
         vf=f"trim=end_frame=1,showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
-        proc=sh(prefix+['-copyts','-i',str(path),'-map','0:v:0',
+        proc=sh(prefix+['-copyts','-i',str(path),'-map',f'0:{selected}',
                  '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
                  '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
                  '-f','image2pipe','-'],timeout=25)
@@ -5692,14 +5834,21 @@ def _factual_anchor_reader_pixels(path, target, width, height):
                 or abs(float(target['at'])-us/1000000)>1e-6
                 or target.get('source_clock_verified')!=('indexed_and_relative_seek' if origin else 'zero_origin_indexed')):return None
         if _story_file_digest(path)!=sha:return None
+        selection=_source_video_info(path)
+        selected=selection['video_stream_index']
+        receipt_stream=target.get('source_video_stream')
+        # Old exact single-video receipts remain interpretable; never infer
+        # which stream an older multiple-video observation actually saw.
+        if ('source_video_stream' not in target and selection['video_stream_count']!=1
+                or 'source_video_stream' in target and (type(receipt_stream) is not int or receipt_stream!=selected)):return None
         # First independently re-bind the actual model-visible JPEG (same
         # source, indexed frame, absolute PTS and verified source epoch).
-        jpeg=_story_exact_jpeg(path,frame,tick,tb,origin)
+        jpeg=_story_exact_jpeg(path,frame,tick,tb,origin,stream_index=selected)
         if jpeg is None or jpeg[1]!=image_sha:return None
         # Then receive the ungraded, noninterpolated native picture resized
         # by exactly the same bicubic raster/pixel format as ShotReader.
         vf=f"select=eq(n\\,{frame}),trim=end_frame=1,showinfo,scale={width}:{height}:flags=bicubic"
-        proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
+        proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map',f'0:{selected}',
                  '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
                  '-fps_mode','passthrough','-threads','1','-f','rawvideo','-pix_fmt','bgr24','-'],timeout=25)
         if proc.returncode or len(proc.stdout)!=width*height*3:return None
@@ -5728,31 +5877,33 @@ def _decode_story_cards(cards, srcs, durations, fits_at, diagnostics=None):
         if si not in by_source:
             if not 0<=si<len(srcs):return fail('invalid_source_index',source=si)
             digest=_story_file_digest(srcs[si]); info_diag={}
-            frame_index=_story_frame_index(srcs[si],durations[si],info_diag)
+            try:selected=_source_video_info(srcs[si])['video_stream_index']
+            except (OSError,ValueError,subprocess.SubprocessError):return fail('canonical_video_stream_unavailable',source=si)
+            frame_index=_story_frame_index(srcs[si],durations[si],info_diag,stream_index=selected)
             if not digest:return fail('source_digest_unavailable',source=si)
             if frame_index is None:return fail(info_diag.get('reason','frame_index_unavailable'),source=si)
-            by_source[si]=(digest,frame_index)
-        digest,(tb,ticks)=by_source[si];origin=ticks[0]
+            by_source[si]=(digest,frame_index,selected)
+        digest,(tb,ticks),selected=by_source[si];origin=ticks[0]
         frame=min(range(len(ticks)),key=lambda i:abs(float(tb*(ticks[i]-origin))-c['at']))
         us=round(tb*(ticks[frame]-origin)*1000000); at=us/1000000
         if abs(at-c['at'])>.075:return fail('sample_too_far_from_requested_time',source=si,card_id=c['n'])
         image_diag={}
-        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb,origin,image_diag)
+        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb,origin,image_diag,stream_index=selected)
         if not image:return fail(image_diag.get('reason','exact_image_unavailable'),source=si,card_id=c['n'])
         b64,image_digest=image
         phases=[phase for phase in director.STORY_PHASES if fits_at(c['n'],phase,at)]
-        sample=fc.Sample(c['n'],digest,frame,us,image_digest)
+        sample=fc.Sample(c['n'],digest,frame,us,image_digest,selected)
         candidates.append((fc.Card(sample,tuple(director.STORY_PHASES.index(phase)+1 for phase in phases)),b64))
-        row=dict(c,at=at,fits=phases,source_sha256=digest,source_frame=frame,
+        row=dict(c,at=at,fits=phases,source_sha256=digest,source_frame=frame,source_video_stream=selected,
                  source_time_us=us,image_sha256=image_digest,source_pts=ticks[frame],
                  source_origin_pts=origin,source_time_base=str(tb),
                  source_origin_us=round(tb*origin*1000000),
                  source_clock_verified='indexed_and_relative_seek' if origin else 'zero_origin_indexed')
         if abs(at-c['at'])>1e-6:row['temporal']=None
         actual.append(row)
-    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return fail('source_changed_during_decode')
+    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_,_) in by_source.items()):return fail('source_changed_during_decode')
     diag.update(reason='exact_source_clocks_verified',card_count=len(actual))
-    return tuple(candidates),actual,{si:digest for si,(digest,_) in by_source.items()}
+    return tuple(candidates),actual,{si:digest for si,(digest,_,_) in by_source.items()}
 
 
 def _factual_story_treatment(cards, context, srcs, durations, fits_at, coverage, audit):
@@ -5774,7 +5925,7 @@ def _factual_story_treatment(cards, context, srcs, durations, fits_at, coverage,
         candidates,actual,digests=decoded
         # Keep absolute decoded clock and verified origin mapping alongside
         # the source-relative Sample used by the existing legality solver.
-        audit['source_clocks']=[{key:c[key] for key in ('n','source_sha256','source_frame',
+        audit['source_clocks']=[{key:c[key] for key in ('n','source_sha256','source_frame','source_video_stream',
             'source_pts','source_origin_pts','source_time_base','source_origin_us',
             'source_time_us','source_clock_verified','image_sha256')} for c in actual]
         def ask(prompt,images,schema,accept,timeout):
@@ -9496,10 +9647,11 @@ class ShotReader:
     - frame blending / motion blur when the footage plays fast
     - a small buffer of recent frames, so stutters and rewinds can step back in time."""
 
-    def __init__(self, path, dw, dh, start, span, fps):
+    def __init__(self, path, dw, dh, start, span, fps, *, expected=None):
         import collections
         self.fps = fps
-        self.gen = ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.4, pre_vf="setpts=PTS-STARTPTS", fps=fps)
+        self.gen = ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.4, pre_vf="setpts=PTS-STARTPTS", fps=fps,
+                                 **({"expected":expected} if expected is not None else {}))
         self.buf = collections.OrderedDict()
         self.idx = -1
         self.flow_key = None
@@ -9946,10 +10098,9 @@ def edit_subject_hue(plan, srcs, max_shots=10):
     shots = [p for p in plan if not p.get("card")][:max_shots]
     for p in shots:
         try:
-            cap = cv2.VideoCapture(str(srcs[p["src"]]))
-            cap.set(cv2.CAP_PROP_POS_MSEC, (p["s"] + p.get("span", p["dur"]) / 2) * 1000)
-            ok, fr = cap.read()
-            cap.release()
+            path=srcs[p["src"]];at=p["s"]+p.get("span",p["dur"])/2
+            fr=_source_picture_at(path,at)
+            ok=fr is not None
         except Exception:
             ok = False
         if not ok or fr is None:
@@ -11300,7 +11451,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             factual_target=p.get("story_target") or {}
             factual=director.exact_factual_target(factual_target)
             target_pixels=_factual_anchor_reader_pixels(srcs[p["src"]],factual_target,dw,dh) if factual and factual_target.get("source")==p["src"] else None
-            reader = ShotReader(srcs[p["src"]], dw, dh, p["s"], float(tau[-1]) + 0.2, sfps)
+            stream_expected=infos[p["src"]]
+            reader = ShotReader(srcs[p["src"]], dw, dh, p["s"], float(tau[-1]) + 0.2, sfps,
+                                **({"expected":stream_expected} if "video_stream_index" in stream_expected else {}))
             reader.hq = p.get("speed", 1.0) < 0.8 or bool(p.get("ramp"))
             if reader.hq and p["dur"] >= 0.3 and os.environ.get("EDITOR_RIFE", "").lower() not in ("off", "0"):
                 slow_ = min(p.get("speed", 1.0), 0.5 if p.get("ramp") else 1.0)
@@ -11971,19 +12124,35 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
 _THUMBS = {}
 
 
+def _source_picture_at(path,t,info=None):
+    """Legacy native sample for a single video, explicit FFmpeg otherwise."""
+    info=_source_video_info(path,info)
+    if info["video_stream_count"]==1:
+        cap=cv2.VideoCapture(str(path))
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC,max(0.,t)*1000.)
+            ok,fr=cap.read()
+            return fr if ok else None
+        finally:cap.release()
+    gen=ffmpeg_frames(path,info['native_w'],info['native_h'],start=max(0.,t),dur=.1,expected=info)
+    try:return next(gen,None)
+    finally:gen.close()
+
+
 def _shot_thumb(path, t, raw=False):
     """Small grey picture of one moment, cached (each moment is decoded once per edit). raw=False: zero-mean /
     unit-norm vector for similarity; raw=True: the 32x18 grey picture itself (for contrast / brightness)."""
-    key = (str(path), round(float(t), 2))
+    try:
+        info=_source_video_info(path)
+        binding=_video_probe_key(path)
+        if binding is None:return None
+    except (OSError,ValueError,subprocess.SubprocessError):return None
+    key = (binding,info['video_stream_index'],round(float(t),2))
     g = _THUMBS.get(key)
     if g is None:
         try:
-            cap = cv2.VideoCapture(str(path))
-            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, t) * 1000.0)
-            ok, fr = cap.read()
-            cap.release()
-            if not ok:
-                return None
+            fr=_source_picture_at(path,t,info)
+            if fr is None:return None
             g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)
         except Exception:
             return None
@@ -12750,7 +12919,7 @@ def _ref_frames(path, fps_cap=30.0, w=256):
     fps = min(float(info.get("fps") or 30.0), fps_cap)
     W0, H0 = int(info.get("w") or 1920), int(info.get("h") or 1080)
     h = int(round(w * H0 / max(1, W0) / 2)) * 2
-    raw = sh([FFMPEG, "-v", "error", "-i", str(path), "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo",
+    raw = sh([FFMPEG, "-v", "error", "-i", str(path), *_video_map(path,info), "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo",
               "-pix_fmt", "bgr24", "-"], timeout=900).stdout
     F = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
     return F, fps, info
@@ -12989,7 +13158,7 @@ def grab_frame(path, t, w=320):
     # BGR. Normalize valid non-square display geometry, keep the exact legacy
     # scale=-2 for ordinary or unsupported/unknown pixel aspect.
     height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({w}/dar/2)*2),-2)"
-    raw = sh([FFMPEG, "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1",
+    raw = sh([FFMPEG, "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), *_video_map(path), "-frames:v", "1",
               "-vf", f"scale={w}:'{height}',setsar=1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], timeout=60).stdout
     if not raw:
         return None
@@ -13214,11 +13383,11 @@ def _ref_aligned(g1, g2, orb, bf):
 
 # ----------------------------------------------------------------------------- reference editing database (v9.21)
 REFDB_PATH = CACHE / "refdb" / "refdb.json"
-REFDB_VERSION = 1
+REFDB_VERSION = 2
 REF_TRANS = ("hard", "flash", "zoom", "whip", "blur", "dip")      # what the renderer can do; "motion cut" = hard
 
 
-def ref_cut_analysis(path):
+def ref_cut_analysis(path, *, source_binding=None):
     """Everything measurable about the cuts of ONE reference edit (frame-accurate at 30 fps, 160x90 grey):
     every cut, what happens AT the cut (flash / zoom-through / whip / blur / dip / plain), and the CONTEXT of each
     cut measured away from the transition itself (camera / subject motion of the outgoing shot 4-9 frames before,
@@ -13226,7 +13395,12 @@ def ref_cut_analysis(path):
     bright / detailed area), the music at the cut (hit strength, loudness, before / after the drop) and the shot
     lengths in seconds and beats. -> dict, or None when the file cannot be read."""
     W_, H_ = 160, 90
-    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vf", f"fps=30,scale={W_}:{H_}", "-f", "rawvideo",
+    try:
+        binding=source_binding if source_binding is not None else cut_evidence.source_binding(path)
+        info=_source_video_info(path)
+        if info.get('_video_source_stat')!=binding[1]:return None
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):return None
+    r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), *_video_map(path,info), "-vf", f"fps=30,scale={W_}:{H_}", "-f", "rawvideo",
                         "-pix_fmt", "gray", "-"], capture_output=True, timeout=600, creationflags=NO_WIN)
     G = np.frombuffer(r.stdout, np.uint8)
     n = len(G) // (W_ * H_)
@@ -13315,7 +13489,10 @@ def ref_cut_analysis(path):
                     "post_drop": bool(drop is not None and t >= drop - 0.05), "on_drop": bool(drop is not None and abs(t - drop) < 0.06),
                     "since_drop": round(t - drop, 2) if drop is not None else None})
     sh = np.diff([0.0] + [(k + 1) / 30.0 for k in cuts] + [T])
+    if not cut_evidence.same_binding(path,binding):return None
     return {"file": Path(path).name, "dur": round(T, 2), "bpm": round(bpm, 1), "drop": round(drop, 2) if drop else None,
+            "source_video_binding":{"sha256":binding[2],"index":info['video_stream_index'],
+                                    "video_count":info['video_stream_count'],"policy":"first-nonattached-global-v1"},
             "shots_s": [round(float(x), 3) for x in sh], "cuts": rec, "version": REFDB_VERSION}
 
 
@@ -13450,7 +13627,8 @@ def learn_video(path, meta, progress=None):
         return {"meta": meta, "error": "too short / unreadable"}
     if dur > LEARN_MAX_DUR:
         return {"meta": meta, "error": f"{dur:.0f}s is not a short edit"}
-    rec = {"meta": meta, "video": {"w": info.get("w"), "h": info.get("h"), "fps": info.get("fps"), "dur": round(dur, 2)}}
+    rec = {"meta": meta, "video": {"w": info.get("w"), "h": info.get("h"), "fps": info.get("fps"), "dur": round(dur, 2),
+                                 "video_stream_index":info.get("video_stream_index"),"video_stream_count":info.get("video_stream_count")}}
     try:
         tm = deconstruct_reference(path, name="_learn", save=False)
     except Exception as e:
@@ -13621,26 +13799,35 @@ def learn_run(arg, progress, chat_note=None):
 
 
 def build_ref_db(paths, progress=None):
-    """The persistent reference database: every reference edit analysed ONCE (keyed by file name + size), stored
-    in .editor_cache/refdb/refdb.json and only extended when new references arrive."""
+    """Persistent reference observations. Explicit rebuilds reuse only the same
+    content hash and selected stream; legacy observations not revisited remain
+    historical and unbound rather than retroactively relabeled."""
     db = load_ref_db(raw=True) or {"version": REFDB_VERSION, "refs": {}}
     done = 0
     for i, pth in enumerate(paths):
         try:
             key = f"{Path(pth).name}|{os.path.getsize(pth)}"
-        except OSError:
+            binding=cut_evidence.source_binding(pth)
+            info=_source_video_info(pth)
+        except (OSError,ValueError,subprocess.SubprocessError):
             continue
-        if key in db["refs"] and db["refs"][key].get("version") == REFDB_VERSION:
+        previous=db["refs"].get(key) or {}
+        stream_receipt={"sha256":binding[2],"index":info['video_stream_index'],
+                        "video_count":info['video_stream_count'],"policy":"first-nonattached-global-v1"}
+        if previous.get("version")==REFDB_VERSION and previous.get("source_video_binding")==stream_receipt:
             continue
         if progress:
             progress(f"📚 Studying reference edit {i + 1}/{len(paths)}…")
         try:
-            r_ = ref_cut_analysis(pth)
+            r_ = ref_cut_analysis(pth,source_binding=binding)
         except Exception as e:
             log("reference analysis failed:", Path(pth).name, e)
             r_ = None
         if r_ is None:
-            db["refs"][key] = {"file": Path(pth).name, "error": "unreadable", "version": REFDB_VERSION}
+            # A failed refresh is not grounds to relabel or erase a genuine
+            # historical observation. It does not become a current binding.
+            if not previous or not previous.get("cuts"):
+                db["refs"][key] = {"file":Path(pth).name,"error":"unreadable","version":REFDB_VERSION}
         else:
             db["refs"][key] = r_
             done += 1
@@ -13971,6 +14158,7 @@ def deconstruct_reference(path, name=None, progress=None, save=True):
     nm = name or re.sub(r"[^\w-]+", "_", Path(path).stem)[:40]
     tmpl = {"look": look, "name": nm, "source": str(Path(path).resolve()), "dur": round(n / fps, 3), "fps": fps,
             "w": int(info.get("w") or 0), "h": int(info.get("h") or 0),
+            "video_stream_index":info.get("video_stream_index"),"video_stream_count":info.get("video_stream_count"),
             "bpm": round(float(mus["bpm"]), 1) if mus is not None else None,
             "beats": [round(float(b), 3) for b in beats] if beats is not None else [],
             "drop": float(mus["drop_abs"]) if mus is not None and mus.get("drop_abs") is not None else None,
@@ -15767,7 +15955,7 @@ def source_analysis_config(inf):
             assets.append((path.name,st.st_size,st.st_mtime_ns))
         except OSError:
             continue
-    return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video")),
+    return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-selected-stream-v4",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video","video_stream_index","video_stream_count","temporal_video_stream_count")),
             tuple(assets),AI_MODE,bool(AI.get("ok")),
             tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
 
@@ -15812,6 +16000,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     memo=o.pop("_analysis_memo",None)
     progress = progress or (lambda *a, **k: None)
     set_format(output_format(o))
+    _THUMBS.clear()
 
     progress("Checking source video metadata…",stage=True)
     pairs = []
@@ -15828,6 +16017,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         except (OSError, ValueError, subprocess.SubprocessError):
             record["status"] = "metadata probe failed"
             continue
+        if inf.get("video_stream_reason"):record["status"]=inf["video_stream_reason"]
+        if inf.get("_probe_success") is False:
+            record["status"]="metadata probe failed";continue
         if inf["has_video"] and inf["duration"] > 0.4:
             if inf["duration"] > MAX_SOURCE_MIN * 60:
                 raise UserError(f"That video is {inf['duration'] / 60:.0f} minutes long. "
@@ -15836,7 +16028,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             source_indices.append(input_index)
             signatures.append(sig)
             record.update(status="candidate",duration_s=round(inf["duration"],3),
-                          metadata_reused=metadata_reused)
+                          metadata_reused=metadata_reused,video_stream_index=inf.get("video_stream_index"),
+                          video_stream_count=inf.get("video_stream_count"))
     if not pairs:
         raise UserError("I couldn't find a usable video in that. Send an mp4/mov video or a link.")
     srcs = [p for p, _ in pairs]
@@ -16994,6 +17187,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             source_index = ans[shot["src"]]["source_index"]
             entry["input"] = source_index
             record = source_review[source_index]
+            entry["source_video_stream"]=record.get("video_stream_index")
             record["status"] = "selected"
             record["selected_shots"] = record.get("selected_shots", 0) + 1
             if chosen_identity is not None:
@@ -20878,11 +21072,12 @@ def _remote_clip_duration(path, span=None):
         streams=j.get("streams",[])
         if any(s.get("codec_type")=="audio" for s in streams):
             return None
-        video=next((v for v in streams if v.get("codec_type")=="video" and
-                    not (v.get("disposition") or {}).get("attached_pic")),None)
+        video,_,temporal_count=_canonical_video_stream(streams)
         if (not video or int(video.get("width") or 0)<=0 or int(video.get("height") or 0)<=0 or
                 type(video.get("index")) is not int):
             return None
+        selected_duration,clock_ok=_selected_video_duration(video,j.get("format") or {},temporal_count)
+        if not clock_ok:return None
         duration=0.
         for item in (video,j.get("format") or {}):
             try:
@@ -21218,13 +21413,13 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                         clip=stage/f"local_{a:.1f}.mp4"
                         try:
                             r=sh([FFMPEG,"-y","-v","error","-ss",f"{a:.1f}","-i",full,
-                                  "-t",f"{b-a:.1f}","-map","0:v:0","-c:v","libx264","-preset","veryfast",
+                                  "-t",f"{b-a:.1f}",*_video_map(full),"-c:v","libx264","-preset","veryfast",
                                   "-crf","17","-an","-sn","-dn",clip],timeout=min(120,max(30,int(8*(b-a)))))
                             if not _remote_clip_proof_unchanged(full,full_proof):
                                 DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
                                 break
                             proof=_remote_clip_proof(clip,b-a) if not r.returncode else None
-                        except (OSError,subprocess.TimeoutExpired):
+                        except (OSError,ValueError,subprocess.TimeoutExpired):
                             proof=None
                         if proof is not None:
                             retain(clip,a,b,proof,"whole_local_cut")

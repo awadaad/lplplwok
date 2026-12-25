@@ -163,12 +163,16 @@ def assemble_story(brief, candidates, model, ask, audit, *, clock=time.monotonic
     if not isinstance(candidates, tuple) or not 3 <= len(candidates) <= MAX_CARDS:
         return abstain("card_budget_or_missing_cards")
     try:
-        ids,physical=set(),set()
+        ids,physical,source_streams=set(),set(),{}
         for card, jpeg in candidates:
             if not isinstance(card, fc.Card) or not isinstance(card.sample,fc.Sample) or not isinstance(jpeg, str):
                 return abstain("invalid_card_provenance")
             sample=card.sample
-            key=sample.source_sha256,sample.source_frame
+            key=sample.source_sha256,sample.source_video_stream,sample.source_frame
+            if (type(sample.source_video_stream) is not int or sample.source_video_stream<0
+                    or sample.source_sha256 in source_streams and source_streams[sample.source_sha256]!=sample.source_video_stream):
+                return abstain("ambiguous_source_video_stream")
+            source_streams[sample.source_sha256]=sample.source_video_stream
             if (sample.card_id in ids or key in physical or type(card.fits) is not tuple
                     or any(type(i) is not int or i not in (1,2,3) for i in card.fits)
                     or len(set(card.fits))!=len(card.fits)):

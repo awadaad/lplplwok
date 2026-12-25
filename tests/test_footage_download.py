@@ -1,5 +1,6 @@
 """Receipt-driven remote footage transport. Silent local fixtures, never a network request."""
 import json
+import random
 import hashlib
 from pathlib import Path
 import shutil
@@ -67,7 +68,7 @@ class SectionDownload(unittest.TestCase):
     def result(self,code=0,stderr=b''):
         return SimpleNamespace(returncode=code,stdout=b'',stderr=stderr)
 
-    def run_download(self,transport,picks=None,per_video=3,clip_len=8,progress=None):
+    def run_download(self,transport,picks=None,per_video=3,clip_len=8,progress=None,deadline=None,prefix=None):
         def sh(cmd,**kwargs):
             if cmd[0]!='mock-yt-dlp':
                 return self.real_sh(cmd,**kwargs)
@@ -83,8 +84,8 @@ class SectionDownload(unittest.TestCase):
             self.notes.append((text,kwargs))
             if progress is not None:progress(text,**kwargs)
         done=set()
-        with patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=sh):
-            out=e._download_moments(picks or [self.item()],self.dest,'Fixture',per_video,clip_len,observe,done)
+        with patch.object(e,'_ytdlp',side_effect=prefix or (lambda:['mock-yt-dlp','--ignore-config'])),patch.object(e,'sh',side_effect=sh):
+            out=e._download_moments(picks or [self.item()],self.dest,'Fixture',per_video,clip_len,observe,done,deadline=deadline)
         return out,done
 
     def test_partial_group_retries_only_missing_exact_receipts_and_preserves_good_sections(self):
@@ -250,3 +251,188 @@ class SectionDownload(unittest.TestCase):
         retained=list(self.dest.glob('*.mp4'));self.assertEqual(len(retained),1)
         self.assertEqual(retained[0].read_bytes(),video.read_bytes())
         self.assertEqual(list(self.dest.glob('.footage-*')),[])
+
+    def explicit_receipt(self,cmd,url,source,ident="fixtureID",path_override=None):
+        receipt=self.receipt_path(cmd);p=receipt.parent/'whole.mp4'
+        shutil.copyfile(source,p)
+        receipt.write_text('\t'.join(map(json.dumps,[url,ident,str(path_override or p),'Title','Fixture license claim']))+'\n',encoding='utf-8')
+
+    def run_link(self,transport,url='https://example.test/clip',prefix=None,refresh=None):
+        def sh(cmd,**kwargs):
+            if cmd[0]!='mock-yt-dlp':return self.real_sh(cmd,**kwargs)
+            self.attempts.append((cmd,kwargs))
+            self.assertIn('--no-playlist',cmd);self.assertIn('--no-simulate',cmd)
+            self.assertEqual(cmd[cmd.index('--max-downloads')+1],'1')
+            self.assertEqual(cmd[cmd.index('-f')+1],e.REMOTE_VIDEO_FORMAT)
+            self.assertNotIn('--cookies-from-browser',cmd)
+            self.assertNotIn('--extractor-args',cmd)
+            self.assertLessEqual(kwargs['timeout'],900)
+            return transport(cmd,**kwargs)
+        meta={}
+        with patch.object(e,'_ytdlp',side_effect=prefix or (lambda:['mock-yt-dlp','--ignore-config'])), \
+             patch.object(e,'setup_ytdlp',side_effect=refresh or AssertionError('unexpected refresh')), \
+             patch.object(e,'sh',side_effect=sh):
+            path,title=e.download_link(url,self.dest,result_meta=meta)
+        return path,title,meta
+
+    def test_explicit_link_rebuilds_no_playlist_and_no_simulate_after_js_refresh(self):
+        video=self.clip('valid.mp4',8);stale=self.dest/'link_0.mp4';stale.write_bytes(b'old incomplete artifact')
+        refreshed=[];base=['mock-yt-dlp','-m','yt_dlp','--ignore-config','--ignore-errors']
+        def prefix():return base+(['--js-runtimes','deno:fixture'] if refreshed else [])
+        def refresh(force=False):self.assertTrue(force);refreshed.append(True)
+        url='https://example.test/clip'
+        def transport(cmd,**kw):
+            if len(self.attempts)==1:return self.result(1,b'format is not available')
+            self.assertIn('--js-runtimes',cmd);self.explicit_receipt(cmd,url,video)
+            return self.result()
+        path,title,meta=self.run_link(transport,url,prefix,refresh)
+        self.assertEqual(len(self.attempts),2);self.assertEqual(refreshed,[True])
+        self.assertNotEqual(Path(path),stale);self.assertEqual(stale.read_bytes(),b'old incomplete artifact')
+        self.assertEqual(title,'Title');self.assertEqual(meta['sha256'],hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        self.assertEqual(meta['decoded_duration'],8.);self.assertTrue(meta['video_only_verified'])
+        self.assertEqual(meta['source_rights'],'unverified')
+
+    def test_explicit_link_blocked_does_not_retry_refresh_or_return_stale(self):
+        stale=self.dest/'link_0.mp4';stale.write_bytes(b'prior incomplete artifact')
+        def transport(cmd,**kw):return self.result(1,b'ERROR: Sign in to confirm not a bot; secret-url-marker')
+        with self.assertRaises(e.UserError) as error:self.run_link(transport)
+        self.assertEqual(len(self.attempts),1);self.assertNotIn('secret-url-marker',str(error.exception))
+        self.assertEqual(stale.read_bytes(),b'prior incomplete artifact')
+
+    def test_explicit_link_rejects_receipt_for_wrong_url_path_or_muxed_video(self):
+        url='https://example.test/clip';video=self.clip('valid.mp4',8);mux=self.clip('muxed-silence.mp4',8,audio=True)
+        external=self.home/'whole.mp4';shutil.copyfile(video,external)
+        def transport(cmd,**kw):
+            if len(self.attempts)==1:
+                self.explicit_receipt(cmd,'https://example.test/wrong',video,path_override=external)
+            else:
+                self.explicit_receipt(cmd,url,mux)
+            return self.result()
+        with self.assertRaises(e.UserError):self.run_link(transport,url)
+        self.assertEqual(len(self.attempts),2);self.assertFalse(list(self.dest.glob('*.mp4')))
+        self.assertEqual(external.read_bytes(),video.read_bytes())
+
+    def test_explicit_link_accepts_complete_selected_receipt_even_if_exit_not_zero(self):
+        url='https://youtu.be/fixtureID';video=self.clip('valid.mp4',8)
+        def transport(cmd,**kw):
+            if len(self.attempts)==1:
+                self.explicit_receipt(cmd,url,video,ident='wrongID')
+                return self.result(1,b'fixture incomplete')
+            self.explicit_receipt(cmd,url,video)
+            return self.result(1,b'Maximum number of downloads reached')
+        path,title,meta=self.run_link(transport,url)
+        self.assertEqual(len(self.attempts),2);self.assertEqual(meta['vid'],'fixtureID')
+        self.assertEqual(meta['sha256'],hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        self.assertEqual(title,'Title')
+
+    def test_explicit_playlist_and_extra_options_are_rejected_before_transport(self):
+        with patch.object(e,'_ytdlp',side_effect=AssertionError('unexpected transport bootstrap')):
+            with self.assertRaises(e.UserError):e.download_link('https://www.youtube.com/playlist?list=fixture',self.dest)
+            with self.assertRaises(e.UserError):e.download_link('https://example.test/clip',self.dest,extra=['--cookies-from-browser','fixture'])
+        self.assertEqual(self.attempts,[])
+
+    def test_broll_retry_uses_fresh_section_receipt_and_committed_video_only_digest(self):
+        video=self.clip('valid.mp4',5);stale=self.dest/'broll_fixtureID.mp4';stale.write_bytes(b'prior incomplete')
+        result=dict(id='fixtureID',title='Symbolic road fixture',duration=60)
+        def sh(cmd,**kw):
+            if cmd[0]!='mock-yt-dlp':return self.real_sh(cmd,**kw)
+            self.attempts.append((cmd,kw));requested=self.requested(cmd)
+            self.assertEqual(len(requested),1)
+            a,b=map(float,requested[0][1:].split('-'))
+            if len(self.attempts)==1:self.section(cmd,'fixtureID',a,b)
+            else:self.section(cmd,'fixtureID',a,b,video)
+            self.assertEqual(cmd[cmd.index('-f')+1],e.REMOTE_VIDEO_FORMAT)
+            return self.result()
+        with patch.object(e,'_search',return_value=[result]) as search,patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=sh):
+            out=e.gather_broll(self.dest,n=1,clip_len=5,rng=random.Random(9),category='gym')
+        search.assert_called_once();self.assertEqual(len(self.attempts),2);self.assertEqual(len(out),1)
+        path,meta=out[0];self.assertTrue(meta['broll']);self.assertEqual(meta['vid'],'broll_fixtureID')
+        self.assertEqual(meta['sha256'],hashlib.sha256(Path(path).read_bytes()).hexdigest())
+        self.assertEqual(meta['decoded_duration'],5.);self.assertEqual(stale.read_bytes(),b'prior incomplete')
+        self.assertEqual(list(self.dest.glob('.footage-broll-*')),[])
+
+    def test_broll_service_block_and_cancel_stop_further_queries(self):
+        result=dict(id='fixtureID',title='Symbolic fixture',duration=60)
+        def sh(cmd,**kw):
+            self.attempts.append((cmd,kw));return self.result(1,b'HTTP Error 429: Too many requests')
+        with patch.object(e,'_search',return_value=[result]) as search,patch.object(e,'_ytdlp',return_value=['mock-yt-dlp']),patch.object(e,'sh',side_effect=sh):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(1),category='gym'),[])
+        self.assertEqual(search.call_count,1);self.assertEqual(len(self.attempts),1);self.assertTrue(e.YT_BLOCK['bot'])
+        e.YT_BLOCK['bot']=False
+        def cancel(text=None,**kw):e.CANCEL.set()
+        with patch.object(e,'_search',side_effect=AssertionError('query after cancel')):
+            with self.assertRaises(e.Cancelled):e.gather_broll(self.dest,progress=cancel,n=1,rng=random.Random(1))
+
+    def test_car_broll_remains_disabled_without_search_or_transport(self):
+        with patch.object(e,'_search',side_effect=AssertionError('unexpected car B-roll query')):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(1),category='car'),[])
+
+    def test_explicit_link_correct_origin_cannot_admit_external_receipt_path(self):
+        url='https://example.test/clip';video=self.clip('valid.mp4',8)
+        external=self.home/'whole.mp4';shutil.copyfile(video,external)
+        def transport(cmd,**kw):
+            self.explicit_receipt(cmd,url,video,path_override=external)
+            return self.result()
+        with self.assertRaises(e.UserError):self.run_link(transport,url)
+        self.assertEqual(len(self.attempts),2)
+        self.assertEqual(external.read_bytes(),video.read_bytes())
+        self.assertFalse(list(self.dest.glob('*.mp4')))
+
+    def test_explicit_unavailable_format_with_unchanged_local_runtime_not_retried(self):
+        refreshes=[]
+        def refresh(force=False):refreshes.append(force)
+        def transport(cmd,**kw):return self.result(1,b'ERROR: requested format is not available')
+        with self.assertRaises(e.UserError):self.run_link(transport,refresh=refresh)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(refreshes,[True])
+
+    def test_broll_duplicate_first_result_does_not_discard_next_unused(self):
+        video=self.clip('valid.mp4',5)
+        a=dict(id='fixtureID',title='Symbolic fixture A',duration=60)
+        b=dict(id='secondID',title='Symbolic fixture B',duration=60)
+        def sh(cmd,**kw):
+            if cmd[0]!='mock-yt-dlp':return self.real_sh(cmd,**kw)
+            self.attempts.append((cmd,kw));ident=cmd[-1].split('=')[-1]
+            start,end=map(float,self.requested(cmd)[0][1:].split('-'))
+            self.section(cmd,ident,start,end,video)
+            return self.result()
+        with patch.object(e,'_search',side_effect=[[a],[a,b]]),patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=sh):
+            out=e.gather_broll(self.dest,n=2,clip_len=5,rng=random.Random(9),category='gym')
+        self.assertEqual(len(self.attempts),2)
+        self.assertEqual([meta['vid'] for _,meta in out],['broll_fixtureID','broll_secondID'])
+        self.assertTrue(all(meta['sha256']==hashlib.sha256(Path(path).read_bytes()).hexdigest() for path,meta in out))
+
+    def test_soft_deadline_retains_inflight_partial_receipt_no_later_source_or_retry(self):
+        video=self.clip('valid.mp4',8);clock=[0.]
+        def transport(cmd,**kw):
+            self.section(cmd,'fixtureID',5,13,video)
+            clock[0]=11.  # First in-flight transport completes after ceiling.
+            return self.result(1,b'fixture incomplete group')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(transport,picks=[self.item(),self.item('secondID')],deadline=10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(done,{'fixtureID'})
+        self.assertEqual(len(out),1)
+        self.assertEqual(out[0][1]['sha256'],hashlib.sha256(Path(out[0][0]).read_bytes()).hexdigest())
+        self.assertTrue(any('time ceiling reached' in str(text) for text,_ in self.notes))
+
+    def test_soft_deadline_zero_deliveries_never_starts_whole_source_fallback(self):
+        clock=[0.]
+        def transport(cmd,**kw):
+            self.assertTrue(self.requested(cmd));clock[0]=11.;return self.result(1,b'fixture failure')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(transport,deadline=10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(done,{'fixtureID'});self.assertEqual(out,[])
+        self.assertIn('time ceiling reached',e.DL_ERRORS[-1])
+
+    def test_soft_deadline_expiring_during_local_downloader_setup_starts_no_remote_request(self):
+        clock=[0.]
+        def setup():clock[0]=11.;return ['mock-yt-dlp','--ignore-config']
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]):
+            out,done=self.run_download(lambda *a,**kw:self.fail('remote request after deadline'),deadline=10.,prefix=setup)
+        self.assertEqual(self.attempts,[]);self.assertEqual(out,[])
+        self.assertIn('time ceiling reached',e.DL_ERRORS[-1])
+
+    def test_already_expired_soft_deadline_does_not_inspect_or_download_candidate(self):
+        with patch.object(e.time,'monotonic',return_value=11.),patch.object(e,'yt_meta',side_effect=AssertionError('metadata after ceiling')):
+            out,done=self.run_download(lambda *a,**kw:self.fail('remote request after deadline'),deadline=10.,
+                                       prefix=lambda:self.fail('downloader setup after deadline'))
+        self.assertEqual(out,[]);self.assertEqual(done,set());self.assertEqual(self.attempts,[])

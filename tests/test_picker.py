@@ -656,12 +656,22 @@ class SongSelection(unittest.TestCase):
         e=self.e
         self.assertEqual(e.REMOTE_VIDEO_FORMAT,"bv[height<=1080][acodec=none]/bv[acodec=none]")
         with tempfile.TemporaryDirectory() as td:
-            p=Path(td)/"link_0.mp4";p.write_bytes(b"fixture")
-            completed=type("Result",(),dict(returncode=0,stdout=(str(p)+"\nTitle\n").encode(),stderr=b""))()
-            with patch.object(e,"_ytdlp",return_value=["mock"]),patch.object(e,"sh",return_value=completed) as sh:
-                self.assertEqual(e.download_link("https://example.test/clip",td),(str(p),"Title"))
+            url="https://example.test/clip"
+            def transport(cmd,**kwargs):
+                receipt=Path(cmd[cmd.index("--print-to-file")+2]);p=receipt.parent/"whole.mp4"
+                p.write_bytes(b"inert receipt fixture")
+                receipt.write_text("\t".join(map(json.dumps,[url,"fixtureID",str(p),"Title",None]))+"\n",encoding="utf-8")
+                return type("Result",(),dict(returncode=0,stdout=b"",stderr=b""))()
+            # This legacy format-selector regression mocks byte validation;
+            # test_footage_download exercises the actual silent video checks.
+            committed=str(Path(td)/"verified.mp4")
+            with patch.object(e,"_ytdlp",return_value=["mock"]),patch.object(e,"sh",side_effect=transport) as sh, \
+                 patch.object(e,"_remote_clip_proof",return_value=(8.,"a"*64,())), \
+                 patch.object(e,"_remote_clip_commit",return_value=(committed,"a"*64)):
+                self.assertEqual(e.download_link(url,td),(committed,"Title"))
             cmd=sh.call_args.args[0]
             self.assertEqual(cmd[cmd.index("-f")+1],e.REMOTE_VIDEO_FORMAT)
+            self.assertEqual(cmd[cmd.index("--max-downloads")+1],"1")
 
 
 class SourceExcerptSelection(unittest.TestCase):

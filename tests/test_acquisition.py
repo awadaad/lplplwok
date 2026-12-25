@@ -113,7 +113,8 @@ class RealGatherRoutingTests(unittest.TestCase):
                 x.update(R=.8,Q=1.,cls='highly relevant',why=['metadata and preview candidate only'],qwhy=['resolution'],
                          dhash=None,meta={'max_h':1080})
             return selected
-        def download(picks,dest,name,per_video,clip_len,progress,done_ids):
+        def download(picks,dest,name,per_video,clip_len,progress,done_ids,*,deadline=None):
+            self.assertIsNotNone(deadline)
             attempt_batches.append([x['id'] for x in picks]);out=[]
             for x in picks:
                 done_ids.add(x['id'])
@@ -157,6 +158,60 @@ class RealGatherRoutingTests(unittest.TestCase):
         self.assertTrue(set(attempt_batches[0])<set(x[1]['vid'] for x in result))
         self.assertTrue(any('verified coverage target reached' in str(m) for m in messages))
         self.assertTrue(all(not x[1].get('official') for x in result))
+
+    def test_expired_acquisition_ceiling_never_launches_later_source_or_retry(self):
+        # Actual adaptive gather and actual receipt-driven downloader. Only
+        # transport/search/subject/coverage service inputs are mocked. One
+        # local silent source stands in for a completed 8s first section.
+        import editor_ai as e
+        import shutil,subprocess,threading
+        from types import SimpleNamespace
+        clock=[0.];attempts=[];messages=[];real_sh=e.sh
+        def entry(i):return dict(id=video(i),duration=60,title=f'Ava Star interview {i}',channel=f'channel{i}',site='yt')
+        def search(q,n,site):return [entry(i) for i in range(5)]
+        def screen(cands,name,ref,progress,limit):
+            selected=list(cands)[:limit]
+            for x in selected:x.update(R=.8,Q=1.,cls='highly relevant',why=['candidate'],qwhy=['resolution'],dhash=None,meta={'max_h':1080})
+            return selected
+        with tempfile.TemporaryDirectory() as td, ExitStack() as stack:
+            folder=Path(td).resolve();video_path=folder/'silent-local.mp4';dest=folder/'downloads'
+            subprocess.run([e.FFMPEG,'-v','error','-y','-f','lavfi','-i','testsrc2=size=128x72:rate=15',
+                            '-t','8','-an','-c:v','libx264','-pix_fmt','yuv420p',str(video_path)],
+                           check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20)
+            def sh(cmd,**kwargs):
+                if cmd[0]!='mock-yt-dlp':return real_sh(cmd,**kwargs)
+                if '--download-sections' not in cmd:
+                    return SimpleNamespace(returncode=0,stdout=b'{}',stderr=b'')
+                attempts.append(cmd)
+                ident=cmd[-1].split('=')[-1]
+                a,b=map(float,cmd[cmd.index('--download-sections')+1][1:].split('-'))
+                receipt_path=Path(cmd[cmd.index('--print-to-file')+2].replace('%%','%'))
+                clip_path=receipt_path.parent/f'moment_{a:.1f}.mp4'
+                shutil.copyfile(video_path,clip_path)
+                receipt_path.write_text('\t'.join(map(json.dumps,[ident,a,b,str(clip_path)]))+'\n',encoding='utf-8')
+                clock[0]=11.  # First in-flight source completes after 10s soft ceiling.
+                return SimpleNamespace(returncode=1,stdout=b'',stderr=b'fixture partial group')
+            stack.enter_context(mock.patch.object(e,'CANCEL',threading.Event()))
+            stack.enter_context(mock.patch.object(e,'YT_BLOCK',{'bot':False,'login':False}))
+            stack.enter_context(mock.patch.object(e,'DL_ERRORS',[]))
+            stack.enter_context(mock.patch.object(e.time,'monotonic',side_effect=lambda:clock[0]))
+            stack.enter_context(mock.patch.object(acquisition,'SOFT_DEADLINE_S',10.))
+            stack.enter_context(mock.patch.object(e,'acquisition_subject_context',return_value={'facts':[('WORK','rapper')],'aliases':[]}))
+            stack.enter_context(mock.patch.object(e,'wikidata_is_human',return_value=True))
+            stack.enter_context(mock.patch.object(e,'reference_identity',return_value={'entity_bound':True}))
+            stack.enter_context(mock.patch.object(e,'person_locale',side_effect=AssertionError('no new search after ceiling')))
+            stack.enter_context(mock.patch.object(e,'_search',side_effect=search))
+            stack.enter_context(mock.patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']))
+            stack.enter_context(mock.patch.object(e,'sh',side_effect=sh))
+            stack.enter_context(mock.patch.object(e,'prescreen',side_effect=screen))
+            # Unreviewed material does not count towards verified usable coverage.
+            stack.enter_context(mock.patch.object(e,'review_acquired_footage',return_value=[]))
+            result=e.gather_footage('Ava Star',dest,lambda text=None,**kw:messages.append(text),n_videos=8,target_length=30)
+            self.assertEqual(len(attempts),1,'adaptive batch launched a new source/retry after soft ceiling')
+            self.assertEqual(len(result),1)
+            self.assertEqual(result[0][1]['sha256'],hashlib.sha256(Path(result[0][0]).read_bytes()).hexdigest())
+            self.assertTrue(any('acquisition time safety ceiling' in str(m) for m in messages))
+            self.assertTrue(any('verified coverage incomplete/unavailable' in str(m) for m in messages))
 
     def test_actual_preflight_binds_transport_bytes_and_memo_no_stale_identity(self):
         import editor_ai as e
@@ -237,7 +292,8 @@ class AcquisitionAdditionalControls(unittest.TestCase):
         def screen(cands,name,ref,progress,limit):
             for x in cands:x.update(cls='highly relevant',R=.8,Q=1.,why=['candidate'],qwhy=['res'],dhash=None,meta={'max_h':1080})
             return cands
-        def download(*args):
+        def download(*args,**kwargs):
+            self.assertIsNotNone(kwargs.get('deadline'))
             calls.append(1);e.YT_BLOCK['bot']=True;e.DL_ERRORS.append('restricted access')
             return []
         with tempfile.TemporaryDirectory() as td, ExitStack() as stack:

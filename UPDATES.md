@@ -179,13 +179,34 @@ files left by interrupted attempts or overwrite prior accepted clips. Internal
 request retries and each group (up to 300 seconds) or whole fallback (up to
 360 seconds) are bounded; cancellation prevents subsequent attempts, but a
 current remote subprocess can still need to reach a safe exit or timeout. This
-is not an instant downloader process-tree cancellation guarantee.
+is not an instant downloader process-tree cancellation guarantee. An adaptive acquisition caller can pass its existing monotonic soft deadline to the downloader. No later source, retry, or full fallback starts a new remote request after that deadline (including when local downloader setup consumed the remaining time). A running request keeps its own timeout; completed receipts can still undergo bounded local verification and be retained. This is a soft no-new-remote-work ceiling, not a hard kill or an exact finish time.
+The combined adaptive-gather regression holds a mocked monotonic clock past
+the ceiling during the first transport, delivers one actual silent local clip
+and verifies its exact receipt and digest. Before correction, eight transport
+attempts ran (seven after the ceiling); the corrected path makes one attempt,
+retains that completed clip, and reports incomplete verified coverage and the
+time ceiling. The clock/provider/transport are mocked; this does not establish
+a real provider latency guarantee.
  A separate
 strictly local silent fixture on 127.0.0.1 with installed yt-dlp 2026.12.12 and
 FFmpeg 7.1.6 produced both requested 2–6s and 7–11s after-move receipts; both
 actual video-only clips decoded to 4.133333s, within the documented section
 completion tolerance. This tests the real transport syntax and local admission,
 not external provider availability, source rights or creative quality.
+
+Explicit video links and symbolic B-roll use the same staged byte-bound
+verification. A link is restricted to one completed result, binds its original
+requested URL (and known individual platform video ID), ignores stale files and
+arbitrary downloader-reported paths, and retains max-one/no-playlist and
+video-only options on a rebuilt retry command even when local JS runtime
+capability changes. A playlist-only URL, embedded credentials and extra
+arbitrary downloader options are not accepted. The explicit whole-link attempt
+is limited to 900 seconds, with at most one retry; a format-unavailable result
+is not repeatedly retried without a changed installed runtime. No access
+restriction is bypassed. B-roll uses its original category/query choices (no
+symbolic B-roll for cars), takes the first unused ranked result and makes at
+most one missing-section retry, never a full-video fallback. Both expose actual
+video-only SHA-256 metadata, not a rights clearance or creative-quality claim.
 
 ## Actual render encoder capability (development)
 

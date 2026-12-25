@@ -255,3 +255,276 @@ class FootageThumbnailDiversityTests(unittest.TestCase):
                              {x["id"] for x in high})
         with mock.patch.object(e,"UNCERTAIN_MODE","skip"):
             self.assertEqual(e.choose_candidates([unknown], 8, False), [])
+
+
+class SocialDiscoveryControls(unittest.TestCase):
+    """Fictitious creator records, inert local bytes and mocked provider/proof."""
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root=self.home/d.SOCIAL_ROOT_NAME;self.root.mkdir()
+        (self.root/"assets").mkdir()
+        self.now=NOW
+        self.tik="https://www.tiktok.com/@fixture/video/1234567890123456789"
+        self.ig="https://www.instagram.com/reel/FixtureCode/"
+        self.yt="https://www.youtube.com/watch?v=fixtureID12"
+
+    def row(self,url=None,**extra):
+        return dict(dict(kind="creator_supplied",url=url or self.ig,title="Ava Star on stage",
+                    creator="Fictional creator",genre="rap",subject="Ava Star",
+                    provenance="https://example.org/metadata-grant",observed_at=d._iso(self.now)),**extra)
+
+    def grant(self,filename="picture.mp4",raw=b"inert file, not media",**extra):
+        return dict(dict(filename=filename,sha256=hashlib.sha256(raw).hexdigest(),
+                    duration=8.,scope="visual-edit",rights_provenance="https://example.org/visual-grant",
+                    reviewed_at=d._iso(self.now),expires_at=d._iso(self.now+60),
+                    video_only=True,reviewed_by_owner=True),**extra)
+
+    def save(self,rows):
+        (self.root/"catalog.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows),encoding="utf-8")
+
+    def get(self,subject="Ava Star",genre="rap"):
+        return d.social_catalog(self.root,subject,genre,clock=lambda:self.now)
+
+    def test_platform_namespaced_identity_and_no_resolution(self):
+        self.assertEqual(d.social_identity(self.ig)["key"],"instagram:FixtureCode")
+        self.assertEqual(d.social_identity(self.ig.replace("/reel/","/p/")+"?utm_source=x")["key"],
+                         "instagram:FixtureCode")
+        self.assertEqual(d.social_identity(self.tik)["key"],"tiktok:1234567890123456789")
+        self.assertEqual(d.social_identity(self.yt)["source_id"],"fixtureID12")
+        self.assertEqual(d.social_identity("https://youtu.be/fixtureID12?x=y")["key"],"youtube:fixtureID12")
+        self.assertNotEqual(d.social_identity(self.ig)["key"],d.social_identity(self.ig.replace("FixtureCode","fixtureID12"))["key"])
+        for x in ("http://instagram.com/reel/FixtureCode/","https://instagram.com.evil.test/reel/FixtureCode/",
+                  "https://u@instagram.com/reel/FixtureCode/","https://instagram.com:443/reel/FixtureCode/",
+                  "https://www.instagram.com/explore/tags/rap/","https://vm.tiktok.com/short/",
+                  "https://www.tiktok.com/@fixture","https://tiktok.com/@fixture/video/invalid",
+                  "https://www.youtube.com/watch?v=fixtureID12&v=aaaaaaaaaaa"):
+            self.assertIsNone(d.social_identity(x),x)
+
+    def test_subject_first_diversity_dedupe_and_scope_no_measured_count(self):
+        self.save([self.row(self.ig),self.row(self.ig.replace("/reel/","/p/")),self.row(self.tik),
+                   self.row(self.yt),self.row("https://www.instagram.com/reel/OtherCode/",
+                    title="Other singer",subject="Other singer",genre="rap"),
+                   self.row("https://www.instagram.com/reel/NotRelevant/",title="Other car",subject="Other car",genre="cars")])
+        r=self.get()
+        self.assertEqual(r["status"],"ready")
+        self.assertEqual([x["platform"] for x in r["rows"][:3]],list(d.SOCIAL_PLATFORMS))
+        self.assertEqual(len(r["rows"]),4)
+        self.assertEqual(r["rows"][-1]["match"],"genre")
+        public=d.social_public_report(r,dict(status="not-configured",rows=[]))
+        self.assertEqual(public["measured_references_added"],0)
+        self.assertEqual(public["metadata_only"],4)
+        self.assertFalse(any("visual_grant" in x or "score" in x for x in public["candidates"]))
+
+    def test_grant_scope_freshness_conflict_and_no_catalog_overwrite(self):
+        good=self.grant()
+        self.save([self.row(self.ig,visual_grant=good),
+                   self.row(self.ig.replace("/reel/","/p/"),subject="Different subject",genre="cars",visual_grant=self.grant(filename="other.mp4")),
+                   self.row(self.tik,visual_grant=self.grant(scope="visual-analysis")),
+                   self.row(self.yt,visual_grant=self.grant(expires_at=d._iso(self.now))),
+                   self.row("https://www.instagram.com/reel/OldCode/",observed_at=d._iso(self.now-d.TTL)),
+                   self.row("https://www.instagram.com/reel/Unapproved/",visual_grant=self.grant(reviewed_by_owner=False))])
+        raw=(self.root/"catalog.jsonl").read_bytes()
+        r=self.get()
+        rows={x["key"]:x for x in r["rows"]}
+        self.assertEqual(r["conflicts"],1)
+        self.assertIsNone(rows["instagram:FixtureCode"]["visual_grant"])
+        self.assertIsNone(rows["youtube:fixtureID12"]["visual_grant"])
+        self.assertEqual(rows["tiktok:1234567890123456789"]["visual_grant"]["scope"],"visual-analysis")
+        self.assertIsNone(rows["instagram:Unapproved"]["visual_grant"])
+        self.assertEqual(r["invalid"],1)
+        self.assertEqual((self.root/"catalog.jsonl").read_bytes(),raw)
+
+    def test_asset_path_exact_grant_and_traversal_rejected(self):
+        g=self.grant()
+        local=self.root/"assets"/"picture.mp4";local.write_bytes(b"inert file, not media")
+        self.assertEqual(d.social_asset_path(self.root,g),local.resolve())
+        for name in ("../picture.mp4","/tmp/picture.mp4","scheme:picture.mp4","https://example.test/x.mp4","missing.mp4"):
+            self.assertIsNone(d.social_asset_path(self.root,dict(g,filename=name)))
+        self.save([self.row(visual_grant=g),self.row(self.tik,visual_grant=self.grant(sha256="0"*64))])
+        self.assertEqual(d.social_asset_grants(self.root,self.get(),local),[])
+
+    def test_configured_web_only_exact_allowlisted_public_subject(self):
+        env={"EDITOR_SOCIAL_WEB_ENABLE":"1","EDITOR_SOCIAL_WEB_KEY":"fictional-key",
+             "EDITOR_SOCIAL_PUBLIC_SUBJECTS":json.dumps(["Ava Star"])}
+        results={"results":[{"url":self.ig,"title":"Public edit","content":"not retained","score":.9,
+                              "raw_content":"forbidden","images":["forbidden"]},
+                             {"url":self.ig.replace("/reel/","/p/"),"title":"same"},
+                             {"url":self.tik,"title":"Public stage clip"},
+                             {"url":self.yt,"title":"filtered by adapter"},
+                             {"url":"https://instagram.com.evil.test/reel/FixtureCode/","title":"bad"}]}
+        with mock.patch.object(d,"_tavily_post",return_value=results) as post:
+            self.assertEqual(d.configured_social_web("Ava Star","rap",environ={})["status"],"not-configured")
+            self.assertEqual(d.configured_social_web("Private prompt","rap",environ=env)["status"],"public-subject-not-authorized")
+            post.assert_not_called()
+            r=d.configured_social_web("ava star","rap",environ=env)
+        payload,key,timeout=post.call_args.args
+        self.assertEqual(key,"fictional-key")
+        self.assertIn("ava star",payload["query"])
+        self.assertNotIn(key,payload["query"])
+        self.assertEqual(payload["include_domains"],["tiktok.com","instagram.com"])
+        self.assertEqual(payload["include_domains_mode"],"restrict")
+        for k in ("include_answer","include_raw_content","include_images","include_image_descriptions","auto_parameters"):
+            self.assertFalse(payload[k])
+        self.assertEqual(r["status"],"ready")
+        self.assertEqual(len(r["rows"]),2)
+        self.assertTrue(all(x["source"]=="public-web-index" for x in r["rows"]))
+        self.assertFalse(any("content" in x or "score" in x or "visual_grant" in x for x in r["rows"]))
+
+    def test_http_endpoint_fail_closed_no_redirect_or_fallback(self):
+        conn=mock.MagicMock();conn.getresponse.return_value.status=403
+        with mock.patch.object(d.http.client,"HTTPSConnection",return_value=conn) as connection:
+            env={"EDITOR_SOCIAL_WEB_ENABLE":"1","EDITOR_SOCIAL_WEB_KEY":"fictional-key",
+                 "EDITOR_SOCIAL_PUBLIC_SUBJECTS":'["Ava Star"]'}
+            r=d.configured_social_web("Ava Star","rap",environ=env)
+        self.assertEqual(r,dict(status="unavailable",rows=[]))
+        connection.assert_called_once_with("api.tavily.com",timeout=12)
+        self.assertEqual(conn.request.call_args.args,("POST","/search"))
+        self.assertEqual(conn.request.call_args.kwargs["headers"]["Authorization"],"Bearer fictional-key")
+        self.assertNotIn(b"fictional-key",conn.request.call_args.kwargs["body"])
+        conn.close.assert_called_once()
+
+    def test_actual_local_route_requires_scope_and_exact_bytes_no_media_or_provider_fetch(self):
+        import editor_ai as e
+        good=b"inert file, not media";p=self.root/"assets"/"picture.mp4";p.write_bytes(good)
+        bad=self.root/"assets"/"changed.mp4";bad.write_bytes(b"changed")
+        self.save([self.row(visual_grant=self.grant()),self.row(self.tik),
+                   self.row(self.yt,visual_grant=self.grant(filename="changed.mp4")),
+                   self.row("https://www.instagram.com/reel/AnalysisOnly/",visual_grant=self.grant(scope="visual-analysis"))])
+        original=d.social_catalog
+        def exact(*a,**k):return original(*a,clock=lambda:self.now,**k)
+        def proof(path,span):
+            return (span,*e._remote_clip_fingerprint(path))
+        notes=[]
+        with mock.patch.object(e,"LIBRARY_DIR",self.home),mock.patch.object(d,"social_catalog",side_effect=exact),\
+             mock.patch.object(d,"configured_social_web",return_value=dict(status="not-configured",rows=[])),\
+             mock.patch.object(e,"_remote_clip_proof",side_effect=proof) as verify,\
+             mock.patch.object(e,"_download_moments",side_effect=AssertionError),\
+             mock.patch.object(e,"sh",side_effect=AssertionError):
+            out,status=e._social_acquisition_sources("Ava Star","rap",notes.append,None,8)
+        self.assertEqual(len(out),1)
+        self.assertEqual(Path(out[0][0]),p.resolve())
+        self.assertEqual(out[0][1]["vid"],"instagram:FixtureCode")
+        self.assertEqual(out[0][1]["sha256"],hashlib.sha256(good).hexdigest())
+        self.assertNotIn("acquisition_review",out[0][1])
+        self.assertFalse(out[0][1]["official"])
+        self.assertEqual(status["metadata_leads"],4)
+        self.assertEqual(status["local_picture_candidates"],1)
+        verify.assert_called_once_with(p.resolve(),8.)
+        self.assertIn("No social media downloaded",notes[0])
+
+    def test_gather_keeps_permissioned_local_candidate_when_youtube_unavailable(self):
+        import editor_ai as e
+        path=self.root/"assets"/"picture.mp4";path.write_bytes(b"inert file, not media")
+        self.save([self.row(visual_grant=self.grant())])
+        original=d.social_catalog
+        notes=[]
+        with mock.patch.object(e,"LIBRARY_DIR",self.home),\
+             mock.patch.object(d,"social_catalog",side_effect=lambda *a,**k:original(*a,clock=lambda:self.now,**k)),\
+             mock.patch.object(d,"configured_social_web",return_value=dict(status="not-configured",rows=[])),\
+             mock.patch.object(e,"_remote_clip_proof",side_effect=lambda p,span:(span,*e._remote_clip_fingerprint(p))),\
+             mock.patch.object(e,"acquisition_subject_context",return_value=dict(facts=[("WORK","rapper")],aliases=[])),\
+             mock.patch.object(e,"_search",return_value=[]),mock.patch.object(e,"_ytdlp",return_value=["mock"]),\
+             mock.patch.object(e,"sh",return_value=mock.Mock(stdout=b"{}")),mock.patch.object(e,"person_locale",return_value={}),\
+             mock.patch.object(e,"wikidata_is_human",return_value=True),mock.patch.object(e,"reference_identity",return_value=None),\
+             mock.patch.object(e,"review_acquired_footage",return_value=[]) as review,\
+             mock.patch.object(e,"_download_moments",side_effect=AssertionError):
+            outcome={}
+            rows=e.gather_footage("Ava Star",self.home/"work",lambda t,*a,**k:notes.append(t),outcome=outcome)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][1]["vid"],"instagram:FixtureCode")
+        review.assert_called_once()
+        self.assertIn("verified coverage incomplete/unavailable",outcome["coverage_summary"])
+        self.assertEqual(outcome["social_discovery"]["local_picture_candidates"],1)
+
+    def test_changed_catalog_asset_rejected_at_render_before_metadata_even_remake(self):
+        import editor_ai as e
+        path=self.root/"assets"/"picture.mp4";path.write_bytes(b"changed")
+        self.save([self.row(visual_grant=self.grant())])
+        original=d.social_catalog
+        with mock.patch.object(e,"LIBRARY_DIR",self.home),\
+             mock.patch.object(d,"social_catalog",side_effect=lambda *a,**k:original(*a,clock=lambda:self.now,**k)),\
+             mock.patch.object(e,"source_metadata",side_effect=AssertionError) as probe:
+            with self.assertRaises(e.UserError):
+                e.render_candidate([str(path)],{},None,self.home/"render")
+        probe.assert_not_called()
+
+    def test_central_cee_failure_shape_metadata_only_without_actual_watched_or_identity(self):
+        # The reported user job had 127 metadata records, zero watched. This
+        # synthetic shape does not reconstruct or judge their original footage.
+        import editor_ai as e
+        rows=[self.row(f"https://www.instagram.com/reel/Fixture{i:06d}/",
+                       subject="Central Cee",title=f"Central Cee stage lead {i}") for i in range(127)]
+        self.save(rows)
+        seed=ROOT/"studio/reference_seed.json";before=hashlib.sha256(seed.read_bytes()).digest()
+        original=d.social_catalog
+        with mock.patch.object(e,"LIBRARY_DIR",self.home),\
+             mock.patch.object(d,"social_catalog",side_effect=lambda *a,**k:original(*a,clock=lambda:self.now,**k)),\
+             mock.patch.object(d,"configured_social_web",return_value=dict(status="not-configured",rows=[])),\
+             mock.patch.object(e,"_remote_clip_proof",side_effect=AssertionError),\
+             mock.patch.object(e,"_download_moments",side_effect=AssertionError),\
+             mock.patch.object(e,"sh",side_effect=AssertionError):
+            pictures,status=e._social_acquisition_sources("Central Cee","rap",None,None,24)
+        self.assertEqual(pictures,[])
+        self.assertEqual(status["metadata_leads"],127)
+        self.assertEqual(status["local_picture_candidates"],0)
+        report=d.social_public_report(self.get("Central Cee"),dict(status="not-configured",rows=[]))
+        self.assertEqual(report["analyzed_picture_count"],0)
+        self.assertEqual(report["measured_references_added"],0)
+        self.assertEqual(hashlib.sha256(seed.read_bytes()).digest(),before)
+
+    def test_same_song_provider_requires_exact_allowlisted_label_and_remains_metadata_only(self):
+        track=dict(label="Fixture artist - Fixture song",artist="Fixture artist",title="Fixture song",version="Original")
+        env={"EDITOR_SOCIAL_WEB_ENABLE":"1","EDITOR_SOCIAL_WEB_KEY":"fictional-key",
+             "EDITOR_SOCIAL_PUBLIC_SONGS":json.dumps([track])}
+        with mock.patch.object(d,"_tavily_post",return_value={"results":[{"url":self.ig,"title":"Edit with claimed song"}]}) as post:
+            self.assertEqual(d.configured_social_song_web("Fixture song","rap",environ=env)["status"],"public-song-not-authorized")
+            post.assert_not_called()
+            web=d.configured_social_song_web(track["label"],"rap",environ=env)
+        payload=post.call_args.args[0]
+        self.assertIn("Fixture artist Fixture song Original",payload["query"])
+        self.assertFalse(payload["include_raw_content"]);self.assertFalse(payload["include_answer"])
+        self.assertEqual(web["rows"][0]["match"],"same-song-metadata-only")
+        self.save([self.row(song=track)])
+        cat=d.social_song_catalog(self.root,track["label"],"rap",clock=lambda:self.now)
+        out=d.social_public_report(cat,web)
+        self.assertEqual(out["metadata_only"],1)
+        self.assertEqual(out["verified_song_associations"],0)
+        self.assertEqual(out["measured_references_added"],0)
+        self.assertEqual(out["candidates"][0]["track_version"],"Original")
+        self.assertFalse(any(k in out["candidates"][0] for k in ("song_offsets","sha256","visual_grant","song_association")))
+
+    def test_exact_recording_association_requires_independent_receipts_not_title(self):
+        track=dict(label="Fictional track",artist="Fixture artist",title="Fictional track",version="")
+        g=self.grant(scope="visual-analysis")
+        def digest(s):return hashlib.sha256(s.encode()).hexdigest()
+        a=dict(kind="publisher_exact_edit_timing_record",visual_sha256=g["sha256"],
+               recording_sha256=digest("authorized local recording inert fixture"),
+               excerpt_sha256=digest("already verified local excerpt inert fixture"),
+               timing_record_sha256=digest("independently reviewed timing record inert fixture"),
+               sample_rate=48000,start_sample=96000,samples=192000,visual_start_ms=1000,visual_end_ms=5000,
+               timing_provenance="https://example.org/publisher-timing-record",
+               reviewed_at=d._iso(self.now),expires_at=d._iso(self.now+60))
+        self.save([self.row(song=track,visual_grant=g,song_association=a)])
+        row=self.get()["rows"][0]
+        recording=dict(selection=dict(id=a["recording_sha256"]),sha256=a["excerpt_sha256"],
+                       start_sample=a["start_sample"],samples=a["samples"])
+        visual=dict(sha256=a["visual_sha256"],video_only_verified=True,source_time_exact=True,
+                    timing_record_sha256=a["timing_record_sha256"],timing_record_independently_verified=True,
+                    start_ms=a["visual_start_ms"],end_ms=a["visual_end_ms"])
+        f=lambda r=recording,v=visual,approved=True:d.exact_song_association(row,r,v,
+                                            recording_authorized=approved,clock=lambda:self.now)
+        self.assertIsNone(f(approved=False))
+        self.assertIsNone(f(r=dict(title=track["title"])))
+        self.assertIsNone(f(r=dict(recording,selection=dict(id=digest("other take")))))
+        self.assertIsNone(f(r=dict(recording,start_sample=96001)))
+        self.assertIsNone(f(r=dict(recording,sha256=digest("other excerpt"))))
+        self.assertIsNone(f(v=dict(visual,source_time_exact=False)))
+        self.assertIsNone(f(v=dict(visual,timing_record_independently_verified=False)))
+        self.assertIsNone(f(v=dict(visual,timing_record_sha256=digest("other timing record"))))
+        self.assertIsNone(f(v=dict(visual,sha256=digest("other visual edition"))))
+        result=f()
+        self.assertEqual(result["status"],"exact-receipt-association")
+        self.assertFalse(result["automatic_style_or_offset_prior"])
+        self.assertEqual((result["start_sample"],result["samples"]),(96000,192000))
+        self.now+=60
+        self.assertIsNone(f())

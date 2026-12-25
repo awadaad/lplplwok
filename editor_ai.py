@@ -35,7 +35,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence, cut_evidence
+from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence, cut_evidence, discovery
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -15818,11 +15818,37 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     source_review = []
     source_indices = []
     signatures=[]
+    catalog_root=LIBRARY_DIR/discovery.SOCIAL_ROOT_NAME
+    catalog_meta=o.get("src_meta") or {}
+    if not isinstance(catalog_meta,dict):catalog_meta={}
+    def catalog_record(p):
+        row=catalog_meta.get(str(p))
+        return row if isinstance(row,dict) else {}
+    def is_catalog(p):
+        return bool(_catalog_asset_path(p) or catalog_record(p).get("catalog_asset"))
+    catalog_manifest=discovery.social_catalog(catalog_root,"","other") if any(is_catalog(p) for p in srcs) else None
+    if catalog_manifest is not None and memo is None:
+        memo=AnalysisMemo(max_bytes=0)
     for input_index, p in enumerate(srcs):
         record = {"input": input_index, "status": "unusable media"}
         source_review.append(record)
         try:
+            catalog_sha=None
+            if is_catalog(p):
+                grants=discovery.social_asset_grants(catalog_root,catalog_manifest,p)
+                fingerprint=_remote_clip_fingerprint(p) if grants else None
+                if fingerprint is None or not any(g["sha256"]==fingerprint[0] for _,g in grants):
+                    record["status"]="current local visual grant or exact bytes unavailable"
+                    continue
+                catalog_sha=fingerprint[0]
+                claimed=catalog_record(p).get("sha256")
+                if claimed is not None and claimed!=catalog_sha:
+                    record["status"]="local visual grant receipt no longer matches"
+                    continue
             inf,sig,metadata_reused = source_metadata(p,memo,refresh_tool=input_index==0)
+            if catalog_sha is not None and (sig is None or sig[2]!=catalog_sha or inf.get("has_audio") is not False):
+                record["status"]="current picture-only grant binding unavailable"
+                continue
         except SourceChanged:
             raise
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -15991,7 +16017,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 new_l = []
                 for sp, c_, an, inf in zip(srcs, cls_, ans, infos):
                     m_l = meta_l.get(sp) or {}
-                    if c_ == "confirmed" and not m_l.get("library") and not m_l.get("broll"):
+                    if c_ == "confirmed" and not m_l.get("library") and not m_l.get("broll") and not _catalog_asset_path(sp):
                         inf_l,reused_l=library_source_metadata(sp,inf,by_index.get(an["source_index"]))
                         source_review[an["source_index"]]["library_geometry_reused"]=reused_l
                         new_l.append({"src": sp, "vid": m_l.get("vid"), "title": m_l.get("title", ""),
@@ -20364,6 +20390,55 @@ LYRIC_UPLOAD = re.compile(r"(?i)\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]|\blyrics?\b|
                           r"\breverb\b|\bnightcore\b|\b8d\b|\bkaraoke\b|\bvisuali[sz]er\b")
 
 
+
+def _catalog_asset_path(path):
+    # Also recognize saved /again paths without their original job metadata.
+    root=(LIBRARY_DIR/discovery.SOCIAL_ROOT_NAME/"assets").absolute()
+    try:
+        p=Path(path).absolute()
+        return p.is_relative_to(root) or p.resolve().is_relative_to(root.resolve())
+    except (OSError,ValueError,TypeError):return False
+
+
+def _social_acquisition_sources(name,category,progress,deadline,limit,exclude=()):
+    """No social media download: search compact metadata, admit exact local pictures."""
+    root=LIBRARY_DIR/discovery.SOCIAL_ROOT_NAME
+    genre=discovery.social_genre(category)
+    _remote_cancel_check()
+    try:catalog=discovery.social_catalog(root,name,genre)
+    except (ValueError,TypeError,OSError):catalog=dict(status="unavailable",rows=[])
+    web=discovery.configured_social_web(name,genre,deadline=deadline)
+    report=discovery.social_public_report(catalog,web)
+    excluded=set(exclude or ());seen_sha=set();out=[];checked=0
+    for row in catalog["rows"]:
+        _remote_cancel_check()
+        if _remote_deadline_expired(deadline) or checked>=limit:break
+        grant=row.get("visual_grant")
+        if (row["match"]!="subject" or not grant or grant["scope"]!="visual-edit" or
+                row["source_id"] in excluded or grant["sha256"] in seen_sha):
+            continue
+        path=discovery.social_asset_path(root,grant)
+        if path is None or not discovery.social_asset_grants(root,catalog,path):continue
+        checked+=1
+        # Independently bind the exact supplied file before the video-only
+        # decode probes. A claim, public URL or a visual-only flag is not proof.
+        before=_remote_clip_fingerprint(path)
+        if before is None or before[0]!=grant["sha256"]:continue
+        proof=_remote_clip_proof(path,grant["duration"])
+        if (proof is None or proof[1:]!=before or not .4<proof[0]<=MAX_SOURCE_MIN*60):
+            continue
+        seen_sha.add(proof[1]);excluded.add(row["source_id"])
+        out.append((str(path),dict(vid=row["source_id"],title=row["title"],channel=row["creator"],
+                    source_platform=row["platform"],official=False,catalog_asset=True,
+                    source_rights="owner-supplied visual-edit grant declaration",
+                    sha256=proof[1],decoded_duration=proof[0],video_only_verified=True,source_time_exact=False)))
+    if progress and (report["catalog_status"]!="not-configured" or report["web_status"]!="not-configured"):
+        progress(f"Social source discovery · creator catalog {report['catalog_status']}, "
+                 f"authorized public web index {report['web_status']}; {report['metadata_only']} metadata leads, "
+                 f"{len(out)} exact local picture source(s) admitted for review. No social media downloaded.")
+    return out,dict(catalog_status=report["catalog_status"],web_status=report["web_status"],
+                    metadata_leads=report["metadata_only"],local_picture_candidates=len(out))
+
 def _unverified_acquisition_receipt(meta, reason):
     return {"vid":str(meta.get("vid") or ""), "sha256":meta.get("sha256"), "duration":meta.get("duration"),
             "identity":"unavailable","quality":"unavailable","relevance":"unavailable",
@@ -20602,17 +20677,28 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
         used+=search_set(shorts,limit=4)
         return used
 
+    # Permissioned creator metadata and distinct local visual grants are an
+    # independent source route. A web-index lead never enters _download_moments.
+    # Preserve ordinary YouTube search and do not let an unavailable provider
+    # erase a verified local source.
+    local_social,social_status=_social_acquisition_sources(name,cat_,notify,deadline,budget["sources"],excluded)
+    out+=local_social
+    excluded.update(m["vid"] for _,m in local_social)
+    if outcome is not None and (social_status["catalog_status"]!="not-configured" or social_status["web_status"]!="not-configured"):
+        outcome["social_discovery"]=social_status
     # Start with a useful spread of subject-specific purposes rather than
     # every generic result. Additional lanes are searched only as needed.
     search_set(plan,limit=5)
     handle_hints()
     if not pool and not deferred:
         widen();search_set(plan,limit=5)
-    if not pool and not deferred:
-        raise UserError(f"No usable search results for {name}. Check the subject and internet connection. Search sources may be unavailable.")
+    if not pool and not deferred and not out:
+        lead_note=(f" {social_status['metadata_leads']} social metadata leads, but no exact authorized local picture source admitted."
+                   if social_status["metadata_leads"] else "")
+        raise UserError(f"No usable search results for {name}. Check the subject and internet connection. Search sources may be unavailable."+lead_note)
     try:
         human=wikidata_is_human(name)
-        ref=reference_identity(name,{},expected_entity_id=subject.get("entity_id")) if human is not False and alive() else None
+        ref=reference_identity(name,{},expected_entity_id=subject.get("entity_id")) if human is not False and (alive() or (out and time.monotonic()<deadline)) else None
         if ref is not None and not ref.get("entity_bound",False):ref=None
     except Cancelled:raise
     except Exception as ex:
@@ -20621,6 +20707,12 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     # count only fresh exact window receipts, not an old raw duration label.
     if existing:
         receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo,
+                                           duplicate_index=duplicate_index)
+        coverage=measured_coverage()
+    if local_social:
+        if subject.get("entity_id"):
+            for _,m_ in local_social:m_["acquisition_entity_id"]=subject["entity_id"]
+        receipts+=review_acquired_footage(local_social,name,ref,human,name_only,notify,deadline,analysis_memo,
                                            duplicate_index=duplicate_index)
         coverage=measured_coverage()
     initial_verified_seconds=coverage["seconds"]
@@ -20731,8 +20823,11 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     summary=f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}."
     if outcome is not None:
         outcome["coverage_summary"]=summary
+        if social_status["catalog_status"]!="not-configured" or social_status["web_status"]!="not-configured":
+            outcome["social_discovery"]=social_status
     notify(summary,stage=True)
-    log(f"footage of {name}: {len(out)} clips from {len(done_ids)} videos; {status}; {stop_reason}")
+    unique_ids={m.get("vid") for _,m in out if isinstance(m,dict) and m.get("vid")}
+    log(f"footage of {name}: {len(out)} candidate clips from {len(unique_ids)} source IDs; {status}; {stop_reason}")
     return out
 
 

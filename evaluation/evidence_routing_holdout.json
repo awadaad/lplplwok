@@ -1,0 +1,421 @@
+{
+  "schema": 1,
+  "seed_sha256": "7d218a6ba75bfc31df14d17a9684b3c5d73fd7df658a081ab1922716542063e6",
+  "protocol": "New locked evidence-routing cases: direct quantitative eligibility is a subject/scene or explicit generic technique match in reviewed measured profiles, never identity proof. Named/focused identity without verified content and specific unproven exclusions require no quantitative prior, even if a lexical match is useful as explicitly non-identity advisory. Advisory labels identify topical inspiration candidates, not required exact identity, quality or an assertion of same scene. This is a separate source-informed hand-labeled test; prior three frozen manifests untouched. No ranking or code policy was run on these labels.",
+  "cases": [
+    {
+      "id": "r01",
+      "scope": "scene",
+      "topic": "island architecture",
+      "brief": "Edit an island fort with fortress architecture and landscape.",
+      "subject": "",
+      "expected_direct": [
+        "Guadeloupe fortress architecture montage"
+      ],
+      "useful_advisory": [
+        "Guadeloupe fortress architecture montage"
+      ]
+    },
+    {
+      "id": "r02",
+      "scope": "scene",
+      "topic": "Earth oceans",
+      "brief": "Make a documentary about Earth, oceans and climate.",
+      "subject": "",
+      "expected_direct": [
+        "Cosmic Cycles 2 Earth Our Home"
+      ],
+      "useful_advisory": [
+        "Cosmic Cycles 2 Earth Our Home"
+      ]
+    },
+    {
+      "id": "r03",
+      "scope": "scene",
+      "topic": "planetary visualization",
+      "brief": "Make a visual sequence about planets and solar system terrain.",
+      "subject": "",
+      "expected_direct": [
+        "Cosmic Cycles 5 Planetary Fantasia"
+      ],
+      "useful_advisory": [
+        "Cosmic Cycles 5 Planetary Fantasia"
+      ]
+    },
+    {
+      "id": "r04",
+      "scope": "scene",
+      "topic": "sheep countryside",
+      "brief": "Show sheep, trees and river in a green countryside montage.",
+      "subject": "",
+      "expected_direct": [
+        "Nature montage around Aberfeldy"
+      ],
+      "useful_advisory": [
+        "Nature montage around Aberfeldy"
+      ]
+    },
+    {
+      "id": "r05",
+      "scope": "scene",
+      "topic": "coastal Norway",
+      "brief": "Create a travel reel of coastal Norway and drone views.",
+      "subject": "",
+      "expected_direct": [
+        "Oksval Nesodden (2018-05-26)"
+      ],
+      "useful_advisory": [
+        "Oksval Nesodden (2018-05-26)"
+      ]
+    },
+    {
+      "id": "r06",
+      "scope": "scene",
+      "topic": "Volleyball",
+      "brief": "Highlight sitting volleyball in adaptive athletics.",
+      "subject": "",
+      "expected_direct": [
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games"
+      ],
+      "useful_advisory": [
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "r07",
+      "scope": "scene",
+      "topic": "cross-country cycle",
+      "brief": "A bicycle tour through forest and beach landscapes.",
+      "subject": "",
+      "expected_direct": [
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+      ],
+      "useful_advisory": [
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+      ]
+    },
+    {
+      "id": "r08",
+      "scope": "scene",
+      "topic": "food pastry",
+      "brief": "Make a preparation montage of a baker and galette dessert.",
+      "subject": "",
+      "expected_direct": [
+        "Montage galette des rois"
+      ],
+      "useful_advisory": [
+        "Montage galette des rois"
+      ]
+    },
+    {
+      "id": "r09",
+      "scope": "scene",
+      "topic": "Arabic typeface",
+      "brief": "A visual showcase of Arabic typography, logo and letterforms.",
+      "subject": "",
+      "expected_direct": [
+        "Harir, a modern Arabic typeface"
+      ],
+      "useful_advisory": [
+        "Harir, a modern Arabic typeface"
+      ]
+    },
+    {
+      "id": "r10",
+      "scope": "scene",
+      "topic": "living robots",
+      "brief": "Documentary about living cells assembled into new life forms.",
+      "subject": "",
+      "expected_direct": [
+        "UVM and Tufts Team Builds First Living Robots"
+      ],
+      "useful_advisory": [
+        "UVM and Tufts Team Builds First Living Robots"
+      ]
+    },
+    {
+      "id": "r11",
+      "scope": "scene",
+      "topic": "cartoon raccoons",
+      "brief": "Animated comedy about raccoons and fruit.",
+      "subject": "",
+      "expected_direct": [
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)"
+      ],
+      "useful_advisory": [
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)"
+      ]
+    },
+    {
+      "id": "r12",
+      "scope": "scene",
+      "topic": "office monster cartoon",
+      "brief": "Animated character comedy in an office with a monster.",
+      "subject": "",
+      "expected_direct": [
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)"
+      ],
+      "useful_advisory": [
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)"
+      ]
+    },
+    {
+      "id": "r13",
+      "scope": "style",
+      "topic": "motion graphics",
+      "brief": "Technique-only inspiration: geometric patterns or moving type, no specific subject.",
+      "subject": "",
+      "expected_direct": [
+        "Harir, a modern Arabic typeface",
+        "Abstract Motion graphics"
+      ],
+      "useful_advisory": [
+        "Harir, a modern Arabic typeface",
+        "Abstract Motion graphics"
+      ]
+    },
+    {
+      "id": "r14",
+      "scope": "style",
+      "topic": "stop motion commercial",
+      "brief": "Technique inspiration for a product advertisement, no particular product.",
+      "subject": "",
+      "expected_direct": [
+        "NACHO STOP MOTION",
+        "LONCO LECHE",
+        "-stopmotion"
+      ],
+      "useful_advisory": [
+        "NACHO STOP MOTION",
+        "LONCO LECHE",
+        "-stopmotion"
+      ]
+    },
+    {
+      "id": "r15",
+      "scope": "style",
+      "topic": "sport highlights",
+      "brief": "Use style-only inspiration from general sports action, independent of subject.",
+      "subject": "",
+      "expected_direct": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ],
+      "useful_advisory": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "r16",
+      "scope": "style",
+      "topic": "animation narrative",
+      "brief": "Studying animated storytelling techniques, no named character.",
+      "subject": "",
+      "expected_direct": [
+        "Colin Wierenga - Steun (2018)",
+        "Crunnchy - Lovey Dovey Witches (2020)",
+        "Millie Alexandra - Sign Me Up!",
+        "Koral Valladolid - Flying the Coop (2021)",
+        "Kenta Hiraku - Elegy (2012)",
+        "Mirra Tubiolo - Your Precious Moon (2020)",
+        "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)",
+        "Melissa Flores - Indigo (2016) (without audio variant)",
+        "Montserrat Diaz and Millaray Robles - Bateria baja (2023) (without audio variant)",
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)",
+        "NotSoProish - Casino Royale (2023) (without audio variant)",
+        "\u00c7izgili Adam - Benjamin the Dog (2019) (without audio variant)",
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)",
+        "Matthew Yang - Duck Duck (2013) (without audio variant)",
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)",
+        "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+      ],
+      "useful_advisory": [
+        "Colin Wierenga - Steun (2018)",
+        "Crunnchy - Lovey Dovey Witches (2020)",
+        "Millie Alexandra - Sign Me Up!",
+        "Koral Valladolid - Flying the Coop (2021)",
+        "Kenta Hiraku - Elegy (2012)",
+        "Mirra Tubiolo - Your Precious Moon (2020)",
+        "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)",
+        "Melissa Flores - Indigo (2016) (without audio variant)",
+        "Montserrat Diaz and Millaray Robles - Bateria baja (2023) (without audio variant)",
+        "Toffee the Alien - Banana's Theif (2023) (without audio variant)",
+        "NotSoProish - Casino Royale (2023) (without audio variant)",
+        "\u00c7izgili Adam - Benjamin the Dog (2019) (without audio variant)",
+        "Colin Wierenga - Berry and the Office Monster (2017) (without audio variant)",
+        "Matthew Yang - Duck Duck (2013) (without audio variant)",
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)",
+        "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+      ]
+    },
+    {
+      "id": "r17",
+      "scope": "identity",
+      "topic": "Amit Haware",
+      "brief": "A biography and portrait of the person Amit Haware, not a travel film.",
+      "subject": "Amit Haware",
+      "expected_direct": [],
+      "useful_advisory": [
+        "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse"
+      ]
+    },
+    {
+      "id": "r18",
+      "scope": "identity",
+      "topic": "Lucas Brunelle",
+      "brief": "Make a portrait of Lucas Brunelle, show this exact person and his life.",
+      "subject": "Lucas Brunelle",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Biking the Great Wall (no audio)"
+      ]
+    },
+    {
+      "id": "r19",
+      "scope": "identity",
+      "topic": "Captain Marvel",
+      "brief": "Tribute to Captain Marvel, superhero action and dramatic poses.",
+      "subject": "Captain Marvel",
+      "expected_direct": [],
+      "useful_advisory": []
+    },
+    {
+      "id": "r20",
+      "scope": "identity",
+      "topic": "Wendy",
+      "brief": "An artist portrait of musician Wendy with live performance.",
+      "subject": "Wendy",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Lucia Barrett - Wendy the Witch (2016) (without audio variant)"
+      ]
+    },
+    {
+      "id": "r21",
+      "scope": "identity",
+      "topic": "Canton",
+      "brief": "A career portrait of performer Canton, not a city travel reel.",
+      "subject": "Canton",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Timelapse and Aerial of Canton 2014"
+      ]
+    },
+    {
+      "id": "r22",
+      "scope": "exclusion",
+      "topic": "weather coast",
+      "brief": "Show the coastline during a storm, only footage of snow and hail.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "After Storm (4K Resolution)",
+        "Coastal montage"
+      ]
+    },
+    {
+      "id": "r23",
+      "scope": "exclusion",
+      "topic": "bicycle sports",
+      "brief": "Make a cycling edit without riders outdoors; all action inside a velodrome.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Biking the Great Wall (no audio)",
+        "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour"
+      ]
+    },
+    {
+      "id": "r24",
+      "scope": "exclusion",
+      "topic": "dogs anime",
+      "brief": "Anime edit featuring dogs only as real trained service dogs, not fantasy.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Hiwa Kouta - O N\u0113san ni Matta Mimi-chan (2019) (without audio variant)",
+        "\u00c7izgili Adam - Benjamin the Dog (2019) (without audio variant)"
+      ]
+    },
+    {
+      "id": "r25",
+      "scope": "exclusion",
+      "topic": "space stars",
+      "brief": "Show real telescope images of a supernova, no animated planetary visuals.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Cosmic Cycles 5 Planetary Fantasia",
+        "Cosmic Cycles 7 Echoes of the Big Bang"
+      ]
+    },
+    {
+      "id": "r26",
+      "scope": "absent scene",
+      "topic": "athletics",
+      "brief": "Make a documentary about horse racing and jockeys competing at a racetrack.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games"
+      ]
+    },
+    {
+      "id": "r27",
+      "scope": "absent scene",
+      "topic": "food editing",
+      "brief": "A cooking scene featuring sushi rolling and raw fish.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "10 Things to Eat at Rot Fai Night Market in Bangkok",
+        "NACHO STOP MOTION",
+        "LONCO LECHE",
+        "Montage galette des rois"
+      ]
+    },
+    {
+      "id": "r28",
+      "scope": "absent scene",
+      "topic": "travel ocean",
+      "brief": "An underwater scuba diving adventure showing coral reefs.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": [
+        "Oksval Nesodden (2018-05-26)",
+        "Coastal montage",
+        "Olsenfilms- Drone Reel - 2018"
+      ]
+    },
+    {
+      "id": "r29",
+      "scope": "absent genre",
+      "topic": "MMA fight",
+      "brief": "Show an actual cage-fighting match, live action, punching and grappling.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": []
+    },
+    {
+      "id": "r30",
+      "scope": "absent genre",
+      "topic": "rap artist",
+      "brief": "An edit of rap performance on stage from multiple angles.",
+      "subject": "",
+      "expected_direct": [],
+      "useful_advisory": []
+    }
+  ]
+}

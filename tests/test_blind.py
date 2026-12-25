@@ -48,3 +48,31 @@ class ReviewTests(unittest.TestCase):
             source.write_bytes(b'tampered')
             with self.assertRaises(ValueError):
                 pack(root,root/'again',6,True)
+
+
+class BriefTextPortabilityTests(unittest.TestCase):
+    def test_utf8_brief_matches_viewer_html_under_cp1252(self):
+        """Inert labels and mocked subprocess/copies, never render or decode media."""
+        import shutil,subprocess
+        from evaluation.blind import assets
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); (root/'footage').mkdir()
+            brief='Résumé — cinématique, ĐĂNG'
+            (root/'brief.txt').write_text(brief,encoding='utf-8')
+            (root/'music.wav').write_bytes(b'inert placeholder')
+            (root/'footage'/'one.mp4').write_bytes(b'inert source identity')
+            (root/'baseline.mp4').write_bytes(b'inert baseline identity')
+            (root/'challenger.mp4').write_bytes(b'inert challenger identity')
+            actual_read=Path.read_text
+            def default_cp1252(path,*args,**kwargs):
+                if not args and kwargs.get('encoding') is None:kwargs['encoding']='cp1252'
+                return actual_read(path,*args,**kwargs)
+            with patch.object(Path,'read_text',default_cp1252),\
+                 patch('evaluation.blind.playback_filters',return_value=[]),\
+                 patch.object(subprocess,'run') as render,patch.object(shutil,'copyfile') as copy:
+                self.assertIn('brief.txt',assets(root))
+                pack(root,root/'pack',2,False)
+            self.assertEqual(render.call_count,2); self.assertEqual(copy.call_count,4)
+            html=list((root/'pack').glob('*/index.html'));self.assertEqual(len(html),2)
+            for path in html:
+                self.assertIn(brief,path.read_text(encoding='utf-8'))

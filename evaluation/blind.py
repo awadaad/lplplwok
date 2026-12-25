@@ -16,7 +16,7 @@ def fingerprint(path):
 
 def assets(root):
     files=[root/'brief.txt',root/'music.wav',*sorted((root/'footage').glob('*'))]
-    if len(files)<3 or not files[0].read_text().strip():
+    if len(files)<3 or not files[0].read_text(encoding="utf-8").strip():
         raise ValueError('Provide a brief, music and footage')
     return {str(p.relative_to(root)):fingerprint(p) for p in files}
 
@@ -82,7 +82,7 @@ def pack(root, output, viewers, held):
             public.mkdir()
             mapping[code]=dict(zip('ABC',order))
             body='<meta charset=utf-8><title>Playback study</title><style>body{background:#121822;color:white;font:18px system-ui;max-width:760px;margin:3rem auto}video{width:100%;max-height:65vh}select,button{padding:.5rem}</style>'
-            body+='<h1>Playback study</h1><p>'+html.escape((root/'brief.txt').read_text())+'</p>'
+            body+='<h1>Playback study</h1><p>'+html.escape((root/'brief.txt').read_text(encoding='utf-8'))+'</p>'
             body+='<p>Watch each version in order with sound at the same volume. Then choose one version or tie for each question.</p>'
             for letter,label in mapping[code].items():
                 shutil.copyfile(Path(tmp)/paths[label].name,public/(letter+'.mp4'))

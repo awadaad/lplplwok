@@ -36,3 +36,70 @@ actual call path before declaring the audit complete. For each stage keep a
 baseline, specific failure, fix, held-out negative controls, actual measured
 result and unresolved acceptance evidence. The final gate remains independent
 human preference on matched real authorized sources, not a feature count.
+
+## Windows text portability: explicit evidence encodings (future review)
+
+Exact frozen baseline `e90f87a4cb1cf602af41906c316dc474f07965e6` uses
+Python isolation in both the Windows launcher and managed worker. Setting
+`PYTHONUTF8=1` is not an effective guarantee under `-I`; a local Python
+flag probe returned `utf8_mode=0` under `-I` with that environment value,
+and `utf8_mode=1` under `-I -X utf8`. The managed worker also strips Python
+environment variables. This is a platform portability concern, not proof
+that an actual owner's machine ran with CP1252. The current binding,
+selection, running-job, crash-guard and compatibility JSON writers/content
+are ASCII-compatible; the shipped BATs and `speech.txt` are ASCII. No global
+encoding/launcher setting or opaque user data is changed by this review.
+
+A text-only subprocess control executed the exact baseline `_lufs`,
+`_true_peak` and `loud_chain` functions against a real inert Python child
+writing diagnostic bytes (no FFmpeg invocation, audio or media). The UTF8
+log includes the existing corpus title FASHION STREET STYLE BY VŨ ĐĂNG KHOA,
+with mocked numeric fields -14.0 LUFS and -1.7 dBFS. Simulated CP1252 pipe
+encoding drops the entire report at byte 0x90: `_lufs` raises, `_true_peak`
+returns None, and `loud_chain` silently selects the generic loudnorm fallback.
+Simulated UTF8 obtains the expected finite numbers and takes the measured
+compression/gain path. The file-based native worker's paths/tags can be
+non-ASCII, even though its actual metric fields are ASCII.
+
+The narrow fix keeps these three FFmpeg diagnostic pipes binary and parses
+only the successful final EBU R128 summary's integrated loudness and true
+peak sections. FFmpeg 6.1 and 7.1 source documents the final report's layout:
+https://ffmpeg.org/doxygen/6.1/f__ebur128_8c_source.html and
+https://ffmpeg.org/doxygen/7.1/f__ebur128_8c_source.html (`uninit` summary).
+A nonzero process, missing/partial final report, nonfinite positive value,
+malformed numeric bytes or sample-peak-only field cannot masquerade as an
+actual true peak. No lossy decoding, replacement-character removal, or
+periodic/log-metadata number is used to invent a metric. The explicit `-inf`
+true peak remains a successful silent-peak report, distinct from unavailable;
+it is not a finite JSON number or independent decoded sample-silence proof.
+`_measure_true_peak` reports `measured` (finite value), `digital-silence`
+(None value for explicit -inf) or `unavailable` (None value). Cancellation
+still propagates. Legacy `_true_peak` retains its finite-float/None interface.
+QC keeps finite fields only and explicitly notes an unavailable metric rather
+than carrying stale fields. No audio encoder, mastering threshold, soundtrack
+selection, independent decoded audio proof or `master_audio` policy changed.
+
+Actual frozen repository UTF8 byte checks: reference seed (68 works) fails
+CP1252 decoding at offset 129323 and `evaluation/content_enrichment61_sources.json`
+(12 source metadata rows) at offset 2098 (both byte 0x90). The production seed
+loader already uses bytes; the separate offline curated manifest reader used
+an implicit default encoding. It now reads UTF8 explicitly, and the blind
+comparison's brief input uses the same explicit UTF8 as its HTML output.
+A plain accented French brief otherwise did not round-trip (silent mojibake),
+and one containing the existing Vietnamese letter failed decoding outright.
+The real UTF8 repository metadata fixture now reaches the expected CLI
+schema rejection without media access; it is not misrepresented as its CLI
+input manifest or a new reference. Blind viewer packs in the text controls
+use inert file labels and mocks for all external processes/media copies.
+
+Three independently predeclared pure controls failed on the exact frozen
+baseline (0.058 s): locale-dependent pipe decode, blind brief read, and
+curated manifest read. Seven focused controls passed after the narrow fix,
+including exact successful typed metric status, failed/no-report/malformed
+bytes, true-vs-sample peak, confirmed -inf without stale/JSON nonfinite
+values, and cancellation. The existing actual silent media QC tests were
+adapted only to the corrected diagnostic-byte contract, not run in this
+review. No native Windows test, model/media access, rendered output, audio
+or actual listener-quality validation was performed; the release candidate
+and 68 actual measured works remain unchanged. Actual native decoder report
+compatibility and post-master verified AAC handling remain separate gates.

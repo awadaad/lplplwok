@@ -11072,22 +11072,74 @@ LOUD_PRE = ("highpass=f=28,equalizer=f=300:width_type=o:width=1.2:g=-1.5,equaliz
 LOUD_LIMIT = "aresample=192000,alimiter=limit=0.80:attack=2:release=60:level=false:latency=true,aresample=48000"
 
 
+def _ebur128_metrics(proc):
+    """ASCII fields of a successful final FFmpeg ebur128 summary, from raw bytes.
+
+    Paths, tags and diagnostics have no guaranteed terminal text encoding.
+    Do not decode/drop arbitrary bytes, infer numbers from periodic progress,
+    or interpret failed/incomplete reports as digital silence. FFmpeg 6.1 and
+    7.1 both print the integrated and true-peak fields in these sections.
+    """
+    if getattr(proc,"returncode",None)!=0 or not isinstance(getattr(proc,"stderr",None),bytes):
+        return {}
+    summaries=list(re.finditer(rb"(?m)^[ \t]*(?:\[[^\r\n]*\][ \t]+)?Summary:[ \t]*\r?$",proc.stderr))
+    if not summaries:return {}
+    final=proc.stderr[summaries[-1].end():]
+    result={}
+    number=rb"(-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)|-inf)"
+    for key,header,label,unit in (("lufs",b"Integrated loudness",b"I",b"LUFS"),
+                                 ("tp",b"True peak",b"Peak",b"dBFS")):
+        pattern=(rb"(?m)^[ \t]*"+header+rb":[ \t]*\r?\n[ \t]*"+label+rb":[ \t]*"+number+rb"[ \t]+"+unit+rb"[ \t]*\r?$")
+        found=re.findall(pattern,final)
+        if len(found)!=1:continue
+        token=found[0]
+        if token==b"-inf":
+            result[key]=-math.inf  # explicit below-measurable value, not JSON or a finite estimate
+        elif len(token)<=64:
+            value=float(token)
+            if math.isfinite(value):result[key]=value
+    return result
+
+
+def _record_ebur128_qc(proc,report):
+    # A failed observation cannot inherit fields from a previous report.
+    report.pop("lufs",None); report.pop("tp",None)
+    metrics=_ebur128_metrics(proc)
+    for key,value in metrics.items():
+        if math.isfinite(value):report[key]=value
+    if "tp" in report and report["tp"]>-.5:
+        report["notes"].append(f"audio peak too high: {report['tp']} dBTP")
+    # The explicit -inf peak on a successful digital-silence measurement
+    # remains nonnumeric in JSON. Missing/failed evidence is different.
+    if "lufs" not in metrics or "tp" not in metrics:
+        report["notes"].append("audio check failed: loudness or true peak measurement unavailable")
+
+
 def _lufs(path, chain):
     r = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-af", chain + ",ebur128", "-f", "null", "-"],
-                       capture_output=True, text=True, creationflags=NO_WIN)
-    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    return float(m[-1]) if m else None
+                       capture_output=True, creationflags=NO_WIN)
+    value=_ebur128_metrics(r).get("lufs")
+    return value if value is not None and math.isfinite(value) else None
+
+
+def _measure_true_peak(path):
+    """Separate finite measured true peak, explicit -inf, and absent evidence."""
+    try:
+        r = subprocess.run([FFMPEG, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+                           capture_output=True, timeout=180, creationflags=NO_WIN)
+        value=_ebur128_metrics(r).get("tp")
+        if value==-math.inf:return {"status":"digital-silence","value":None}
+        if value is not None and math.isfinite(value):return {"status":"measured","value":value}
+    except Cancelled:
+        raise
+    except Exception:
+        pass
+    return {"status":"unavailable","value":None}
 
 
 def _true_peak(path):
-    try:
-        r = subprocess.run([FFMPEG, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
-                           capture_output=True, text=True, timeout=180, creationflags=NO_WIN)
-        m_ = re.findall(r"Peak:\s*(-?[\d.]+|-inf)\s*dBFS", r.stderr)
-        return float(m_[-1]) if m_ and m_[-1] != "-inf" else None
-    except Exception:
-        return None
-
+    """Legacy finite peak/None API; callers needing proof use _measure_true_peak."""
+    return _measure_true_peak(path)["value"]
 
 def master_audio(wd, audio_name):
     """Final AAC audio, made before the video render: the AAC encoder can overshoot the limiter by 1-2 dB (sub-bass
@@ -11929,15 +11981,8 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         audio_stream = ["-map", "0:a:0", "-vn", "-sn", "-dn"]
         r = subprocess.run([FFMPEG, "-nostats", "-i", str(path)] + audio_stream +
                            ["-af", "ebur128=peak=true", "-f", "null", "-"],
-                           capture_output=True, text=True, creationflags=NO_WIN, timeout=300)
-        I_ = re.findall(r"I:\s*(-?[\d.]+) LUFS", r.stderr)
-        P_ = re.findall(r"Peak:\s*(-?[\d.]+|-inf) dBFS", r.stderr)
-        if I_:
-            res["lufs"] = float(I_[-1])
-        if P_ and P_[-1] != "-inf":
-            res["tp"] = float(P_[-1])
-            if res["tp"] > -0.5:
-                res["notes"].append(f"audio peak too high: {res['tp']} dBTP")
+                           capture_output=True, creationflags=NO_WIN, timeout=300)
+        _record_ebur128_qc(r,res)
         a = subprocess.run([FFMPEG, "-v", "error", "-i", str(path)] + audio_stream +
                            ["-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
                            capture_output=True, creationflags=NO_WIN, timeout=300).stdout

@@ -34,7 +34,7 @@ def run(manifest, data, model=None):
     import editor_ai as editor
     from studio import references,curated_references
 
-    rows=json.loads(manifest.read_text())
+    rows=json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(rows,list) or not 1<=len(rows)<=100:
         raise ValueError("Expected 1–100 reviewed manifest entries")
     if model:

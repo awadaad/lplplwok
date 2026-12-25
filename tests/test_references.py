@@ -1384,3 +1384,21 @@ class UserVisualDomainTests(unittest.TestCase):
         self.assertTrue(references.visual_domain_admitted('car detail with rap artist soundtrack',primary))
         owner=dict(mode='local-authorized',title='owner clip',aliases=['car style I supplied'],tags=[],profile={})
         self.assertTrue(references.visual_domain_admitted('cars at night edit',owner))
+
+
+class CuratedManifestTextPortabilityTests(unittest.TestCase):
+    def test_explicit_utf8_curated_manifest_parses_before_schema_checks(self):
+        """Actual repository UTF8 fixture reaches schema rejection, no media calls."""
+        from evaluation import curated_corpus
+        root=Path(__file__).resolve().parents[1]
+        manifest=root/'evaluation/content_enrichment61_sources.json'
+        with self.assertRaises(UnicodeDecodeError):manifest.read_bytes().decode('cp1252')
+        actual_read=Path.read_text
+        def default_cp1252(path,*args,**kwargs):
+            if not args and kwargs.get('encoding') is None:kwargs['encoding']='cp1252'
+            return actual_read(path,*args,**kwargs)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ,clear=False),\
+             mock.patch.object(Path,'read_text',default_cp1252),\
+             mock.patch('subprocess.check_output',side_effect=AssertionError('unexpected media probe')):
+            with self.assertRaisesRegex(ValueError,'Expected 1–100 reviewed manifest entries'):
+                curated_corpus.run(manifest,Path(folder))

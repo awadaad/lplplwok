@@ -18189,8 +18189,10 @@ class Bot:
                         title = title or Path(it["path"]).stem
                     else:
                         progress(f"📥 Downloading the link {i + 1}/{len(job['items'])}…")
-                        p, t = download_link(it["url"], wd / "src", i)
+                        link_meta={}
+                        p, t = download_link(it["url"], wd / "src", i, progress=progress, result_meta=link_meta)
                         paths.append(p)
+                        job.setdefault("src_meta",{}).update({p:link_meta})
                         title = title or t
             if cp and not acquired and not completed:
                 try:
@@ -18681,27 +18683,57 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
         qs = pool[:n]
     else:
         qs = [rng.choice(BROLL_QUERIES[k]) for k in rng.sample(list(BROLL_QUERIES), k=min(n, len(BROLL_QUERIES)))]
-    out = []
+    out=[];seen=set()
     for q in qs:
+        _remote_cancel_check()
+        if YT_BLOCK["bot"]:
+            break
         try:
             if progress:
                 progress(f"🎞 Getting a symbolic shot: “{q}”…")
-            res = [e for e in _search(q, 6, "yt") if 20 <= (e["duration"] or 0) <= 900
-                   and not re.search(r"(?i)compilation|#shorts|tutorial|edit", e["title"])]
+            _remote_cancel_check()
+            res=[e for e in _search(q,6,"yt") if 20<=(e["duration"] or 0)<=900
+                 and not re.search(r"(?i)compilation|#shorts|tutorial|edit",e["title"])]
+            _remote_cancel_check()
             if not res:
                 continue
-            e = res[0]
-            d = float(e["duration"])
-            a = clamp(d * rng.uniform(0.25, 0.6), 2, max(2, d - clip_len - 1))
-            url = f"https://www.youtube.com/watch?v={e['id']}"
-            sh(_ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
-                           "-o", str(dest_dir / f"broll_{e['id']}.%(ext)s"), "--no-playlist",
-                           "--download-sections", f"*{a:.1f}-{a + clip_len:.1f}", url], timeout=300)
-            f = next((x for x in dest_dir.glob(f"broll_{e['id']}.*") if x.suffix not in (".part", ".ytdl")), None)
-            if f:
-                out.append((str(f), {"broll": True, "vid": "broll_" + e["id"], "title": e["title"]}))
-        except Exception as ex:
-            log("b-roll:", ex)
+            # Keep the query's ranking and take the first valid unused result;
+            # a duplicate first result must not discard the next usable one.
+            e=next((item for item in res if isinstance(item.get("id"),str) and
+                    re.fullmatch(r"[A-Za-z0-9_-]{1,128}",item["id"]) and item["id"] not in seen),None)
+            if e is None:
+                continue
+            ident=e["id"];seen.add(ident)
+            d=float(e["duration"])
+            a=round(clamp(d*rng.uniform(.25,.6),2,max(2,d-clip_len-1)),1)
+            b=round(min(d,a+clip_len),1)
+            if b-a<.5:
+                continue
+            url=f"https://www.youtube.com/watch?v={ident}"
+            for attempt in range(2):
+                _remote_cancel_check()
+                if YT_BLOCK["bot"]:
+                    break
+                with tempfile.TemporaryDirectory(prefix=".footage-broll-",dir=dest_dir.resolve(),ignore_cleanup_errors=True) as folder:
+                    stage=Path(folder)
+                    terminal=_remote_video_attempt(stage,url,{a:b},min(300,max(90,60+int(5*(b-a)))))
+                    path=_remote_receipts(stage,ident,{a:b}).get(a)
+                    proof=_remote_clip_proof(path,b-a) if path is not None else None
+                    committed=_remote_clip_commit(path,dest_dir.resolve(),"broll_"+ident,a,proof) if proof else None
+                    if committed:
+                        local,digest=committed
+                        claim="".join(c if c.isprintable() else " " for c in str(e.get("license") or "")[:160]).strip()
+                        out.append((local,{"broll":True,"vid":"broll_"+ident,"title":e["title"],
+                            "section_requested_start":a,"section_requested_end":b,"section_delivery":"section_receipt",
+                            "decoded_duration":proof[0],"video_only_verified":True,"source_time_exact":False,
+                            "sha256":digest,"source_license_claim":claim or None,"source_rights":"unverified"}))
+                        break
+                    if terminal:
+                        break
+        except Cancelled:
+            raise
+        except (OSError,ValueError,TypeError,KeyError,subprocess.TimeoutExpired) as ex:
+            log("b-roll source unavailable:",type(ex).__name__)
     return out
 
 
@@ -19321,6 +19353,7 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
 # not that evidence. Never reuse arbitrary files left by interrupted attempts.
 _REMOTE_SECTION_PRINT = "after_move:%(id)j\t%(section_start)j\t%(section_end)j\t%(filepath)j"
 _REMOTE_WHOLE_PRINT = "after_move:%(id)j\t%(filepath)j"
+_REMOTE_LINK_PRINT = "after_move:%(original_url)j\t%(id)j\t%(filepath)j\t%(title)j\t%(license)j"
 
 
 def _remote_cancel_check():
@@ -19328,19 +19361,34 @@ def _remote_cancel_check():
         raise Cancelled()
 
 
+def _remote_error_text(stderr):
+    return (stderr or b"").decode("utf-8", "replace") if isinstance(stderr,bytes) else str(stderr or "")
+
+
+def _remote_error_kind(stderr):
+    text=_remote_error_text(stderr)
+    if re.search(r"(?i)not a bot|captcha|too many requests|(?:http(?: error)?\s*)429|rate.limit(?:ed|ing)",text):
+        return "service_block"
+    if re.search(r"(?i)sign in|log ?in required|authentication required|private video|members.only|age.restricted|"
+                 r"cookies (?:are )?required|(?:http(?: error)?\s*)(?:401|403)|unauthorized|geo.restrict|not available in your country|"
+                 r"access denied|this video is unavailable", text):
+        return "source_block"
+    if re.search(r"(?i)format is not available|only images|no video formats|no video.only format", text):
+        return "format"
+    return "other"
+
+
 def _remote_attempt_error(stderr, failed=False, timed_out=False):
     """Fixed safe diagnostics; never repeat an access restriction or leak raw URLs."""
-    text = (stderr or b"").decode("utf-8", "replace") if isinstance(stderr,bytes) else str(stderr or "")
-    if re.search(r"(?i)not a bot|captcha|too many requests|(?:http(?: error)?\s*)429|rate.limit(?:ed|ing)",text):
+    kind=_remote_error_kind(stderr)
+    if kind=="service_block":
         YT_BLOCK["bot"] = True
         message = "Source service restricts automated requests; stopping further requests."
         terminal = True
-    elif re.search(r"(?i)sign in|log ?in required|authentication required|private video|members.only|age.restricted|"
-                   r"cookies (?:are )?required|(?:http(?: error)?\s*)(?:401|403)|unauthorized|geo.restrict|not available in your country|"
-                   r"access denied|this video is unavailable", text):
+    elif kind=="source_block":
         message = "This source restricts access. No retry or browser credentials will be used."
         terminal = True
-    elif re.search(r"(?i)requested format is not available|only images|no video formats|no video.only format", text):
+    elif kind=="format":
         message = "No accessible video-only format for this source."
         terminal = True
     elif timed_out:
@@ -19356,26 +19404,47 @@ def _remote_attempt_error(stderr, failed=False, timed_out=False):
     return terminal
 
 
+def _remote_receipt_rows(stage):
+    receipt=stage/"receipts.tsv"
+    try:
+        if receipt.is_symlink() or receipt.is_junction() or not receipt.is_file():
+            return
+        with receipt.open("rb") as handle:
+            raw=handle.read(65537)
+        if len(raw)>65536:
+            return
+    except (OSError,ValueError):
+        return
+    for line in raw.splitlines():
+        try:
+            yield [json.loads(field) for field in line.decode("utf-8").split("\t")]
+        except (UnicodeError,ValueError,TypeError):
+            continue
+
+
+def _remote_stage_file(stage,raw,expected_name):
+    if not isinstance(raw,str):
+        return None
+    try:
+        path=Path(raw)
+        if (path.is_absolute() and path.name.casefold()==expected_name.casefold() and
+                not path.is_symlink() and not path.is_junction() and path.is_file() and
+                path.parent.samefile(stage) and path.stat().st_size>0):
+            return path
+    except (OSError,ValueError,TypeError):
+        pass
+    return None
+
+
 def _remote_receipts(stage, ident, requested=None):
     """Only final after_move records for the exact ID/range and direct staged MP4.
 
     requested is {rounded start: rounded end}, or None for a whole-video fallback.
     Receipt timestamps identify the requested interval, not exact first-frame PTS.
     """
-    receipt=stage/"receipts.tsv"
-    try:
-        if receipt.is_symlink() or receipt.is_junction() or not receipt.is_file():
-            return {}
-        with receipt.open("rb") as handle:
-            raw=handle.read(65537)
-        if len(raw)>65536:
-            return {}
-    except (OSError,ValueError):
-        return {}
     out={}
-    for line in raw.splitlines():
+    for fields in _remote_receipt_rows(stage):
         try:
-            fields=[json.loads(field) for field in line.decode("utf-8").split("\t")]
             if fields[0]!=ident:
                 continue
             if requested is None:
@@ -19393,15 +19462,10 @@ def _remote_receipts(stage, ident, requested=None):
                 if key not in requested or abs(a-key)>.0001 or abs(b-requested[key])>.11:
                     continue
                 expected_name=f"moment_{key:.1f}.mp4"
-            if not isinstance(fields[-1],str):
-                continue
-            path=Path(fields[-1])
-            if (not path.is_absolute() or path.name.casefold()!=expected_name.casefold() or
-                    path.is_symlink() or path.is_junction() or not path.is_file() or
-                    not path.parent.samefile(stage) or path.stat().st_size<=0):
-                continue
-            out.setdefault(key,path)
-        except (OSError,UnicodeError,ValueError,TypeError,IndexError,OverflowError):
+            path=_remote_stage_file(stage,fields[-1],expected_name)
+            if path is not None:
+                out.setdefault(key,path)
+        except (ValueError,TypeError,IndexError,OverflowError):
             continue
     return out
 
@@ -19537,16 +19601,19 @@ def _remote_clip_commit(path,dest,ident,a,proof):
             except OSError:pass
 
 
+def _remote_transport_command(stage,pattern,receipt_template,prefix=None):
+    # Escape only the literal directory. The placeholders below belong to yt-dlp.
+    pattern=str(stage).replace("%","%%")+os.sep+pattern
+    return list(_ytdlp() if prefix is None else prefix)+["-f",REMOTE_VIDEO_FORMAT,"--remux-video","mp4",
+                 "--no-playlist","--no-simulate","--no-overwrites","--socket-timeout","20",
+                 "--retries","1","--fragment-retries","1","--extractor-retries","1","--no-progress",
+                 "-o",pattern,"--print-to-file",receipt_template,str(stage/"receipts.tsv").replace("%","%%")]
+
+
 def _remote_video_attempt(stage,url,requested,timeout):
     whole=requested is None
     pattern="whole.%(ext)s" if whole else "moment_%(section_start).1f.%(ext)s"
-    # Escape only the literal directory. The placeholders below belong to yt-dlp.
-    pattern=str(stage).replace("%","%%")+os.sep+pattern
-    cmd=_ytdlp()+["-f",REMOTE_VIDEO_FORMAT,"--remux-video","mp4","--no-playlist","--no-simulate",
-                 "--no-overwrites","--socket-timeout","20","--retries","1","--fragment-retries","1",
-                 "--extractor-retries","1","--no-progress","-o",pattern,"--print-to-file",
-                 _REMOTE_WHOLE_PRINT if whole else _REMOTE_SECTION_PRINT,
-                 str(stage/"receipts.tsv").replace("%","%%")]
+    cmd=_remote_transport_command(stage,pattern,_REMOTE_WHOLE_PRINT if whole else _REMOTE_SECTION_PRINT)
     if not whole:
         for a,b in requested.items():
             cmd += ["--download-sections",f"*{a:.1f}-{b:.1f}"]
@@ -19871,26 +19938,124 @@ def kb_add_pick(url, title, st):
             index.mark_preferred(canonical[1])
 
 
-def download_link(url, dest_dir, i=0, extra=()):
-    dest_dir = Path(dest_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    cmd = _ytdlp() + list(extra) + ["--no-playlist", "--no-simulate",
-           "-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
-           "-o", str(dest_dir / f"link_{i}.%(ext)s"),
-           "--print", "after_move:filepath", "--print", "after_move:title", url]
-    p = sh(cmd, timeout=3600)
-    if p.returncode != 0 and re.search(r"(?i)format is not available|only images|challenge|javascript",
-                                       p.stderr.decode("utf-8", "replace")):
-        setup_ytdlp(force=True)                        # stale yt-dlp / missing JS runtime: update once, retry
-        p = sh(_ytdlp() + cmd[len(_ytdlp()):], timeout=3600)
-    lines = [l.strip() for l in p.stdout.decode("utf-8", "replace").splitlines() if l.strip()]
-    if p.returncode != 0 or len(lines) < 2 or not Path(lines[-2]).exists():
-        files = [f for f in dest_dir.glob(f"link_{i}.*") if f.suffix not in (".part", ".ytdl")]
-        if files:
-            return str(files[0]), lines[-1] if lines else ""
-        err = p.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise UserError("No accessible video-only format for this link. Upload the authorized clip if its audio is needed. " + (err[-1][:160] if err else ""))
-    return lines[-2], lines[-1]
+def _remote_link_identity(url):
+    from urllib.parse import urlsplit,parse_qs
+    if not isinstance(url,str) or not 1<=len(url)<=4096:
+        return None
+    try:
+        u=urlsplit(url)
+        if (u.scheme not in ("http","https") or not u.hostname or
+                u.username is not None or u.password is not None):
+            return None
+        host=u.hostname.lower()
+        path=u.path or "/"
+        port=u.port if u.port is not None else (443 if u.scheme=="https" else 80)
+        expected=None
+        if host in ("youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"):
+            if path=="/playlist":
+                return None  # The user must choose one video, not a playlist.
+            if path=="/watch":
+                expected=(parse_qs(u.query).get("v") or [None])[0]
+                if expected is None:
+                    return None
+            else:
+                match=re.match(r"^/(?:shorts|embed|live)/([^/]+)",path)
+                if match:expected=match[1]
+        elif host in ("youtu.be","www.youtu.be"):
+            expected=path.lstrip("/").split("/",1)[0] or None
+        elif host in ("tiktok.com","www.tiktok.com"):
+            match=re.search(r"/video/(\d+)(?:/|$)",path)
+            if match:expected=match[1]
+        if expected is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",expected):
+            return None
+        # Query parameters are deliberately not discarded. Never echo this
+        # identity/receipt or raw downloader output, which can include a URL.
+        return (u.scheme,host,port,path,u.query),expected
+    except (ValueError,TypeError,AttributeError):
+        return None
+
+
+def _remote_link_receipt(stage,identity):
+    key,expected=identity
+    matches={}
+    for fields in _remote_receipt_rows(stage):
+        if len(fields)!=5:
+            continue
+        original,ident,raw_path,title,license_claim=fields
+        actual=_remote_link_identity(original)
+        if (actual is None or actual[0]!=key or not isinstance(ident,str) or not 1<=len(ident)<=200 or
+                (expected is not None and ident!=expected)):
+            continue
+        path=_remote_stage_file(stage,raw_path,"whole.mp4")
+        if path is None:
+            continue
+        title="".join(c if c.isprintable() else " " for c in str(title or "")[:200]).strip()
+        license_claim="".join(c if c.isprintable() else " " for c in str(license_claim or "")[:160]).strip()
+        matches[ident,path]=(path,ident,title,license_claim or None)
+    return next(iter(matches.values())) if len(matches)==1 else None
+
+
+def download_link(url, dest_dir, i=0, extra=(), progress=None, result_meta=None):
+    """Explicit one-link acquisition, fresh exact after_move receipt and local proof."""
+    identity=_remote_link_identity(url)
+    if identity is None or extra or type(i) is not int or i<0:
+        raise UserError("Send one accessible HTTP(S) video link without embedded credentials or downloader options.")
+    dest=Path(dest_dir).resolve();dest.mkdir(parents=True,exist_ok=True)
+    error_start=len(DL_ERRORS)
+    prefix=list(_ytdlp())
+    for attempt in range(2):
+        _remote_cancel_check()
+        if progress:
+            progress("📥 Downloading one video-only link…" if attempt==0 else "📥 Retrying the same video-only link…",stage=True)
+        _remote_cancel_check()
+        with tempfile.TemporaryDirectory(prefix=".footage-link-",dir=dest,ignore_cleanup_errors=True) as folder:
+            stage=Path(folder)
+            # Rebuild from the complete safe argument list after local JS
+            # refresh. Never slice an old command using a new prefix length.
+            cmd=_remote_transport_command(stage,"whole.%(ext)s",_REMOTE_LINK_PRINT,prefix)
+            cmd += ["--max-downloads","1","--output-na-placeholder","null"]
+            stderr=b"";failed=False;timed=False
+            try:
+                p=sh(cmd+["--",url],timeout=900)
+                stderr=p.stderr;failed=bool(p.returncode)
+            except subprocess.TimeoutExpired as ex:
+                stderr=ex.stderr;timed=True
+            except OSError:
+                DL_ERRORS.append("Footage downloader could not start. Check the installed tools.")
+                break
+            _remote_cancel_check()
+            kind=_remote_error_kind(stderr)
+            terminal=_remote_attempt_error(stderr,failed=failed,timed_out=timed)
+            receipt=_remote_link_receipt(stage,identity)
+            if receipt is not None:
+                path,ident,title,license_claim=receipt
+                proof=_remote_clip_proof(path)
+                if proof is not None:
+                    committed=_remote_clip_commit(path,dest,f"link_{i}",0.,proof)
+                    if committed:
+                        local,digest=committed
+                        if result_meta is not None:
+                            result_meta.update(vid=ident,title=title,section_delivery="explicit_link_receipt",
+                                decoded_duration=proof[0],video_only_verified=True,source_time_exact=False,
+                                sha256=digest,source_license_claim=license_claim,source_rights="unverified")
+                        return local,title
+                if not terminal:
+                    DL_ERRORS.append("Downloaded link did not pass exact video-only admission.")
+            elif not failed and not timed and not terminal:
+                DL_ERRORS.append("No matching verified video-only completion receipt.")
+            if attempt==1 or kind in ("service_block","source_block"):
+                break
+            # Re-check only the already-installed JS runtime. A format failure
+            # is retryable only if local downloader capability actually changed.
+            refresh=kind=="format" or re.search(r"(?i)format is not available|only images|challenge|javascript",_remote_error_text(stderr))
+            if refresh:
+                setup_ytdlp(force=True)
+            revised=list(_ytdlp())
+            if terminal and revised==prefix:
+                break
+            prefix=revised
+    reason=DL_ERRORS[-1] if len(DL_ERRORS)>error_start else "No matching verified video-only completion receipt."
+    raise UserError("No accessible verified video-only format for this link. Upload the authorized clip if its audio is needed. "+reason)
 
 
 def prune_work():

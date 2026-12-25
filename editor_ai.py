@@ -14026,36 +14026,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         extra.add("big intro words")
     sheet_ = None
     try:                                                # contact sheet of the FINISHED video: one frame per shot
-        cap_ = cv2.VideoCapture(str(out))
-        fps_ = cap_.get(cv2.CAP_PROP_FPS) or FPS
-        tiles_ = []
-        meta_s = o.get("src_meta") or {}
+        entries=[]
+        meta_s=o.get("src_meta") or {}
         for p in [p for p in plan if not p.get("card")][:40]:
-            tm_ = p["t0"] + p["dur"] / 2
-            cap_.set(cv2.CAP_PROP_POS_FRAMES, int(tm_ * fps_))
-            ok_, fr_ = cap_.read()
-            if not ok_:
-                continue
-            fr_ = cv2.resize(fr_, (384, int(384 * H / W)))
             an_ = ans[p["src"]] if p.get("src") is not None and p["src"] < len(ans) else {}
             idt = ""
             if an_.get("main") is not None:
-                i0_, i1_ = int(p["s"] / STEP), max(int(p["s"] / STEP) + 1, int((p["s"] + p.get("span", p["dur"])) / STEP))
                 ok_s, sh_s = shot_is_them(an_, p["s"], p["s"] + p["span"])
                 idt = (f"CONFIRMED {sh_s:.0%}" if ok_s else f"NOT HIM/HER ({sh_s:.0%})")
             src_t = (meta_s.get(srcs[p["src"]]) or {}).get("title") or Path(srcs[p["src"]]).stem
-            cv2.rectangle(fr_, (0, 0), (384, 34), (0, 0, 0), -1)
-            cv2.putText(fr_, f"{p['t0']:.1f}s  {idt}", (4, 13), 0, 0.42,
-                        (80, 255, 80) if idt.startswith("CONFIRMED") else (40, 40, 255), 1, cv2.LINE_AA)
-            cv2.putText(fr_, re.sub(r"[^\x20-\x7e]", "", src_t)[:46], (4, 28), 0, 0.36, (230, 230, 230), 1, cv2.LINE_AA)
-            tiles_.append(fr_)
-        if tiles_:
-            cols_ = 5
-            while len(tiles_) % cols_:
-                tiles_.append(np.zeros_like(tiles_[0]))
-            sheet_ = wd / "shots.jpg"
-            cv2.imwrite(str(sheet_), np.vstack([np.hstack(tiles_[k:k + cols_]) for k in range(0, len(tiles_), cols_)]),
-                        [cv2.IMWRITE_JPEG_QUALITY, 85])
+            entries.append(dict(t0=p["t0"],dur=p["dur"],status=idt,
+                                source=re.sub(r"[^\x20-\x7e]", "", src_t)[:46]))
+        if entries:
+            sheet_=competition.critic.color_midpoint_sheet(out,entries,wd/"shots.jpg",FPS)
     except Exception as e_s:
         log("contact sheet:", e_s)
     timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]

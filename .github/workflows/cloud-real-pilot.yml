@@ -28,9 +28,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/ab8f3c70f134452d311790727a01fb213f1a3412.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/2b1995b39908a92e475e3a3cef3a77ff47ec5514.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-ab8f3c70f134452d311790727a01fb213f1a3412" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-2b1995b39908a92e475e3a3cef3a77ff47ec5514" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -51,10 +51,10 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==590 and skip<={t.id() for t in suite}
+          assert len(suite)==635 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
-          assert result.wasSuccessful() and result.testsRun==583
+          assert result.wasSuccessful() and result.testsRun==628
           PY
           python -u -m evaluation.review_geometry_probe
       - name: Actual seed bootstrap and relevance without media or model
@@ -204,9 +204,9 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/ab8f3c70f134452d311790727a01fb213f1a3412.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/2b1995b39908a92e475e3a3cef3a77ff47ec5514.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-ab8f3c70f134452d311790727a01fb213f1a3412" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-2b1995b39908a92e475e3a3cef3a77ff47ec5514" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -227,10 +227,10 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==590 and skip<={t.id() for t in suite}
+          assert len(suite)==635 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
-          assert result.wasSuccessful() and result.testsRun==583
+          assert result.wasSuccessful() and result.testsRun==628
           PY
           python -u -m evaluation.review_geometry_probe
       - name: Prepare reviewed silent authored footage, shuffled input order

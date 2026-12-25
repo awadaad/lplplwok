@@ -1704,7 +1704,7 @@ def crop_center(an, s, e):
 
 
 # ----------------------------------------------------------------------------- speech
-from studio.speech import release_whisper, transcribe, SPEECH_UNAVAILABLE
+from studio.speech import release_whisper, transcribe, SPEECH_UNAVAILABLE, SPEECH_PARTIAL
 
 
 # ----------------------------------------------------------------------------- local AI (Ollama on this PC)
@@ -15310,10 +15310,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         for k, (p, inf) in enumerate(pairs):
             if inf["has_audio"]:
                 speech_unavailable=False
+                speech_partial=False
                 def speech_progress(text=None,frac=None,stage=False):
-                    nonlocal speech_unavailable
+                    nonlocal speech_unavailable,speech_partial
                     if text==SPEECH_UNAVAILABLE:
                         speech_unavailable=True
+                    elif text==SPEECH_PARTIAL:
+                        speech_partial=True
                     progress(text,frac=frac,stage=stage)
                 def listen():
                     progress(f"📝 Listening to the speech ({k + 1}/{len(pairs)})…", stage=True)
@@ -15322,14 +15325,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 if sig is not None:
                     text,reused=memo.get(sig,"speech",(inf["duration"],tuple(os.getenv(k) for k in
                                          ("EDITOR_LANG","EDITOR_GPU_MODEL","EDITOR_CPU_MODEL"))),
-                                         listen,cacheable=lambda v: bool(v[0]) and bool(v[2]))
+                                         listen,cacheable=lambda v: bool(v[0]) and bool(v[2]) and not speech_partial and not speech_unavailable)
                 else:
                     text,reused=listen(),False
                 if reused:
                     progress(f"Reusing verified speech observations {k + 1}/{len(pairs)}…",stage=True)
                 source_review[source_indices[k]]["speech_reused"]=reused
                 source_review[source_indices[k]]["speech_evidence"]=("unavailable" if speech_unavailable else
-                    "recognized words" if text[0] else "no recognized words")
+                    "partial timed words" if speech_partial else "recognized words" if text[0] else "no recognized words")
                 ans[k]["words"], ans[k]["sents"], ans[k]["lang"] = text
     for i_, an in enumerate(ans):
         an["group"] = ((o.get("src_meta") or {}).get(srcs[i_]) or {}).get("vid", srcs[i_])

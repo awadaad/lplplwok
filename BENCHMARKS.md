@@ -4138,3 +4138,30 @@ poison a later copy. No external footage, soundtrack or model was
 acquired and no non-silent audio was generated. This verifies
 metadata efficiency and preserved source/output evidence, not
 identity/model accuracy or creative preference.
+
+## Speech timestamp and decoded-PCM evidence (development)
+
+The existing Faster-Whisper adapter accepted unchecked model-provided timing.
+An independently encoded two-second all-zero WAV decoded to exactly 32,000
+16-kHz mono samples. On that actual decoded source, a controlled model double
+returned two valid words, a sentence/word from -4 to 99 seconds, and a word
+with NaN start. The old adapter admitted all four words and both sentences:
+these invalid times could contaminate speech-duration, story/caption and
+music/voice timing calculations. This is a pipeline-contract regression
+fixture, not actual recognition of speech in silence or a model-accuracy test.
+
+The corrected adapter keeps independently valid timed words/sentences and
+rejects nonfinite, reversed or materially outside-source time intervals.
+It uses the minimum of declared positive finite duration and actual decoded
+sample duration. A tiny <=25ms rounded terminal timestamp is clipped to the
+observed end; the existing minimum caption duration never extends past it.
+Invalid confidence becomes zero rather than invented assurance. A partial
+result emits an explicit notice through the managed speech worker, is labeled
+partial in source review and is not shared as complete cached speech evidence.
+All-invalid intervals report speech unavailable rather than proving silence.
+A real FFmpeg invalid-file decode also reports unavailable and never feeds
+partial or missing PCM into the model. The nine targeted SpeechLocalModels
+tests pass, including the actual silent decoded boundary, partial worker
+notice, missing local model and explicit talk-mode refusal. This does not
+prove actual speech recognition quality or GPU performance; use a separately
+authorized spoken-dialogue holdout for those questions.

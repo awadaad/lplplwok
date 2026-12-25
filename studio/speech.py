@@ -1,6 +1,7 @@
 """One speech implementation. Managed Windows builds use a private interpreter for Whisper VAD."""
 import contextlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,9 @@ FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 _WHISPER = {}
 SPEECH_UNAVAILABLE = ("Speech recognition unavailable or failed for this input. "
                       "No automatic model download attempted; speech-derived timing is unverified.")
+
+
+SPEECH_PARTIAL = "Some invalid speech timestamps were omitted; remaining timed words are retained."
 
 
 class SpeechModelUnavailable(RuntimeError):
@@ -94,7 +98,61 @@ def _speech_audio(path):
     PyAV 14+ removed an argument it still passes ('metadata_errors') -> every file failed. Samples avoid that."""
     r = subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
                        capture_output=True, creationflags=NO_WIN, timeout=600)
-    return np.frombuffer(r.stdout, np.float32).copy()
+    if r.returncode or len(r.stdout)%4:
+        raise RuntimeError("Speech source decode failed or produced incomplete PCM samples")
+    audio=np.frombuffer(r.stdout,np.float32)
+    if not np.isfinite(audio).all():
+        raise ValueError("Nonfinite decoded speech samples")
+    return audio.copy()
+
+
+def _time_interval(start, end, duration):
+    """Finite source-local interval; tolerate only tiny end quantization."""
+    try:
+        if isinstance(start,bool) or isinstance(end,bool):
+            return None
+        a,b=float(start),float(end)
+    except (ValueError,TypeError,OverflowError):
+        return None
+    if not (math.isfinite(a) and math.isfinite(b) and 0 <= a < duration
+            and a <= b <= duration + .025):
+        return None
+    return (a,min(b,duration))
+
+
+def _timed_result(words, sents, language, duration):
+    """Keep independently valid rows; do not turn invalid model time into speech."""
+    if not math.isfinite(duration) or duration <= 0:
+        return ([],[],None),True
+    clean_words=[];clean_sents=[];invalid=False
+    for row in words:
+        if not isinstance(row,dict) or not isinstance(row.get("w"),str) or not row["w"].strip():
+            invalid=True;continue
+        interval=_time_interval(row.get("s"),row.get("e"),duration)
+        if interval is None:
+            invalid=True;continue
+        a,b=interval
+        e=min(duration,max(b,a+.05))  # existing minimum caption duration, within actual source
+        if e <= a:
+            invalid=True;continue
+        try:
+            prob=row.get("p",0.)
+            if isinstance(prob,bool):
+                raise ValueError("boolean probability")
+            prob=float(prob)
+            if not math.isfinite(prob) or not 0<=prob<=1:
+                raise ValueError("invalid probability")
+        except (ValueError,TypeError,OverflowError):
+            prob=0.;invalid=True
+        clean_words.append(dict(s=a,e=e,w=row["w"].strip(),p=prob))
+    for row in sents:
+        if not isinstance(row,dict) or not isinstance(row.get("text"),str) or not row["text"].strip():
+            invalid=True;continue
+        interval=_time_interval(row.get("start"),row.get("end"),duration)
+        if interval is None or interval[1]<=interval[0]:
+            invalid=True;continue
+        clean_sents.append(dict(start=interval[0],end=interval[1],text=row["text"].strip()))
+    return (clean_words,clean_sents,language if isinstance(language,str) and language.strip() else None),invalid
 
 
 def _transcribe(path, dur, progress, prompt=None, vad=True):
@@ -114,6 +172,11 @@ def _transcribe(path, dur, progress, prompt=None, vad=True):
         return [], [], None
     if len(audio) < 1600:
         return [], [], None
+    # Model times refer to decoded 16kHz mono source. A declared duration
+    # alone cannot certify samples beyond the actual decode.
+    duration=len(audio)/16000.
+    if type(dur) in (float,int) and math.isfinite(dur) and dur>0:
+        duration=min(duration,float(dur))
 
     def go(model, dev):
         o_ = dict(language=None if LANG == "auto" else LANG, word_timestamps=True, vad_filter=vad,
@@ -137,15 +200,19 @@ def _transcribe(path, dur, progress, prompt=None, vad=True):
         for s in segs:
             txt = (s.text or "").strip()
             if txt:
-                sents.append({"start": float(s.start), "end": float(s.end), "text": txt})
+                sents.append({"start": s.start, "end": s.end, "text": txt})
             for w in (s.words or []):
                 t = (w.word or "").strip()
                 if t:
-                    words.append({"s": float(w.start), "e": float(max(w.end, w.start + 0.05)), "w": t,
-                                  "p": float(getattr(w, "probability", 1.0) or 0.0)})
-            if progress and dur:
-                progress(None, frac=min(1.0, float(s.end) / dur))
-        return words, sents, info.language
+                    words.append({"s": w.start, "e": w.end, "w": t,
+                                  "p": getattr(w, "probability", 1.0) or 0.0})
+            interval=_time_interval(s.start,s.end,duration)
+            if progress and interval is not None:
+                progress(None, frac=min(1.0, interval[1]/duration))
+        result,invalid=_timed_result(words,sents,getattr(info,"language",None),duration)
+        if invalid and progress:
+            progress(SPEECH_PARTIAL if result[0] or result[1] else SPEECH_UNAVAILABLE,stage=True)
+        return result
 
     try:
         return go(model, dev)
@@ -201,9 +268,9 @@ def isolated(exe,path,dur,progress,prompt,vad):
                 event=json.loads(line)
                 if 'result' in event:
                     result=event['result']
-                elif event=={'notice':'speech_unavailable'}:
+                elif event in ({'notice':'speech_unavailable'},{'notice':'speech_partial'}):
                     if progress:
-                        progress(SPEECH_UNAVAILABLE,stage=True)
+                        progress(SPEECH_UNAVAILABLE if event['notice']=='speech_unavailable' else SPEECH_PARTIAL,stage=True)
                 elif progress:
                     progress(None,frac=event['frac'])
             if child.wait() or result is None:
@@ -243,6 +310,8 @@ if __name__=='__main__':
             def report(text=None,frac=None,stage=False):
                 if text==SPEECH_UNAVAILABLE:
                     send(notice='speech_unavailable')
+                elif text==SPEECH_PARTIAL:
+                    send(notice='speech_partial')
                 elif frac is not None:
                     send(frac=frac)
             send(result=_transcribe(path,dur,report,prompt,vad))

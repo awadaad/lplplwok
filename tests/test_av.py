@@ -532,3 +532,105 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class DialogueCaptionClockTests(unittest.TestCase):
+    """Authored placeholder words and numeric timelines; no audio or ASR."""
+
+    def scenario(self):
+        plan = [dict(src=0, s=0., span=.4, dur=.4, t0=0.),
+                dict(src=1, s=10., span=1., dur=1.5, t0=.4, dialogue=True),
+                dict(src=2, s=0., span=.6, dur=.6, t0=1.9)]
+        ans = [dict(words=[dict(s=.1, e=.2, w='unused')]),
+               dict(words=[dict(s=9.985, e=9.995, w='trimmed'),
+                           dict(s=9.985, e=10.25, w='alpha'),
+                           dict(s=10.30, e=10.65, w='bravo'),
+                           dict(s=10.959, e=11.05, w='gamma')]),
+               dict(words=[dict(s=.05, e=.3, w='unused')])]
+        return plan, ans
+
+    def seconds(self, value):
+        h, m, s = value.split(':')
+        return 3600*int(h)+60*int(m)+float(s)
+
+    def dialogue_events(self, editor, plan, ans, style, mode='montage'):
+        import re
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/'captions.ass'
+            editor.build_ass(path, plan, ans, '', True, sum(p['dur'] for p in plan), mode=mode, cap_style=style)
+            events = []
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if line.startswith('Dialogue:'):
+                    fields = line.split(',', 9)
+                    text = re.sub(r'\{[^}]*\}', '', fields[9]).replace('\\N', ' ')
+                    events.append((self.seconds(fields[1]), self.seconds(fields[2]), text))
+            return events
+
+    def test_retimed_words_cannot_leak_before_or_after_their_audible_shot(self):
+        import editor_ai as editor
+        plan, ans = self.scenario()
+        original = [dict(w) for w in ans[1]['words']]
+        mapped = editor._mapped_words(plan, ans, only_dialogue=True)
+        self.assertEqual([x[2] for x in mapped], ['ALPHA', 'BRAVO', 'GAMMA'])
+        self.assertEqual(mapped[0][0], .4)
+        self.assertAlmostEqual(mapped[1][0], .4+(.30*1.5))
+        self.assertAlmostEqual(mapped[1][1], .4+(.65*1.5))
+        self.assertAlmostEqual(mapped[-1][1], 1.9)
+        self.assertTrue(all(.4 <= a < b <= 1.9 for a,b,_,_ in mapped))
+        self.assertEqual(ans[1]['words'], original)
+        # Fast linear retiming must likewise stay within the same shot;
+        # neither the 20 ms trim tolerance nor the 80 ms display floor may
+        # leak into the preceding or following source interval.
+        plan[1].update(dur=.5)
+        fast = editor._mapped_words(plan, ans, only_dialogue=True)
+        self.assertEqual([x[2] for x in fast], ['ALPHA', 'BRAVO', 'GAMMA'])
+        self.assertTrue(all(.4 <= a < b <= .9 for a,b,_,_ in fast))
+        self.assertAlmostEqual(fast[1][0], .4+.30*.5)
+
+    def test_both_caption_styles_keep_the_text_inside_dialogue_not_montage(self):
+        import editor_ai as editor
+        plan, ans = self.scenario()
+        for style in ('cinematic', 'classic'):
+            with self.subTest(style=style):
+                events = self.dialogue_events(editor, plan, ans, style)
+                self.assertTrue(events)
+                self.assertTrue(all(.4 <= a < b <= 1.9 for a,b,_ in events), events)
+                content = ' '.join(x[2] for x in events)
+                for word in ('ALPHA', 'BRAVO', 'GAMMA'):
+                    self.assertIn(word, content)
+                self.assertNotIn('TRIMMED', content)
+                self.assertNotIn('UNUSED', content)
+
+    def test_classic_groups_cannot_preannounce_other_shots_words(self):
+        import editor_ai as editor
+        plan = [dict(src=0, s=4., span=1., dur=1., t0=0., dialogue=True),
+                dict(src=1, s=8., span=.6, dur=.6, t0=1., dialogue=True)]
+        ans = [dict(words=[dict(s=4.7,e=4.95,w='first')]),
+               dict(words=[dict(s=8.02,e=8.24,w='second')])]
+        events = self.dialogue_events(editor, plan, ans, 'classic', mode='talk')
+        self.assertEqual(len(events), 2)
+        self.assertIn('FIRST', events[0][2])
+        self.assertNotIn('SECOND', events[0][2])
+        self.assertLessEqual(events[0][1], 1.)
+        self.assertIn('SECOND', events[1][2])
+        self.assertNotIn('FIRST', events[1][2])
+        self.assertGreaterEqual(events[1][0], 1.)
+        self.assertLessEqual(events[1][1], 1.6)
+
+    def test_fractional_ass_bounds_and_short_tail_word_remain_scheduled(self):
+        import editor_ai as editor
+        first, dur = .4049, .501
+        plan = [dict(src=0, s=0., span=first, dur=first, t0=0.),
+                dict(src=1, s=2., span=dur, dur=dur, t0=first, dialogue=True),
+                dict(src=2, s=0., span=.3, dur=.3, t0=first+dur)]
+        for words in ([dict(s=1.99,e=2.2,w='alpha'), dict(s=2.43,e=2.6,w='gamma')],
+                      [dict(s=2.43,e=2.6,w='gamma')]):
+            ans = [dict(words=[]), dict(words=words), dict(words=[])]
+            for style in ('cinematic', 'classic'):
+                with self.subTest(style=style, word_count=len(words)):
+                    events = self.dialogue_events(editor, plan, ans, style)
+                    self.assertTrue(events)
+                    self.assertTrue(all(.41 <= a < b <= .90 for a,b,_ in events), events)
+                    self.assertIn('GAMMA', ' '.join(text for _,_,text in events))
+                    if len(words)==2:
+                        self.assertEqual(events[0][0], .41)

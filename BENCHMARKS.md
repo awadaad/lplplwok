@@ -1247,3 +1247,26 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Retimed speech-caption source-clock boundaries
+
+A numeric dialogue shot occupies edit time 0.40–1.90 s and resamples one
+second of source time into 1.5 s. On 5263a74, a word wholly removed by the
+source trim was captioned, the tolerated partial first word began before
+the shot, and the 80 ms word-display floor plus caption holds could cross
+its end. Actual generated ASS metadata recorded cinematic caption
+0.38–2.47 s and classic final caption 1.84–2.17 s, including unrelated
+montage frames; the cinematic text included the removed word. Another
+control showed a classic caption group containing a word from the next
+source shot before that shot began. The corrected word mapping intersects
+its linear audio-resample interval with the audible shot, retains the
+three actually accepted words and leaves input text unchanged. Both
+caption styles now end by 1.90 s and start no earlier than 0.40 s; groups
+never carry different-shot words. ASS centisecond boundaries round
+inward (0.4049–0.9059 s becomes 0.41–0.90 s), and an accepted short
+boundary-limited tail cue remains scheduled without requiring another
+shot; its animation is bounded accordingly. Four focused authored-text
+and numeric-timestamp tests failed before and pass after. No recording,
+protected lyric, speech model, audio generation or visual render was
+used in these controls; these checks establish emitted caption timing,
+not ASR accuracy, perceived legibility or aesthetic preference.

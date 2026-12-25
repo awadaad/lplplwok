@@ -5921,14 +5921,18 @@ def _mapped_words(plan, ans, only_dialogue):
         words = ans[p["src"]].get("words") or []
         s0 = p["s"]
         s1 = s0 + p["span"]
+        first, last = p["t0"], p["t0"] + p["dur"]
         k = p["dur"] / max(1e-6, p["span"])
         for w in words:
-            if s0 - 0.02 <= w["s"] < s1 - 0.04 and not is_filler(w):
-                a = p["t0"] + (w["s"] - s0) * k
-                b = min(p["t0"] + p["dur"], p["t0"] + (w["e"] - s0) * k)
+            if s0 - 0.02 <= w["s"] < s1 - 0.04 and w["e"] > s0 and not is_filler(w):
+                # Match the linear audio resample, then intersect with the
+                # audible shot. ASR tolerances/display floors cannot expose
+                # a removed word or carry it into unrelated source footage.
+                a = max(first, first + (w["s"] - s0) * k)
+                b = min(last, first + (w["e"] - s0) * k)
                 txt = re.sub(r"[^\w'’?!%$€&.,-]", "", w["w"], flags=re.U)
-                if txt.strip(".,"):
-                    mapped.append([a, max(b, a + 0.08), txt.upper(), p])
+                if b > a and txt.strip(".,"):
+                    mapped.append([a, min(last, max(b, a + 0.08)), txt.upper(), p])
     mapped.sort(key=lambda x: x[0])
     return mapped
 
@@ -6418,6 +6422,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return bool(ev)
 
 
+def _caption_bounds(p, start, end):
+    """ASS uses centiseconds: round shot boundaries inward, not across cuts."""
+    first = math.ceil(p["t0"] * 100 - 1e-7) / 100
+    last = math.floor((p["t0"] + p["dur"]) * 100 + 1e-7) / 100
+    return max(first, start), min(last, end)
+
+
 def kinetic_events(mapped, land, size, red):
     """Movie-edit captions: phrase stacked next to the subject, words pop in when spoken, key word big and red."""
     ev = []
@@ -6436,7 +6447,13 @@ def kinetic_events(mapped, land, size, red):
         end = ph[-1][1] + 0.55
         if pi + 1 < len(phrases):
             end = min(end, phrases[pi + 1][0][0] - 0.02)
-        if end - start < 0.15:
+        p = ph[0][3]
+        hold_end = end
+        start, end = _caption_bounds(p, start, end)
+        boundary_limited = end < hold_end - 1e-7
+        # A clipped tail may be brief but should not need a following shot
+        # to be readable. Retain representable short boundary-limited cues.
+        if end - start < (0.03 if boundary_limited else 0.15):
             continue
         words = [re.sub(r"[.,]+$", "", w[2]) or w[2] for w in ph]
         cand = [i for i, w in enumerate(words) if len(w.strip("?!'")) >= 4]
@@ -6462,16 +6479,18 @@ def kinetic_events(mapped, land, size, red):
                 ms = int(max(0.0, ph[i][0] - start) * 1000)
                 fs = int(size * (1.45 if i == emph else (0.62 if len(words[i]) <= 3 else 1.0)))
                 col = f"\\1c{red}" if i == emph else "\\1c&H00FFFFFF&"
-                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{ms + 50},\\alpha&H00&)}}{ass_escape(words[i])}")
+                reveal_end = (min(ms + 50, max(ms + 1, int((end - start) * 1000)))
+                              if boundary_limited else ms + 50)
+                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{reveal_end},\\alpha&H00&)}}{ass_escape(words[i])}")
             parts.append(" ".join(seg))
-        p = ph[0][3]
         if land:
             x = int(W * (0.73 if p.get("cx", 0.5) < 0.5 else 0.27))
             y = int(H * 0.58)
         else:
             x, y = W // 2, int(H * 0.66)
+        fade = min(120, max(0, int((end - ph[-1][0]) * 500))) if boundary_limited else 120
         ev.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Kin,,0,0,0,,"
-                  f"{{\\an5\\pos({x},{y})\\fad(0,120)\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
+                  f"{{\\an5\\pos({x},{y})\\fad(0,{fade})\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
                   + "\\N".join(parts))
     return ev
 
@@ -6482,7 +6501,8 @@ def classic_events(mapped):
     groups, cur = [], []
     for m in mapped:
         if cur and (len(cur) >= 3 or len(" ".join(x[2] for x in cur)) + len(m[2]) > 16
-                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])):
+                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])
+                    or m[3] is not cur[-1][3]):
             groups.append(cur)
             cur = []
         cur.append(m)
@@ -6496,6 +6516,7 @@ def classic_events(mapped):
         for j, m in enumerate(g):
             a = m[0]
             end = g[j + 1][0] if j + 1 < len(g) else g_end
+            a, end = _caption_bounds(m[3], a, end)
             if end - a < 0.03:
                 continue
             parts = []

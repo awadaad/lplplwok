@@ -1,4 +1,4 @@
-name: Three reviewed new video-only works - numeric and title-blind content
+name: Four reviewed new video-only works - gaming and creative visual edits
 on:
   push:
     branches:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   visual-content:
-    name: Three independent visual measurements
+    name: Four independent visual measurements
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -46,7 +46,7 @@ jobs:
           curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/a2670f1ef46921a2dd85743a68db66f47e821d5a.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
           echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-a2670f1ef46921a2dd85743a68db66f47e821d5a" >> "$GITHUB_ENV"
-          echo "PILOT_ROOT=$RUNNER_TEMP/reviewed-visual-new3" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/reviewed-visual-new4" >> "$GITHUB_ENV"
           rm -f "$RUNNER_TEMP/editor.zip"
       - name: Verify source inventory and install existing dependencies
         run: |
@@ -55,7 +55,7 @@ jobs:
           sha256sum --quiet -c SHA256SUMS
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           python -m pip install -q -r requirements.txt
-      - name: Prepare three independently reviewed exact visual-only editions
+      - name: Prepare four independently reviewed or creator-published exact visual-only editions
         run: |
           set -euo pipefail
           mkdir -p "$PILOT_ROOT"
@@ -63,10 +63,10 @@ jobs:
           python -u - <<'PY'
           import json, os
           from pathlib import Path
-          rows=json.loads(r'''[{"id":61,"batch":"a","file":"candidate-61.webm","title":"Zokune - Tanuki Musume Ponko (2022), without audio","url":"https://upload.wikimedia.org/wikipedia/commons/a/a8/Zokune_-_Tanuki_Musume_Ponko_%282022%29_%28without_audio_variant%29.webm","source_page":"https://commons.wikimedia.org/wiki/File:Zokune_-_Tanuki_Musume_Ponko_(2022)_(without_audio_variant).webm","sha1":"eca6167c479e8723b088587eccdb4d985fa956f6","bytes":40889775,"duration":167.417,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published visual-only variant, Commons license reviewed 2022-10-26","credit":"zokune (ゾクネ)","tags":["anime","2D animation","independent film","visual narrative"],"assessment":"Original 2022 anime short; independent GRuban review, explicitly copyrighted audio removed; exact VP9-only publisher metadata."},{"id":62,"batch":"a","file":"candidate-62.webm","title":"Balle contact 012 - contact juggling","url":"https://upload.wikimedia.org/wikipedia/commons/b/b7/Balle_contact_012_-_contact_juggling.webm","source_page":"https://commons.wikimedia.org/wiki/File:Balle_contact_012_-_contact_juggling.webm","sha1":"5e0eb21a4c9a7a97bd87c1c3b33c0d705f97da3b","bytes":28054115,"duration":116.16,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published source, Commons reviewed 2015-10-14, audio removed","credit":"Vincent TCHENG CHANG","tags":["juggling","physical performance","movement","training montage"],"assessment":"Creator describes montage of two practice sessions; review by Jeff the Obscure; exact VP8-only metadata."},{"id":63,"batch":"a","file":"candidate-63.webm","title":"Japan–South Korea leaders drum session, official vertical short","url":"https://upload.wikimedia.org/wikipedia/commons/c/cf/%E6%97%A5%E9%9F%93%E4%B8%A1%E9%A6%96%E8%84%B3%E3%81%AB%E3%82%88%E3%82%8B%E3%83%89%E3%83%A9%E3%83%A0%E3%82%BB%E3%83%83%E3%82%B7%E3%83%A7%E3%83%B3_%E9%AB%98%E5%B8%82%E7%B7%8F%E7%90%86_-shorts.webm","source_page":"https://commons.wikimedia.org/wiki/File:%E6%97%A5%E9%9F%93%E4%B8%A1%E9%A6%96%E8%84%B3%E3%81%AB%E3%82%88%E3%82%8B%E3%83%89%E3%83%A9%E3%83%A0%E3%82%BB%E3%83%83%E3%82%B7%E3%83%A7%E3%83%B3_%E9%AB%98%E5%B8%82%E7%B7%8F%E7%90%86_-shorts.webm","sha1":"5ed6740c7a8c3763ab4d0b8fb39f0e4fe12da689","bytes":9664586,"duration":59.1,"rights_url":"https://creativecommons.org/licenses/by/4.0/","license":"Japan Public Data License v1.0, compatible CC BY 4.0; official institutional visual short, Commons reviewed 2026-02-21; audio removed","credit":"Cabinet Secretariat, Japan","tags":["drumming","performance","vertical short","institutional edit"],"assessment":"Public institutional short; reviewed by Sikander, audio removed to prevent copyright; exact AV1-only metadata; no endorsement or quality inference."}]''')
+          rows=json.loads(r'''[{"id":64,"batch":"a","file":"candidate-64.webm","title":"Dark Souls III - Launch Trailer - no audio","url":"https://upload.wikimedia.org/wikipedia/commons/4/44/Dark_Souls_III_-_Launch_Trailer_-_no_audio.webm","source_page":"https://commons.wikimedia.org/wiki/File:Dark_Souls_III_-_Launch_Trailer_-_no_audio.webm","sha1":"c7663cca50d03a8b2fc9513bcd4f6ea46bbe724d","bytes":118880037,"duration":177.811,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; official studio trailer, Commons reviewed 2016-05-02, copyrighted audio removed","credit":"Bandai Namco Entertainment America","tags":["gaming","cinematic trailer","dark fantasy","action game","studio promo"],"assessment":"Original publishing studio's trailer; exact video-only variant confirmed by independent human reviewer INeverCry, VP8-only metadata. No other footage or soundtrack license inferred."},{"id":65,"batch":"a","file":"candidate-65.webm","title":"Rock My BFDI (silent visual edition)","url":"https://upload.wikimedia.org/wikipedia/commons/a/a1/Rock_My_BFDI.webm","source_page":"https://commons.wikimedia.org/wiki/File:Rock_My_BFDI.webm","sha1":"3eb10f0a8502e06f3ad12412e0b273219585035d","bytes":27181535,"duration":185.167,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; original character creator's released specific visual work, Commons reviewed 2025-11-03; copyrighted audio muted","credit":"jacknjellify","tags":["animated music video visual","2D animation","online animation","comedy edit"],"assessment":"Creator's own visual animation, licensed specific character depictions; human reviewer Tvpuppy confirmed. Exact one AV1 picture stream; no other character depictions or soundtrack license inferred."},{"id":66,"batch":"a","file":"candidate-66.webm","title":"Victor Maury - Bandito the Raccoon (2012)","url":"https://upload.wikimedia.org/wikipedia/commons/0/05/Victor_Maury_-_Bandito_the_Raccoon_%282012%29.webm","source_page":"https://commons.wikimedia.org/wiki/File:Victor_Maury_-_Bandito_the_Raccoon_(2012).webm","sha1":"59c316c30f4414ba06bafa1c950977c065201446","bytes":4713257,"duration":50.05,"rights_url":"https://creativecommons.org/licenses/by/3.0/","license":"CC BY 3.0; creator-published 2012 Ringling College 2D short; reviewed 2024-03-24; video-only edition","credit":"Victor Maury","tags":["2D animation","short film","visual narrative","character animation"],"assessment":"Original student short; human reviewer GRuban confirmed Vimeo grant. Exact one VP9 picture stream."},{"id":67,"batch":"a","file":"candidate-67.webm","title":"MDI Films Vegas Reel aerial video of the Vegas Strip","url":"https://upload.wikimedia.org/wikipedia/commons/2/24/MDI_Films_Vegas_Reel_aerial_video_of_the_Vegas_Strip_by_Don_Ramey_Logan.webm","source_page":"https://commons.wikimedia.org/wiki/File:MDI_Films_Vegas_Reel_aerial_video_of_the_Vegas_Strip_by_Don_Ramey_Logan.webm","sha1":"aa473c4a57f49e3b3426fca4c9e7471d7c53e759","bytes":45602274,"duration":339.631,"rights_url":"https://creativecommons.org/licenses/by-sa/4.0/","license":"Creator-published own work CC BY 4.0; creator's displayed reuse note also describes BY-SA 4.0; preserve attribution and honor stricter note","credit":"Video by Don Ramey Logan","tags":["aerial reel","urban cinema","travel","city montage","professional visual reel"],"assessment":"Creator's own work with explicit license and named credit; separately published picture-only AV1 edition; no logo endorsement or quality inference."}]''')
           batch=os.environ["PILOT_BATCH"]
           selected=[x for x in rows if x["batch"]==batch]
-          assert len(rows)==3 and len(selected)==3 and len({x["sha1"] for x in rows})==3
+          assert len(rows)==4 and len(selected)==4 and len({x["sha1"] for x in rows})==4
           assert all(x["url"].startswith("https://upload.wikimedia.org/wikipedia/commons/") and x["file"].endswith(".webm") for x in selected)
           for x in selected:
               Path("one-%02d.json"%x["id"]).write_text(json.dumps(x))
@@ -183,10 +183,10 @@ jobs:
           for m in "$PILOT_ROOT"/one-*.json; do
             if python -u "$PILOT_ROOT/observe_one.py" "$m"; then accepted=$((accepted+1)); fi
           done
-          echo "CONTENT SUMMARY accepted=$accepted attempted=3"
+          echo "CONTENT SUMMARY accepted=$accepted attempted=4"
           test "$accepted" -ge 1
       - name: Remove temporary reference media model and runtime
         if: always()
         run: |
-          if test "${PILOT_ROOT:-}" = "$RUNNER_TEMP/reviewed-visual-new3"; then rm -rf -- "$PILOT_ROOT"; fi
+          if test "${PILOT_ROOT:-}" = "$RUNNER_TEMP/reviewed-visual-new4"; then rm -rf -- "$PILOT_ROOT"; fi
           echo 'Only compact numeric, source-linked content and timestamp evidence in logs; no media or models/artifacts uploaded.'

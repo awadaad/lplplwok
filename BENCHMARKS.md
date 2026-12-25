@@ -1247,3 +1247,24 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Whole-recording tail bound for scored song windows
+
+A numeric 12 s analyzer fixture with an 8 s requested excerpt has a
+last legal start of 4.0 s, a median beat interval of 0.55 s and a
+measured drop at source 6.1 s. The valid 3.9 s pre-drop estimate snapped
+forward to 4.2 s on runtime 5263a74. The invalid window ranked highest
+using truncated features, emitted an empty-slice warning, and a named
+best-part request reported 4.2 s before silently clamping to 4.0 s
+(200 ms / 9,600 samples). Automatic audition discarded that invalid
+window and chose source 2.3 s. The corrected scorer retains the valid
+3.9 s estimate, scores the full window at its actual sample-grid offset,
+and both named best-part and automatic selection use 3.9 s; the
+edit-clock drop is 2.2 s. A 7.5 s request still uses the valid 4.2 s
+downbeat, and an explicit timestamp at the exact 4.0 s limit stays fixed.
+An additional fractional-sample tail control verifies offsets are rounded
+into the legal source interval rather than beyond the end. Four focused
+numeric tests exercise these boundaries and matching relative strength and
+beat metadata. No waveform, recording, music generation, external media
+or audio decode was used; this does not evaluate musical taste or accuracy
+of the underlying beat/drop detector.

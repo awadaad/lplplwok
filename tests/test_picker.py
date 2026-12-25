@@ -202,3 +202,85 @@ class SongSelection(unittest.TestCase):
                 self.assertEqual(e.download_link("https://example.test/clip",td),(str(p),"Title"))
             cmd=sh.call_args.args[0]
             self.assertEqual(cmd[cmd.index("-f")+1],e.REMOTE_VIDEO_FORMAT)
+
+
+class TailSectionBounds(unittest.TestCase):
+    """Numeric analyzer features, no waveform or recording."""
+
+    def analyzed(self):
+        import numpy as np
+        # Local bar speeds up before a measured drop at 6.1 s even though
+        # the full-recording median interval remains 0.55 s. Snapping the
+        # 3.9 s pre-drop estimate to 4.2 s exceeds the legal 4 s start limit.
+        beats = np.r_[np.array([.1, .65, 1.2, 1.75, 2.3, 2.85, 3.4, 3.95,
+                                4.2, 4.65, 5.1, 5.55, 6.1]), np.arange(6.65, 12., .55)]
+        period = float(np.median(np.diff(beats)))
+        ticks = np.arange(1200)
+        energy = np.select([ticks < 420, ticks < 610], [.1, .45], default=.95)
+        return dict(dur=12., period=period, bpm=60/period, beats_abs=beats,
+                    strength_abs=np.linspace(.25, .95, len(beats)),
+                    downbeats_abs=beats[::4], phrases_abs=np.array([0., 6.1]),
+                    drop_abs=6.1, rms=np.array([-35.]*8+[-20.]*4+[-12.]*12),
+                    acc=dict(energy=energy, vocal=energy*0, pause=energy*0))
+
+    def test_tail_snap_does_not_rank_a_truncated_window(self):
+        import warnings
+        import numpy as np
+        import editor_ai as editor
+        mus = self.analyzed()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            ranked = editor.song_sections(mus, 8.)
+        self.assertTrue(all(0 <= s['start'] <= 4. for s in ranked), ranked)
+        self.assertNotIn(4.2, [s['start'] for s in ranked])
+        self.assertFalse([w for w in caught if issubclass(w.category, RuntimeWarning)])
+        self.assertTrue(all(np.isfinite(s['score']) for s in ranked))
+        self.assertEqual(ranked[0]['start'], 3.9)
+        self.assertIn('drop at 27%', ranked[0]['why'])
+        editor.user_song_window(mus, 8., {'song_from':'best'})
+        self.assertEqual(round(mus['start']*editor.SR), round(ranked[0]['start']*editor.SR))
+        self.assertAlmostEqual(mus['drop'], 2.2)
+        self.assertEqual(mus['L'], 8.)
+        selected = (mus['beats_abs'] >= mus['start']) & (mus['beats_abs'] < mus['start']+8.)
+        np.testing.assert_array_equal(mus['beats'], mus['beats_abs'][selected]-3.9)
+        np.testing.assert_array_equal(mus['strength'], mus['strength_abs'][selected])
+
+    def test_automatic_audition_keeps_the_legal_predrop_offset(self):
+        import editor_ai as editor
+        mus = self.analyzed()
+        profile = dict(genres=[], energy=.7, bpm=mus['bpm'])
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', RuntimeWarning)
+            actual, chosen = picker.audition([('one', dict(title='local', id='one'))],
+                profile, [], 8., [], lambda *args: mus, editor.track_fit, None)
+        self.assertIs(actual, mus)
+        self.assertEqual(chosen['section'], 3.9)
+        self.assertTrue(picker.audible_excerpt(actual, chosen['section'], 8.))
+
+    def test_valid_downbeat_snap_and_explicit_tail_lock_unchanged(self):
+        import editor_ai as editor
+        mus = self.analyzed()
+        ranked = editor.song_sections(mus, 7.5)
+        self.assertEqual(ranked[0]['start'], 4.2)
+        self.assertNotIn(3.9, [s['start'] for s in ranked])
+        editor.user_song_window(mus, 8., {'song_from':'time','song_at':4.})
+        editor.set_music_window(mus, 8., 1.)
+        self.assertEqual(round(mus['start']*editor.SR), 4*editor.SR)
+        self.assertEqual(mus['L'], 8.)
+
+    def test_fractional_tail_cannot_round_beyond_the_full_excerpt(self):
+        import math
+        import numpy as np
+        import editor_ai as editor
+        mus = self.analyzed()
+        length = 8. + .25/editor.SR
+        last = mus['dur'] - length
+        mus['drop_abs'] = None
+        mus['downbeats_abs'] = np.array([0., 2.])
+        mus['phrases_abs'] = np.array([0., last])
+        ranked = editor.song_sections(mus, length)
+        last_legal_sample = math.floor(last*editor.SR)
+        self.assertIn(last_legal_sample/editor.SR, [s['start'] for s in ranked])
+        self.assertTrue(all(0 <= s['start'] <= last+1e-9 for s in ranked))
+        self.assertTrue(all(abs(round(s['start']*editor.SR)-s['start']*editor.SR) < 1e-8 for s in ranked))

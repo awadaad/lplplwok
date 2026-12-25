@@ -12565,17 +12565,36 @@ def song_sections(mus, L, prefer_start=0.0):
     ph = np.asarray(mus.get("phrases_abs", []), float)
     drop = mus.get("drop_abs")
     cands = {0.0}
+    # Score the actual legal sample-grid offset. A fractional final start
+    # must round into, not beyond, the full remaining recording window.
+    last_start = dur - L
+    last_sample = math.floor(last_start * SR + 1e-6)
+
+    def legal_start(t):
+        t = float(t)
+        if math.isfinite(t) and -1e-9 <= t <= last_start + 1e-9:
+            return min(last_sample, max(0, round(t * SR))) / SR
+        return None
+
     context = mus.get("context")
+    candidates = list(ph) + list(db)
     if context:
-        cands.update(x for x in context["refs"] + context["lines"] if 0 <= x <= dur-L)
-    cands.update(float(x) for x in ph if x + L <= dur)
-    cands.update(float(x) for x in db if x + L <= dur)
+        candidates += context["refs"] + context["lines"]
+    for t in candidates:
+        start = legal_start(t)
+        if start is not None:
+            cands.add(start)
     if drop is not None:
         per = float(np.median(np.diff(b))) if len(b) > 2 else 0.5
         for k in (4, 8, 12, 16):                              # 1-4 bars before the drop
             x = drop - k * per
-            if x >= 0 and x + L <= dur:
-                cands.add(float(db[np.argmin(np.abs(db - x))]) if len(db) else x)
+            start = legal_start(x)
+            if start is not None:
+                snapped = legal_start(db[np.argmin(np.abs(db - x))]) if len(db) else None
+                # Variable local tempo can move the closest downbeat beyond
+                # the last legal start. Retain the legal pre-drop estimate
+                # instead of ranking a truncated (or later clamped) section.
+                cands.add(start if snapped is None else snapped)
     en, voc, pa = acc["energy"], acc["vocal"], acc["pause"]
     hz = AM_HZ
 

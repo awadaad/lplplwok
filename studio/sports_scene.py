@@ -54,10 +54,12 @@ def present(text,lexicon):
 
 def admitted(query,row):
     q=positive_request(query)
-    if not re.search(SPORT_CONTEXT,q,re.I):return True
     need=present(q,SCENES);families=present(q,FAMILIES)
-    # This gate is scoped to explicit scenes, not generic style requests.
+    # Explicit scene plus a recognized sport family is sufficient context.
+    # Do not silently bypass terms the same policy already recognizes just
+    # because the separate generic context regex omits their spelling.
     if not need:return True
+    if not families and not re.search(SPORT_CONTEXT,q,re.I):return True
     ai=(row.get('profile') or {}).get('ai') or {}
     context=' '.join((str(row.get('title','')), ' '.join(map(str,row.get('tags',[]))), str(ai.get('content',''))))
     if families and not (families & present(context,FAMILIES)):return False

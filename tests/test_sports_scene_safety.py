@@ -8,11 +8,12 @@ from unittest import mock
 
 from evaluation import sports_scene_admission_review as review,sports_scene_transfer_review as transfer
 from studio import references,sports_scene
+from evaluation import frozen_sports_scene_policy68
 
 
 class SportsSceneSafetyTests(unittest.TestCase):
     def test_exact_frozen_policy_transfer_and_fresh_challenger(self):
-        raw=Path(sports_scene.__file__).read_text(encoding='utf-8')
+        raw=Path(frozen_sports_scene_policy68.__file__).read_text(encoding='utf-8')
         core=raw[raw.index('# Common domain terms'):raw.index('\n\ndef direct_admitted')]
         self.assertEqual(hashlib.sha256(core.encode()).hexdigest(),
                          '8e7a8d0c2b7f19ab7d887770f0bc208965bcb4facc7407a17c3d83485719a500')  # pragma: allowlist secret

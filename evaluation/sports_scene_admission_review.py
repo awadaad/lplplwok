@@ -21,8 +21,8 @@ from studio import references
 
 LABELS=Path(__file__).with_name('sports_scene_holdout_new.json')
 LABELS_SHA='64696da1b64ae6e5ff10c9b35894d66a5338bbc0154e693a9a1380997e0fe247'  # pragma: allowlist secret
-# Import the exact previously evaluated policy now installed for direct priors.
-from studio.sports_scene import admitted, positive_request, present, SCENES
+# Archive the exact original 68-work evaluated policy for historical controls.
+from evaluation.frozen_sports_scene_policy68 import admitted, positive_request, present, SCENES
 
 
 def labels():
@@ -37,7 +37,7 @@ def boot(index,raw):
         return index.bootstrap_seed()
 
 
-def evaluate(raw):
+def evaluate(raw, *, predicate=admitted):
     declared=labels();records=json.loads(raw)['records'];sources={r['origin'].get('source_sha1'):r['payload']['sha256'] for r in records}
     resolved={k:('curated:'+sources[v] if v in sources else None) for k,v in declared['sources'].items() if k!='_hash_note'}
     report={'measured_works':len(records),'manifest_sha256':LABELS_SHA,'resolved_sources':resolved,'review_only':True,'results':{}}
@@ -49,8 +49,8 @@ def evaluate(raw):
                 allowed={resolved.get(k) for k in case['acceptable_source_keys']}-{None}
                 advisory={resolved.get(k) for k in case['advisory_source_keys']}-{None}
                 raw_rows=idx.retrieve(case['brief'],limit=12,measured=True,scene_filter=False)
-                direct=[r for r in raw_rows if admitted(case['brief'],r)]
-                withheld=[r for r in raw_rows if not admitted(case['brief'],r)]
+                direct=[r for r in raw_rows if predicate(case['brief'],r)]
+                withheld=[r for r in raw_rows if not predicate(case['brief'],r)]
                 # A withheld reference is not asserted to be relevant; only an
                 # independently labeled advisory match gets advisory credit.
                 a=[r['key'] for r in raw_rows];b=[r['key'] for r in direct];w=[r['key'] for r in withheld]

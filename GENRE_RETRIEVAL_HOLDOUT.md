@@ -53,3 +53,52 @@ The CLI blocks network and subprocess calls. It reports per-case rankings and
 aggregate results without touching an owner DB. No model assets or media are
 required. Do not tune on these case results: use a distinct calibration corpus
 and freeze a new, independently labelled holdout for any retrieval challenger.
+
+## Observed baseline (recorded after preregistration)
+
+Preregistered review commit: `b1331dd35aa4c4f535773e56cbabd306e9a12dd5`. <!-- pragma: allowlist secret -->
+The identical frozen manifest and exact original 49-source seed were used; no
+labels or cutoffs were changed. All three new deterministic metric/ranking tests
+passed. Canonical per-case ranking JSON SHA256 (excluding timing):
+`8496f5c803727d80a7e8291521886eb765101afc3fb2207a91ccd70221c15b95`. <!-- pragma: allowlist secret -->
+
+| Score | Measured result |
+|---|---:|
+| Strict positive first / top 3 | 16/28 (57.1%) / 19/28 (67.9%) |
+| Positive incorrect-first / abstention | 10/28 / 2/28 |
+| Negative false accept / correct abstention | 10/12 (83.3%) / 2/12 |
+| Admitted first precision | 16/36 (44.4%) |
+| Relevant returned slots | 21/76 (27.6%) |
+| Style-positive first / top 3 | 7/8 / 8/8 |
+| Precise-scene positive first / top 3 | 9/20 / 11/20 |
+| Absent-genre / requested identity / narrow absent-scene false admits | 4/5 / 3/4 / 3/3 |
+| Strict retrieved independent target groups | 19/30 |
+| Macro expected-group recall | 0.617 |
+
+49 measured works comprise 43 conservative independent groups. One returned
+slot repeated a family; relaxed same-family results did not improve first or
+hit-three recall in this sample. The median query was ~0.095 ms and largest
+~2.19 ms in this local small SQLite benchmark: retrieval correctness, not
+speed, is the main issue here.
+
+Examples: the explicit Tupac request retrieved unrelated sign-language and
+animation/product works; street basketball retrieved a Bangkok food montage;
+the new-family story retrieved a living-robots documentary and urban aerial
+references; all three narrow absent-scene negatives admitted unrelated works.
+Broad style requests generally found relevant work, but precise scene requests
+and genuinely missing genres/identities frequently did not. This makes silent
+admission into the editor's *subject-specific* measured style prior unsafe.
+
+**Next independent gate (not tuned on this holdout):** separate creative style,
+requested genre and specific scene/identity evidence before retrieval admission.
+Use content-bearing tags/observations and a calibrated relevance gate, not
+shared generic craft words or title shortcuts. When precise scene/genre evidence
+is missing, abstain from a measured subject-style prior; allow explicitly
+labelled generic creative inspiration rather than pretending it is relevant.
+For explicit identities distinguish reference genre/style evidence from actual
+identity verification. Compare any challenger on a distinct preregistered
+calibration set and independent newly frozen cases. Aim to reduce absent-genre
+false accepts substantially (e.g. ≤10% across sufficiently many negative cases)
+while retaining positive and broad-style top-three recall, reporting abstentions
+and per-genre/source-family results. These are engineering goals, not achieved
+results. Retain the original 40 cases unchanged for regression evidence.

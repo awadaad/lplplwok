@@ -2808,3 +2808,29 @@ Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
 intro timing, soundtrack landmarks, hard identity/quality gates and cut
 constraints are not changed. This establishes real influence on unmetered
 planning, not better artistic preference or music synchronization.
+
+### Independent thumbnail identity corroboration
+
+The no-trusted-photo branch previously counted individual matching face
+fingerprints, not independent thumbnail packets. On reproducible numerical
+128-dimensional fingerprint controls (no recognition of real people), it
+returned a verified-reference vector for two video IDs with one repeated
+face detection, three video IDs with identical decoded thumbnail pixels, and
+three independently different thumbnails each containing the same two
+incompatible recurring face vectors. The last case selected the first vector
+arbitrarily. The thumbnail-only route now counts at most one representative
+per distinct video ID **and** exact decoded-pixel digest, requires at least
+three independent matching packets, and abstains if multiple incompatible
+clusters each have that support. All three false-verification controls now
+abstain; unequal competing three/four-packet clusters also abstain. A
+three-distinct-packet single-coherent-cluster control remains valid, a rival
+appearing in only one packet does not defeat it, and an owner-supplied
+reference retains its existing priority over unrelated thumbnail fingerprints.
+The actual production source admission path with numeric analysis controls
+retains both uncertain sources for individual review, reports identity
+unverified, and does not synthesize identity evidence when the thumbnail
+route abstains. Existing verified per-window identity gates still reject
+unconfirmed portions. This validates independent evidence accounting, not
+actual person recognition or certainty about a name. Visually similar but
+pixel-different re-encoded thumbnails remain a limitation and may still
+count separately; this change detects exact decoded-pixel duplicates.

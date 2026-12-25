@@ -219,10 +219,14 @@ class Supervisor(unittest.TestCase):
         spawned=[]
         popen=subprocess.Popen
         newest=self.source.refs['9.29-dev']
-        healthy_script=("import sys,json; boot=json.loads(sys.stdin.readline()); "
-                        "assert boot['cold_start']==1; print('initialized',flush=True); "
-                        "assert json.loads(sys.stdin.readline())=={'start':True}; print('ready',flush=True); "
-                        "sys.stdin.read()")
+        # The production bridge writes binary LF-framed acknowledgements.
+        # Text print emits CRLF on Windows. Deliberately enable that text-mode
+        # translation on every platform so this fixture exercises binary framing.
+        healthy_script=("import sys,json; sys.stdout.reconfigure(newline='\\r\\n'); "
+                        "boot=json.loads(sys.stdin.readline()); assert boot['cold_start']==1; "
+                        "sys.stdout.buffer.write(b'initialized\\n'); sys.stdout.buffer.flush(); "
+                        "assert json.loads(sys.stdin.readline())=={'start':True}; "
+                        "sys.stdout.buffer.write(b'ready\\n'); sys.stdout.buffer.flush(); sys.stdin.read()")
         def fake_process(cmd,**kwargs):
             slot=Path(kwargs['cwd']).parent.name
             if slot==newest:
@@ -292,15 +296,17 @@ class Bot:
             self.assertEqual(worker.close(),0)
 
     def test_cold_start_rejects_bad_protocol_and_never_acks_it(self):
-        proc=Mock()
-        proc.stdout.readline.return_value=b'wrong\n'
-        with patch.object(u.subprocess,'Popen',return_value=proc), \
-             self.assertRaisesRegex(u.Failure,'initialization failed'):
-            real_engine(self.root/'slot',self.data,'fake',7)
-        self.assertEqual(proc.stdin.write.call_count,1)
-        proc.kill.assert_called_once()
-        proc.wait.assert_called_once()
-        proc.stdout.close.assert_called_once()
+        for response in (b'wrong\n',b'initialized\r\n'):
+            with self.subTest(response=response):
+                proc=Mock()
+                proc.stdout.readline.return_value=response
+                with patch.object(u.subprocess,'Popen',return_value=proc), \
+                     self.assertRaisesRegex(u.Failure,'initialization failed'):
+                    real_engine(self.root/'slot',self.data,'fake',7)
+                self.assertEqual(proc.stdin.write.call_count,1)
+                proc.kill.assert_called_once()
+                proc.wait.assert_called_once()
+                proc.stdout.close.assert_called_once()
 
     def test_bridge_requires_private_start_before_recovery_or_delivery(self):
         reached=[]

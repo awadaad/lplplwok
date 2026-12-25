@@ -75,8 +75,8 @@ def evaluate():
                 rows=[]
                 for c in manifest['cases']:
                     query=c['topic']+' '+c['brief'];advisory=[];kind='legacy lexical';reason=''
-                    if variant=='expanded_lexical':matched=baseline.retrieve(query,limit=12,measured=True)
-                    elif variant=='topic_lexical':matched=baseline.retrieve(c['topic'],limit=12,measured=True)
+                    if variant=='expanded_lexical':matched=baseline.retrieve(query,limit=12,measured=True,scene_filter=False)
+                    elif variant=='topic_lexical':matched=baseline.retrieve(c['topic'],limit=12,measured=True,scene_filter=False)
                     elif variant=='strict':matched=routed.retrieve_style(query,topic=c['topic'],brief=c['brief'],subject=c['subject'])
                     else:
                         result=routed.route_style(query,topic=c['topic'],brief=c['brief'],subject=c['subject'])

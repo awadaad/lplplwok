@@ -574,12 +574,15 @@ class Index:
             AND mode IN ('local-authorized','licensed-visual-only','curated-visual-only')
             AND json_type(payload,'$.source_group')='text' LIMIT 1""").fetchone() is not None
 
-    def retrieve(self,query,limit=16,measured=False,*,diverse=True):
+    def retrieve(self,query,limit=16,measured=False,*,diverse=True,scene_filter=True):
         """Rank individually searchable references; measured priors get one vote per reviewed cohort.
 
         Metadata discovery retains its old creator cap only. A review caller
         can opt out of cohort balancing for individual measured works; normal
         style callers never do. No title/tag similarity invents provenance.
+        Explicit sports-scene safety gates only direct, diverse measured results
+        after the exact lexical ranking and limit. Raw lexical/individual evidence
+        is available for advisory display and independently frozen review controls.
         """
         if limit<=0: return []
         words=sorted(tokens(query))[:24]
@@ -626,7 +629,26 @@ class Index:
             result.append(data);creators[creator]=creators.get(creator,0)+1
             if group: groups.add(group)
             if len(result)>=limit: break
+        if measured and diverse and scene_filter:
+            from studio.sports_scene import direct_admitted
+            result=[row for row in result if direct_admitted(query,row)]
         return result
+
+    def route_measured_scene(self,query,limit=12,*,scene_query=None):
+        """Keep exact ranked measured candidates, withhold incompatible direct priors.
+
+        Only explicit user topic/brief should establish scene requirements; a
+        soundtrack title or speculative discovery query must not invent one.
+        Candidates withheld for a scene mismatch can be shown as content-only
+        advisory evidence, never as applicable numerical/style votes.
+        """
+        from studio.sports_scene import direct_admitted
+        rows=self.retrieve(query,limit=limit,measured=True,scene_filter=False)
+        q=query if scene_query is None else scene_query
+        direct=[];advisory=[]
+        for row in rows:
+            (direct if direct_admitted(q,row) else advisory).append(row)
+        return direct,advisory
 
     def mark_preferred(self,url):
         # Preference is not fabricated popularity. Only mark an indexed row.

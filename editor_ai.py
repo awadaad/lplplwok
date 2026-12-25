@@ -2204,15 +2204,26 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except Cancelled: raise
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
-        measured=index.retrieve(lookup,limit=12,measured=True)
-        general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
+        measured,scene_advisory=index.route_measured_scene(lookup,limit=12,
+            scene_query=" ".join(x for x in (topic,query) if x))
+        general=index.general_profiles(exclude=[e["key"] for e in measured+scene_advisory],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
     # Do not let metadata-only records masquerade as observed editing techniques.
-    def evidence(e, relevance):
-        p=dict(title=e.get("title"),mode=e.get("mode"),techniques=references.still_advice_profile(e["profile"]),relevance=relevance)
+    def evidence(e, relevance, content_only=False):
+        techniques=references.still_advice_profile(e["profile"])
+        if content_only:
+            # Related sport/source context cannot become a numerical style vote
+            # when the actual requested scene is unestablished. Do not send
+            # pace, color, effects, motion arc or any other numeric prior.
+            observed=techniques.get("ai") or {}
+            visible={k:observed[k] for k in ("content","sample_times") if k in observed}
+            techniques={"ai":visible} if visible.get("content") else {}
+        p=dict(title=e.get("title"),mode=e.get("mode"),techniques=techniques,relevance=relevance)
         if p["techniques"].get("ai"):
             p["observation_scope"]="Advisory sampled-still descriptions only; not verified identity, temporal techniques, or human preference."
+        if content_only:
+            p["scene_admission"]="Requested sports scene not established; lexical context only, no direct style or pace prior."
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         group=references.measured_group(e,e.get("mode"),e.get("profile"))
@@ -2226,7 +2237,10 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
               measured_ungrouped_works=cohorts["ungrouped_works"],measured_vote_units=cohorts["vote_units"],
               refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
               reference_profiles=[evidence(e,"brief match") for e in measured[:4]]+
-                                  [evidence(e,"cross-style inspiration") for e in general])
+                                  [evidence(e,"scene-unestablished lexical advisory",content_only=True)
+                                   for e in scene_advisory if (e.get("profile") or {}).get("ai",{}).get("content")][:3]+
+                                  [evidence(e,"cross-style inspiration") for e in general],
+              scene_withheld=len(scene_advisory))
     prof["song_evidence"]=[dict(song=e["song"],url=e["url"],views=e.get("views") or 0,
                        uploaded=e.get("uploaded"),channel=e.get("channel",""),title=e.get("title",""))
                        for e in relevant if e.get("song") and e.get("url")]

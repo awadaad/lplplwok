@@ -308,3 +308,22 @@ and fine details still need separate inspection. Unavailable geometry metadata
 or unsupported rotation omits only the optional temporal sheet. This does not
 test Qwen/Ollama, Windows GPU, subjective transition quality or blind viewer
 preference; those remain independent gates.
+
+## Related measured reference sources
+
+A reviewed curated manifest entry may declare `source_group` (for example
+`sports-event-2025-organizer`). Use the same stable lowercase slug for distinct
+works from a known common event/session, or leave it absent. It accepts a
+leading alphanumeric and up to 79 additional lowercase alphanumeric, period,
+underscore or hyphen characters. This field is optional in the measured
+`record.payload` of the checksum-validated seed, not in untrusted discovery
+metadata or the model's technique response. The cohort is not a search label.
+
+Every independently measured file remains one distinct work. Style retrieval
+takes at most one representative per declared cohort; general inspiration
+excludes cohorts already selected. The default `Index.retrieve(...,measured=True)`
+is balanced; `diverse=False` permits measured individual review, retaining the
+existing creator cap. `Index.stats()` still counts works. `Index.cohort_stats()`
+reports group count, grouped/ungrouped works and potential votes. Import never
+rewrites existing seed or local records. The group is descriptive provenance,
+not a new measurement, score, rights grant or guarantee of true independence.

@@ -377,3 +377,14 @@ Added start_v10.bat for running the extracted development source without GitHub 
 ## v10 development checkpoint: keep connective shots in intended order
 
 For explicitly chronological silent requests, use the three grounded model anchor sources to constrain the entire edit, not just its three named moments. The editor keeps the cut schedule and anchors, moves only eligible filler, and leaves nonlinear briefs alone. Render verification records compact source-reader measurements for every shot. Unknown evidence is not a pass.
+
+## v10 development checkpoint: balance explicitly related measured references
+
+- Preserve individual measured source counts and searchability. Only a
+  reviewed optional source-group slug supplied at measurement/import can
+  combine related works for style-prior voting.
+- Select one best-ranked profile per explicitly grouped event. General
+  inspiration cannot reintroduce siblings of a selected group. Keep existing
+  creator caps and all ungrouped behavior.
+- Report distinct measured works, explicit cohorts, grouped/ungrouped work
+  counts and potential vote units without treating discovery rows as evidence.

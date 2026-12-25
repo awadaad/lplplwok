@@ -599,3 +599,168 @@ class CuratedReferencesTests(unittest.TestCase):
                 self.assertEqual(index.stats(),dict(indexed=22,measured=22))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
+
+
+class ReferenceCohortTests(unittest.TestCase):
+    GROUP="warrior-games-test-reviewed"
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.index=self.enterContext(references.Index(self.home/"reference_index.sqlite3"))
+
+    def curated(self,n,title,shot,creator,group=None):
+        path=self.home/f"source-{n}.bin"
+        path.write_bytes(f"distinct numeric fixture {n}".encode())
+        source=dict(approved_visual_only=True,url=f"https://example.org/ref/{n}",
+                    rights_url="https://example.org/license",credit=creator,title=title,license="CC BY 4.0",
+                    source_duration=12.,sample_windows=[[0.,12.]])
+        if group is not None: source["source_group"]=group
+        style=dict(dur=12.,shot=shot,pace_shots=6,pace_coverage=1.,observed_hold_max=3.,cut_density=.5,
+                   bw=.9 if shot<1 else .1,palette="mono" if shot<1 else "film",
+                   ai=dict(content="sports precision competition"))
+        self.assertTrue(self.index.register_curated_visual(path,source,style))
+        return path,source,style
+
+    def test_four_correlated_works_keep_identity_but_one_prior_vote(self):
+        for i in range(4):
+            self.curated(i,f"sports precision day sample{i}",.5,"Event producer",self.GROUP)
+        self.curated(4,"sports precision separate event",2.5,"Independent producer")
+        self.index.add([row(99,"sports precision unmeasured",creator="Discovery",source_group=self.GROUP,license=LIC)])
+        self.assertEqual(self.index.stats(),dict(indexed=6,measured=5))
+        self.assertEqual(self.index.cohort_stats(),dict(groups=1,grouped_works=4,ungrouped_works=1,vote_units=2))
+        matched=self.index.retrieve("sports precision",measured=True)
+        self.assertEqual(len(matched),2)
+        self.assertEqual({e["credit"] for e in matched},{"Event producer","Independent producer"})
+        self.assertEqual(sum(e.get("source_group")==self.GROUP for e in matched),1)
+        for i in range(4):
+            # The best ranked work remains independently searchable.
+            exact=self.index.retrieve(f"sample{i}",measured=True)
+            self.assertEqual(len(exact),1)
+            self.assertEqual(exact[0]["title"],f"sports precision day sample{i}")
+            self.assertEqual(exact[0]["source_group"],self.GROUP)
+        raw=self.index.retrieve("sports precision")
+        metadata=next(e for e in raw if e.get("channel")=="Discovery")
+        self.assertIsNone(metadata["profile"])
+        self.assertNotIn("source_group",metadata)
+        # Explicit non-diverse review retains the historical creator cap.
+        self.assertEqual(len(self.index.retrieve("sports precision",measured=True,diverse=False)),3)
+
+    def test_aggregate_prior_and_provenance_no_sibling_general_advice(self):
+        import editor_ai as editor
+        for i in range(4):
+            # Group applies even across reviewed correlated sources with different credits.
+            self.curated(i,f"sports precision day sample{i}",.5,f"Event coverage {i}",self.GROUP)
+        self.curated(8,"sports precision independent performance",2.5,"Independent editor")
+        self.curated(9,"urban architecture independent skyline",1.3,"Separate architecture")
+        # Give the unrelated example no matching subject terms.
+        import json
+        with self.index.db:
+            r=self.index.db.execute("SELECT * FROM refs WHERE json_extract(payload,'$.title')='urban architecture independent skyline'").fetchone()
+            profile=json.loads(r["profile"]);profile["ai"]["content"]="urban architecture skyline"
+            self.index.db.execute("UPDATE refs SET profile=? WHERE key=?",(json.dumps(profile),r["key"]))
+            self.index._index_terms(r["key"],json.loads(r["payload"]),profile)
+        with mock.patch.object(editor,"CACHE",self.home),mock.patch.object(editor,"_search",return_value=[]), \
+             mock.patch.object(editor,"measure_clip",side_effect=AssertionError("not a media task")), \
+             mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(self.home/"empty")}):
+            p=editor.find_inspiration("sports precision",self.home,None,topic="sports precision",deep=0)
+        self.assertEqual(p["watched"],2)
+        self.assertEqual(p["measured_library"],6)
+        self.assertEqual((p["measured_cohorts"],p["measured_grouped_works"],p["measured_ungrouped_works"],p["measured_vote_units"]),(1,4,2,3))
+        self.assertAlmostEqual(p["shot"],1.5)
+        self.assertAlmostEqual(p["bw"],.5)
+        self.assertEqual(p["palette"],"film")
+        self.assertAlmostEqual(editor.reference_style({"shot":2.},p)["shot"],1.675)
+        relevant=[x for x in p["reference_profiles"] if x["relevance"]=="brief match"]
+        general=[x for x in p["reference_profiles"] if x["relevance"]=="cross-style inspiration"]
+        self.assertEqual(len(relevant),2)
+        self.assertEqual(len(general),1)
+        self.assertEqual(general[0]["title"],"urban architecture independent skyline")
+        grouped=[x for x in relevant if x.get("source_group")==self.GROUP]
+        self.assertEqual(len(grouped),1)
+        self.assertEqual(grouped[0]["provenance"]["source_group"],self.GROUP)
+        self.assertEqual(grouped[0]["provenance"]["license"],"CC BY 4.0")
+        self.assertEqual(grouped[0]["provenance"]["sample_windows"],[[0.,12.]])
+
+    def test_explicit_groups_only_and_registration_updates_fail_closed(self):
+        a,source,style=self.curated(0,"similar sports",.5,"Same creator",self.GROUP)
+        self.curated(1,"similar sports sequel",.6,"Same creator")
+        self.curated(2,"similar sports sequel two",.7,"Unrelated creator")
+        before=self.index.cohort_stats()
+        self.assertTrue(self.index.register_curated_visual(a,{k:v for k,v in source.items() if k!="source_group"},style))
+        self.assertFalse(self.index.register_curated_visual(a,dict(source,source_group="different-group"),style))
+        self.assertFalse(self.index.register_curated_visual(a,dict(source,source_group="../unsafe"),style))
+        self.assertEqual(self.index.cohort_stats(),before)
+        self.assertEqual(before,dict(groups=1,grouped_works=1,ungrouped_works=2,vote_units=3))
+        self.assertEqual(len(self.index.retrieve("similar sports",measured=True)),3)
+        f=self.home/"local.bin";f.write_bytes(b"explicitly measured local numeric fixture")
+        self.assertFalse(self.index.register_local(f,dict(shot=1),source_group=""))
+        self.assertTrue(self.index.register_local(f,dict(shot=1),source_group=self.GROUP))
+        self.assertFalse(self.index.register_local(f,dict(shot=2),source_group="different-group"))
+        self.assertTrue(self.index.register_local(f,dict(shot=1.1)))
+        local=self.index.retrieve("local",measured=True)[0]
+        self.assertEqual(local["source_group"],self.GROUP)
+        self.assertEqual(local["profile"]["shot"],1.1)
+
+    def test_discovery_cannot_inject_even_when_profile_later_measured(self):
+        remote=row(99,"precision sports",creator="A",source_group=self.GROUP,license=LIC)
+        self.index.add([remote])
+        key="yt:"+remote["id"]
+        self.assertTrue(self.index.profile(key,dict(shot=1.),"licensed-visual-only"))
+        self.assertNotIn("source_group",self.index.retrieve("sports",measured=True)[0])
+        self.assertFalse(self.index.profile(key,dict(shot=1.),"licensed-visual-only",source_group="UPPER"))
+        self.assertTrue(self.index.profile(key,dict(shot=1.),"licensed-visual-only",source_group=self.GROUP))
+        self.index.add([dict(remote,source_group="different-group")])
+        self.assertEqual(self.index.retrieve("sports",measured=True)[0]["source_group"],self.GROUP)
+        self.assertEqual(self.index.cohort_stats(),dict(groups=1,grouped_works=1,ungrouped_works=0,vote_units=1))
+
+    def test_large_cohort_cannot_fill_search_or_general_preranking_cap(self):
+        # Numeric database fixture, not 2,001 observed videos. Reproduce the
+        # previous 200/2000 limits placing the independent match last.
+        import json
+        with self.index.db:
+            for i in range(2002):
+                key=f"fixture:{i}"
+                group={} if i==0 else {"source_group":self.GROUP}
+                data=dict(title="shared sports precision",site="curated",**group)
+                profile=dict(shot=1.)
+                self.index._put(key,data,key,float(i),True)
+                self.index.db.execute("UPDATE refs SET profile=?,mode='curated-visual-only' WHERE key=?",(json.dumps(profile),key))
+        m=self.index.retrieve("shared sports precision",measured=True,limit=2)
+        self.assertEqual(len(m),2)
+        self.assertIn("fixture:0",[r["key"] for r in m])
+        g=self.index.general_profiles(limit=2)
+        self.assertEqual(len(g),2)
+        self.assertIn("fixture:0",[r["key"] for r in g])
+        self.assertEqual([r["key"] for r in self.index.general_profiles(exclude=[g[0]["key"]])],["fixture:0"])
+        self.assertEqual(self.index.cohort_stats(),dict(groups=1,grouped_works=2001,ungrouped_works=1,vote_units=2))
+
+    def test_seed_validates_optional_cohort_without_rewriting_existing_rows(self):
+        import copy
+        import hashlib
+        import json
+        raw=Path(references.__file__).with_name("reference_seed.json").read_bytes()
+        manifest=json.loads(raw)
+        records=copy.deepcopy(manifest["records"][:2])
+        for record in records:record["payload"]["source_group"]=self.GROUP
+        # Existing authoritative profile must remain byte-for-byte unchanged.
+        first=dict(records[0]["payload"]);first.pop("source_group")
+        key="curated:"+first["sha256"]
+        with self.index.db:
+            self.index._put(key,first,first["credit"],0.,True)
+            self.index.db.execute("UPDATE refs SET mode='curated-visual-only',profile=? WHERE key=?",('{"shot":2.0}',key))
+        before=tuple(self.index.db.execute("SELECT * FROM refs WHERE key=?",(key,)).fetchone())
+        def seed(rows):
+            payload=json.dumps(dict(schema=2,records=rows)).encode()
+            with mock.patch.object(Path,"read_bytes",return_value=payload), \
+                 mock.patch.object(references,"BUNDLED_REFERENCE_SHA256",hashlib.sha256(payload).hexdigest()):
+                return self.index.bootstrap_seed()
+        bad=copy.deepcopy(records);bad[1]["payload"]["source_group"]="../untrusted"
+        with self.assertRaisesRegex(ValueError,"source group"):seed(bad)
+        self.assertEqual(self.index.stats()["measured"],1)
+        self.assertEqual(seed(records),1)
+        self.assertEqual(seed(records),0)
+        self.assertEqual(tuple(self.index.db.execute("SELECT * FROM refs WHERE key=?",(key,)).fetchone()),before)
+        self.assertEqual(self.index.cohort_stats(),dict(groups=1,grouped_works=1,ungrouped_works=1,vote_units=2))
+        second="curated:"+records[1]["payload"]["sha256"]
+        p=json.loads(self.index.db.execute("SELECT payload FROM refs WHERE key=?",(second,)).fetchone()[0])
+        self.assertEqual(p["source_group"],self.GROUP)
+        self.assertEqual(p["seed_provenance"]["validation_run"],records[1]["origin"]["validation_run"])

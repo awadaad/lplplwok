@@ -1032,3 +1032,24 @@ separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
 
 Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.
+
+## Explicit measured reference cohorts
+
+Four numeric curated-profile fixtures represent related coverage of one event;
+one independent measured work and one discovery-only row use the same search
+terms. All five measured works retain their distinct identities, four compose
+one declared cohort, and the independent work is ungrouped. Each related work
+remains retrievable using its own subject terms. The measured prior selects
+two representatives: the related group's best-ranked 0.5-second pace and
+the independent work's 2.5-second pace. The median is 1.5 seconds (rather
+than the repeated event's 0.5 seconds). The general inspiration pass excludes
+siblings in the already represented cohort. No real videos, effects, music,
+or model calls are used by this test.
+
+A separate 2,002-row numeric database control places 2,001 related rows ahead
+of an independent match. Both measured and general retrieval still include
+the independent match, despite the old preselection cap. Invalid group syntax,
+discovery metadata pretending to supply a group, conflicting updates and
+seed bootstrap over an existing owner record are negative controls. The
+original ungrouped seed retains its behavior and source identities. These are
+reference-index and aggregate-statistics tests, not aesthetic quality results.

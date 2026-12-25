@@ -32,8 +32,8 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
-from studio.jobs import JobJournal
-from studio import checkpoints
+from studio.jobs import JobJournal,AlbumPersistenceError
+from studio import checkpoints, telegram_evidence
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
@@ -6708,9 +6708,41 @@ _DIS = None
 _GRID = {}
 
 
+def _same_temporal_scene(a, b):
+    """Conservative decoded-frame continuity check, not a complete cut detector."""
+    if (not isinstance(a, np.ndarray) or not isinstance(b, np.ndarray) or
+            a.shape != b.shape or a.dtype != np.uint8 or b.dtype != np.uint8 or
+            a.ndim != 3 or a.shape[2] != 3 or min(a.shape[:2]) < 8):
+        return False
+    try:
+        aa, bb = (cv2.resize(f, (64, 64), interpolation=cv2.INTER_AREA) for f in (a, b))
+        delta = cv2.absdiff(aa, bb).astype(np.float32)
+        avg = float(delta.mean())
+        if avg > 35 or float((delta.max(axis=2) > 48).mean()) > 0.60:
+            return False
+        if avg > 14:
+            hist_delta = []
+            for k in range(3):
+                ha, hb = (np.histogram(f[:, :, k], 16, (0, 256))[0] for f in (aa, bb))
+                hist_delta.append(float(np.abs(ha - hb).sum()) / aa.shape[0] / aa.shape[1])
+            if np.mean(hist_delta) > 0.55:
+                return False
+        return True
+    except (ValueError, TypeError, cv2.error):
+        return False
+
+
+def _temporal_pair_allowed(a, b, holder):
+    if "same_scene" not in holder:
+        holder["same_scene"] = _same_temporal_scene(a, b)
+    return holder["same_scene"]
+
+
 def flow_interp(a, b, alpha, holder):
     """Optical-flow frame interpolation (like After Effects 'pixel motion') between frames a and b."""
     global _DIS
+    if not _temporal_pair_allowed(a, b, holder):
+        return a if alpha < 0.5 else b
     h, w = a.shape[:2]
     if holder.get("flow") is None:
         if _DIS is None:
@@ -6738,87 +6770,200 @@ def flow_interp(a, b, alpha, holder):
 
 _DIS2 = None
 _DIS_TRK = None
-_RIFE = {"exe": None, "checked": False, "ok": False, "model": None}
-def rife_setup():
-    """Self-test a locally installed RIFE executable before GPU interpolation."""
-    if _RIFE["checked"]:
-        return _RIFE["ok"]
-    _RIFE["checked"] = True
-    env = os.environ.get("EDITOR_RIFE", "").strip()
-    if env.lower() in ("off", "0", "no"):
-        return False
-    exe = Path(env) if env and Path(env).exists() else None
-    root = CACHE / "rife"
-    if exe is None:
-        found = list(root.glob("**/rife-ncnn-vulkan*")) if root.exists() else []
-        found = [f for f in found if f.is_file() and f.suffix.lower() in (".exe", "")]
-        exe = found[0] if found else None
-    if exe is None:
-        return False
-    models = sorted([d for d in exe.parent.iterdir() if d.is_dir() and d.name.startswith("rife-v4")],
-                    key=lambda d: [int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", d.name)])
-    model = models[-1] if models else None
-    # self-test: interpolate between two different frames, the middle frame must exist and differ from both
+# RIFE is explicitly opt-in: no cache discovery, runtime/weight installation,
+# network access or implicit use of an unreviewed executable.
+_RIFE = {"exe": None, "checked": False, "ok": False, "model": None,
+         "assets": None, "selection": None, "device": ""}
+_RIFE_IMAGE_BUDGET = 512 * 1024 * 1024
+_RIFE_OUTPUT_LIMIT = 2048
+
+
+def _rife_asset_identity(path, expected=""):
+    """Bind an owner-approved local regular file and optional known SHA256."""
+    path = Path(path).resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("RIFE asset is not a regular file")
+    st = path.stat()
+    stamp = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+    if expected:
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+            raise ValueError("Invalid RIFE asset digest")
+        expected = expected.lower()
+        with path.open("rb") as f:
+            actual = hashlib.file_digest(f, "sha256").hexdigest()
+        after = path.stat()
+        if actual != expected or stamp != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
+            raise ValueError("RIFE asset verification failed")
+    if st.st_size <= 0:
+        raise ValueError("RIFE asset is empty")
+    return path, stamp, expected
+
+
+def _rife_assets_unchanged(assets):
     try:
-        tdir = CACHE / "rife_test"
-        shutil.rmtree(tdir, ignore_errors=True)
-        (tdir / "in").mkdir(parents=True)
-        (tdir / "out").mkdir()
-        a = np.zeros((128, 128, 3), np.uint8)
-        cv2.rectangle(a, (20, 40), (60, 80), (255, 255, 255), -1)
-        b = np.zeros_like(a)
-        cv2.rectangle(b, (60, 40), (100, 80), (255, 255, 255), -1)
-        cv2.imwrite(str(tdir / "in" / "00000001.png"), a)
-        cv2.imwrite(str(tdir / "in" / "00000002.png"), b)
-        cmd = [str(exe), "-i", str(tdir / "in"), "-o", str(tdir / "out"), "-n", "3"]
-        if model is not None:
-            cmd += ["-m", str(model)]
-        r = subprocess.run(cmd, capture_output=True, timeout=120, creationflags=NO_WIN, cwd=str(exe.parent))
-        outs = sorted((tdir / "out").glob("*.png"))
-        mid = cv2.imread(str(outs[1])) if len(outs) == 3 else None
-        ok = mid is not None and np.abs(mid.astype(int) - a).mean() > 1 and np.abs(mid.astype(int) - b).mean() > 1
-        if not ok:
-            log("RIFE self-test failed:", (r.stderr or b"").decode("utf-8", "replace")[-300:])
-            return False
-    except Exception as e:
-        log("RIFE self-test failed:", e)
+        return bool(assets) and all(_rife_asset_identity(p, digest) == (p, stamp, digest)
+                                    for p, stamp, digest in assets)
+    except (OSError, ValueError, RuntimeError):
         return False
-    _RIFE.update(exe=exe, ok=True, model=model)
-    log(f"RIFE ready ({model.name if model else 'default model'}): GPU slow motion")
+
+
+def _rife_test_triplet():
+    """Three known native positions; only the endpoints enter interpolation."""
+    background = np.full((128, 128, 3), 24, np.uint8)
+    for i in range(8, 128, 16):
+        cv2.line(background, (0, i), (127, i), (38, 42, 48), 1)
+    triplet = []
+    for x in (24, 38, 52):
+        f = background.copy()
+        cv2.rectangle(f, (x, 40), (x + 39, 79), (222, 216, 205), -1)
+        cv2.rectangle(f, (x + 11, 48), (x + 28, 62), (34, 96, 162), -1)
+        triplet.append(f)
+    return triplet
+
+
+def _rife_test_pass(a, truth, b, mid):
+    if mid is None or mid.shape != truth.shape or mid.dtype != np.uint8:
+        return False
+    mask = np.max(np.maximum(cv2.absdiff(a, truth), cv2.absdiff(b, truth)), axis=2) > 8
+    if not mask.any():
+        return False
+    def error(candidate):
+        return float(cv2.absdiff(candidate, truth)[mask].mean())
+    baseline = min(error(a), error(b), error(cv2.addWeighted(a, 0.5, b, 0.5, 0)))
+    return baseline > 0 and error(mid) <= 0.9 * baseline
+
+
+def _rife_read_png(path, shape):
+    """Reject wrong dimensions before decoding; bound size, no symlinks."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * math.prod(shape) + 65536:
+        return None
+    with path.open("rb") as f:
+        header = f.read(24)
+    if (len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or
+            header[12:16] != b"IHDR" or int.from_bytes(header[16:20], "big") != shape[1] or
+            int.from_bytes(header[20:24], "big") != shape[0]):
+        return None
+    out = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    return out if isinstance(out, np.ndarray) and out.shape == shape and out.dtype == np.uint8 else None
+
+
+def _rife_run_images(exe, model, frames, factor, wd, timeout, device=""):
+    """One contiguous verified sequence, exact native anchors and intermediate count."""
+    if (len(frames) < 2 or not isinstance(factor, int) or not 2 <= factor <= 8 or
+            (device and not re.fullmatch(r"(?:-1|[0-9]|1[0-5])", device))):
+        return None
+    n_out = len(frames) * factor
+    if n_out > _RIFE_OUTPUT_LIMIT or not all(_same_temporal_scene(a, b) for a,b in zip(frames,frames[1:])):
+        return None
+    shape = frames[0].shape
+    if (n_out + len(frames)) * math.prod(shape) > _RIFE_IMAGE_BUDGET:
+        return None
+    # ncnn 20221029 directory mode uses k / output_count, not (k-1)/(n-1).
+    # k*factor gives exact native anchors and factor-1 terminal repeats.
+    with tempfile.TemporaryDirectory(prefix="rife-", dir=str(Path(wd).resolve())) as folder:
+        root = Path(folder)
+        idir, odir = root / "in", root / "out"
+        idir.mkdir(); odir.mkdir()
+        for k, image in enumerate(frames, 1):
+            if not cv2.imwrite(str(idir / f"{k:08d}.png"), image):
+                return None
+        cmd = [str(exe), "-i", str(idir), "-o", str(odir), "-n", str(n_out),
+               "-m", str(model), "-f", "%08d.png"]
+        if device:
+            cmd += ["-g", device]
+        result = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WIN,
+                                cwd=str(exe.parent))
+        if result.returncode != 0:
+            return None
+        outs = sorted(odir.iterdir())
+        if len(outs) != n_out or not all(re.fullmatch(r"[0-9]{8}\.png", o.name) for o in outs):
+            return None
+        first = int(outs[0].stem)
+        if first not in (0, 1) or [int(o.stem) for o in outs] != list(range(first, first+n_out)):
+            return None
+        decoded = []
+        for k, o in enumerate(outs):
+            f = _rife_read_png(o, shape)
+            if f is None:
+                return None
+            if k >= (len(frames)-1)*factor:
+                if not np.array_equal(f, frames[-1]): return None
+            elif k % factor == 0 and not np.array_equal(f, frames[k//factor]):
+                return None
+            decoded.append(f)
+        return decoded[:(len(frames)-1)*factor+1]
+
+
+def rife_setup():
+    """Owner-supplied local RIFE v4 bundle only. Reject weak/failing self-test."""
+    env = os.environ.get("EDITOR_RIFE", "").strip()
+    if not env or env.lower() in ("off", "0", "no"):
+        return False
+    selection = (env, *(os.environ.get(k, "").strip() for k in (
+        "EDITOR_RIFE_MODEL", "EDITOR_RIFE_SHA256", "EDITOR_RIFE_MODEL_BIN_SHA256",
+        "EDITOR_RIFE_MODEL_PARAM_SHA256", "EDITOR_RIFE_DEVICE")))
+    if _RIFE["checked"]:
+        return bool(_RIFE["ok"] and _RIFE.get("selection") == selection and
+                    _rife_assets_unchanged(_RIFE.get("assets")))
+    _RIFE.update(checked=True, selection=selection, ok=False)
+    try:
+        if selection[5] and not re.fullmatch(r"(?:-1|[0-9]|1[0-5])", selection[5]):
+            return False
+        binary = _rife_asset_identity(env, selection[2]); exe = binary[0]
+        if selection[1]:
+            model = Path(selection[1]).resolve(strict=True)
+        else:
+            models = [d for d in exe.parent.iterdir() if d.is_dir() and not d.is_symlink()
+                      and re.fullmatch(r"rife-v4(?:\.[0-9]+)*", d.name)]
+            if not models: return False
+            model = max(models, key=lambda d: tuple(int(x) for x in d.name[6:].split(".")))
+        if not model.is_dir() or not re.fullmatch(r"rife-v4(?:\.[0-9]+)*", model.name):
+            return False
+        assets = [binary, _rife_asset_identity(model / "flownet.bin", selection[3]),
+                  _rife_asset_identity(model / "flownet.param", selection[4])]
+        if any(f.parent != model for f, _, _ in assets[1:]):
+            return False
+        a, truth, b = _rife_test_triplet()
+        sequence = _rife_run_images(exe, model, [a, b], 2, CACHE, 120, selection[5])
+        if sequence is None or not _rife_test_pass(a, truth, b, sequence[1]) or not _rife_assets_unchanged(assets):
+            log("RIFE interpolation self-test failed; using DIS")
+            return False
+    except (OSError, ValueError, TypeError, cv2.error, subprocess.SubprocessError, RuntimeError):
+        log("RIFE local validation failed; using DIS")
+        return False
+    _RIFE.update(exe=exe, ok=True, model=model, assets=assets, device=selection[5])
+    log("RIFE verified local interpolation ready; hardware path not established by self-test")
     return True
 
 
 def rife_dense(path, start, span, dw, dh, fps, factor, wd):
-    """Source frames of one shot, then `factor` x as many frames by RIFE (real in-betweens). Returns (frames, fps)
-    or None. Used for slow-motion / ramp shots only."""
-    if not rife_setup():
+    """RIFE in-betweens for one shot, or None for streaming DIS fallback."""
+    if not rife_setup(): return None
+    if (not isinstance(factor, int) or not 2 <= factor <= 8 or dw < 8 or dh < 8 or
+            not math.isfinite(fps) or fps <= 0 or not math.isfinite(span) or span <= 0):
         return None
-    d = Path(wd) / "rife"
-    shutil.rmtree(d, ignore_errors=True)
-    (d / "in").mkdir(parents=True)
-    (d / "out").mkdir()
-    k = 0
-    for k, f in enumerate(ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.3, pre_vf="setpts=PTS-STARTPTS",
-                                        fps=fps), start=1):
-        cv2.imwrite(str(d / "in" / f"{k:08d}.png"), f)
-    if k < 2:
-        return None
-    n_out = (k - 1) * factor + 1
-    cmd = [str(_RIFE["exe"]), "-i", str(d / "in"), "-o", str(d / "out"), "-n", str(n_out)]
-    if _RIFE["model"] is not None:
-        cmd += ["-m", str(_RIFE["model"])]
+    frames = []
     try:
-        subprocess.run(cmd, capture_output=True, timeout=600, creationflags=NO_WIN, cwd=str(_RIFE["exe"].parent))
-    except Exception as e:
-        log("RIFE failed on a shot:", e)
-        return None
-    outs = sorted((d / "out").glob("*.png"))
-    if len(outs) < n_out * 0.9:
-        log(f"RIFE gave {len(outs)}/{n_out} frames: CPU interpolation for this shot")
-        return None
-    frames = [cv2.imread(str(o)) for o in outs]
-    shutil.rmtree(d, ignore_errors=True)
-    return frames, fps * (len(frames) - 1) / max(1, k - 1)
+        source = ffmpeg_frames(path, dw, dh, start=start, dur=span + 0.3,
+                               pre_vf="setpts=PTS-STARTPTS", fps=fps)
+        try:
+            for f in source:
+                k = len(frames) + 1
+                if (not isinstance(f,np.ndarray) or f.shape != (dh,dw,3) or f.dtype != np.uint8 or
+                        k*factor > _RIFE_OUTPUT_LIMIT or (k*factor+k)*f.nbytes > _RIFE_IMAGE_BUDGET or
+                        (frames and not _same_temporal_scene(frames[-1],f))):
+                    return None
+                frames.append(f)
+        finally:
+            source.close()
+        if len(frames)<2 or len(frames)/fps+1e-6<span or not _rife_assets_unchanged(_RIFE["assets"]):
+            return None
+        dense = _rife_run_images(_RIFE["exe"],_RIFE["model"],frames,factor,wd,600,_RIFE["device"])
+        if dense is not None and _rife_assets_unchanged(_RIFE["assets"]):
+            return dense, fps * factor
+    except (OSError, ValueError, TypeError, cv2.error, subprocess.SubprocessError, RuntimeError):
+        log("RIFE shot failed validation; using DIS")
+    return None
 
 
 def visual_impulses(path, a, b, fps_=30.0):
@@ -7139,6 +7284,8 @@ def flow_interp2(a, b, alpha, holder):
     (Super SloMo approximation), forward-backward consistency -> per-pixel visibility, occlusion-aware blend.
     Pixels that are hidden in one frame come from the other one instead of ghosting."""
     global _DIS2
+    if not _temporal_pair_allowed(a, b, holder):
+        return a if alpha < 0.5 else b
     h, w = a.shape[:2]
     if holder.get("flow2") is None:
         if _DIS2 is None:
@@ -7273,6 +7420,9 @@ class ShotReader:
         if self.flow_key != k0:
             self.hold = {}
             self.flow_key = k0
+        if not _temporal_pair_allowed(f0, f1, self.hold):
+            self.sample_time = (k_actual if a < 0.5 else self.last_frame_index) / self.fps
+            return f0 if a < 0.5 else f1
         if self.hq:                                      # slow motion: occlusion-aware in-betweens (+0.5 dB)
             return flow_interp2(f0, f1, a, self.hold)
         return flow_interp(f0, f1, a, self.hold)
@@ -7378,7 +7528,8 @@ def fx_card(img, t, T, seed=0):
     card = cv2.warpPerspective(img, M, (W, H), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
     mask = cv2.warpPerspective(np.full((H, W), 255, np.uint8), M, (W, H))
     m3 = (mask.astype(np.float32) / 255)[..., None]
-    out = (out * (1 - m3) + card * m3).astype(np.uint8)
+    # The zero-border color warp already carries fractional edge coverage.
+    out = np.clip(out * (1 - m3) + card, 0, 255).astype(np.uint8)
     cv2.polylines(out, [dst.astype(np.int32)], True, (235, 235, 235), max(2, W // 640), cv2.LINE_AA)  # white border
     return out
 
@@ -7427,7 +7578,8 @@ def fx_eyestrip(img, palette_col=(255, 255, 255), t=0.0):
         if shadow.ndim == 2:
             shadow = shadow[..., None]
         out = (out * (1 - 0.25 * shadow)).astype(np.float32)
-        out = (out * (1 - msk) + warped * msk).astype(np.uint8)
+        # Do not multiply the already-premultiplied edge color by coverage again.
+        out = np.clip(out * (1 - msk) + warped, 0, 255).astype(np.uint8)
     return out
 
 
@@ -14134,13 +14286,17 @@ I search relevant footage and research, plan, render and compare alternatives wh
 
 *Everyday commands*
 /status — current stage, elapsed time, queue, pending preview uploads
-/cancel — stop the active queued edit or study; it does not clear the waiting queue
+/jobs [page] — private owner: exact IDs and states of your active/waiting jobs
+/cancel JOB_ID — cancel that exact job. /cancel alone requests cancellation of your active job.
+Running jobs stop at their next safe checkpoint; finalizing uploads cannot be cancelled. Other jobs are untouched.
 /again [options] — another version of the latest edit
 /local — list PC input files; e.g. /local 1 3 20s fast
 /person NAME (aliases /edit, /make) — submit a brief
 /settings — saved defaults
 /diagnostics — model status and last error
 /feedback — ratings and reference statistics
+/library [genre] [brief] — private measured vs discovery evidence inventory
+/review — private delivery review availability
 /help — these commands, even if the Telegram menu is out of date
 
 *Defaults*
@@ -14335,6 +14491,8 @@ def save_cfg(cfg):
 
 
 class Bot:
+    JOB_ID_CANCEL = True  # Scoped durable cancellation; older managed engines must fail closed.
+
     def __init__(self, token):
         import requests
         self.rq = requests.Session()
@@ -14354,9 +14512,7 @@ class Bot:
         self.delivery_stop = threading.Event()
         self.current = None
         self.cancel_flag = threading.Event()
-        self.albums = {}
         self.pending_opts = {}                          # song / time settings sent before the subject
-        self.ref_groups = set()
         allow = os.environ.get("EDITOR_ALLOWED_IDS", "")
         self.allowed = {x.strip() for x in allow.split(",") if x.strip()}
         if not self.cfg.get("owner") and not self.allowed:
@@ -14523,17 +14679,11 @@ class Bot:
             faulthandler.enable(self._fh, all_threads=True)
         except Exception:
             pass
-        try:                                   # work folders left behind by a crash / a killed window (GBs of frames)
-            now_ = time.time()
-            freed_ = 0
-            for d_ in (WORK.iterdir() if WORK.exists() else []):
-                if d_.is_dir() and now_ - d_.stat().st_mtime > 6 * 3600:
-                    freed_ += sum(f_.stat().st_size for f_ in d_.rglob("*") if f_.is_file())
-                    shutil.rmtree(d_, ignore_errors=True)
-            if freed_ > 50e6:
-                log(f"cleaned up old work folders: {freed_ / 1e9:.1f} GB freed")
-        except Exception as e_c:
-            log("cleanup:", e_c)
+        # Never age-prune source/checkpoint directories of unfinished jobs.
+        try:
+            prune_work()
+        except (OSError,ValueError,TypeError,sqlite3.Error) as err:
+            log("Startup work cleanup skipped:",type(err).__name__)
         off_ = apply_crash_guard()
         if off_:
             log("switched off after earlier crashes:", ", ".join(off_), "(/vision on turns them back on)")
@@ -14615,6 +14765,10 @@ class Bot:
                     self.cfg["offset"] = u["update_id"] + 1
                     save_cfg(self.cfg)
                     raise
+                except AlbumPersistenceError:
+                    # Do not advance the Telegram offset or send a managed
+                    # worker acknowledgement after an uncertain album write.
+                    raise
                 except Exception:
                     log("handler error:\n" + traceback.format_exc())
                 offset = u["update_id"] + 1
@@ -14632,30 +14786,84 @@ class Bot:
         finally:
             self._incoming_event = None
 
+    def album_pending(self):
+        return bool(getattr(self,"bot_key",None) and self.journal.album_pending(self.bot_key))
+
+    @staticmethod
+    def upload_learning_intent(caption):
+        cap=(caption or "").strip().lower()
+        if re.match(r"^template(?:[\s:]|$)",cap) or cap in ("copy this","copy","remake","recreate","exact","1:1","kopie","namaken"):
+            return "template"
+        if re.match(r"^(?:ref|refs|reference|references)(?:[\s:]|$)",cap) or cap in ("style","like this","zo","zoals dit","voorbeeld"):
+            return "reference"
+
     def flush_albums(self, force=False):
-        now = time.time()
-        for gid in list(self.albums):
-            a = self.albums[gid]
-            if force or now - a["t"] > 2.5:
-                del self.albums[gid]
-                self.enqueue(a["chat"], a["items"], a["text"])
+        if not getattr(self,"bot_key",None):
+            return
+        try:
+            while True:
+                ready=self.journal.album_ready(self.bot_key,force)
+                if not ready:
+                    return
+                for group in ready:
+                    chat=group["chat"]
+                    items=[p["item"] for p in group["parts"]]
+                    captions=[p["caption"] for p in group["parts"] if p["caption"]]
+                    directives=[(self.upload_learning_intent(cap),cap) for cap in captions
+                                if self.upload_learning_intent(cap)]
+                    text=captions[-1] if captions else ""
+                    action=None
+                    if directives:
+                        action=directives[-1][0]
+                        text=directives[-1][1]
+                        if any(kind!=action for kind,_ in directives):
+                            action="conflict"
+                    error=None
+                    try:
+                        job=self.build_job(chat,items,text,use_pending=not action)
+                    except UserError as exc:
+                        # Keep all files together, but don't render with an
+                        # invalid instruction or silently drop a clip.
+                        job=dict(chat=chat,items=items,text=text)
+                        error=str(exc)
+                    if action:
+                        job["album_action"]=action
+                    if error:
+                        job["album_error"]=error
+                    job["album_split"]=group["split"]
+                    saved=self.journal.album_promote(self.bot_key,group,job)
+                    if saved is not None:
+                        if not action and not error:
+                            self.pending_opts.pop(chat,None)
+                        self.jobs.put(saved)
+                        if self.is_allowed(chat,chat,""):
+                            self.send(chat,f"📥 Album saved: {len(items)} videos queued."
+                                      + (" Late or oversized album; processing this part separately."
+                                         if group["split"] else ""))
+        except (OSError,sqlite3.Error,TypeError,ValueError,KeyError) as exc:
+            raise AlbumPersistenceError("Unable to persist the album queue; restart to resume.") from exc
+
+    def build_job(self,chat,items,text,paths=None,seed=None,use_pending=True):
+        # Album promotion consumes one-off settings only after its transaction.
+        pend=self.pending_opts.get(chat) if use_pending else None
+        current=parse_opts(text)
+        if pend and time.time()-pend[1]<1800:
+            saved=pend[0]
+            if current.get("song_from"):
+                saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
+            if not current.get("song"):
+                text=((text or "")+" "+saved).strip()
+        return dict(chat=chat,items=items,text=text or "",paths=paths,
+                    seed=seed if seed is not None else random.randint(0,10**6))
 
     def enqueue(self, chat, items, text, paths=None, seed=None):
-        pend = self.pending_opts.pop(chat, None)
-        if pend and time.time()-pend[1]<1800:
-            current = parse_opts(text)
-            saved = pend[0]
-            if current.get("song_from"):
-                saved = re.sub(SECTION_WORDS," ",song_at(saved)[1])
-            if not current.get("song"):
-                text = ((text or "") + " " + saved).strip()
-        job = {"chat": chat, "items": items, "text": text or "", "paths": paths,
-               "seed": seed if seed is not None else random.randint(0, 10 ** 6)}
-        pos = self.jobs.qsize() + (1 if self.current else 0)
+        job=self.build_job(chat,items,text,paths,seed)
+        pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
+        self.pending_opts.pop(chat,None)
         if pos:
-            self.send(chat, f"📥 Added to the queue (position {pos + 1}).")
+            self.send(chat,f"📥 Added to the queue (position {pos+1}).")
 
     def submit_job(self, job):
         """Persist before admitting a job to the in-memory worker queue."""
@@ -14727,7 +14935,7 @@ class Bot:
         os._exit(code)
 
     def handle(self, msg):
-        if not msg:
+        if not msg or self.dispatch_job_control(msg):
             return
         chat = msg["chat"]["id"]
         uid = (msg.get("from") or {}).get("id")
@@ -14759,6 +14967,19 @@ class Bot:
 
         if dname.lower().endswith((".py", ".bat", ".exe", ".cmd", ".ps1")):
             self.send(chat, "Executable updates through chat are disabled.")
+            return
+
+        vid=msg.get("video") or msg.get("animation") or msg.get("video_note")
+        if not vid and doc and (str(doc.get("mime_type","")).startswith("video/") or Path(dname).suffix in VIDEO_EXT):
+            vid=doc
+        if vid and msg.get("media_group_id"):
+            try:
+                item=dict(kind="tg",file_id=vid["file_id"],name=vid.get("file_name") or "video.mp4",
+                          size=vid.get("file_size") or 0)
+                self.journal.album_add(self._incoming_event,chat,msg["media_group_id"],item,msg.get("caption") or "")
+            except (OSError,sqlite3.Error,TypeError,ValueError,KeyError) as exc:
+                raise AlbumPersistenceError("Album upload not saved; restart to retry Telegram handoff.") from exc
+            self.flush_albums()
             return
 
         try:
@@ -14837,35 +15058,18 @@ class Bot:
                             "❌ I couldn't find a clear face in that photo. Send one where the face is big and visible.")
             return
 
-        # videos
-        vid = msg.get("video") or msg.get("animation") or msg.get("video_note")
-        if not vid and doc and (str(doc.get("mime_type", "")).startswith("video/") or Path(dname).suffix in VIDEO_EXT):
-            vid = doc
+        # Single-video messages retain their existing learning/edit routes.
         if vid:
-            item = {"kind": "tg", "file_id": vid["file_id"], "name": vid.get("file_name") or "video.mp4",
-                    "size": vid.get("file_size") or 0}
-            cap=(msg.get("caption") or "").strip().lower()
-            # "cinematic car style" / "exact beat timing" are normal edit
-            # instructions, not requests to train a template or house style.
-            if re.match(r"^template(?:[\s:]|$)",cap) or cap in ("copy this","copy","remake","recreate","exact","1:1","kopie","namaken"):
-                threading.Thread(target=self.learn_template, args=(chat, item, msg.get("caption") or ""),
-                                 daemon=True).start()
-                return
-            if re.match(r"^(?:ref|refs|reference|references)(?:[\s:]|$)",cap) or cap in ("style","like this","zo","zoals dit","voorbeeld") \
-                    or (msg.get("media_group_id") in self.ref_groups):
-                if msg.get("media_group_id"):
-                    self.ref_groups.add(msg["media_group_id"])
-                threading.Thread(target=self.learn_reference, args=(chat, item), daemon=True).start()
-                return
-            gid = msg.get("media_group_id")
-            if gid:
-                a = self.albums.setdefault(gid, {"chat": chat, "items": [], "text": "", "t": time.time()})
-                a["items"].append(item)
-                a["t"] = time.time()
-                if msg.get("caption"):
-                    a["text"] = msg["caption"]
+            item=dict(kind="tg",file_id=vid["file_id"],name=vid.get("file_name") or "video.mp4",
+                      size=vid.get("file_size") or 0)
+            cap=msg.get("caption") or ""
+            action=self.upload_learning_intent(cap)
+            if action=="template":
+                threading.Thread(target=self.learn_template,args=(chat,item,cap),daemon=True).start()
+            elif action=="reference":
+                threading.Thread(target=self.learn_reference,args=(chat,item),daemon=True).start()
             else:
-                self.enqueue(chat, [item], msg.get("caption") or "")
+                self.enqueue(chat,[item],cap)
             return
 
         if doc:
@@ -15102,6 +15306,145 @@ class Bot:
                         f"{c['format']}. These edits also count strongly in every future research. /style reset forgets it.")
         threading.Thread(target=run, daemon=True).start()
 
+    def queue_owner(self, chat):
+        return (type(chat) is int and chat > 0 and
+                self.cfg.get("owner") == chat == self.cfg.get("owner_chat"))
+
+    def dispatch_job_control(self, msg):
+        """Process queue controls only from unforwarded private owner text."""
+        text = msg.get("text") or msg.get("caption") or ""
+        parts = text.split()
+        if not parts or parts[0].split("@")[0].lower() not in ("/jobs", "/cancel"):
+            return False
+        chat = msg.get("chat") or {}
+        sender = msg.get("from") or {}
+        uid = sender.get("id")
+        if (not self.queue_owner(chat.get("id")) or type(uid) is not int or
+                uid != chat["id"] or sender.get("is_bot") is not False or
+                chat.get("type") != "private" or not msg.get("text") or
+                any(k in msg for k in ("forward_origin", "forward_date", "forward_from",
+                        "forward_sender_name", "sender_chat", "via_bot", "business_connection_id",
+                        "edit_date", "caption", "document", "audio", "video", "photo", "voice",
+                        "animation", "sticker", "video_note"))):
+            return True
+        if "@" in parts[0]:
+            self.send(uid, "Send /jobs or /cancel JOB_ID without @ in this private chat.")
+            return True
+        self.command(uid, self.chat_cfg(uid), " ".join(parts))
+        return True
+
+    def job_lock(self):
+        # A single per-instance lock, also used by the worker at claim/finish
+        # and the publication boundary. setdefault supports old test fixtures.
+        return self.__dict__.setdefault("_job_control_lock", threading.Lock())
+
+    @staticmethod
+    def job_label(job):
+        if job.get("study") or job.get("album_action") in ("reference", "template"):
+            return "Reference study"
+        for item in job.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("kind") == "person":
+                raw = item.get("name")
+                if isinstance(raw, str) and not re.search(r"[\\/]", raw):
+                    label = " ".join("".join(ch if ch.isprintable() else " " for ch in raw).split())[:60]
+                    if label:
+                        return "Subject: " + label
+            if item.get("kind") == "local":
+                return "Local footage"
+            if item.get("kind") == "url":
+                return "Linked footage"
+            if item.get("kind") in ("upload", "video"):
+                return "Uploaded footage"
+        return "Edit"
+
+    def show_jobs(self, chat, arg):
+        if not self.queue_owner(chat):
+            self.send(chat, "Job controls are for the paired private owner.")
+            return
+        if arg and not re.fullmatch(r"[1-9][0-9]{0,3}", arg):
+            self.send(chat, "Use /jobs or /jobs 2 for the next page.")
+            return
+        page = int(arg or "1")
+        try:
+            with self.job_lock():
+                rows = self.journal.jobs_for_chat(chat)
+                current = self.current if self.current and self.current.get("chat") == chat else None
+                if current is not None:
+                    if getattr(self, "_cancel_requested", None) is current:
+                        # Its durable row is already deleted, but the worker
+                        # has not yet reached a safe cancellation checkpoint.
+                        rows.insert(0, (current, "cancelling"))
+                    elif getattr(self, "_job_finalizing", None) is current:
+                        rows = [(job, "finalizing" if job.get("_queue_id") == current.get("_queue_id")
+                                 else state) for job, state in rows]
+                count = len(rows)
+                pages = max(1, (count+19)//20)
+                if page > pages:
+                    result = f"Only {pages} job page(s) available. Send /jobs."
+                else:
+                    lines = [f"Your jobs: {count} · page {page}/{pages}"]
+                    for job, state in rows[(page-1)*20:page*20]:
+                        job_id = job.get("_queue_id")
+                        if not checkpoints.valid_id(job_id):
+                            raise ValueError("Invalid queued job ID")
+                        lines.append(f"{state.capitalize()} · {self.job_label(job)}\n{job_id}")
+                    if page < pages:
+                        lines.append(f"More: /jobs {page+1}")
+                    lines.append("Use /cancel JOB_ID for exactly one job, or /cancel for your active job.")
+                    result = "\n".join(lines)
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            result = "Job list unavailable. Check local queue storage and retry /jobs."
+        self.send(chat, result)
+
+    def cancel_job(self, chat, arg):
+        if not self.queue_owner(chat):
+            self.send(chat, "Job controls are for the paired private owner.")
+            return
+        if arg and not checkpoints.valid_id(arg):
+            self.send(chat, "Use the full job ID from /jobs (32 hexadecimal characters), or plain /cancel.")
+            return
+        try:
+            with self.job_lock():
+                current = self.current if self.current and self.current.get("chat") == chat else None
+                job_id = arg or (current.get("_queue_id") if current else None)
+                if not job_id:
+                    reply = "No running job of yours to cancel. Send /jobs to see waiting jobs."
+                elif not checkpoints.valid_id(job_id):
+                    reply = "This running job has no durable ID; it cannot be cancelled safely."
+                elif current and current.get("_queue_id") == job_id:
+                    if getattr(self, "_job_finalizing", None) is current:
+                        reply = f"Job {job_id} is already finalizing output or delivery. Nothing else was cancelled."
+                    elif getattr(self, "_cancel_requested", None) is current:
+                        reply = f"Cancellation already requested for {job_id}; waiting for the next safe checkpoint."
+                    elif not self.journal.cancel_exact(job_id, chat, "running"):
+                        reply = "Running job state could not be verified. No cancellation performed; retry /jobs."
+                    else:
+                        # Persist the cancellation first. Holding the same lock
+                        # as the worker's claim/finish prevents setting a flag
+                        # for its next job, and no global subprocess kill occurs.
+                        self._cancel_requested = current
+                        self.cancel_flag.set()
+                        CANCEL.set()
+                        reply = (f"Cancellation requested for {job_id}. It will stop at the next safe checkpoint "
+                                 "and will not restart. Completed work is kept.")
+                elif self.journal.cancel_exact(job_id, chat, "queued"):
+                    reply = f"Queued job {job_id} cancelled. The running edit and other jobs are untouched."
+                else:
+                    reply = "No matching cancellable job of yours. It may have finished. Send /jobs."
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            reply = "Queue state unavailable. No cancellation confirmed; check storage and /jobs."
+        self.send(chat, reply)
+
+    def seal_job(self, job):
+        """Commit to finalization or delivery only if cancellation has not won."""
+        with self.job_lock():
+            if self.cancel_flag.is_set() or CANCEL.is_set():
+                raise Cancelled()
+            if getattr(self,"current",None) is job:
+                self._job_finalizing = job
+
     def command(self, chat, c, text):
         parts = text.split()
         cmd = parts[0].split("@")[0].lower()
@@ -15117,6 +15460,14 @@ class Bot:
 
         if cmd in ("/start", "/help"):
             self.send(chat, HELP, md=True)
+        elif cmd in ("/library", "/review"):
+            if not telegram_evidence.owner_only(chat, self.cfg, getattr(self, "allowed", set())):
+                self.send(chat, "This private evidence command is only available to the verified owner.")
+                return
+            if cmd == "/library":
+                self.send(chat, telegram_evidence.library_report(CACHE, DATA, " ".join(parts[1:])))
+            else:
+                self.send(chat, telegram_evidence.REVIEW_UNAVAILABLE)
         elif cmd == "/settings":
             s = "\n".join(f"{k}: {c.get(k)}" for k in DEFAULTS)
             s += f"\nmusic: {c.get('music_name') or 'none'}"
@@ -15303,24 +15654,30 @@ class Bot:
                 self.send(chat, "Use /local 1 (number from the list).")
                 return
             self.enqueue(chat, [{"kind": "local", "path": str(p)} for p in picks], " ".join(rest))
+        elif cmd == "/jobs":
+            self.show_jobs(chat, arg)
         elif cmd == "/status":
-            cur = self.current
-            elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+            with self.job_lock():
+                cur = self.current if self.current and self.current.get("chat") == chat else None
+                elapsed = int(time.time()-cur.get("started_at",time.time())) if cur else 0
+                state = ("Cancellation requested" if cur and getattr(self,"_cancel_requested",None) is cur
+                         else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
+                activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
+                            if cur else "💤 No active job of yours.")
+                try:
+                    queue_count = sum(st=="queued" for job,st in self.journal.jobs_for_chat(chat)
+                                      if not cur or job.get("_queue_id") != cur.get("_queue_id"))
+                except (OSError, sqlite3.Error, TypeError, ValueError, AttributeError):
+                    queue_count = "unavailable"
             pending = 0
             try:
-                pending = self.outbox.count() if getattr(self, "outbox", None) else 0
+                pending = self.outbox.count() if self.queue_owner(chat) and getattr(self, "outbox", None) else 0
             except (OSError, sqlite3.Error):
                 pass
-            self.send(chat, (f"⏳ Working {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}" if cur else "💤 Idle.") +
-                      f"\nQueue: {self.jobs.qsize()}" + (f" · Previews awaiting upload: {pending}" if pending else ""))
+            self.send(chat, activity + f"\nQueue: {queue_count}" +
+                      (f" · Previews awaiting upload: {pending}" if pending else ""))
         elif cmd == "/cancel":
-            if self.current:
-                self.cancel_flag.set()
-                CANCEL.set()
-                kill_all()
-                self.send(chat, "🛑 Cancelling the current edit…")
-            else:
-                self.send(chat, "Nothing is running.")
+            self.cancel_job(chat, arg)
         elif cmd == "/feedback":
             rows_ = feedback_rows()
             rated_ = [r for r in rows_ if isinstance(r.get("rating"), (int, float))]
@@ -15380,27 +15737,39 @@ class Bot:
             if job is None:
                 return
             job_id = job.get("_queue_id")
-            if job_id and not self.journal.claim(job_id):
-                log("queued job missing from journal; skipped")
-                continue
-            self.current = job
-            job["started_at"] = time.time()
-            self.cancel_flag.clear()
-            CANCEL.clear()
-            self.mark_running(job, "Starting")
+            with self.job_lock():
+                if job_id and not self.journal.claim(job_id):
+                    log("queued job missing from journal; skipped")
+                    continue
+                self.current = job
+                self._cancel_requested = None
+                self._job_finalizing = None
+                job["started_at"] = time.time()
+                self.cancel_flag.clear()
+                CANCEL.clear()
+                self.mark_running(job, "Starting")
             try:
+                if self.cancel_flag.is_set() or CANCEL.is_set():
+                    raise Cancelled()
                 self.run_job(job)
+            except Cancelled:
+                self.send(job["chat"], "🛑 Job cancelled.")
             except Exception:
                 log("job crashed:\n" + traceback.format_exc())
                 self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
-                self.current = None
-                if job_id:
-                    self.journal.finish(job_id)
-                try:
-                    RUNNING_JOB.unlink(missing_ok=True)
-                except OSError:
-                    log("Could not clear the job marker.")
+                with self.job_lock():
+                    if job_id:
+                        self.journal.finish(job_id)
+                    try:
+                        RUNNING_JOB.unlink(missing_ok=True)
+                    except OSError:
+                        log("Could not clear the job marker.")
+                    self.current = None
+                    self._cancel_requested = None
+                    self._job_finalizing = None
+                    self.cancel_flag.clear()
+                    CANCEL.clear()
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -15507,6 +15876,7 @@ class Bot:
                 self.edit(chat, mid, state["stage"] + bar)
         try:
             path, sm = learn_run(job["study"], progress)
+            self.seal_job(job)
         except Cancelled:
             self.send(chat, "⏹ Learning stopped. What was studied is kept in the learning folder; send the same "
                             "/study again to continue.")
@@ -15528,6 +15898,28 @@ class Bot:
             return
         if job.get("study"):
             return self.run_study(job)
+        if job.get("album_error") or job.get("album_action")=="conflict":
+            self.send(chat,"❌ Album saved but not processed: "+(job.get("album_error") or
+                      "mixed ref and template instructions.")+" Resend the album with one clear caption.")
+            return
+        if job.get("album_action"):
+            start=job.get("album_done",0)
+            items=job["items"]
+            for i,item in enumerate(items[start:],start):
+                if self.cancel_flag.is_set() or CANCEL.is_set():
+                    self.send(chat,"🛑 Album learning cancelled. Completed studies are kept.")
+                    return
+                job["stage"]=f"Studying album reference {i+1}/{len(items)}"
+                self.mark_running(job,job["stage"])
+                if job["album_action"]=="reference":
+                    self.learn_reference(chat,item)
+                else:
+                    # Each uploaded edit gets its own named template.
+                    caption=f"template {i+1} {job['text']}" if len(items)>1 else job["text"]
+                    self.learn_template(chat,item,caption)
+                job["album_done"]=i+1
+                self.journal.update(job)
+            return
         c = self.chat_cfg(chat)
         job["stage"] = "Checking input and saved footage"
         st = self.send(chat, "🎬 Checking input and saved footage… /status shows the current step.")
@@ -15746,6 +16138,8 @@ class Bot:
                                 [res[k] for k in ("path","preview","sheet") if res.get(k)],roots=(OUT_DIR,wd))
                     except (OSError,ValueError,TypeError):
                         log("Render checkpoint unavailable; delivery can continue.")
+            progress("Finalizing verified output…", stage=True)
+            self.seal_job(job)
             # Keep original user and verified library footage in place. Copy
             # only our temporary acquisitions before marking delivery.
             if not job.get("paths") and paths:

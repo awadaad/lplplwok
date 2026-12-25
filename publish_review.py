@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
+studio/gpu_compositor.py evaluation/gpu_compositor_probe.py tests/test_gpu_compositor.py
+RIFE_VALIDATION.md evaluation/interpolation.py tests/test_rife.py
+TELEGRAM_EVIDENCE.md studio/telegram_evidence.py tests/test_telegram_evidence.py tests/test_alpha_fringe.py evaluation/audio_models.py tests/test_audio_models.py evaluation/upscale.py tests/test_upscale.py
 .gitignore .env.example updater.py engine_bridge.py cuda.txt speech.txt studio/speech.py studio/runtime_smoke.py tests/test_install.py tests/test_supervisor.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
 IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
 README.md RELEASE.md ROADMAP.md SOFTWARE_STACK.md DISCOVERY.md studio/discovery.py tests/test_discovery.py benchmark.py editor_ai.py launch.py

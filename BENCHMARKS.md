@@ -1081,3 +1081,162 @@ remain separately searchable and count as four measured works, but the
 explicit event cohort contributes one measured style vote. None has enough
 bounded-shot coverage to infer a pacing prior. The bundle now contains
 33 measured works, 23 described and 30 independent style-vote units.
+
+## CPU edge compositing correction (isolated review)
+
+Run `python tests/test_alpha_fringe.py --probe` and
+`python tests/test_alpha_fringe.py`. These execute the exact production
+`fx_eyestrip` and `fx_card` function bodies against constructed BGR
+pictures and a deterministic landmark geometry fixture, with no model or
+audio. An independent double-precision four-source-pixel sampler computes
+the expected color and coverage at the same transforms, including the
+existing shadow and card border. The BGR math stays in the current encoded
+sample space, not linear-light or HDR.
+
+On Linux OpenCV 4.12.0 / NumPy 2.2.6, compare exact 93d91f1 before this
+two-line correction against this review:
+
+| Format | Fractional eye-strip edge pixels | Legacy edge MAE / maximum | Corrected edge MAE / maximum |
+| --- | ---: | ---: | ---: |
+| 192×320 portrait | 842 | 22.95012 / 73 | 0.19200 / 3 |
+| 240×240 square | 1038 | 19.51670 / 82 | 0.17309 / 2 |
+| 320×192 landscape | 1415 | 18.97385 / 80 | 0.18068 / 2 |
+
+The former second coverage multiplication darkened an already-premultiplied
+zero-border warped color. Adding that color directly removes the double
+attenuation without changing transform, blur, shadow, composition order or
+canvas. The completed card edge is concealed by its white border on these
+small controls, with zero measured edge error both before and after;
+the test does not claim that completed-card appearance improved. The eye
+strip controls show the visible unbordered edge correction. This is actual
+effect-function replay, not an end-to-end video, real face detector, human
+preference result, or GPU/Windows test. No optional GL dependency is added.
+
+### Opt-in Librosa beat analysis feasibility, December 25
+
+The isolated cloud Linux CPython 3.12.16 environment installed Librosa
+1.0.1, NumPy 2.2.6, SciPy 1.16.3 and Numba 0.61.2 from the official package
+index. Both this dependency set and the current speech.txt resolved as
+binary Windows CPython 3.12 x64 wheels without installation. This is resolver
+evidence, not a native Windows import or GPU test.
+
+A genuine Librosa 1.0.1 beat tracker was run offline on a 1,000-element
+numeric feature array. It estimated 119.681 BPM and reported 21 supported
+events and 21 predicted grid points. Cold package/feature evaluation took
+3.95 s, process peak RSS 235 MiB (single-thread limits). A forced silent
+240 s stereo feature extraction from an all-zero buffer took 0.77 s warm
+and returned no measured onset; process peak RSS across the sequential
+probe was 570 MiB. The usual comparator avoids even importing Librosa on
+silence. These are CPU stress and API tests, not musical accuracy or
+subjective listening. No authorized music library was available in this
+cloud environment and no media, non-silent sound, or weights were produced
+or retrieved.
+
+`evaluation/audio_models.py` is a private local, explicitly invoked
+analysis comparison, NOT wired into normal editing jobs. It requires an
+authorized local music library, exact SHA256 of a recording, bounded
+48 kHz sample window and whitelist-only local FFmpeg input. It reports
+only metadata/measurements, including the sample offset and excerpt hash.
+It checks both the incumbent and challenger on the same decoded window,
+distinguishes estimated grid points from observed onset evidence, requires
+local level for an accent, and optionally evaluates manually annotated
+beat times relative to the excerpt using one-to-one matching (50 ms
+tolerance). No sound outputs, production timing changes, model downloads,
+external samples or automatic promotion. Unknown/failed measurements never
+count as a good score. It does not annotate phrases, judge musical taste,
+or prove that a delivered mix preserves the exact recording.
+
+When a permissible recording and independent beat annotations are available,
+use a disposable Python 3.12 evaluation environment with the existing
+CPU editor dependencies, and add the reviewed optional pins (do not
+change a working Windows runtime):
+
+```
+python -m pip install --only-binary=:all: librosa==1.0.1 numpy==2.2.6 numba==0.61.2 scipy==1.16.3
+python evaluation/audio_models.py "existing-local-recording.wav" --sha256 <verified-file-digest> --start-sample 0 --samples 576000 --annotations <relative-beats-json>
+```
+
+Set EDITOR_MUSIC_LIBRARY to the expressly authorized folder first.
+The optional test uses actual Librosa only if the reviewed version is
+already present. Evaluate held-out licensed or owner-authorized recordings
+of different structures, accents, silence, vocal passages, and tempo changes.
+Compare annotation error, missing and false accents, retained story payoffs
+and blind matched edits. Do not automatically install or substitute any
+additional audio model or use a package demo recording as a benchmark.
+
+Recovery note: the earlier package installation/real Librosa numerical
+probe above was performed before the cloud workspace reset. The comparator
+and its tests were reconstructed from that agent's prior code and retested
+against published base 93d91f1. The recovered environment has no Librosa:
+eight focused tests passed, with the actual Librosa test deliberately
+skipped. No package, model or media was downloaded during recovery.
+
+### Ground-truth visual enlargement controls (December 25)
+
+Run `python evaluation/upscale.py` in the existing CPU environment.
+No external images, footage, weights, audio, or model code are requested.
+The original 512 x 384 visual control includes tiny glyphs, architecture
+lines, fine texture and a drawn face-like geometry with known contours.
+Input variants were independently downsampled by 2x and 4x with area
+sampling, either clean or blurred then JPEG-compressed at quality 55.
+OpenCV linear, bicubic and Lanczos4 received exactly the same inputs.
+These are interpolation controls; they do not replay the full moving-camera
+renderer or prove actual facial identity/OCR fidelity. No Real-ESRGAN
+candidate is measured or integrated.
+
+For the 4x area control, whole-image PSNR (dB) was 21.578 linear,
+21.802 bicubic and 21.792 Lanczos4. Text-edge F1 was respectively
+0.700, 0.676 and 0.640, showing how sharper interpolation can score nearly
+identically globally while losing local glyph shape. On 2x clean area,
+Lanczos4 had the highest whole PSNR (23.923), but text MAE was worse
+(7.417 versus 6.955 bicubic). For 4x blurred/JPEG, face-like region
+edge F1 was 0.755 linear, 0.639 bicubic, and 0.613 Lanczos4.
+These are drawn feature proxies; none measure a real person's identity.
+Do not globally select an upscaler from one score or this fixture.
+
+With identical Lanczos4 full-frame versus 32-pixel independently stitched
+LR tiles, seam-band MAE was 1.116 on the 4x clean control and 1.690 on
+4x blurred/JPEG. Four LR pixels of context produced exactly identical
+output to full-frame on all four tested controls; context requirements
+for neural models are still unknown. A deliberately altered glyph region
+and a shifted face-like geometry reveal localized errors even when the
+whole image otherwise matches. A flat reference with artificial edges
+does not receive an edge score of success.
+
+CPU whole-frame interpolation took approximately 0.10-0.30 ms linear
+or bicubic and 1.56-1.98 ms Lanczos4 in these small Linux/OpenCV controls;
+peak process RSS for the complete sequential comparison was 67.87 MiB.
+These are not full-HD render benchmarks or neural model timings.
+
+The evaluator accepts paired precomputed images and an optional same-method
+tiled result, and records dimensions/scale constraints and output SHA256,
+region-wise MAE, PSNR, luma SSIM, tolerant edge precision/recall/F1 and
+seam error, without model loaders or network access. The exact upstream
+Real-ESRGAN weight rights and SHA digest are unverified, and binary-only
+Windows resolution of BasicSR 1.4.2 failed. See MODEL_REGISTRY.md.
+Six focused visual tests passed. No actual upscaler improvement, real
+face-preservation, motion consistency or human preference claim was made.
+The existing editor remains unchanged.
+
+### Integrated recovered commander, reference and visual safeguards
+
+The preceding published runtime passed 377 eligible tests on hosted Linux
+and Windows, Windows installation/health checks, and two independent
+actual Qwen 4B visual editing pilots. The selected family-story timeline
+was [1,1,2,0,0,0], with the final newborn evidence at source 8.616526 s.
+Both selected outputs decoded 360 silent frames with all three retained
+anchors and no reported freeze, black-frame, flashcut, softness or repeat
+faults. The separate alternative visual trial contained a freeze and was
+not selected. These are engineering and narrative gates, not human-panel
+preference results.
+
+The new combined snapshot passed 444 of 446 eligible offline checks,
+with two intentionally skipped optional-package checks (Librosa and
+ModernGL); seven historical non-silent audio-generating fixtures were
+excluded. It includes the newly measured sports cohort and product seed,
+durable album restart recovery, scoped job listing/cancellation, responsive
+version-drain control, read-only reference evidence, explicit unavailable
+delivery review, alpha-edge correction, optional RIFE safety and optional
+visual/audio benchmark validators. Real model/Windows/pipeline and live
+Telegram validations remain separate. No reference media or weights are
+bundled. No superiority or GPU performance claim is made.

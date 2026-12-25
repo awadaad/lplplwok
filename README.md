@@ -197,3 +197,5 @@ or musical synchronization.
 Optional: [discover genre-specific public edit candidates](DISCOVERY.md) without fetching videos. Discovery results are not measured editing references.
 
 [Original software stack and completion checklist](SOFTWARE_STACK.md).
+
+Optional private reference evidence: see [Telegram evidence commands](TELEGRAM_EVIDENCE.md).

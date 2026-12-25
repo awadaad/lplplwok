@@ -11,8 +11,21 @@ class DrainQueue(queue.Queue):
     def __init__(self):
         super().__init__()
         self.drained=threading.Event()
+        self.waiting=False
+
+    def idle(self):
+        # The single worker calls get only after finishing the previous job.
+        # Inspect the queue under the same mutex used to remove its next job.
+        with self.mutex:
+            return self.waiting and not self.queue and not self.drained.is_set()
+
+    def _get(self):
+        self.waiting=False
+        return super()._get()
 
     def get(self,*args,**kwargs):
+        with self.mutex:
+            self.waiting=True
         item=super().get(*args,**kwargs)
         if item is None:
             self.drained.set()
@@ -40,6 +53,21 @@ def run(editor,boot,channel,reply):
             accepted.wait()
             return super().delivery_worker()
 
+        def handle(self,msg):
+            # Legacy releases ignore arguments to /cancel, which could stop an
+            # innocent running edit when a queued job ID was requested.
+            text=(msg.get('text') or msg.get('caption') or '') if msg else ''
+            parts=text.split()
+            if (len(parts)>1 and parts[0].split('@')[0].lower()=='/cancel' and
+                    getattr(editor.Bot,'JOB_ID_CANCEL',False) is not True):
+                sender=(msg.get('from') or {}).get('id')
+                chat=msg.get('chat') or {}
+                if sender==boot['owner'] and chat.get('id')==sender and chat.get('type')=='private':
+                    self.send(sender,'This editor version cannot cancel by job ID. '
+                                     'Plain /cancel requests cancellation of the current edit only.')
+                return
+            return super().handle(msg)
+
         def exit_with(self,chat,code,text):
             self.send(chat,'Process control is disabled during managed operation.')
 
@@ -61,10 +89,25 @@ def run(editor,boot,channel,reply):
                 self.ready=True
                 reply.write(b'ready\n')
                 reply.flush()
-                line=channel.readline()
-                if not line:
-                    raise SystemExit(0)
-                return json.loads(line)['updates']
+                while True:
+                    line=channel.readline()
+                    if not line:
+                        raise SystemExit(0)
+                    request=json.loads(line)
+                    if request=={'query':'idle'}:
+                        try:
+                            pending=getattr(self,'album_pending',None)
+                            albums=pending() if callable(pending) else bool(getattr(self,'albums',{}))
+                            status=(b'blocked\n' if self.worker_failed else
+                                    b'idle\n' if not albums and self.jobs.idle() else b'busy\n')
+                        except Exception:
+                            # Never signal a safe drain if pending work cannot
+                            # be inspected (e.g. a journal read failed).
+                            status=b'blocked\n'
+                        reply.write(status)
+                        reply.flush()
+                        continue
+                    return request['updates']
             return super().call(method,*args,**kwargs)
 
         def send(self,*args,**kwargs):

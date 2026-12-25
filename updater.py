@@ -987,6 +987,10 @@ def setup(root,data,pilot=False):
     return 0
 
 
+class WorkerUnavailable(Failure):
+    """Private pipe ended or returned invalid protocol data."""
+
+
 class Engine:
     """One child, with an inherited private pipe and a fixed acknowledgement protocol."""
     def __init__(self,slot,data,token,owner):
@@ -1046,10 +1050,24 @@ class Engine:
             self.p.stdin.flush()
             if self.p.stdout.readline(32)==b'ready\n':
                 return
-        except OSError:
+        except (OSError,ValueError):
             pass
         self.close()
-        raise Failure('Editor worker unavailable. Verify dependencies and pairing with setup.')
+        raise WorkerUnavailable('Editor worker unavailable. Verify dependencies and pairing with setup.')
+
+    def idle(self):
+        """Query an idle worker without handing it another update."""
+        try:
+            self.p.stdin.write(b'{"query":"idle"}\n')
+            self.p.stdin.flush()
+            response=self.p.stdout.readline(32)
+        except (OSError,ValueError):
+            response=b''
+        if response==b'blocked\n':
+            raise Failure('Worker queue could not be verified. No version switch performed.')
+        if response not in (b'idle\n',b'busy\n'):
+            raise WorkerUnavailable('Editor worker unavailable during queue inspection.')
+        return response==b'idle\n'
 
     def close(self):
         try:
@@ -1068,6 +1086,7 @@ class Control:
         self.api,self.info=api,info
         self.owner=info['owner']
         self.engine=self.slot=self.challenge=None
+        self.drain_target=None
 
     def send(self,text):
         self.api.send(self.owner,text)
@@ -1078,11 +1097,39 @@ class Control:
             result=old.close()
             check(result in (None,0),'Worker exited unexpectedly. Version change stopped.')
 
-    def activate(self,slot,version):
+    def wait_idle(self,version):
+        # Remain the single poller. Forward ordinary updates to the existing
+        # worker until it confirms idle; never skip or acknowledge a new edit
+        # just because a version change is pending.
+        self.drain_target=version
+        try:
+            if self.engine.idle():
+                return
+            announce('Waiting for current edits and queued jobs to finish before switching.',flush=True)
+            self.send('Version change to '+version+' prepared. Waiting for current and queued edits. '
+                      'You can still use /status and /cancel on your active editor. '
+                      'New edit requests will use the current version and may delay switching.')
+            while True:
+                for update in self.poll_updates():
+                    self.dispatch(update)
+                if self.engine.idle():
+                    return
+        except WorkerUnavailable:
+            # Never keep a dead/invalid pipe as the saved active worker.
+            # Normal close still drains accepted jobs before any replacement.
+            self.close()
+            raise
+        finally:
+            self.drain_target=None
+
+    def activate(self,slot,version,*,responsive=True):
         if self.engine and slot==self.slot:
             return
         if self.engine:
-            announce('Waiting for current edits and queued jobs to finish before switching.',flush=True)
+            if responsive:
+                self.wait_idle(version)
+            # No further normal updates go to this worker after its private
+            # idle response, so normal EOF drain cannot race queued admissions.
             self.close()
         self.engine=Engine(slot,self.data,self.api.token,self.owner)
         self.slot=slot
@@ -1104,7 +1151,7 @@ class Control:
             if active and (not self.engine or self.slot.name!=state['installed'][active][1]):
                 slot=local(self.root,state['installed'][active])
                 with phase(7,active,'Local fallback to saved editor'):
-                    self.activate(slot,active)
+                    self.activate(slot,active,responsive=False)
             if action=='run' and self.engine:
                 announce('Update unavailable. Running the verified saved selection.')
                 return state
@@ -1190,7 +1237,8 @@ class Control:
             # Announce only stable reason text; exception details may contain
             # local paths, private credentials or untrusted service responses.
             known=('No previous verified build','Update check failed. Selection unchanged.',
-                   'Pinned version unavailable. Selection unchanged.')
+                   'Pinned version unavailable. Selection unchanged.',
+                   'Worker queue could not be verified. No version switch performed.')
             reason=str(err) if isinstance(err,Failure) and str(err) in known else (
                 file_issue(err) if isinstance(err,OSError) else 'Check the launcher status for the failed stage.')
             self.send('Change failed. The saved version remains active. '+reason+' Send /versions to try again.'+
@@ -1218,6 +1266,11 @@ class Control:
             command=self.normalize_owner_command(msg)
             if command is None:
                 return
+            if self.drain_target is not None:
+                self.send('Version change to '+self.drain_target+' is already pending. '
+                          'Send /status to check current work or /cancel to request cancellation. '
+                          'Retry version or stop controls after the switch reports its result.')
+                return
             if command.split()[0]=='/stopbot':
                 if command!='/stopbot':
                     self.send('Use /stopbot without arguments to finish current and queued edits, then stop.')
@@ -1230,6 +1283,20 @@ class Control:
             self.engine.exchange({'updates':[update]})
         advance()
 
+    def poll_updates(self):
+        try:
+            updates=self.api.poll(self.info['offset'])
+            publish(net=True)
+        except Failure as err:
+            if not str(err).startswith('Telegram unavailable'):
+                raise
+            publish(net=False)
+            time.sleep(5)
+            updates=[]
+        if not updates:
+            self.engine.exchange({'updates':[]})
+        return updates
+
     def run(self):
         try:
             if os.environ.get('EDITOR_LAUNCHER_VERSION')==LAUNCHER:
@@ -1239,18 +1306,7 @@ class Control:
             publish(state='running',summary=self.describe(state))
             self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot')
             while True:
-                try:
-                    updates=self.api.poll(self.info['offset'])
-                    publish(net=True)
-                except Failure as err:
-                    if not str(err).startswith('Telegram unavailable'):
-                        raise
-                    publish(net=False)
-                    time.sleep(5)
-                    updates=[]
-                if not updates:
-                    self.engine.exchange({'updates':[]})
-                for update in updates:
+                for update in self.poll_updates():
                     if self.dispatch(update)=='stop':
                         publish(state='stopping')
                         self.close()

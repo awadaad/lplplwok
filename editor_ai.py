@@ -6466,6 +6466,7 @@ class LyrList(list):
     """Lyric words [(start, end, WORD)] plus where the published lyric LINES start (edit time)."""
     line_starts = ()
     lines = ()
+    reserved = ()  # selected optional text must leave these actual edit intervals free
 
 
 def lyric_phrases(words):
@@ -6526,6 +6527,7 @@ def select_lyric_moments(words, plan, music, busy, n_max=2):
             pick.append((sc, a, b, p_))
     out = LyrList(w for _, _, _, p_ in sorted(pick, key=lambda x: x[1]) for w in p_)
     out.line_starts = tuple(sorted(q[1] for q in pick))
+    out.reserved = tuple((float(a), float(b)) for a, b in busy)
     log(f"lyrics: {len(pick)} moment(s) that suit a line: " +
         "; ".join(f"{q[1]:.1f}s “{' '.join(x[2] for x in q[3])}” ({q[0]:.1f})" for q in sorted(pick, key=lambda x: x[1])))
     return out
@@ -6548,6 +6550,52 @@ def key_word(phrase):
     return best if bv > 2 else None
 
 
+def _lyric_reserved_end(words, start, end):
+    """Optional lyric dwell must stop before an existing title/card/dialogue.
+
+    Selection already excludes sung intervals overlapping reserved text. Carry
+    that evidence to the actual raster and ASS event ends, which otherwise
+    extend after singing for readability. Round the cap inward to ASS's
+    centisecond clock so mixed raster/ASS layers cannot overlap at rounding.
+    Full requested lyrics have no optional-selection reservation.
+    """
+    for a,b in getattr(words,"reserved",()):
+        boundary=math.floor(a*100+1e-7)/100
+        if start<b and end>boundary:
+            end=min(end,max(start,boundary))
+    return end
+
+
+def lyric_punch_events(words, ty_st, total):
+    """Reference-inspired optional punch words, with their actual text reservation."""
+    evs_l = []
+    ph_ = lyric_phrases(words)
+    for k_p, ph in enumerate(ph_):
+        kw_ = key_word(ph)
+        if kw_ is None:
+            continue
+        builds_ = ty_st["ev_builds"] >= 0.3 and len(ph) <= 3
+        words_ = ph if builds_ else [ph[kw_]]
+        a_ = words_[0][0]
+        nxt_ = ph_[k_p + 1][0][0] if k_p + 1 < len(ph_) else total
+        b_ = min(max(words_[-1][1] + 0.15, a_ + max(0.35, ty_st["ev_dur"])), nxt_ - 0.05, total - 0.05)
+        b_ = _lyric_reserved_end(words, a_, b_)
+        if b_ - a_ < 0.25:
+            continue
+        col_ = list(ty_st.get("main", [255, 255, 255]))
+        evs_l.append({"t0": a_, "t1": b_, "lines": [[{"w": w_[2], "t": w_[0], "color": col_} for w_ in words_]],
+                      # the editor's position only when he keeps it consistent; else centred
+                      # (the common choice in the references). Portrait references -> landscape
+                      # edit: words keep a punchy 9-14 % of the frame height
+                      "cx": ty_st["ev_cx"] if ty_st.get("spread_x", 1) < 0.12 else 0.5,
+                      "cy": float(clamp(ty_st["ev_cy"], 0.35, 0.65)),
+                      "line_cy": [float(clamp(ty_st["ev_cy"], 0.35, 0.65))],
+                      "size": float(clamp(ty_st["ev_size"] * 1.4, 0.09, 0.14)), "color": col_,
+                      "glow": ty_st.get("glow", 0.0), "font": ty_st.get("font", "condensed"),
+                      "ref_ar": W / H})
+    return evs_l
+
+
 def lyric_phrase_events(words, land):
     """ONE consistent lyric style for the whole edit (v9.14; v9.16 emphasis + readability): a short phrase,
     centred in the lower third, words appearing exactly when they are sung; the word being sung pops in
@@ -6563,6 +6611,7 @@ def lyric_phrase_events(words, land):
         kw = key_word(p_)
         for i, (a, b, w_) in enumerate(p_):
             end = p_[i + 1][0] - 0.005 if i + 1 < len(p_) else ph_end
+            end = _lyric_reserved_end(words, a, end)
             if end <= a + 0.03:
                 continue
             parts = []
@@ -14526,30 +14575,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 ty_st = None
                 log("lyric typography:", e_ty)
             if ty_st and lyric_words:
-                evs_l = []
-                ph_ = lyric_phrases(lyric_words)
-                for k_p, ph in enumerate(ph_):
-                    kw_ = key_word(ph)
-                    if kw_ is None:
-                        continue
-                    builds_ = ty_st["ev_builds"] >= 0.3 and len(ph) <= 3
-                    words_ = ph if builds_ else [ph[kw_]]
-                    a_ = words_[0][0]
-                    nxt_ = ph_[k_p + 1][0][0] if k_p + 1 < len(ph_) else total
-                    b_ = min(max(words_[-1][1] + 0.15, a_ + max(0.35, ty_st["ev_dur"])), nxt_ - 0.05, total - 0.05)
-                    if b_ - a_ < 0.25:
-                        continue
-                    col_ = list(ty_st.get("main", [255, 255, 255]))
-                    evs_l.append({"t0": a_, "t1": b_, "lines": [[{"w": w_[2], "t": w_[0], "color": col_} for w_ in words_]],
-                                  # the editor's position only when he keeps it consistent; else centred
-                                  # (the common choice in the references). Portrait references -> landscape
-                                  # edit: words keep a punchy 9-14 % of the frame height
-                                  "cx": ty_st["ev_cx"] if ty_st.get("spread_x", 1) < 0.12 else 0.5,
-                                  "cy": float(clamp(ty_st["ev_cy"], 0.35, 0.65)),
-                                  "line_cy": [float(clamp(ty_st["ev_cy"], 0.35, 0.65))],
-                                  "size": float(clamp(ty_st["ev_size"] * 1.4, 0.09, 0.14)), "color": col_,
-                                  "glow": ty_st.get("glow", 0.0), "font": ty_st.get("font", "condensed"),
-                                  "ref_ar": W / H})
+                evs_l = lyric_punch_events(lyric_words, ty_st, total)
                 if evs_l:
                     try:
                         tl_l = TypeLayer(evs_l, W, H)

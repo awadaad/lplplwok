@@ -3021,3 +3021,27 @@ sampling, schema, independent validator, partial-evidence handling and
 downstream scoring are unchanged. No hidden thinking was used as
 evidence. Synthetic visible-subject agreement is not a calibrated
 identity, aesthetic quality or human viewer preference measure.
+
+
+### Portrait optional-text reservation through actual compositing
+
+Optional lyric selection already excluded *sung* phrases crossing titles,
+spoken dialogue or cards, but both real paint paths extended the display
+past singing without preserving the selected reservation. In a silent
+480×854/30fps H.264 authored placeholder visual probe, words `GLOW QUARTZ`
+finished at .90s and explicit title `ARRIVAL` began at 1.0s; selection
+accepted the eligible phrase, yet the learned punch word `QUARTZ` remained
+at .44–1.64s. Actual production TitleFX → TypeLayer composition erased
+1824 of 5627 independently rendered title-core pixels at 1.3s (67.64%
+retained). Carrying the selected busy intervals to punch and ASS lyric
+event ends caps only optional readability dwell (QUARTZ now .44–1.0s),
+without changing the original word, reveal, font, placement or title.
+Corrected independently decoded glyph retention at 1.3s is 99.77%; prior
+unreserved lyric glyph counts remain within 4% for the matched encoded
+controls. For ASS, a fractional dialogue start1.003s no longer inherits
+a selected phrase's 1.20s tail: it ends at the inward1.00s boundary and
+the decoded spoken-caption frame at1.1s is byte-identical to the actual
+caption-only control. Full requested lyrics and reservations not reached
+by an optional display remain unchanged. The reservation is restricted to
+already-known selected text intervals; this does not assert arbitrary
+subject occlusion detection, musical alignment or human preference.

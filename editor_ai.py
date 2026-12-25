@@ -393,6 +393,31 @@ def source_metadata(path,memo,refresh_tool=True):
     return info,sig,reused
 
 
+def library_source_metadata(path,admitted,signature):
+    """Reuse verified admission geometry only for the same unchanged source."""
+    if signature is None:
+        return media_info(path),False
+
+    def guard():
+        try:
+            unchanged=(Path(path).resolve(strict=True)==signature[0]
+                       and stat_signature(signature[0])==signature[1])
+        except OSError:
+            unchanged=False
+        if not unchanged:
+            raise SourceChanged("Confirmed source changed before library registration")
+
+    guard()
+    if (admitted.get("_probe_success") is True
+            and all(isinstance(admitted.get(k),(int,float)) and not isinstance(admitted[k],bool)
+                    and math.isfinite(admitted[k]) and admitted[k]>0 for k in ("w","h","duration"))):
+        return admitted,True
+    # Incomplete/failed admission observations never qualify for reuse.
+    fresh=media_info(str(signature[0]))
+    guard()
+    return fresh,False
+
+
 def even(x):
     return max(2, int(round(x / 2.0)) * 2)
 
@@ -14965,8 +14990,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # The no-model fallback clusters whichever faces appear most often. That cannot establish
         # the requested identity, so do not discard sources based on that cluster.
         keep = list(range(len(srcs)))
+        by_index=dict(zip(source_indices,signatures))
         if not own_footage and AI.get("ok"):
-            by_index=dict(zip(source_indices,signatures))
             keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress,
                                       memo=memo, signatures=[by_index.get(an["source_index"]) for an in ans],
                                       ref_img=(ident or {}).get("img"))
@@ -14997,10 +15022,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             try:
                 meta_l = o.get("src_meta") or {}
                 new_l = []
-                for sp, c_, an in zip(srcs, cls_, ans):
+                for sp, c_, an, inf in zip(srcs, cls_, ans, infos):
                     m_l = meta_l.get(sp) or {}
                     if c_ == "confirmed" and not m_l.get("library") and not m_l.get("broll"):
-                        inf_l = media_info(sp)
+                        inf_l,reused_l=library_source_metadata(sp,inf,by_index.get(an["source_index"]))
+                        source_review[an["source_index"]]["library_geometry_reused"]=reused_l
                         new_l.append({"src": sp, "vid": m_l.get("vid"), "title": m_l.get("title", ""),
                                       "channel": m_l.get("channel", ""), "official": m_l.get("official", False),
                                       "confirmed_s": round(float(an["main"].sum()) * STEP, 1),
@@ -15010,6 +15036,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     n_add = library_add(o["name"], new_l)
                     if n_add:
                         log(f"footage library: {n_add} verified clip(s) of {o['name']} stored for next time")
+            except SourceChanged:
+                raise
             except Exception as e_l:
                 log("footage library:", e_l)
             o["_identity_report"] = {"confirmed": cls_.count("confirmed"), "probable_or_unverified":

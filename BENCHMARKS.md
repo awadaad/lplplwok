@@ -3950,3 +3950,30 @@ poison a later copy. No external footage, soundtrack or model was
 acquired and no non-silent audio was generated. This verifies
 metadata efficiency and preserved source/output evidence, not
 identity/model accuracy or creative preference.
+
+### Confirmed library registration reuses exact admitted geometry
+
+On 0ca06318, the primary admission cache eliminated second-candidate
+FFprobes, but confirmed-source library registration still probed
+each eligible source again. An actual local four-source silent
+control with synthetic confirmation evidence (two new confirmed
+clips, one already in the library and one B-roll clip) made four
+admission probes plus two registration probes on the first candidate,
+then two more registration probes on the second even though the
+library-add mock skipped duplicate entries.
+
+Registration now reads the already admitted complete geometry only
+when the exact resolved source path and fresh candidate fingerprint's
+stat signature remain unchanged. The real registration path now
+makes four probes total across both trials, with eight complete
+source hashes and four original raw analyses unchanged. Both trials
+offer precisely the same two confirmed source entries, dimensions,
+duration, confirmed seconds and quality values; library and B-roll
+exclusions and the existing library-add decision/policy are unchanged.
+The source review records which geometry was reused. An incomplete
+or failed metadata observation or absent fingerprint still requires
+an ordinary fresh probe. A source changed after identity confirmation
+fails before library registration rather than copying stale
+geometry/identity evidence. The control uses real silent video
+files with mocked confirmation, not evidence of actual face/person
+recognition. No footage download, model or soundtrack was accessed.

@@ -128,8 +128,8 @@ matching spatial/directed temporal motion. A fixed horizontal crop needs
 unique registration throughout the local interval and no significant
 independent movement outside the crop. Stills, conflicting/unknown or
 higher declared nominal frame rates, partial decode, short intervals,
-unsupported crops, time shifts, different action and uncertain evidence
-abstain. This is measured sampled visual overlap, not exact native-frame
+unsupported crops, ambiguous time offsets, different action and uncertain
+evidence abstain. This is measured sampled visual overlap, not exact native-frame
 identity, semantic relevance, verified remote PTS or artistic quality.
 
 The proof is a direct SHA-bound window edge, not a guessed whole-source
@@ -151,3 +151,18 @@ changed frame and extra motion outside an otherwise matching crop remain
 independent. Provider discovery/transport and literal fixture relevance
 are controlled; no claim of external real-world semantic recognition or
 human preference.
+
+
+A narrow extension handles a new, **entire** shorter same-aspect qualified
+window when it is directly contained inside one existing longer qualified
+anchor window. Both actual local playback bounds must lie on the fixed
+30fps sample lattice. Five actual endpoint/interior samples reject
+impossible integer offsets with the same strict appearance gates; at most
+eight preliminary candidates receive the full dense comparison. Exactly
+one may pass; multiple possible offsets, partial overlap, missing bounds,
+different action, occlusion, unsupported geometry or unknown clock
+abstains. The edge binds the exact observed subinterval/offset and both
+file digests, not original remote timeline coordinates. It suppresses
+only the fully proven shorter window for coverage; the entire longer
+anchor and all candidate clips remain. No indirect chain can remove
+a window without its own direct retained anchor.

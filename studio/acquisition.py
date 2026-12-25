@@ -219,6 +219,12 @@ class VisualDuplicateEdge:
     samples:int
     moving_pairs:int
     geometry:str
+    # A shifted containment proves the entire second window against this
+    # actual subinterval of the longer first qualified window. Neither the
+    # unmatched portions of the first window nor any remote offset is a
+    # duplicate claim. Equal-clock edges leave both fields absent.
+    first_matched_window:tuple|None=None
+    offset_frames:int|None=None
 
 
 def _discount_visual_windows(qualified,edges):
@@ -241,14 +247,27 @@ def _discount_visual_windows(qualified,edges):
                 or abs(edge.first_duration-ra["duration"])>1e-6
                 or abs(edge.second_duration-rb["duration"])>1e-6
                 or not isinstance(edge.proof_sha256,str) or not HEX_RE.fullmatch(edge.proof_sha256)
-                or edge.geometry not in ("same-aspect","fixed-horizontal-crop")
+                or edge.geometry not in ("same-aspect","fixed-horizontal-crop","shifted-contained")
                 or type(edge.samples) is not int or edge.samples<60
                 or type(edge.moving_pairs) is not int or not 24<=edge.moving_pairs<edge.samples):
             continue
         x,y=edge.first_window,edge.second_window
         if (type(x) is not tuple or type(y) is not tuple or len(x)!=2 or len(y)!=2
-                or not all(_number(v) for v in x+y) or x not in wa or y not in wb or x!=y
-                or x[1]-x[0]<2 or abs(edge.samples-(x[1]-x[0])*30)>2):
+                or not all(_number(v) for v in x+y) or x not in wa or y not in wb
+                or y[1]-y[0]<2 or abs(edge.samples-(y[1]-y[0])*30)>2):
+            continue
+        contained=edge.geometry=="shifted-contained"
+        if contained:
+            m=edge.first_matched_window
+            if (type(m) is not tuple or len(m)!=2 or not all(_number(v) for v in m)
+                    or not x[0]<=m[0]<m[1]<=x[1] or x[1]-x[0]<=y[1]-y[0]+1e-6
+                    or abs((m[1]-m[0])-(y[1]-y[0]))>1e-6
+                    or any(abs(v*30-round(v*30))>1e-6 for v in x+y+m)
+                    or type(edge.offset_frames) is not int
+                    or abs((m[0]-y[0])*30-edge.offset_frames)>1e-6
+                    or abs(edge.samples-(m[1]-m[0])*30)>1e-6):
+                continue
+        elif x!=y or edge.first_matched_window is not None or edge.offset_frames is not None:
             continue
         key_a,key_b=(a,*x),(b,*y)
         # The observer's ordered first endpoints are actual retained visual
@@ -256,7 +275,11 @@ def _discount_visual_windows(qualified,edges):
         # sorts earlier; otherwise a suppressed anchor could split a star
         # of direct matches into falsely independent samples.
         anchor_order.setdefault(key_a,len(anchor_order))
-        adjacency[key_a].add(key_b);adjacency[key_b].add(key_a)
+        # A shorter fully matched window cannot suppress the larger
+        # retained qualified window (its unmatched footage is still unique).
+        # Equal-clock equal-window proof remains symmetric.
+        if not contained:adjacency[key_a].add(key_b)
+        adjacency[key_b].add(key_a)
     if not adjacency:
         return qualified,0,0.
     retained=set();remaining=defaultdict(list);count=0;seconds=0.

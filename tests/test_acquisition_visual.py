@@ -1,5 +1,6 @@
 """Dense actual silent visual duplicate coverage; no external media or models."""
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 import copy
 import hashlib
@@ -12,7 +13,7 @@ import cv2
 import numpy as np
 
 from studio import acquisition
-from studio.acquisition_visual import DuplicateWindowIndex, MAX_BYTES, MAX_PACKETS, MAX_EDGES, _packet, direct_edges
+from studio.acquisition_visual import DuplicateWindowIndex, MAX_BYTES, MAX_PACKETS, MAX_EDGES, _packet, _match, direct_edges
 from studio.analysis_memo import AnalysisMemo
 
 
@@ -36,6 +37,8 @@ def visual_fixture(directory,e):
             for i in range(180):
                 im=base.copy();t=i/30.;cx=int(515+71*np.sin(2*np.pi*t/1.53));cy=int(347+142*np.cos(2*np.pi*t/1.22))
                 if variant=="one-frame" and i==91:cx-=65;cy+=45
+                if variant=="different-action":
+                    cx=int(515+71*np.sin(2*np.pi*t/1.53+1.3));cy=int(347+142*np.cos(2*np.pi*t/1.22+2.2))
                 angle=.47*t
                 poly=np.float32([[-50,35],[0,-72],[50,35],[0,62]])
                 rot=np.array([[np.cos(angle),-np.sin(angle)],[np.sin(angle),np.cos(angle)]])
@@ -53,6 +56,7 @@ def visual_fixture(directory,e):
     a=writer("held-original.mp4")
     brief=writer("held-one-frame-different.mp4","one-frame")
     outside=writer("held-extra-outside.mp4","outside")
+    writer("held-different-action.mp4","different-action")
     b=p/"held-reencoded.mp4";crop=p/"held-cropped.mp4"
     for to,vf in [(b,"scale=640:480"),(crop,"crop=406:720:314:0,scale=540:960")]:
         subprocess.run([e.FFMPEG,"-v","error","-nostdin","-y","-i",str(a),"-an","-vf",vf,
@@ -83,7 +87,7 @@ class ActualDuplicateCoverage(unittest.TestCase):
         # gates and acquisition receipt still execute.
         def annotated(*args,**kw):
             an=analyze(*args,**kw)
-            an["acquisition_relevance_windows"]=[dict(start=0.,end=6.,verified=True)]
+            an["acquisition_relevance_windows"]=[dict(start=0.,end=float(an["dur"]),verified=True)]
             return an
         stack.enter_context(mock.patch.object(e,"face_detector",return_value=None))
         stack.enter_context(mock.patch.object(e,"person_segmenter",return_value=None))
@@ -209,6 +213,83 @@ class ActualDuplicateCoverage(unittest.TestCase):
         self.assertTrue(any("verified coverage target reached" in str(m) and "12.0/12.0s" in str(m) for m in messages))
         self.assertEqual({m["vid"] for _,m in result},{self.meta[i]["vid"] for i in selected})
         print("Actual local adaptive acquisition: first duplicate batch retained but did not stop; distinct action acquired next.")
+
+    def test_actual_shifted_shorter_window_matches_only_unique_local_offset(self):
+        e=self.e
+        root=Path(self.tmp.name)
+        def trim(src,name,start,dur,vf="scale=720:540"):
+            dst=root/(name+".mp4")
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-y","-ss",str(start),"-i",str(src),
+                            "-t",str(dur),"-an","-vf",vf,"-c:v","libx264","-threads","2",
+                            "-preset","ultrafast","-crf","22",str(dst)],check=True)
+            return dst
+        a=self.paths[0]
+        b=trim(a,"shift-24",.8,4)
+        c=trim(a,"shift-48",1.6,4)
+        different=trim(root/"held-different-action.mp4","shift-different-action",.8,4)
+        brief=trim(self.paths[3],"shift-one-frame",.8,4)
+        occluded=trim(a,"shift-occlusion",.8,4,
+                      "scale=720:540,drawbox=x=280:y=140:w=140:h=180:color=teal:t=fill:enable='between(t,1.5,1.63)'")
+        paths=[a,b,c,different,brief,occluded]
+        def rows_for(paths):
+            return [(str(p),dict(vid=f"offset{i:05d}",sha256=hashlib.sha256(p.read_bytes()).hexdigest(),
+                                 title="Authored object action")) for i,p in enumerate(paths)]
+        rows=rows_for(paths);idx=DuplicateWindowIndex()
+        with ExitStack() as stack:
+            self.actual_analysis(stack)
+            r=e.review_acquired_footage(rows,"Authored object",None,False,False,
+                                        memo=self.memo,duplicate_index=idx)
+        self.assertEqual(len(r),6)
+        self.assertTrue(all(x["quality"]==x["relevance"]=="verified" and
+                            x["windows"]==[dict(start=0.,end=x["duration"])] for x in r),r)
+        self.assertEqual(len(idx.edges),2) # the genuine different actions are not duplicates
+        for edge,start,offset in zip(idx.edges,(.8,1.6),(24,48)):
+            self.assertEqual(edge.geometry,"shifted-contained")
+            self.assertEqual(edge.first_sha,r[0]["sha256"])
+            self.assertEqual(edge.first_window,(0.,6.))
+            self.assertEqual(edge.second_window,(0.,4.))
+            self.assertEqual(edge.first_matched_window,(start,start+4.))
+            self.assertEqual(edge.offset_frames,offset)
+            self.assertEqual(edge.samples,120)
+        old=acquisition.verified_coverage(r[:3],6,8)
+        self.assertEqual((old["seconds"],old["sources"],old["met"]),(14.,3,True))
+        new=acquisition.verified_coverage(r[:3],6,8,duplicate_edges=idx.edges)
+        self.assertEqual((new["seconds"],new["sources"],new["met"]),(6.,1,False))
+        self.assertEqual(new["visual_duplicate_local_seconds"],8.)
+        self.assertEqual(new["by_source"],{r[0]["vid"]:6.})
+        self.assertEqual(acquisition.verified_coverage(list(reversed(r[:3])),6,8,duplicate_edges=idx.edges),new)
+        for negative in r[3:]:
+            independent=acquisition.verified_coverage([r[0],negative],6,8,duplicate_edges=idx.edges)
+            self.assertEqual((independent["seconds"],independent["sources"]),(10.,2))
+        # Proof of B inside A is not proof of two shifted B/C intervals
+        # without their actual full longer anchor; it cannot remove A.
+        no_anchor=acquisition.verified_coverage(r[1:3],6,8,duplicate_edges=idx.edges)
+        self.assertEqual((no_anchor["seconds"],no_anchor["sources"]),(8.,2))
+        bad=replace(idx.edges[0],offset_frames=25)
+        self.assertEqual(acquisition.verified_coverage(r[:2],6,8,duplicate_edges=[bad])["seconds"],10.)
+        bad=replace(idx.edges[0],first_matched_window=(2.8,6.8))
+        self.assertEqual(acquisition.verified_coverage(r[:2],6,8,duplicate_edges=[bad])["seconds"],10.)
+        self.assertTrue(all(Path(path).exists() for path,_ in rows))
+        # Same actual two-second sequence repeated twice in the anchor.
+        # Both dense local offsets are valid; neither is uniquely proved.
+        short=trim(a,"shift-periodic-short",.8,2)
+        repeat=root/"shift-periodic-anchor.mp4"
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-y","-stream_loop","1","-i",str(short),
+                        "-t","4","-an","-c:v","libx264","-threads","2","-preset","ultrafast",
+                        "-crf","22",str(repeat)],check=True)
+        repeated=DuplicateWindowIndex()
+        with ExitStack() as stack:
+            self.actual_analysis(stack)
+            rr=e.review_acquired_footage(rows_for([repeat,short]),"Authored object",None,False,False,
+                                         memo=self.memo,duplicate_index=repeated)
+        self.assertEqual([x["windows"] for x in rr],[[dict(start=0.,end=4.)],[dict(start=0.,end=2.)]])
+        self.assertFalse(repeated.edges)
+        pa=_packet(repeat,e.media_info(repeat),rr[0],e.ffmpeg_frames)
+        pb=_packet(short,e.media_info(short),rr[1],e.ffmpeg_frames)
+        self.assertIsNotNone(_match(pa.frames[:60],pb.frames[:60]))
+        self.assertIsNotNone(_match(pa.frames[60:120],pb.frames[:60]))
+        print("Actual unique local offset proof 24/48 frames, false 14s/3→6s/1, longer anchor retained, "
+              "one-frame/different action/occlusion and two-match ambiguity all abstain.")
 
     def test_stale_file_and_unavailable_probe_abstain_without_fabricated_edges(self):
         e=self.e;idx=DuplicateWindowIndex();path=self.paths[0];info=e.media_info(path)

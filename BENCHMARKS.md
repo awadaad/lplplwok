@@ -4252,8 +4252,10 @@ qualified bounds, and bind exact acquired bytes before/after decode.
 The nominal avg/r frame-rate metadata must be present, agree and be
 ≤30.5; default/unknown or higher rates abstain. The actual complete 30fps
 sample clock is **not** a proof of all native frames or remote source PTS.
-No time-shift, dynamic crop, extreme crop, static/ambiguous motion, or
-partial/unknown observation is promoted to a duplicate.
+The original equal-clock gate did not attempt shifted intervals. Dynamic
+crop, extreme crop, static/ambiguous motion and partial/unknown
+observation are not promoted to duplicates. The narrower subsequently
+measured full shorter-window containment is described below.
 
 Development re-encode min motion support .986, normalized delta max .060,
 dynamic error max1.60; fixed crop correlation .9993, unique margin .268,
@@ -4294,3 +4296,49 @@ persisted. This is concrete duplicate diversity and adaptive route
 evidence, not real provider/media availability, semantic model accuracy
 or human editing superiority. No remote media, protected music, audio,
 model downloads or new dependency was used.
+
+
+### Acquired footage: unique contained shorter window on the actual local playback clock
+
+A shorter separately encoded reupload can have different local start/end
+times even when all its footage came from a longer qualified anchor.
+Actual authored 6 s/180-frame anchor and two 4 s/120-frame separately
+encoded trims (local source offsets 0.8 s and 1.6 s) each received a real
+qualified whole-window receipt, with minimum qbins .944 and .8425,
+respectively. Existing equal-window-only coverage incorrectly counted
+14s / 3 source IDs and met the 12s / 2-source headroom target.
+
+Only an entire new shorter same-aspect qualified window may be proved
+inside an already retained longer qualified interval. All bounds must
+be exact on the observed fixed-30fps local sample lattice. Five actual
+endpoint/interior frames prune impossible integer offsets using the
+identical strict appearance gate; >8 preliminary offsets abstain, otherwise
+each candidate receives the full dense visual/motion comparison. Exactly
+one full match is required. The source-bound direct edge records the
+actual longer qualified interval, matched subinterval, shorter whole
+interval, signed local sample offset, exact source SHA and sampled-picture
+proof digest. The longer window cannot be suppressed by this directional
+edge. This has no inferred remote original PTS, no per-frame warp or
+timing search across unsupported geometry, no partial overlap discount
+and no transitive duplicate collapse.
+
+Actual decoded controls found exactly one offset for each trim: 24 and
+48 local playback frames, matched anchor [0.8,4.8] and [1.6,5.6] against
+short [0,4], respectively. Full 120-sample motion support min 1.000 and
+.990654; normalized directed delta max .038186 and .039582, observed
+dynamic appearance error max1.44 and1.25. Existing false 14s/3 sufficient
+coverage becomes6s/1 insufficient, **entire** longer anchor retained and
+all three qualified candidate clips unchanged. Direct observation cost
+approximately .30–.32s per actual 4s trim on the cloud control.
+
+The same actual authored object with different path had no eligible
+offset; a one-frame-only genuine changed action and deliberate visible
+occlusion both passed sparse preliminary offset24 but failed the dense
+verification. Repeating an actual qualifying 2s sequence twice in a 4s
+anchor yielded two valid full offsets0/60 and therefore explicitly
+abstained, rather than choosing an arbitrary timestamp. A forged offset,
+out-of-bounds matched subinterval or absent longer anchor cannot suppress
+the shorter. Actual equal-clock crop/re-encode and adaptive gather
+controls remain unchanged. No external media/retrieval, audio/music
+generation, new model/dependency, remote PTS assertion or human
+preference claim.

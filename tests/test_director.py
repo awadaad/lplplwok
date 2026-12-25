@@ -1524,3 +1524,145 @@ class ChronologicalCoverageTests(unittest.TestCase):
                         self.assertEqual([story["anchors"][k]["source"] for k in director.STORY_PHASES],[1,2,0])
                     else:
                         self.assertEqual(story["anchors"]["payoff"]["source"],story["anchors"]["resolution"]["source"])
+
+
+class RelativeDarkPictureEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def make_source(path,kind):
+        import cv2
+        import subprocess
+        import editor_ai as e
+        w,h=1280,720
+        rng=np.random.default_rng(42);texture=rng.integers(-23,24,size=(h,w),dtype=np.int16)
+        y,x=np.mgrid[:h,:w]
+        bright=np.clip(145+32*np.sin(x/16)+27*np.sin(y/13)+texture,70,220).astype(np.uint8)
+        dark=np.clip(28+5*np.sin(x/12)+5*np.sin(y/9)+texture*.2,13,44).astype(np.uint8)
+        marker=np.clip(125+25*np.sin(x/9)+20*np.sin(y/13)+texture*.65,75,175).astype(np.uint8)
+        cmd=[e.FFMPEG,'-v','error','-nostdin','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}',
+             '-r','30','-i','-','-an','-c:v','libx264','-preset','ultrafast','-crf','17','-pix_fmt','yuv420p',str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+            try:
+                for j in range(360):
+                    if j<240:a=np.roll(bright,j*4,axis=1)
+                    elif kind=='black':a=np.zeros_like(dark)
+                    elif kind=='title':
+                        a=np.full((h,w),25,np.uint8);xx=75+(j-240)%60
+                        for k in range(3):
+                            cv2.putText(a,'TITLE ONLY',(xx,175+170*k),cv2.FONT_HERSHEY_SIMPLEX,3.8,170,22,cv2.LINE_AA)
+                    else:
+                        a=np.roll(dark,j*3,axis=1).copy();xx=140+(j-240)*5;yy=230
+                        region=np.roll(marker,j*3,axis=1)[yy:yy+250,xx:xx+400]
+                        a[yy:yy+250,xx:xx+400]=region if kind=='visible' else (region*.25).astype(np.uint8)
+                    proc.stdin.write(cv2.cvtColor(a,cv2.COLOR_GRAY2BGR).tobytes())
+            finally:proc.stdin.close()
+            if proc.wait()!=0:raise AssertionError('Silent visual control encode failed')
+
+    def test_decoded_dark_reveal_is_eligible_but_title_only_dim_and_black_remain_excluded(self):
+        import json
+        import os
+        import random
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        a,b,at=9.125,10.125,9.625
+        i0,i1=int(a/e.STEP),int(math.ceil(b/e.STEP))
+        sl=slice(i0,i1)
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.object(e,'face_detector',return_value=None), \
+             mock.patch.object(e,'person_segmenter',return_value=None), \
+             mock.patch.object(e,'person_size',return_value=None), \
+             mock.patch.dict(os.environ,{'EDITOR_SCENES':'off'}):
+            root=Path(temp)
+            for kind in ('visible','title','dim','black'):
+                path=root/f'{kind}.mp4';self.make_source(path,kind)
+                info=e.media_info(path);self.assertFalse(info['has_audio'])
+                an=e.analyze(path,info,None)
+                # Independently decode and measure the actual picture, not
+                # fabricated quality or identity fields.
+                frame=e.grab_frame(path,at,w=640);self.assertIsNotNone(frame)
+                g=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY).astype(np.float32)
+                b1=cv2.GaussianBlur(g,(0,0),1.);b3=cv2.GaussianBlur(g,(0,0),3.)
+                interior=cv2.erode(((g>=16.) & (g<=80.)).astype(np.uint8),np.ones((7,7),np.uint8))>0
+                dark_texture=float((interior & (np.abs(g-b1)>.5) & (np.abs(b1-b3)>.5)).mean())
+                self.assertEqual(len(an['cut_times']),1)
+                self.assertTrue(e.shot_is_clean(an,a,b))
+                self.assertLess(float(an['lum'][sl].mean()),.35*float(np.median(an['lum'])))
+                measured=e.collect_cands([an],1.,random.Random(1),False)
+                matches=[c for c in measured if c['t']==at]
+                if kind=='visible':
+                    self.assertGreater(float(g.mean()),24.)
+                    self.assertGreater(float(np.percentile(g,95)),108.)
+                    self.assertGreater(dark_texture,.12)
+                    self.assertTrue(np.all(an['relative_dark_picture_support'][sl]))
+                    self.assertGreater(float(min(an['qbin'][sl])),.85)
+                    self.assertGreater(float(min(an['detail'][sl])),an['detail_lo'])
+                    self.assertGreater(an['dead_from'],b)
+                    self.assertEqual(e.window_penalty(an,a,b,False),0.)
+                    self.assertEqual(len(matches),1)
+                    # No data padding, unknown or incomplete prior analysis,
+                    # repair exclusions, wrong identity, or explicitly bad
+                    # observed frames can inherit the exception.
+                    old=dict(an);old.pop('relative_dark_picture_support')
+                    self.assertEqual(e.window_penalty(old,a,b,False),3.)
+                    partial=dict(an,relative_dark_picture_support=an['relative_dark_picture_support'][:i1-1])
+                    self.assertEqual(e.window_penalty(partial,a,b,False),3.)
+                    proof=an['relative_dark_picture_support'].copy();proof[i0+1]=False
+                    self.assertEqual(e.window_penalty(dict(an,relative_dark_picture_support=proof),a,b,False),3.)
+                    bad=dict(an,bad_windows=[(a,b)])
+                    self.assertGreaterEqual(e.window_penalty(bad,a,b,False),4.)
+                    model_bad=dict(an,ai_bad=np.ones_like(an['motion']))
+                    self.assertGreaterEqual(e.window_penalty(model_bad,a,b,False),3.)
+                    self.assertGreaterEqual(e.window_penalty(dict(an,card=np.ones_like(an['motion'])),a,b,False),3.)
+                    self.assertGreaterEqual(e.window_penalty(dict(an,motion=np.zeros_like(an['motion'])),a,b,False),3.)
+                    # Even a stale optimistic proof cannot excuse absolute
+                    # black or an actual low-luma gap. These are isolated
+                    # numeric guard controls; the black source below is real.
+                    absolute=an['lum'].copy();absolute[i0:i1]=0.
+                    self.assertGreaterEqual(e.window_penalty(dict(an,lum=absolute),a,b,False),3.)
+                    gap=an['lum'].copy();gap[i0:i0+2]=0.
+                    self.assertGreaterEqual(e.window_penalty(dict(an,lum=gap),a,b,False),3.)
+                    wrong=dict(an,person_mode=True,id_ref=True,needs_id=True,
+                               main=np.zeros_like(an['motion']),other=np.ones_like(an['motion']))
+                    self.assertFalse(e.shot_is_them(wrong,a,b)[0])
+                    self.assertGreaterEqual(e.window_penalty(wrong,a,b,False),5.)
+                    # Demonstrate the recovered actual candidate reaches a
+                    # real director sheet/assignment. The deterministic mock
+                    # reads the actual source frame, not a fictional AI claim.
+                    cands=[c for c in measured if c['t'] in (1.625,3.625,5.625,at)]
+                    self.assertEqual(len(cands),4)
+                    story={};cards=[]
+                    def ask(prompt,images):
+                        self.assertEqual(len(images),1)
+                        cards.extend(json.loads(prompt.split('Data: ',1)[1])['cards'])
+                        by_time={c['at']:c['n'] for c in cards}
+                        if not all(t in by_time for t in (1.625,3.625,at)):return None
+                        decoded=e.grab_frame(path,at,w=640)
+                        self.assertGreater(float(np.percentile(decoded,95)),108.)
+                        return dict(hook=by_time[1.625],payoff=by_time[3.625],resolution=by_time[at],
+                                    intent='Retain the dark textured visual reveal.')
+                    with mock.patch.object(e,'vision_describe',return_value=None), \
+                         mock.patch.object(e,'aesthetic_scores',return_value=None):
+                        order=e.plan_by_roles([an],cands,[0.,1.,2.,3.],[1.]*3,None,3.,'hype',None,1.,[],
+                                              random.Random(1),[str(path)],story=story,
+                                              story_context={'brief':'Preserve the visible reveal'},ask_story=ask)
+                    self.assertTrue(any(c['at']==at for c in cards))
+                    self.assertEqual(story['status'],'directed')
+                    self.assertEqual(order[story['slots']['resolution']][1:],(0,at))
+                else:
+                    self.assertFalse(np.any(an['relative_dark_picture_support'][sl]))
+                    self.assertGreaterEqual(e.window_penalty(an,a,b,False),3.)
+                    self.assertEqual(matches,[])
+                    if kind=='title':
+                        # This appeared sharp and adequately exposed from
+                        # mean/p95 alone. Bright text moves over flat darkness;
+                        # it must not pass the exception without dark texture.
+                        self.assertGreater(float(g.mean()),24.)
+                        self.assertGreater(float(np.percentile(g,95)),108.)
+                        self.assertGreater(float(min(an['qbin'][sl])),.85)
+                        self.assertLess(dark_texture,.01)
+                    elif kind=='dim':
+                        self.assertLess(float(np.percentile(g,95)),50.)
+                    else:
+                        self.assertLess(float(g.mean()),1.)
+                        self.assertLessEqual(an['dead_from'],8.01)

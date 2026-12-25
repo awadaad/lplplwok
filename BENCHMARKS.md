@@ -2655,3 +2655,29 @@ and actual decoded silent three-source moving-marker controls cover repeated,
 valid distinct, abstained and nonlinear choices. These deterministic controls
 verify eligibility/assignment, not visual-model perception or human preference;
 the hosted real-family gate must be rerun before claiming creative improvement.
+
+### Relative-dark source eligibility, not absolute-black relaxation
+
+Actual matched decoded 1280×720 silent 12-second controls (eight-second
+bright textured opening, four-second darker chapter) isolated an erroneous
+source-window exclusion. The visible moving textured reveal at 9.625s had
+mean window luma 35.96, source median 143.23, p95 124–125, measured detail
+131–143 (existing detail floor 38.5), qbin .944, motion 8.8–9.5 and no
+interior cut. The old relative-to-source rule gave it a black-picture penalty
+3.0 and omitted it from `collect_cands`. The new narrow exception permits only
+the relative-darkness term to be withheld when every real, unpadded window
+bin independently measures luma ≥24, highlights p95 ≥108, existing detail
+floor and ≥12% genuine locally dark two-scale texture inside the picture.
+A dark neighborhood excludes bright-overlay edges; this matters: a moving
+bright-title-only control had mean39.75, p95=167, detail2198–2257, qbin .944
+and no card flag, so the first highlights/detail-only experiment falsely
+admitted it. Its actual dark textured area was below .001; the corrected
+bound excludes it, the dim/underexposed control (p95 34–35), and the actual
+black tail. The visible control had dark texture about .24; penalty now 0.0,
+its candidate reaches the real director contact sheet and an explicitly mocked
+pixel-grounded resolution is retained by assignment. Unknown/truncated
+support, failed repair, known bad/card/frozen frames, wrong identity, absolute
+black and sampled black gaps retain exclusions. The extra texture measurement
+is limited to potentially dark, highlighted frames, never inferred from
+padding or semantic labels. This establishes decoded source eligibility
+rather than viewer preference or proof of unobserved between-sample events.

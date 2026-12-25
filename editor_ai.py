@@ -3301,6 +3301,60 @@ def time_map(p, n):
     return tau, v
 
 
+def _original_ramp_time_map(p,n,info):
+    """Same bounded source positions for an original-sound ramp's picture and audio.
+
+    Respect the selected source span and the renderer's source-end guard.
+    The final knot is the end of the last rendered frame, not an extra
+    unselected sample from a different source window.
+    """
+    tau,vel=time_map(p,n)
+    selected=max(0.,(round(float(p["span"])*SR)-1)/SR)
+    duration=float(info.get("duration") or 0.)
+    remaining=max(0.,duration-float(p["s"])) if duration>0 else selected
+    avail=remaining-1.5/max(1.,info.get("fps",30))
+    limit=min(selected,remaining)
+    if avail>.1:
+        limit=min(limit,avail)
+    if tau[-1]>limit:
+        scale=limit/float(tau[-1])
+        tau=tau*scale
+        vel=vel*scale
+    endpoint=min(selected,remaining,float(tau[-1]+vel[-1]/FPS))
+    return tau,vel,endpoint
+
+
+def _original_ramp_sample_positions(p,info,n_out,offset,first_frame,n):
+    tau,_,endpoint=_original_ramp_time_map(p,n,info)
+    # The picture writer uses cumulative frame counts, while the mixer
+    # retains the exact requested sample count and its existing placement.
+    # Convert absolute output sample time onto that same writer clock.
+    frame=(offset+np.arange(n_out,dtype=np.float64))*FPS/SR-first_frame
+    source=np.interp(frame,np.arange(n+1,dtype=float),np.r_[tau,endpoint])*SR
+    return np.clip(source,0,max(0,round(float(p["span"])*SR)-1))
+
+
+def _resample_original_ramp(a,p,info,n_out,offset,first_frame,n):
+    source=_original_ramp_sample_positions(p,info,n_out,offset,first_frame,n)
+    # Read only actual decoded samples. A truncated source window cannot
+    # be stretched across the missing interval or turned into new sound.
+    indices=np.arange(len(a),dtype=float)
+    return np.stack([np.interp(source,indices,a[:,c],left=0.,right=0.)
+                     for c in range(a.shape[1])],1).astype(np.float32)
+
+
+def _original_ramp_eligible(p,info):
+    # Dialogue/talk and footage classified as speech are not given a new
+    # pitch treatment. Cards, anchored/beat pulses and deliberate time
+    # reversal also require distinct timing policies.
+    kind=info.get("audio_kind") or {}
+    speech=kind.get("kind")=="speech" or (kind.get("parts") or {}).get("speech",0.)>=.3
+    return (p.get("ramp") and float(p.get("span",0.))>2/SR and not speech
+            and not p.get("dialogue") and not p.get("card")
+            and not p.get("_pairs") and not p.get("pulse")
+            and not any(h[1] in ("stutter","rewind") for h in (p.get("hits") or ())))
+
+
 def align_render_curve(p, tau, speed):
     """Apply the anchor after source-end protection, before decoding."""
     if p.get("_pairs"):
@@ -6367,7 +6421,10 @@ def _add_sound_effect(mix, fx, offset, gain=1.0, speech_gain=None):
 def _source_window_key(p):
     # Also bind the output interval: a subsequent picture repair cannot
     # inherit proof for a different source window or output placement.
-    return tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
+    key=tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
+    if p.get("_source_ramp_clock") is not None:
+        key += (tuple(p["_source_ramp_clock"]),bool(p.get("ramp")),float(p.get("ramp_peak",.45)),float(p["speed"]))
+    return key
 
 
 def _complete_source_measurement(ok, decoded_samples, expected_samples, peak):
@@ -6432,7 +6489,11 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
     speech_windows = [] if music is None and mode != "talk" else None
-    for p in plan:
+    ramp_counts=(timing.frame_counts([p["dur"] for p in plan],FPS)
+                 if music is None and mode=="montage" and any(_original_ramp_eligible(p,infos[p["src"]]) for p in plan) else None)
+    first_frames=np.r_[0,np.cumsum(ramp_counts)] if ramp_counts is not None else None
+    for pi,p in enumerate(plan):
+        p.pop("_source_ramp_clock",None)
         ak_ = infos[p["src"]].get("audio_kind") or {}
         pt_ = ak_.get("parts") or {}
         kind_ = ak_.get("kind")
@@ -6452,6 +6513,8 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
+        if ramp_counts is not None and _original_ramp_eligible(p,infos[p["src"]]) and n_out>1 and ramp_counts[pi]>1:
+            p["_source_ramp_clock"]=(int(first_frames[pi]),int(ramp_counts[pi]))
         decoded = {} if source_silence is not None or source_audio_receipts is not None else None
         a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
                        **({"decode_status": decoded} if decoded is not None else {}))
@@ -6467,8 +6530,13 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
                 if source_audio_receipts is not None:
                     source_audio_receipts[key]=(want_src,hashlib.sha256(a[:want_src].tobytes()).hexdigest(),peak>=1e-5)
         a = a[:want_src] if len(a) >= want_src else a
-        a = edge_fade(resample_to(a, n_out), 0.006)
         o = int(round(p["t0"] * SR))
+        ramp_clock=p.get("_source_ramp_clock")
+        if ramp_clock is not None:
+            a = _resample_original_ramp(a,p,infos[p["src"]],n_out,o,*ramp_clock)
+        else:
+            a = resample_to(a,n_out)
+        a = edge_fade(a,0.006)
         m = min(n_out, N - o)
         if m > 0:
             voice[o:o + m] += a[:m] * gain
@@ -8136,6 +8204,22 @@ def flow_interp2(a, b, alpha, holder):
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def _source_frame_position(tau, fps):
+    """Snap only floating-point drift at an integer source-frame boundary.
+
+    ``time_map`` integrates speeds, then divides by the output FPS. Its
+    otherwise exact frame boundaries can land one or several ULPs below an
+    integer on multiplication by the source FPS. Flooring such a value
+    repeats the preceding picture and later skips another one. One ten-
+    millionth of a source frame covers measured integration drift over
+    supported edit lengths while leaving every meaningful fractional target
+    unchanged (including ramps, reverse, shutter and interpolation).
+    """
+    target=max(0.0,tau*fps)
+    nearest=round(target)
+    return float(nearest) if abs(target-nearest)<=1e-7 else target
+
+
 class ShotReader:
     """Streams a shot's source frames and returns the frame for any source time:
     - optical-flow interpolation between source frames (Twixtor-like): real 60 fps from 24/30 fps footage and
@@ -8198,7 +8282,7 @@ class ShotReader:
                 return fr_[k0 + 1]
             self.sample_time = (k0 + a) / dfps
             return cv2.addWeighted(fr_[k0], 1 - a, fr_[k0 + 1], a, 0)
-        target = max(0.0, tau * self.fps)
+        target = _source_frame_position(tau, self.fps)
         k0 = int(math.floor(target))
         a = target - k0
         f0 = self.frame(k0)
@@ -9731,7 +9815,12 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             p.pop("_story_sample",None)
             p.pop("_progression_trace",None)
             p.pop("_qc_detail_sample",None)  # never carry a stale render observation into a rerender
-            tau, vel = time_map(p, n)
+            ramp_clock=p.get("_source_ramp_clock")
+            if ramp_clock is not None and tuple(ramp_clock)==(done,n) and _original_ramp_eligible(p,info):
+                tau, vel, _ = _original_ramp_time_map(p,n,info)
+            else:
+                p.pop("_source_ramp_clock",None)
+                tau, vel = time_map(p,n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
                 if h[1] == "stutter":

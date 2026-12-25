@@ -249,7 +249,9 @@ def story_cards_reply(reply, cards, coverage=None, nonlinear=False):
 
 def is_story_prompt(text):
     """Recognize the current and historical story request in pilot evidence."""
-    return isinstance(text,str) and text.startswith(("Choose a coherent original three-beat edit", "You are the creative director"))
+    from .story_facts import is_prompt as is_factual_story_prompt
+    return isinstance(text,str) and (text.startswith(("Choose a coherent original three-beat edit", "You are the creative director"))
+                                    or is_factual_story_prompt(text))
 
 
 def story_treatment(cards, slots, context, ask, image, coverage=None):

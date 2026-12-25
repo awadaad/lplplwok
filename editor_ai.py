@@ -9435,6 +9435,10 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         fr_ = (cv2.GaussianBlur(b_, (0, 0), 6) * 0.26).astype(np.uint8)
                     else:
                         fr_ = np.zeros((H, W, 3), np.uint8)
+                    # Cards must honor the same requested picture break as
+                    # ordinary frames. FFmpeg subtitles still overlay later.
+                    if any(a <= done / FPS < b for a, b in breaks):
+                        fr_ = (fr_.astype(np.float32) * .06).astype(np.uint8)
                     proc.stdin.write(np.ascontiguousarray(fr_).tobytes())
                     done += 1
                 continue

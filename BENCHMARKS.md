@@ -2477,3 +2477,28 @@ compatibility retries never seed an initial-request memo entry. Failed and
 partial responses cannot seed it. The digest is transient and no image, prompt,
 or hidden reasoning is logged. Local replay covers the matching accepted body,
 changed prediction budget, failed/hidden-only responses, and a distinct retry.
+
+### Explicit pre-drop break across a text card
+
+The integrated 2b1995b renderer already uses its transmitted frame clock
+for ordinary picture breaks. An independent synthetic silent render with
+fractional durations .518/.957/.700 s (30 fps, allocated 16/28/21 frames),
+loop-style fades disabled and requested break [1.025,1.475) confirmed both
+linear and velocity-ramp pictures correctly dim frames 31–44. A card in
+the middle shot still bypassed that global break: only frame 44 dimmed,
+leaving all thirteen preceding card frames visible during the cutout.
+The card branch now applies the same requested picture-break gain on
+`done/FPS` before sending its raw picture; no change to the prior global
+clock fix, cut allocation, source speed, or audio processing.
+
+Five independently decoded, entirely silent 65-frame renders verify the
+linear/ramp/card blackout interval, identical decoded silent audio hashes
+across the three variants, and a card with an independently applied ASS
+caption with/without the break. The outside-break mean pixel error was
+0.000, bright subtitle-mask intersection-over-union 1.000 at 1.133 s,
+and the in-break card background median fell from 35 to 1. Subtitle overlay
+remained readable by this pixel-visibility control; no claim of OCR or
+human preference. The visual fixture is local synthetic imagery and the
+only audio is silence. No music, recordings or effects were acquired or
+generated. Native hardware and actual music break perception remain
+separate validation requirements.

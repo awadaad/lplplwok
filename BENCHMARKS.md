@@ -3583,3 +3583,37 @@ No audio or music was generated or accessed; the controls use only
 analyzer feature arrays and inert authorized-library identity bytes.
 This verifies legal excerpt candidate coverage and honest timing
 claims, not the artistic value of a real recording.
+
+### Candidate replay uses the completed, verified excerpt duration
+
+On 6eb40a8, the competition passed the original requested duration
+to every candidate even when its first completed master was shorter
+because of the available footage. A numeric source control reproduced
+the new RMS evidence failure: a ten-second request first selected
+20–30 seconds of the named recording, then its six-second footage cap
+selected 12–18 seconds. The actual first planning path used the
+shorter interval. Replaying 12–22 instead failed its fresh RMS guard,
+even though the actual locked 12–18-second interval remained valid.
+The same competition loop also passed ten seconds when its first
+verified explicit-timestamp master was six seconds. The regression
+test fails both branches against the original production competition.
+
+When the completed leader has a verified audible soundtrack, valid
+recording/range/digest identity, and a full selected source sample
+count exactly agreeing with both declared duration and independently
+decoded picture frame count, subsequent candidates now use that
+verified duration rather than the pre-cap request. The source start,
+identity and sample count are not relocated. The actual competition
+and planning controls, using numeric analyzer and decoder receipts,
+now pass ten seconds to the first trial and precisely six seconds to
+its challenger (180 frames at 30 fps, 288000 source samples).
+Both the RMS-only source start at 12 seconds and the explicit
+timestamp at 4.125 seconds arrive unchanged. A challenger with the
+same source digest but a mismatched decoded clock or effectively
+silent audio cannot beat that leader. An incorrect restored clock
+is re-rendered; a genuinely matching restored candidate is reused.
+No duration override is authorized from short/padded source samples,
+missing or silent waveform evidence, mismatched declared/decoded
+clocks or excess audio/video discrepancy. These are numeric
+receipt and planning controls, not actual audible music-quality
+validation; no new audio or recording was generated or accessed.

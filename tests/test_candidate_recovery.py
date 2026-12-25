@@ -318,3 +318,161 @@ class ExactExcerptIdentityTests(unittest.TestCase):
                            dict(excerpt=dict(original['excerpt'],start_sample=True)),
                            dict(excerpt=dict(original['excerpt'],samples=0))):
                 self.assertFalse(competition.same_locked_excerpt(original,dict(original,**change)))
+
+
+class VerifiedExcerptClockTests(unittest.TestCase):
+    """Numeric receipts and inert identities; no generated or accessed music."""
+
+    @staticmethod
+    def fixture(root,start=12.,named_time=False):
+        import hashlib
+        root.mkdir(exist_ok=True)
+        source=root/'source.mp4';source.write_bytes(b'visual identity')
+        recording=root/'local-fixture.wav';recording.write_bytes(b'authorized recording identity')
+        wd=root/'job';wd.mkdir()
+        digest=hashlib.sha256(b'hypothetical verified excerpt receipt').hexdigest()
+        sound=dict(title='fixture',source='authorized local library')
+        if named_time:
+            sound['section_reason']='requested timestamp'
+        else:
+            sound.update(section=start,section_evidence='rms-backed',metered=False,
+                         why='RMS-backed alternate; measured power only',fit_confidence='low')
+        def make(i,duration=6.,payload=None):
+            work=wd/f'trial_{i}';work.mkdir(exist_ok=True)
+            out=work/'candidate.mp4';out.write_bytes(payload or f'candidate {i}'.encode())
+            return dict(path=str(out),fps=30,duration=duration,mode='montage',music=True,
+                        sound=dict(sound),pace=.5,timeline=[],qc={'notes':[]},w=360,h=640,
+                        _music_path=str(recording),_preview=lambda p:p,
+                        excerpt=dict(start_sample=round(start*48000),samples=288000,sha256=digest))
+        return wd,source,recording,make
+
+    @staticmethod
+    def measured(cost=.3,frames=180,**kw):
+        report=metrics()
+        report.update(frames=frames,lufs=-16.,av_length_gap_s=.008)
+        report['watch']['mean_cost']=cost
+        report.update(kw)
+        return report
+
+    def test_reduced_footage_lock_reaches_actual_planner_at_exact_receipt_length(self):
+        import numpy as np
+        import editor_ai as e
+        for named_time in (False,True):
+            with self.subTest(named_time=named_time), tempfile.TemporaryDirectory() as d:
+                root=Path(d);start=4.125 if named_time else 12.
+                wd,source,recording,make=self.fixture(root,start,named_time)
+                duration=6./.9  # the montage's normal footage cap is six seconds
+                info=dict(has_video=True,has_audio=False,duration=duration,w=640,h=480,fps=30.)
+                analysis=dict(dur=duration,words=[],sents=[],lang=None,motion=np.zeros(4))
+                opts=dict(ai=False,inspire=False,mode='montage',length=10.,pace='normal',
+                          song='local-fixture',preview=False)
+                if named_time:opts.update(song_from='time',song_at=start)
+                def metadata():
+                    d=30.;rms=np.full(int(d*2),-99.)
+                    if named_time:rms[:]=-23.
+                    else:rms[24:36]=-23.;rms[40:60]=-23.
+                    beats=np.arange(0.,d,.5)
+                    return dict(path=str(recording),dur=d,bpm=120.,period=.5,beats_abs=beats,
+                        strength_abs=np.zeros(len(beats)),rms=rms,acc=None,drop_abs=None,
+                        phrases_abs=np.array([]),downbeats_abs=np.array([]))
+                seen=[]
+                def render(srcs,settings,progress,work,**kw):
+                    seen.append(settings['length'])
+                    if kw['seed']==0:
+                        # Hypothetical completed master receipt after the
+                        # footage cap, not generated audio or a fake quality claim.
+                        return make(0)
+                    self.assertEqual(settings['_locked_start'],start)
+                    self.assertEqual(kw['music_path'],str(recording))
+                    with self.assertRaisesRegex(e.UserError,'controlled planning stop'):
+                        e.render_candidate(srcs,settings,None,work,music_path=str(recording))
+                    admitted=planner.call_args.args[3]
+                    self.assertEqual((admitted['start'],admitted['L']),(start,6.))
+                    if not named_time:
+                        self.assertTrue(admitted['_unmetered_excerpt'])
+                        self.assertFalse(len(admitted['beats']))
+                        self.assertIsNone(admitted['drop'])
+                    else:
+                        self.assertEqual(settings['song_at'],4.125)
+                        self.assertEqual(settings['_locked_sound']['section_reason'],'requested timestamp')
+                    return make(1)
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                     mock.patch.multiple(e,AI_MODE='off',set_format=mock.Mock(),media_info=mock.Mock(return_value=info),
+                        analyze=mock.Mock(return_value=analysis),local_brief=mock.Mock(return_value={}),
+                        reference_style=mock.Mock(return_value=None),subject_evidence=mock.Mock(return_value=('other','fixture')),
+                        make_style=mock.Mock(side_effect=lambda *a,**kw:dict(shot=.5,slowmo=False)),
+                        choose_edit_style=mock.Mock(return_value='fixture'),
+                        automatic_music=mock.Mock(side_effect=AssertionError('unexpected replacement soundtrack')),
+                        prepare_music=mock.Mock(side_effect=lambda *a,**kw:metadata())), \
+                     mock.patch.dict(e.AI,{'ok':False}),mock.patch.dict(e.AUDIO_EXTRAS), \
+                     mock.patch.object(e,'plan_montage',side_effect=e.UserError('controlled planning stop')) as planner, \
+                     mock.patch.object(competition,'inspect_render',side_effect=[self.measured(.3),self.measured(.1)]), \
+                     mock.patch.object(competition,'refresh'):
+                    final=competition.compete(render,None,root,root,[str(source)],opts,None,wd)
+                self.assertEqual(seen,[10.,6.])
+                self.assertEqual(final['competition']['winner'],1)
+                self.assertEqual(final['competition']['trials'],2)
+                self.assertEqual(final['competition']['failed_trials'],[])
+                self.assertEqual(final['excerpt']['start_sample'],round(start*48000))
+                self.assertEqual(final['excerpt']['samples'],288000)
+                self.assertEqual(final['duration'],6.)
+                self.assertEqual(final['competition']['metrics']['frames'],180)
+
+    def test_replay_duration_requires_audible_full_exact_decoded_receipt(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);wd,source,recording,make=self.fixture(root)
+            leader=make(0)
+            valid=self.measured()
+            self.assertEqual(competition.verified_excerpt_clock(leader,valid),(180,30,288000))
+            for broken in (dict(leader,excerpt=dict(leader['excerpt'],samples=287999)),
+                           dict(leader,excerpt=dict(leader['excerpt'],samples=288001)),
+                           dict(leader,duration=6.01),dict(leader,fps=True),
+                           dict(leader,_music_path=None)):
+                self.assertIsNone(competition.verified_excerpt_clock(broken,valid))
+            for broken in (dict(valid,frames=181),dict(valid,frames=True),dict(valid,silent=True),
+                           dict(valid,silent=None),dict(valid,soundtrack=dict(verified=False)),
+                           dict(valid,soundtrack=dict(verified='true')),
+                           dict(valid,av_length_gap_s=.09),dict(valid,lufs=-40.)):
+                self.assertIsNone(competition.verified_excerpt_clock(leader,broken))
+
+    def test_reject_fresh_same_excerpt_but_wrong_decoded_clock_or_silent_audio(self):
+        for bad in (self.measured(.1,frames=181),self.measured(.1,silent=True)):
+            with self.subTest(bad=bad),tempfile.TemporaryDirectory() as d:
+                root=Path(d);wd,source,recording,make=self.fixture(root)
+                seen=[]
+                def render(srcs,settings,progress,work,**kw):
+                    seen.append(settings['length'])
+                    return make(kw['seed'])
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                     mock.patch.object(competition,'inspect_render',side_effect=[self.measured(.3),bad]), \
+                     mock.patch.object(competition,'refresh'):
+                    final=competition.compete(render,None,root,root,[str(source)],
+                        dict(ai=False,pace='normal',preview=False,length=10.),None,wd)
+                self.assertEqual(seen,[10.,6.])
+                self.assertEqual(final['competition']['winner'],0)
+                self.assertEqual(final['competition']['failed_trials'],[dict(trial=2,error_type='ValueError')])
+                self.assertEqual(final['duration'],6.)
+
+    def test_restored_candidate_clock_is_freshly_checked_and_rerendered_if_wrong(self):
+        for mismatch in (False,True):
+            with self.subTest(mismatch=mismatch),tempfile.TemporaryDirectory() as d:
+                root=Path(d);wd,source,recording,make=self.fixture(root)
+                store=mock.Mock()
+                store.load.side_effect=[(make(0),dict(pace='normal')),(make(1),dict(pace='normal'))]
+                render=mock.Mock(side_effect=lambda srcs,settings,progress,work,**kw:make(1,payload=b'exact rerender'))
+                reports=[self.measured(.3),self.measured(.1,frames=181 if mismatch else 180)]
+                if mismatch:reports.append(self.measured(.1))
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                     mock.patch.object(competition,'inspect_render',side_effect=reports), \
+                     mock.patch.object(competition,'refresh'):
+                    final=competition.compete(render,None,root,root,[str(source)],
+                        dict(ai=False,pace='normal',preview=False,length=10.),None,wd,candidate_store=store)
+                self.assertEqual(final['competition']['winner'],1)
+                if mismatch:
+                    render.assert_called_once()
+                    self.assertEqual(render.call_args.args[1]['length'],6.)
+                    self.assertEqual(final['competition']['resumed_trials'],[0])
+                    self.assertEqual(Path(final['path']).read_bytes(),b'exact rerender')
+                else:
+                    render.assert_not_called()
+                    self.assertEqual(final['competition']['resumed_trials'],[0,1])

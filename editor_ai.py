@@ -13376,12 +13376,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if tmpl and not Path(str(tmpl["source"])).exists() and (TEMPLATES_DIR / f"{tmpl['name']}.mp4").exists():
         tmpl["source"] = str(TEMPLATES_DIR / f"{tmpl['name']}.mp4")
     if tmpl and not named and not o.get("song") and not music_path and Path(str(tmpl["source"])).exists():
-        progress("🎵 Using the reference edit's own sound…", stage=True)
         L = float(tmpl["dur"]) if not o.get("length_set") else min(L, float(tmpl["dur"]))
-        music = prepare_music(tmpl["source"], L)
-        if music:
-            set_music_window(music, L, 0, start=0.0)
-        sound = {"title": tmpl["name"], "source": "template"}
+        # A visual template remains usable with source-only sound. Its
+        # recording is not a fallback when the brief rejects added music.
+        if not o.get("original"):
+            progress("🎵 Using the reference edit's own sound…", stage=True)
+            music = prepare_music(tmpl["source"], L)
+            if music:
+                set_music_window(music, L, 0, start=0.0)
+            sound = {"title": tmpl["name"], "source": "template"}
     elif named:
         progress("🎵 Finding the beat in your song…", stage=True)
         music = prepare_music(named["path"], L)
@@ -14186,6 +14189,9 @@ def parse_opts(text):
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
     low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    # Song names and quoted hooks have already been isolated; this phrase
+    # is the ordinary-language equivalent of the source-only `nomusic`.
+    low = re.sub(r"\b(?:no|without)\s+(?:background\s+)?music\b", "nomusic", low, flags=re.I)
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -14279,7 +14285,7 @@ Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names
 Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
 I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 
-🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` keeps source sound if available. /nomusic clears saved music; /automusic off disables automatic selection.
+🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` or `no music` keeps source sound only (not mute). /nomusic clears saved music; /automusic off disables automatic selection.
 📚 Send an authorized edit with caption `ref` to study its style, or `template NAME` to learn its timeline. Other ordinary video captions are edit instructions. /learn links indexes permitted metadata and, where allowed, measured visual profiles. /study maintains compact research reports.
 🪪 Send a clear face photo with the person's name as caption, or specify `focus: Name` on your own footage. Identity matching is not a guarantee.
 💾 HQ masters stay in the PC's edits folder; previews appear here. Send HQ file works only within Telegram's size limit. Private download links require explicit server configuration and are off by default. /again remakes the latest saved sources; older sources may no longer be available.
@@ -14833,7 +14839,7 @@ class Bot:
                     job["album_split"]=group["split"]
                     saved=self.journal.album_promote(self.bot_key,group,job)
                     if saved is not None:
-                        if not action and not error:
+                        if not action and not error and not parse_opts(text).get("original"):
                             self.pending_opts.pop(chat,None)
                         self.jobs.put(saved)
                         if self.is_allowed(chat,chat,""):
@@ -14847,7 +14853,9 @@ class Bot:
         # Album promotion consumes one-off settings only after its transaction.
         pend=self.pending_opts.get(chat) if use_pending else None
         current=parse_opts(text)
-        if pend and time.time()-pend[1]<1800:
+        # A source-only edit must neither inherit nor consume a previously
+        # queued song/timestamp intended for a later music-backed edit.
+        if pend and time.time()-pend[1]<1800 and not current.get("original"):
             saved=pend[0]
             if current.get("song_from"):
                 saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
@@ -14861,7 +14869,8 @@ class Bot:
         pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
-        self.pending_opts.pop(chat,None)
+        if not parse_opts(text).get("original"):
+            self.pending_opts.pop(chat,None)
         if pos:
             self.send(chat,f"📥 Added to the queue (position {pos+1}).")
 
@@ -16116,8 +16125,10 @@ class Bot:
             if c.get("watermark"):
                 opts["watermark"] = c["watermark"]
             music = c.get("music") if c.get("music") and Path(c["music"]).exists() else None
-            if parse_opts(job["text"]).get("song"):
-                music = None                                 # a song named in the message wins over a saved file
+            if opts.get("original") or parse_opts(job["text"]).get("song"):
+                # Explicit source-only or named-track requests override the
+                # saved upload for this job, without deleting its preference.
+                music = None
             opts["src_meta"] = job.get("src_meta") or {}
             if not isinstance(c.get("last_style"), str):
                 c.pop("last_style", None)                 # an old version saved the wrong thing here

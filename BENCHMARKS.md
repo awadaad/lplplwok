@@ -1247,3 +1247,26 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Explicit source-only soundtrack precedence
+
+On 5263a74, `original`, `nomusic` and `ownsound` set the source-sound
+option but the Telegram worker still supplied an earlier uploaded song
+path to the renderer. The ordinary phrasing `no music` or `without music`
+also failed to set that option. Queuing a source-only edit could append
+and consume a pending song or exact timestamp, and a visual template
+could introduce its own recording despite the explicit source-only brief.
+Five mocked entry-point regressions exposed these paths. The correction
+suppresses the saved uploaded path only for the explicit source-only
+job, preserves the saved preference for later eligible jobs, and leaves
+one-off pending music choices/timestamps intact through single-job and
+durable album admission. `no music` uses the existing source-only policy
+without reinterpreting a quoted hook or explicit song title. An explicit
+named song still overrides a saved upload. The visual template retains its
+8 s duration in the source-only control but its soundtrack is not loaded;
+ordinary template-sound use is unchanged. Source-only means retaining the
+source's available audio, not muting it. All five focused tests pass after
+the correction, with fake file metadata, mock render calls and numeric
+analysis data only. No recording, protected track or lyric, model,
+non-silent audio generation or media retrieval was used. This is request
+precedence verification, not audible/rendered quality evidence.

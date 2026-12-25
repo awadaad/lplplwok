@@ -3568,12 +3568,7 @@ def ai_label_footage(srcs, infos, ans, topic, name, progress, max_frames=180, re
                        f" \"subject\" is true ONLY if the tile shows that same person: compare face, hair, skin, "
                        f"tattoos, build; if their face is covered (mask, balaclava) compare build, clothing and "
                        f"style. A different person is false even if they look similar.")
-        j = ai_json(f"""These {len(batch)} numbered tiles are frames from source footage for a fast-paced short-form edit.{who}{ref_txt}
-For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|closeup|face|crowd|interview|broll|scenery|text|logo|black|blurry|other",
-"hype": 0-10 (how impressive / emotional / edit-worthy), "subject": true if it clearly shows {name or "the main subject"},
-"size": how big {name or "the main subject"} appears: "big" (face or upper body fills much of the picture),
-"medium" (whole person clearly visible), "small" (far away, tiny in the picture), "none" (not visible),
-"bad": true if unusable in an edit (text screen, logo, end card, ad, blurry, black, mostly watermark)}}]}}""",
+        j = ai_json(director.tile_prompt(len(batch), who, ref_txt),
                     imgs, timeout=240, schema=director.tile_schema(len(batch)),
                     accept=lambda answer: director.complete_tiles(answer, len(batch)),
                     partial_score=lambda answer: sum(len(row)-1 for row in director.valid_tiles(answer,len(batch))))

@@ -2808,3 +2808,28 @@ Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
 intro timing, soundtrack landmarks, hard identity/quality gates and cut
 constraints are not changed. This establishes real influence on unmetered
 planning, not better artistic preference or music synchronization.
+
+### Compact full-coverage native footage labels
+
+The installed local Qwen3-VL:8B on RTX 3080 Ti was tested on the same nine
+actual sampled visual tiles from three authored, silent geometric source
+clips. The earlier full native production replay had a failed nine-tile
+request despite the schema and retry. A fresh matched request pair on
+checkpoint 65cc4070 demonstrates that shortening instructions can reduce
+local inference work without dropping any observation. The actual input
+image bytes were identical (SHA-256 of the base64 JPEG text
+f87aa3b14a4e1fdd57b319fcb7ddc71d2aae45fbc3e7c2e0179cb7a5a146f426).
+Both the existing and compact requests returned all nine numbered rows
+with all six validated fields, the same nine visible-subject, scene type,
+subject-size and usability classifications, and bounded hype values.
+Prompt length fell from 694 to 578 characters, prompt-evaluation tokens
+1230 to 1194, measured completion tokens 2921 to 1869, and local call
+time 27.12 to 14.97 seconds. Both completed on their first request; this
+is a single matched native timing observation, not a population-wide
+speed guarantee. The compact production prompt retains exact subject
+and reference-photo identity instructions, all tile numbers, types,
+hype range, size definitions and unusable-frame guidance; the image
+sampling, schema, independent validator, partial-evidence handling and
+downstream scoring are unchanged. No hidden thinking was used as
+evidence. Synthetic visible-subject agreement is not a calibrated
+identity, aesthetic quality or human viewer preference measure.

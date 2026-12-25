@@ -39,6 +39,22 @@ def tile_schema(count):
     return json_object_schema(dict(tiles=dict(type="array",minItems=count,maxItems=count,items=row)))
 
 
+def tile_prompt(count, subject_note="", reference_note=""):
+    """Compact instructions retain all six observations and exact identity guidance."""
+    return (f"Label every one of the {count} numbered source frames for a short-form edit."
+            f"{subject_note}{reference_note} Return JSON tiles; one row per number: n,type,hype,subject,size,bad. "
+            "Type: action,celebration,closeup,face,crowd,interview,broll,scenery,text,logo,black,blurry,other. "
+            "Hype 0-10: impressive/emotional/edit-worthy. Subject true only if main subject clearly visible. "
+            "Size: big=face/upper body fills much of picture, medium=whole person clearly visible, "
+            "small=tiny/distant, none=not visible. Bad=true if unusable: text screen,logo,end card,ad,blur,black,mostly watermark.")
+
+
+def is_tile_prompt(prompt):
+    """Recognize current and historical footage-label requests for diagnostics."""
+    return isinstance(prompt,str) and (prompt.startswith("Label every one of the ") or
+        (prompt.startswith("These ") and "numbered tiles" in prompt))
+
+
 def complete_tiles(reply,count):
     rows = valid_tiles(reply,count)
     return len(rows)==count and all(set(r)=={"n","type","hype","subject","size","bad"} for r in rows)

@@ -86,7 +86,7 @@ class OptionalAnalyzerTests(unittest.TestCase):
             stub=d/"recording.wav";stub.write_bytes(b"not audio, permission fixture")
             expected=sha256(stub.read_bytes()).hexdigest()
             with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(d)):
-                self.assertEqual(a.authorized_recording("recording.wav",expected),stub)
+                self.assertTrue(os.path.samefile(a.authorized_recording("recording.wav",expected),stub))
                 for name,checksum in ((str(stub),expected),("../library/recording.wav",expected),
                                       ("recording.wav","0"*64),("recording.wav",""),("https://example.test/a.wav",expected)):
                     with self.assertRaises((ValueError,OSError)):

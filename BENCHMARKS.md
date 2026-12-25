@@ -1240,3 +1240,10 @@ delivery review, alpha-edge correction, optional RIFE safety and optional
 visual/audio benchmark validators. Real model/Windows/pipeline and live
 Telegram validations remain separate. No reference media or weights are
 bundled. No superiority or GPU performance claim is made.
+
+Hosted Windows run 51727965503 reached all 446 eligible checks, with
+two fixture-only failures: canonical paths compared unequal to their
+8.3 short-name aliases for the same recording and RIFE fixture. Same-file
+identity assertions preserve the security and digest checks without
+changing production code or relaxing the gate. The corrected exact
+snapshot must pass Windows before promotion.

@@ -67,8 +67,8 @@ class RifeValidation(unittest.TestCase):
         self.select();os.environ['EDITOR_RIFE_DEVICE']='-1'
         for key,p in (('EDITOR_RIFE_SHA256',self.exe),('EDITOR_RIFE_MODEL_BIN_SHA256',self.model/'flownet.bin'),('EDITOR_RIFE_MODEL_PARAM_SHA256',self.model/'flownet.param')):
             os.environ[key]=hashlib.sha256(p.read_bytes()).hexdigest()
-        self.assertTrue(e.rife_setup());self.assertEqual(self.state['exe'],self.exe)
-        self.assertEqual(self.state['model'],self.model)
+        self.assertTrue(e.rife_setup());self.assertTrue(os.path.samefile(self.state['exe'],self.exe))
+        self.assertTrue(os.path.samefile(self.state['model'],self.model))
         cmd=self.run.call_args.args[0];self.assertEqual(cmd[cmd.index('-n')+1],'4')
         self.assertEqual(cmd[cmd.index('-g')+1],'-1');self.assertEqual(cmd[cmd.index('-f')+1],'%08d.png')
         self.assertTrue(e.rife_setup());self.assertEqual(self.run.call_count,1)

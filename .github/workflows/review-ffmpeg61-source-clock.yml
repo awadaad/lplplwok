@@ -1,0 +1,70 @@
+name: Authored silent FFmpeg 6.1.1 source-clock diagnostic only
+on:
+  push:
+    branches:
+      - review/v10-ffmpeg61-source-clock-diagnostic
+    paths:
+      - .github/workflows/review-ffmpeg61-source-clock.yml
+permissions:
+  contents: read
+jobs:
+  ffmpeg-clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Observe actual exact authored CFR and VFR source/seek clocks
+        run: |
+          set -euo pipefail
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1'
+          python3 -u - <<'PY'
+          import hashlib,json,re,subprocess,tempfile
+          from fractions import Fraction
+          from pathlib import Path
+          def micros(t):return max(0,int(t*1000000)-1)
+          def fmt(us):return f"{us//1000000}.{us%1000000:06d}"
+          def dec(p,frame=None,seek_us=None,copy=True,zero=False,absolute=False):
+              cmd=["ffmpeg","-hide_banner","-v","info"]
+              if absolute:cmd+=["-seek_timestamp","1"]
+              if seek_us is not None:cmd+=["-ss",fmt(seek_us)]
+              if copy:cmd+=["-copyts"]
+              if zero:cmd+=["-start_at_zero"]
+              vf=("select=eq(n\\,"+str(frame)+")," if frame is not None else "")+"showinfo,scale=320:-2,setsar=1"
+              cmd+=["-i",str(p),"-map","0:v:0","-an","-sn","-dn","-filter_threads","1","-vf",vf,
+                    "-frames:v","1","-fps_mode","passthrough","-threads","1","-c:v","mjpeg","-q:v","3","-f","image2pipe","-"]
+              x=subprocess.run(cmd,capture_output=True,timeout=20)
+              out=x.stderr.decode("utf8","replace")
+              return dict(rc=x.returncode,pts=re.findall(r"\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:",out),
+                          tb=re.findall(r"config in time_base:\s*(\d+/\d+)",out),
+                          jpeg_sha256=hashlib.sha256(x.stdout).hexdigest(),
+                          jpeg_valid=x.stdout.startswith(b"\xff\xd8") and x.stdout.endswith(b"\xff\xd9"))
+          with tempfile.TemporaryDirectory() as td:
+              for variable in (False,True):
+                  p=Path(td)/("offset-vfr.mp4" if variable else "offset-cfr.mp4")
+                  vf="setpts=if(lt(N\\,5)\\,N\\,5+(N-5)*2)/(10*TB)+0.4/TB" if variable else "setpts=PTS+0.4/TB"
+                  subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=s=160x96:r=10:d=1","-vf",vf,"-fps_mode","vfr","-an","-c:v","libx264","-threads","1","-y",str(p)],check=True,timeout=30)
+                  a=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","a","-show_entries","stream=codec_type","-of","json",str(p)]));assert not a.get("streams")
+                  j=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_frames","-show_streams","-show_format","-show_entries","stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp","-of","json",str(p)]))
+                  tb=Fraction(j["streams"][0]["time_base"]);origin=j["streams"][0]["start_pts"];ticks=[x["best_effort_timestamp"] for x in j["frames"]]
+                  assert origin>0 and ticks[0]==origin and abs(Fraction(j["format"]["start_time"])-tb*origin)<=Fraction(1,2000000)
+                  print("AUTHORED CLOCK "+json.dumps(dict(vfr=variable,origin=origin,time_base=str(tb),format_start=j["format"]["start_time"],ticks=ticks)),flush=True)
+                  for target in (Fraction(1,10),Fraction(1,2),Fraction(7,10)):
+                      frame=min(range(len(ticks)),key=lambda i:abs(tb*(ticks[i]-origin)-target));tick=ticks[frame];rel=tb*(tick-origin)
+                      prev=tb*(ticks[frame-1]-origin) if frame else Fraction(0)
+                      mid=(prev+rel)/2 if frame else Fraction(0)
+                      direct=dec(p,frame=frame);assert direct["rc"]==0 and direct["jpeg_valid"] and direct["pts"]==[str(tick)]
+                      neighbors=[dec(p,frame=i)["jpeg_sha256"] for i in (frame-1,frame+1) if 0<=i<len(ticks)]
+                      print("DIRECT "+json.dumps(dict(vfr=variable,frame=frame,absolute_pts=tick,relative=str(rel),adjacent_images_distinct=all(h!=direct["jpeg_sha256"] for h in neighbors),**direct)),flush=True)
+                      modes=[("relative_copyts",micros(rel),True,False,False),
+                             ("relative_copyts_startzero",micros(rel),True,True,False),
+                             ("relative_normal",micros(rel),False,False,False),
+                             ("absolute_copyts",micros(tb*origin+mid),True,False,True),
+                             ("mid_relative_copyts",micros(mid),True,False,False),
+                             ("mid_relative_copyts_startzero",micros(mid),True,True,False),
+                             ("mid_relative_normal",micros(mid),False,False,False),
+                             ("renderer_rounded_normal",round(float(rel)*1000)*1000,False,False,False)]
+                      for mode,seek,copy,zero,absolute in modes:
+                          out=dec(p,seek_us=seek,copy=copy,zero=zero,absolute=absolute)
+                          print("SEEK MODE "+json.dumps(dict(vfr=variable,mode=mode,frame=frame,expected_absolute_pts=tick,relative=str(rel),seek=fmt(seek),matches_indexed_jpeg=out["jpeg_sha256"]==direct["jpeg_sha256"],**out)),flush=True)
+          print("AUTHOR CLOCK DIAGNOSTIC COMPLETE: numeric receipts, no media or model download, no inference",flush=True)
+          PY

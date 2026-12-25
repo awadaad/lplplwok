@@ -1247,3 +1247,22 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Explicit sound-effect opt-out takes precedence
+
+On 5263a74, `original 8s no sfx`, `without whoosh` and `sfx off` each set
+`sfx=True` and triggered the hit, whoosh, riser and sub-effect functions in
+a controlled mix. The leftover negative word could even alter a subject
+(`Driver edit without whoosh` became `Driver without`). The corrected
+parser isolates explicit exclusions after song names and quoted hooks,
+sets the existing single SFX gate to false, and prevents a contradictory
+positive effect token from re-enabling it. Ten negative phrases and four
+conflicting-token controls now invoke zero effect functions with or without
+selected music. The three ordinary opt-in controls retain their existing
+mock effect calls. Quoted and literal song text, source-only options and
+subject identity remain unchanged. The effect mocks output only zeros and
+all mix controls remain silent; no actual effect generation, non-silent
+audio, recording or model was used. Three focused regressions (15 failing
+base subcases) and the existing silent-source SFX-disabled test pass.
+This verifies user intent and invocation boundaries, not perceived mix
+quality or creative superiority.

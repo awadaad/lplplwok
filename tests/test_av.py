@@ -532,3 +532,61 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class SoundEffectOptOutTests(unittest.TestCase):
+    """Numeric options and silent effect mocks, never actual generated sound."""
+
+    def mix(self, phrase, with_music):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        import editor_ai as editor
+        opts = editor.parse_opts(phrase)
+        duration = 2.
+        plan = [dict(src=0,t0=0.,s=0.,dur=1.5,span=1.5,sfx='hit'),
+                dict(src=0,t0=1.5,s=1.5,dur=.5,span=.5,sfx='whoosh',is_drop=True)]
+        music = (dict(start=0., audio=np.zeros((round(duration*editor.SR),2),np.float32))
+                 if with_music else None)
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(editor.AUDIO_EXTRAS,{'sfx':bool(opts.get('sfx')),'bed':False}))
+            effects = [stack.enter_context(patch.object(editor,name,return_value=np.zeros((480,2),np.float32)))
+                       for name in ('synth_hit','synth_whoosh','synth_riser','synth_sub')]
+            mix = editor.build_audio(plan,['silent.mp4'],[dict(has_audio=False)],music,'montage',duration,
+                                     np.random.default_rng(42),outro=False,drop_fx=True)
+        self.assertEqual(mix.shape,(round(duration*editor.SR),2))
+        self.assertFalse(np.any(mix))
+        return opts, [x.call_count for x in effects]
+
+    def test_explicit_no_sfx_never_enables_any_effect_even_on_drop(self):
+        for phrase in ('no sfx','without sfx','no whoosh','without whooshes','no sound effects',
+                       'without sound effects','no effects-sound','sfx off','sfx=false','nosfx'):
+            with self.subTest(phrase=phrase):
+                for with_music in (False,True):
+                    opts, calls = self.mix('original 8s '+phrase, with_music)
+                    self.assertIs(opts.get('sfx'),False)
+                    self.assertTrue(opts.get('original'))
+                    self.assertEqual(calls,[0,0,0,0])
+                    self.assertNotIn('topic',opts)
+
+    def test_explicit_negative_can_never_be_reenabled_by_positive_effect_token(self):
+        for phrase in ('no sfx sfx','sfx no sfx','whoosh without sound effects','sfx off whoosh'):
+            with self.subTest(phrase=phrase):
+                opts, calls = self.mix('8s '+phrase, True)
+                self.assertIs(opts.get('sfx'),False)
+                self.assertEqual(calls,[0,0,0,0])
+
+    def test_positive_opt_in_and_artist_or_hook_text_not_reinterpreted(self):
+        import editor_ai as editor
+        for phrase in ('sfx','whoosh','effects-sound'):
+            opts,calls = self.mix('8s '+phrase,True)
+            self.assertIs(opts.get('sfx'),True)
+            self.assertEqual(calls,[1,1,1,1])
+        opts = editor.parse_opts('8s song: Artist - No SFX')
+        self.assertEqual(opts['song'],'Artist - No SFX')
+        self.assertNotIn('sfx',opts)
+        opts = editor.parse_opts('8s "no sfx"')
+        self.assertEqual(opts['hook'],'no sfx')
+        self.assertNotIn('sfx',opts)
+        name,rest = editor.person_from_text('Driver edit without whoosh 8s')
+        self.assertEqual(name,'Driver')
+        self.assertIs(editor.parse_opts(rest)['sfx'],False)

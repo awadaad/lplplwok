@@ -14186,6 +14186,12 @@ def parse_opts(text):
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
     low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    # Isolate explicit sound-effect exclusions before individual positive
+    # tokens. The song/title and quoted hook have already been separated.
+    no_sfx = re.compile(r"(?i)\b(?:(?:no|without|not|zonder)\s+(?:sfx|whoosh(?:es)?|sound\s+effects?|effects-sound)"
+                        r"|sfx\s*(?::|=)?\s*(?:off|false)|nosfx)\b")
+    disable_sfx = bool(no_sfx.search(low))
+    low = no_sfx.sub(" ", low)
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -14262,6 +14268,10 @@ def parse_opts(text):
             o["inspire"] = False
         else:
             rest.append(tok)
+    if disable_sfx:
+        # The existing single SFX gate is opt-in. An explicit exclusion
+        # always wins over another visual/style token that mentions effects.
+        o["sfx"] = False
     if o.get("no_flash"):
         o["flicker"] = False
     if o.get("no_glow"):

@@ -25,6 +25,10 @@ LEGACY = '635399a81c5308bae1246bd36b3bf496c4dcbff1'  # pragma: allowlist secret 
 LEGACY_HASH = 'f549084ff8da28a07f48bfd59829af230d8f9c21a99ece66500b2b77d32277c5'  # pragma: allowlist secret -- verified 9.26 SHA256SUMS digest
 VERSION = re.compile(r'(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(?:\.([1-9]\d{0,5}))?-dev',re.ASCII)
 SHA = re.compile('[0-9a-f]{40}')
+# Source Git blob limits shared by retrieval and every package verifier,
+# including the publisher and extracted pilot. Include SHA256SUMS itself.
+MAX_RELEASE_FILES = 256
+MAX_RELEASE_BYTES = 16_000_000
 REQUIRED = set('start_editor_bot.bat launch.py editor_ai.py requirements.txt windows.txt studio/__init__.py studio/runtime.py studio/competition.py studio/momentum.py studio/timing.py studio/critic.py studio/dashboard.py studio/score.py RELEASE.md README.md'.split())
 
 
@@ -610,7 +614,7 @@ class Github:
             git('fetch','-q','--no-tags','--depth=1',URL,sha)
             check(git('rev-parse','FETCH_HEAD^{commit}').decode().strip()==sha,'Commit mismatch')
             entries=git('ls-tree','-rlz',sha).split(b'\0')[:-1]
-            check(0<len(entries)<=256,'Invalid tree size')
+            check(0<len(entries)<=MAX_RELEASE_FILES,'Invalid tree size')
             files={}
             total=0
             for line in entries:
@@ -619,7 +623,7 @@ class Github:
                 mode,kind,oid,size=meta.split()
                 check(mode==b'100644' and kind==b'blob','Non-regular Git entry blocked')
                 total+=int(size)
-                check(total<=16000000 and name not in files,'Oversized or duplicate release')
+                check(total<=MAX_RELEASE_BYTES and name not in files,'Oversized or duplicate release')
                 files[name]=git('cat-file','blob',oid.decode())
             return files
 
@@ -627,6 +631,8 @@ class Github:
 def verify(files,version,sha):
     number(version)
     check(SHA.fullmatch(sha),'Invalid SHA')
+    check(0<len(files)<=MAX_RELEASE_FILES,'Invalid tree size')
+    check(sum(map(len,files.values()))<=MAX_RELEASE_BYTES,'Oversized release')
     names={filename(n).lower() for n in files}
     check(len(names)==len(files) and REQUIRED|{'SHA256SUMS'}<=files.keys(),'Incomplete or colliding release')
     manifest=files['SHA256SUMS']

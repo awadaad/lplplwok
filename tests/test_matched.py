@@ -97,6 +97,8 @@ class MatchedStudyTests(unittest.TestCase):
             c = next(c for c in key["frozen"]["protocol"]["cases"] if c["id"] == a["case"])
             data = {field: choice for field in m.FIELDS if field != "sync" or c["audio"] == "sound"}
             data["independent"] = "yes"
+            if "ballot_schema" in key:
+                data["packet_code"] = code
             m.write_new(self.ballots / (code + ".json"), data)
         return key
 
@@ -259,7 +261,9 @@ class MatchedStudyTests(unittest.TestCase):
             self.assertNotIn(a["reviewer"], page)
             self.assertNotIn("human_editor", page)
             self.assertNotIn("AI-versus", page)
+            self.assertIn(f'data.packet_code="{code}"', page)
         report = m.tally(self.out / "private.json", self.ballots, key_digest)
+        self.assertTrue(report["anonymous_ballot_binding_recorded"])
         self.assertEqual(report["case_wins"], 1)
         self.assertTrue(report["complete"])
         self.assertFalse(report["preference_threshold_passed"])
@@ -286,6 +290,74 @@ class MatchedStudyTests(unittest.TestCase):
         self.assertIsNone(report["one_sided_case_sign_test_p"])
         with self.assertRaisesRegex(ValueError, "key differs"):
             m.tally(self.out / "private.json", self.ballots, "0"*64)
+
+    def test_anonymous_binding_rejects_copied_ballot_filling_missing_assignment(self):
+        # Arithmetic/provenance fixtures only, not a panel of real people.
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=m.read(self.out/"private.json")
+        self.assertEqual(key["ballot_schema"], m.BALLOT_SCHEMA)
+        rows=key["assignments"]
+        missing=next(iter(rows))
+        donors=[code for code,a in rows.items() if code!=missing and a["order"]==rows[missing]["order"]]
+        opposite=next(code for code,a in rows.items() if a["order"]!=rows[missing]["order"])
+        self.vote("ai",skip=missing)
+        report=m.tally(self.out/"private.json",self.ballots,kd)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["case_wins"],11)
+        self.assertFalse(report["human_panel_preference_threshold_passed"])
+        # A same-order duplicate used to give a false complete 12/12
+        # result. An opposite-order copy could also invert the author vote.
+        target=self.ballots/(missing+".json")
+        for donor in (donors[0],opposite):
+            shutil.copyfile(self.ballots/(donor+".json"),target)
+            with self.assertRaisesRegex(ValueError,"mismatched anonymous ballot packet code"):
+                m.tally(self.out/"private.json",self.ballots,kd)
+        data=m.read(self.ballots/(donors[0]+".json"))
+        del data["packet_code"]
+        target.write_text(json.dumps(data),encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"Missing or mismatched anonymous ballot packet code"):
+            m.tally(self.out/"private.json",self.ballots,kd)
+        # Identical genuine answers from distinct assigned packets are
+        # admissible; the binding is not deduplication by preference pattern.
+        data["packet_code"]=missing
+        target.write_text(json.dumps(data),encoding="utf-8")
+        r=m.tally(self.out/"private.json",self.ballots,kd)
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["case_wins"],12)
+        self.assertTrue(r["anonymous_ballot_binding_recorded"])
+        self.assertTrue(r["human_panel_preference_threshold_passed"])
+        self.assertEqual(r["presentation_choice_counts"],{"A":36,"B":36,"tie":0})
+
+    def test_old_unbound_keys_can_reproduce_arithmetic_but_not_human_authorization(self):
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        self.simulated_pack(token)
+        key=self.vote()  # Synthetic votes, never actual evidence.
+        # Reconstruct the historical packet format, not a real study.
+        del key["ballot_schema"]
+        for path in self.ballots.glob("*.json"):
+            old=m.read(path);del old["packet_code"]
+            path.write_text(json.dumps(old),encoding="utf-8")
+        keypath=self.out/"private.json"
+        keypath.write_text(json.dumps(key),encoding="utf-8")
+        r=m.tally(keypath,self.ballots,m.digest(key))
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["case_wins"],12)
+        self.assertTrue(r["panel_numerical_threshold"])
+        self.assertFalse(r["anonymous_ballot_binding_recorded"])
+        self.assertFalse(r["human_panel_preference_threshold_passed"])
+        self.assertFalse(r["preference_threshold_passed"])
+        # The older three-genre case-mix result is still available under
+        # its explicit numerical field, not as an authorized panel claim.
+        del key["frozen"]["protocol"]["study_mode"]
+        key["preregistered"]=m.digest(key["frozen"])
+        keypath.write_text(json.dumps(key),encoding="utf-8")
+        r=m.tally(keypath,self.ballots,m.digest(key))
+        self.assertEqual(r["study_mode"],m.LEGACY)
+        self.assertTrue(r["case_mix_numerical_threshold"])
+        self.assertFalse(r["preference_threshold_passed"])
 
     def test_ties_count_against_gate(self):
         self.prepare(12, 6)

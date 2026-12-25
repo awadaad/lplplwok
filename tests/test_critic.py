@@ -458,7 +458,7 @@ class DecodedBlackQCTests(unittest.TestCase):
         self.frames=np.stack([np.roll(np.roll(texture,k*3,axis=1),k,axis=0) for k in range(120)])
         self.single=[dict(t0=0.,dur=4.,src=0,s=0.,speed=1.)]
 
-    def check(self,name,black,plan=None,breaks=(),policy=None,pixels=None):
+    def check(self,name,black,plan=None,breaks=(),policy=None,pixels=None,no_flash=False):
         import subprocess
         from unittest import mock
         import editor_ai as e
@@ -483,7 +483,7 @@ class DecodedBlackQCTests(unittest.TestCase):
         # not a newly introduced source cut that would separately block repair.
         with mock.patch.object(e,"FPS",self.fps):
             qc=e.qc_render(path,plan if plan is not None else self.single,breaks,4.,
-                           ans=[dict(cut_times=[])],black_policy=policy)
+                           ans=[dict(cut_times=[])],black_policy=policy,no_flash=no_flash)
         return qc
 
     def test_planned_hit_does_not_hide_unrelated_blackout(self):
@@ -560,6 +560,73 @@ class DecodedBlackQCTests(unittest.TestCase):
             self.assertFalse(set(worse[key])-set(before[key]))
         self.assertFalse(critic.accept_shot_repair(before,worse))
         self.assertTrue(critic.accept_shot_repair(before,good))
+
+
+    def test_explicit_no_flash_recurrence_preserves_planned_and_ambiguous_controls(self):
+        # Slow spatially textured shoulders give independent return evidence.
+        base=self.frames[0]
+        pixels=np.stack([np.roll(base,k//2,axis=1) for k in range(120)])
+        runs=[(33,34),(61,62),(85,86)]
+        policy=(0.,0.,0.)
+        strict=dict(policy=policy,pixels=pixels,no_flash=True)
+        default=self.check("ordinary-flashes",runs,policy=policy,pixels=pixels)
+        self.assertEqual(default["black"],[])
+        recurrent=self.check("no-flash-brief",runs,**strict)
+        self.assertEqual(recurrent["black"],[0])
+        self.assertEqual(critic.black_flicker_counts(recurrent),{0:3})
+        self.assertEqual(recurrent["black_flicker_spans"],[(1.1,.0333,0),(2.0333,.0333,0),(2.8333,.0333,0)])
+        self.assertEqual(recurrent["flashcut"],default["flashcut"])
+        self.assertEqual(self.check("single-ambiguous",runs[:1],**strict)["black"],[])
+        hits=[(a/30,"black",b-a,None) for a,b in runs]
+        planned=[dict(self.single[0],hits=hits)]
+        self.assertEqual(self.check("exact-black-hits",runs,planned,**strict)["black"],[])
+        mixed=self.check("one-planned-two-residual",runs,[dict(self.single[0],hits=hits[:1])],**strict)
+        self.assertEqual(critic.black_flicker_counts(mixed),{0:2})
+        self.assertEqual(mixed["black_flicker_spans"],recurrent["black_flicker_spans"][1:])
+        self.assertEqual(self.check("exact-breaks",runs,breaks=[(a/30,b/30) for a,b in runs[:2]],**strict)["black"],[])
+        self.assertEqual(self.check("intentional-transition",runs,[dict(self.single[0],tin="zoom")],**strict)["black"],[])
+        self.assertEqual(critic.black_flicker_counts(self.check("plain-hard-in",runs,
+                         [dict(self.single[0],tin="hard",tout="hard")],**strict)),{0:3})
+        # Repeated black at actual shot boundaries is not established as
+        # a return within one ordinary shot.
+        pair=[dict(t0=0.,dur=1.,src=0,s=0.),dict(t0=1.,dur=1.,src=1,s=0.),
+              dict(t0=2.,dur=1.,src=2,s=0.),dict(t0=3.,dur=1.,src=3,s=0.)]
+        self.assertEqual(self.check("known-cut-edges",[(29,31),(59,61),(89,91)],pair,**strict)["black"],[])
+        other=pixels.copy()
+        for a,b in runs:
+            other[b:]=255-other[b:]
+        ambiguous=self.check("different-scene-shoulders",runs,policy=policy,pixels=other,no_flash=True)
+        self.assertEqual(ambiguous["black_flicker_spans"],[])
+        self.assertEqual(ambiguous["black"],[])
+        dim=np.zeros_like(pixels)
+        for k in range(len(dim)):
+            dim[k,:,8+k%72:40+k%72]=14
+        self.assertEqual(self.check("visible-dark-texture",[],policy=policy,pixels=dim,no_flash=True)["black"],[])
+
+    def test_repair_cannot_increase_recurrent_blanks_within_old_duration_tolerance(self):
+        pixels=np.stack([np.roll(self.frames[0],k//2,axis=1) for k in range(120)])
+        pair=[dict(t0=0.,dur=2.,src=0,s=0.),dict(t0=2.,dur=2.,src=0,s=2.)]
+        options=dict(plan=pair,policy=(0.,0.,0.),pixels=pixels,no_flash=True)
+        before=self.check("recurrence-before",[(12,20),(70,71),(85,86)],**options)
+        worse=self.check("recurrence-worse",[(70,71),(85,86),(100,101)],**options)
+        good=self.check("recurrence-good",[(70,71),(85,86)],**options)
+        self.assertEqual(before["black"],[0,1])
+        self.assertEqual(worse["black"],[1])
+        self.assertEqual(critic.black_flicker_counts(before),{1:2})
+        self.assertEqual(critic.black_flicker_counts(worse),{1:3})
+        self.assertLess(critic.black_lengths(worse)[1]-critic.black_lengths(before)[1],.04)
+        self.assertFalse(critic.accept_shot_repair(before,worse))
+        self.assertTrue(critic.accept_shot_repair(before,good))
+        # The independent transition acceptance also receives the actual
+        # decoded counts; a cheaper join cannot excuse an extra blink.
+        old=dict(watch=dict(joins=[dict(index=1,cost=.8)],mean_cost=.8),
+                 intentional_silence=True,silent=True,frames=120,av_length_gap_s=0.,
+                 over_full_scale=0,video_error_s=0.,near_static_s=[],audio_hash="same",
+                 faults_s=dict(black=[0.,2.]),black_flicker_counts=critic.black_flicker_counts(before))
+        revised=dict(old,watch=dict(joins=[dict(index=1,cost=.2)],mean_cost=.2),
+                     faults_s=dict(black=[2.]),black_flicker_counts=critic.black_flicker_counts(worse))
+        self.assertFalse(critic.accept(old,revised,1))
+        self.assertTrue(critic.accept(old,dict(revised,black_flicker_counts=critic.black_flicker_counts(good)),1))
 
 
 class TemporalEvidenceTests(unittest.TestCase):
@@ -718,3 +785,144 @@ class BlackQCWriterClockIntegrationTests(unittest.TestCase):
         dark[:]=False;dark[29:42]=True
         self.assertEqual(critic.unexpected_black_spans(dark,timeline,fps,1.5,
             [(0.48,.7)],policy=(0.,0.,0.)),[])
+
+
+class NoFlashSourceDropoutTests(unittest.TestCase):
+    """Actual 60fps source sampling, plain writer, decoded QC, same-source alternate."""
+
+    @staticmethod
+    def source(e,path,frames,fps=60):
+        import subprocess
+        _,h,w,_=frames.shape
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+                        "-s",f"{w}x{h}","-r",str(fps),"-i","pipe:0","-an","-threads","1",
+                        "-c:v","ffv1","-pix_fmt","bgr0",str(path)],input=frames.tobytes(),
+                       check=True,stderr=subprocess.PIPE,timeout=60)
+
+    @classmethod
+    def missed_native_frames(cls,e,root,count):
+        import subprocess
+        # Determine actual lower-rate sampler omissions on this FFmpeg
+        # build, including the container timestamp rounding. The native
+        # 10-bit index is a procedural visible bar code, not metadata.
+        clock=np.empty((count,30,100,3),np.uint8)
+        for i in range(count):
+            for bit in range(10):
+                clock[i,:,10*bit:10*(bit+1)]=224 if i&(1<<bit) else 32
+        path=root/"clock.mkv"
+        cls.source(e,path,clock)
+        seen=set()
+        for rate in (30,4):
+            raw=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                        f"fps={rate},scale=48:27,format=gray","-f","rawvideo","-"],timeout=60)
+            decoded=np.frombuffer(raw,np.uint8).reshape(-1,27,48)
+            ids=(decoded[:,13,[int((b+.5)*48/10) for b in range(10)]]>128)@(1<<np.arange(10))
+            if not len(ids) or not np.all((0<=ids)&(ids<count)) or np.any(np.diff(ids)<=0):
+                raise AssertionError("independent native frame marker decode failed")
+            seen.update(map(int,ids))
+        return [next(i for i in range(target-3,target+4) if i not in seen) for target in (57,135,189)]
+
+    @staticmethod
+    def actual_render(e,root,src,info,plan,label,brief):
+        import subprocess
+        from unittest.mock import patch
+        popen,reader=e.subprocess.Popen,e.ShotReader
+        samples,muxes=[],[]
+        class Reader(reader):
+            def get(self,*a,**kw):
+                fr=super().get(*a,**kw)
+                samples.append(self.sample_time)
+                return fr
+        def mux(cmd,*args,**kwargs):
+            cmd=list(cmd)
+            if "-map" in cmd and "1:a" in cmd:
+                i=cmd.index("-i",cmd.index("-i")+1)
+                del cmd[i:i+2]
+                for flag,value in (("-map","1:a"),("-c:a","copy")):
+                    i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,value])
+                    del cmd[i:i+2]
+                cmd.insert(-1,"-an")
+                assert "unused-no-audio" not in cmd
+                muxes.append(True)
+            return popen(cmd,*args,**kwargs)
+        style=dict(contrast=1.,sat=1.,looks=True,grade=False,sharpen=0.,
+                   vignette=False,grain=0.,loop=True,glow=0.,no_flash=brief["no_flash"])
+        out=root/(label+".mp4")
+        with patch.object(e,"master_audio",return_value="unused-no-audio"), \
+             patch.object(e,"pick_encoder",return_value="libx264"),patch.object(e,"ShotReader",Reader), \
+             patch.object(e.subprocess,"Popen",side_effect=mux),patch.dict(e.os.environ,EDITOR_RIFE="off"):
+            e.render(plan,[str(src)],[info],root,None,None,out,style,"crop",None,None)
+        assert muxes==[True]
+        assert not subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a",
+            "-show_entries","stream=index","-of","csv=p=0",str(out)]).strip()
+        raw=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(out),"-vf",
+                        "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"],timeout=60)
+        frames=np.frombuffer(raw,np.uint8).reshape(-1,42,24)
+        assert len(frames)==len(samples)==240 and all(t is not None for t in samples)
+        return out,frames,samples
+
+    def test_real_source_sampling_miss_is_caught_only_for_explicit_no_flash_brief(self):
+        import hashlib
+        import json
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        import cv2
+        import editor_ai as e
+        w,h,fps=180,320,60
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=w,H=h,FPS=fps):
+            root=Path(td)
+            blanks=self.missed_native_frames(e,root,540)
+            rng=np.random.default_rng(42)
+            texture=cv2.resize(rng.integers(55,200,(20,12),dtype=np.uint8),(w,h),interpolation=cv2.INTER_NEAREST)
+            frames=[]
+            for i in range(270):
+                g=np.roll(texture,i//2,axis=1).copy()
+                cv2.rectangle(g,(30+(i//3)%85,110),(50+(i//3)%85,145),229,-1)
+                frames.append(cv2.cvtColor(g,cv2.COLOR_GRAY2BGR))
+            clean=np.stack(frames)
+            source=np.concatenate((clean,clean))
+            source[blanks]=0
+            src=root/"same-source.mkv"
+            self.source(e,src,source)
+            digest=hashlib.sha256(src.read_bytes()).hexdigest()
+            info=e.media_info(str(src))
+            self.assertFalse(info["has_audio"])
+            with patch.object(e,"face_detector",return_value=None),patch.object(e,"person_segmenter",return_value=None), \
+                 patch.object(e,"person_size",return_value=None),patch.dict(e.os.environ,EDITOR_SCENES="off"):
+                ana=e.analyze(str(src),info,None)
+            info["box"]=ana["box"]
+            self.assertTrue(all(not 0.<t<4. for t in (ana.get("cut_times") or [])))
+            self.assertLess(e.window_penalty(ana,0.,4.,False),3.)
+            _,brief=e.momentum.parse_brief("Visual montage edit no flashes")
+            self.assertIs(brief["no_flash"],True)
+            plan=[e.shot(0,0.,4.,t0=0.,zoom="static",base=1.,zi=0.,no_track=True)]
+            repaired=[dict(plan[0],s=4.5)]
+            before,bframes,bt=self.actual_render(e,root,src,info,plan,"before",brief)
+            after,aframes,at=self.actual_render(e,root,src,info,repaired,"after",brief)
+            # Same source identity, 240 real displayed frames on both
+            # clocks; only the chosen source window differs.
+            self.assertEqual(hashlib.sha256(src.read_bytes()).hexdigest(),digest)
+            self.assertEqual(bt,at)
+            def dark(f):
+                return np.flatnonzero((f.mean((1,2))<5)&(f.reshape(len(f),-1).std(1)<3)).tolist()
+            self.assertEqual(dark(bframes),blanks)
+            self.assertEqual(dark(aframes),[])
+            ordinary=e.qc_render(before,plan,[],4.,srcs=[str(src)],ans=[ana],black_policy=(0.,0.,0.))
+            strict=e.qc_render(before,plan,[],4.,srcs=[str(src)],ans=[ana],black_policy=(0.,0.,0.),no_flash=brief["no_flash"])
+            fixed=e.qc_render(after,repaired,[],4.,srcs=[str(src)],ans=[ana],black_policy=(0.,0.,0.),no_flash=brief["no_flash"])
+            for key in ("black","flashcut","frozen","soft","repeat"):
+                self.assertEqual(ordinary[key],[])
+                self.assertEqual(fixed[key],[])
+            self.assertEqual(strict["black"],[0])
+            self.assertEqual(strict["black_flicker_spans"],[(round(i/60,4),.0167,0) for i in blanks])
+            self.assertEqual(critic.black_flicker_counts(strict),{0:3})
+            self.assertEqual(e.director.repair_targets(strict,plan),[0])
+            self.assertTrue(critic.accept_shot_repair(strict,fixed))
+            f=bframes.astype(np.float32)
+            jump=[float(min(np.abs(f[i]-f[i-1]).mean(),np.abs(f[i+1]-f[i]).mean())) for i in blanks]
+            returned=[float(np.abs(f[i+1]-f[i-1]).mean()) for i in blanks]
+            print(json.dumps(dict(actual_unsampled_blacks=blanks,source_cuts=ana.get("cut_times",[]),
+                  prior_hard_faults=ordinary["black"],strict_recurrent=strict["black_flicker_spans"],
+                  actual_jump=jump,actual_return=returned,source_identity_preserved=True,
+                  repaired_frame_count=len(aframes),repair_accepted=True)))

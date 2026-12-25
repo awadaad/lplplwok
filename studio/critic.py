@@ -73,6 +73,9 @@ def accept(old,new,index):
         return False
     if any(set(new['faults_s'][k])-set(v) for k,v in old['faults_s'].items()):
         return False
+    if any(count>old.get("black_flicker_counts",{}).get(k,0)
+           for k,count in new.get("black_flicker_counts",{}).items()):
+        return False
     if new['near_static_s']!=old['near_static_s'] or new['audio_hash']!=old['audio_hash']:
         return False
     return (after[index]['cost']+.08<before[index]['cost'] and new['watch']['mean_cost']<old['watch']['mean_cost']
@@ -116,20 +119,29 @@ def black_timing(style, end_card=False):
 
 
 def unexpected_black_spans(dark, timeline, fps, total, breaks, end_card=False, policy=None):
-    """Remove only intended dark frames, then threshold contiguous residual runs.
+    """Existing long-run gate, with no additional brief constraint."""
+    return black_evidence(dark,timeline,fps,total,breaks,end_card,policy)[0]
 
-    Shot ownership uses the same cumulative frame allocation as the renderer;
-    its local clock controls a black hit, and its edit clock controls fades and
-    breaks. Return per-shot intersections of meaningful residual runs, not a
-    single midpoint that can exempt the entire affected interval.
+
+def black_evidence(dark, timeline, fps, total, breaks, end_card=False, policy=None,
+                   *, frames=None, no_flash=False):
+    """Long residual black runs and independently confirmed brief violations.
+
+    Shot ownership uses the same cumulative writer clock. Only an explicit
+    no-flash brief admits the additional recurrent short-black test. Reuse
+    the existing flashcut jump/return and picture-similarity thresholds;
+    neither a single short darkness nor a different scene proves flicker.
+    Planned dark intervals still apply exactly, never a whole-shot midpoint.
     """
     from .timing import frame_counts
     dark=np.asarray(dark,dtype=bool)
     if not len(dark) or not timeline:
-        return []
+        return [],[]
     opening,closing,pad=policy if policy is not None else (.5,1.5 if end_card else .6,.05)
     owner=np.full(len(dark),-1,dtype=np.int32)
+    permitted=np.ones(len(dark),dtype=bool)
     residual=dark.copy()
+    bounds={}
     offset=0
     for k,(shot,count) in enumerate(zip(timeline,frame_counts([p["dur"] for p in timeline],fps))):
         end=min(len(dark),offset+count)
@@ -153,20 +165,77 @@ def unexpected_black_spans(dark, timeline, fps, total, breaks, end_card=False, p
                     # Precisely the effect renderer's active frame interval.
                     allowed|=(local>=h[0])&(local<h[0]+h[2]/fps)
         owner[offset:end]=k
+        permitted[offset:end]=allowed
+        bounds[k]=(offset,end)
         residual[offset:end]&=~allowed
         offset+=count
     residual[owner<0]=False  # independent frame-count QC handles unmatched frames
     edges=np.flatnonzero(np.diff(np.r_[False,residual,False]))
     spans=[]
+    recurrent={}
+    gray=np.asarray(frames,dtype=np.float32) if no_flash and frames is not None else None
+    if gray is not None and (gray.ndim!=3 or len(gray)!=len(dark)):
+        gray=None
     for a,b in edges.reshape(-1,2):
+        k=int(owner[a])
         if (b-a)/fps+1e-9<.2:
+            if gray is None:
+                continue
+            start,end=bounds[k]
+            if a<=start or b>=end or dark[a-1] or dark[b] or permitted[a-1] or permitted[b]:
+                continue  # no comparison through another shot, planned break or unresolved dark shoulder
+            shot=timeline[k]
+            if (shot.get("zoom") in ("shake","crash")
+                    or any(shot.get(key) not in (None,"","hard") for key in ("tin","tout"))
+                    or any(shot.get(key) for key in
+                           ("tmpl","flash","rgb","ramp","fx3d","echo","flicker","glitch"))):
+                continue  # only a plain observed return inside a shot, not a styled effect
+            planned=False
+            for hit in shot.get("hits",()) or ():
+                if not isinstance(hit,(list,tuple)) or len(hit)<3:
+                    planned=True;break  # insufficient effect evidence
+                if hit[1] not in ("black","strobe","exposure","look","glitch","freeze","hold"):
+                    continue
+                try:
+                    t,n=float(hit[0]),float(hit[2])
+                    if not np.isfinite(t) or not np.isfinite(n) or n<0:
+                        planned=True;break
+                except (TypeError,ValueError,OverflowError):
+                    planned=True;break
+                if (a-1-start)/fps<t+n/fps and (b-start)/fps>=t:
+                    planned=True;break
+            if planned:
+                continue
+            lo,hi=max(start,a-1-20),min(end-1,b+20)
+            neighborhood=gray[lo:hi+1]
+            if not np.isfinite(neighborhood).all():
+                continue
+            change=np.abs(np.diff(neighborhood,axis=0)).mean((1,2))
+            ordinary=(~dark[lo:hi]&~dark[lo+1:hi+1]&~permitted[lo:hi]&~permitted[lo+1:hi+1])
+            local=change[ordinary]
+            jump=min(float(change[a-1-lo]),float(change[b-1-lo]))
+            if len(local)<3 or jump<max(22.,5.*float(np.median(local))):
+                continue
+            before,after=gray[a-1],gray[b]
+            if float(np.abs(after-before).mean())>=.5*jump:
+                continue
+            # The existing .96 repeated-picture threshold corroborates the
+            # return structurally; uniform flashes or unrelated scenes abstain.
+            left,right=before-before.mean(),after-after.mean()
+            if min(float(left.std()),float(right.std()))<=3.:
+                continue
+            likeness=float(np.sum(left*right)/(np.linalg.norm(left)*np.linalg.norm(right)))
+            if likeness<=.96:
+                continue
+            recurrent.setdefault(k,[]).append((round(float(a/fps),4),round(float((b-a)/fps),4),k))
             continue
         # Attribute all actual shot intersections of this continuous visible
         # defect. Do not lose a cut-spanning run whose two sides are <.2s.
         cuts=np.r_[a,a+1+np.flatnonzero(np.diff(owner[a:b])),b]
         for start,end in zip(cuts,cuts[1:]):
             spans.append((round(float(start/fps),4),round(float((end-start)/fps),4),int(owner[start])))
-    return spans
+    flicker=sorted(span for rows in recurrent.values() if len(rows)>=2 for span in rows)
+    return spans,flicker
 
 
 def black_lengths(qc):
@@ -175,6 +244,14 @@ def black_lengths(qc):
         if k in qc.get("black",()) and np.isfinite(duration) and duration>0:
             lengths[k]=lengths.get(k,0.)+float(duration)
     return lengths
+
+
+def black_flicker_counts(qc):
+    counts={}
+    for _,duration,k in qc.get("black_flicker_spans",()):
+        if k in qc.get("black",()) and np.isfinite(duration) and duration>0:
+            counts[k]=counts.get(k,0)+1
+    return counts
 
 
 def accept_shot_repair(before, after):
@@ -198,6 +275,11 @@ def accept_shot_repair(before, after):
     old_black,new_black=black_lengths(before),black_lengths(after)
     black_comparable=old["black"]<=old_black.keys() and new["black"]<=new_black.keys()
     if black_comparable and any(new_black[k]>old_black[k]+.04 for k in new["black"]):
+        return False
+    # A sub-.04s increase can still be an additional single-frame blink.
+    # Preserve the separately proved recurrence count on retained shots.
+    old_flicker,new_flicker=black_flicker_counts(before),black_flicker_counts(after)
+    if any(count>old_flicker.get(k,0) for k,count in new_flicker.items()):
         return False
     if any(old[k] - new[k] for k in keys):
         return True

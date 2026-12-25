@@ -34,6 +34,7 @@ COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 ESSENCE_SCHEMA = "decoded_av_v1"
 SOURCE_SCHEMA = "decoded_visual_source_v1"
+BALLOT_SCHEMA = "anonymous_packet_code_v1"
 # Only self-contained local demuxers. No playlists, concat or external URLs.
 SOURCE_FORMATS = ("mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,ogg,flv,asf,gif,"
                   "png_pipe,jpeg_pipe,bmp_pipe,webp_pipe,tiff_pipe,wav,mp3,flac,aac,aiff,ac3,eac3,opus")
@@ -455,7 +456,9 @@ def packet_page(brief, code, audio):
              'I am the assigned independent reviewer and have not seen labelled versions or made either edit.'
              '</label></p><button>Save ballot</button></form><script>'
              'document.querySelector("form").onsubmit=e=>{e.preventDefault();'
-             'const data=Object.fromEntries(new FormData(e.target));const a=document.createElement("a");'
+             'const data=Object.fromEntries(new FormData(e.target));'
+             f'data.packet_code="{code}";'
+             'const a=document.createElement("a");'
              'a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));'
              f'a.download="{code}.json";a.click();}};</script>')
     return body
@@ -604,7 +607,7 @@ def pack(root, output, preregistered):
             require(inputs(root, c) == frozen["inputs"][c["id"]], "Inputs changed while packaging")
         key = {"frozen": frozen, "preregistered": preregistered, "masters": masters,
                "playback": playback, "playback_essence": {"schema": ESSENCE_SCHEMA, "cases": essence},
-               "assignments": assignments}
+               "ballot_schema": BALLOT_SCHEMA, "assignments": assignments}
         write_new(stage / "private.json", key)
         stage.rename(output)
     return digest(key)
@@ -624,6 +627,12 @@ def tally(keypath, ballots, recorded_key):
     cases = {c["id"]: c for c in plan["cases"]}
     essence_recorded = recorded_essence(key, cases)
     source_recorded = recorded_source_identity(frozen)
+    # A filename can be renamed, copied or confused with another assignment.
+    # New keys seal a schema that binds the anonymous packet code inside the
+    # ballot to the original filename. It does not authenticate a person.
+    ballot_bound = "ballot_schema" in key
+    require(not ballot_bound or key["ballot_schema"] == BALLOT_SCHEMA,
+            "Unknown sealed ballot binding schema")
     assignments = key["assignments"]
     require(all(re.fullmatch(r"[a-f0-9]{32}", code) for code in assignments),
             "Invalid packet code")
@@ -648,7 +657,12 @@ def tally(keypath, ballots, recorded_key):
             continue
         row = per_case[a["case"]]
         vote = read(supplied[code])
-        require(isinstance(vote, dict) and set(vote) == set(row["preferences"]) | {"independent"} and
+        fields = set(row["preferences"]) | {"independent"}
+        if ballot_bound:
+            require(isinstance(vote, dict) and vote.get("packet_code") == code,
+                    "Missing or mismatched anonymous ballot packet code")
+            fields.add("packet_code")
+        require(isinstance(vote, dict) and set(vote) == fields and
                 vote["independent"] == "yes", "Incomplete ballot or missing independence declaration")
         for f, counts in row["preferences"].items():
             require(vote[f] in ("A", "B", "tie"), "Invalid ballot choice")
@@ -687,7 +701,7 @@ def tally(keypath, ballots, recorded_key):
     mode = plan.get("study_mode", LEGACY)
     panel_numeric = bool(gate and design["eligible"] and
                          all(w > total/2 for w, total in editor_wins.values()))
-    panel_passed = mode == PANEL and panel_numeric and essence_recorded and source_recorded
+    panel_passed = mode == PANEL and panel_numeric and essence_recorded and source_recorded and ballot_bound
     # Keep historical frozen keys reproducible, but never upgrade them to panel
     # evidence. Rehearsals disclose the arithmetic and cannot pass a human gate.
     return {"build": plan["build"], "study_mode": mode, "cases": per_case, "case_wins": wins,
@@ -695,14 +709,16 @@ def tally(keypath, ballots, recorded_key):
             "panel_design": design,
             "decoded_playback_identity_recorded": essence_recorded,
             "decoded_source_identity_recorded": source_recorded,
+            "anonymous_ballot_binding_recorded": ballot_bound,
             "presentation_choice_counts": display_choices,
             "case_mix_numerical_threshold": bool(gate),
             "panel_numerical_threshold": panel_numeric,
             "human_panel_preference_threshold_passed": panel_passed,
             "case_count": n, "genre_wins": genre_wins, "complete": complete,
             "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
-            "preference_threshold_passed": bool(gate) if mode == LEGACY else panel_passed,
-            "limitation": "Conditional on organizer-verified independence, expertise, authorization, "
+            "preference_threshold_passed": bool(gate and ballot_bound) if mode == LEGACY else panel_passed,
+            "limitation": "Anonymous packet codes detect misassigned files, not a person's identity. "
+                          "Conditional on organizer-verified independence, expertise, authorization, "
                           "representativeness and matched source use. Not universal human superiority."}
 
 

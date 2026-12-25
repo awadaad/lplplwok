@@ -212,6 +212,44 @@ class Updates(unittest.TestCase):
             self.assertFalse(self.state.exists())
         self.health.assert_not_called()
 
+    def test_package_limits_match_git_fetch_at_exact_boundaries(self):
+        version='9.27-dev'
+        tree=self.source.add(version)
+        sha=self.source.refs[version]
+        def manifest(payload):
+            payload.pop('SHA256SUMS',None)
+            payload['SHA256SUMS']=''.join(f'{hashlib.sha256(data).hexdigest()}  {name}\n'
+                                          for name,data in payload.items()).encode()
+            return payload
+        def fetch(payload):
+            # Exact Git ls-tree and cat-file protocol, mocked transport only.
+            entries=b''.join(f'100644 blob {hashlib.sha1(data).hexdigest()} {len(data)}\t{name}\0'.encode()
+                             for name,data in payload.items())
+            with patch.object(u,'execute',side_effect=[b'',u.URL.encode(),b'',sha.encode(),entries,*payload.values()]):
+                return u.Github().files(sha)
+        tree['metadata.json']=b'""'
+        for n in range(256-len(tree)):
+            tree[f'metadata-{n}.json']=b'{}'
+        manifest(tree)
+        extra=16_000_000-sum(map(len,tree.values()))
+        tree['metadata.json']=b'"'+b'x'*extra+b'"'
+        manifest(tree)
+        self.assertEqual(len(tree),256)
+        self.assertEqual(sum(map(len,tree.values())),16_000_000)
+        self.assertEqual(fetch(tree),tree)
+        self.assertEqual(u.verify(tree,version,sha),hashlib.sha256(tree['SHA256SUMS']).hexdigest())
+        # Independently exceed each bound, with correct self-consistent hashes.
+        over_count=manifest(dict(tree,**{'metadata.json':b'{}','extra.json':b'{}'}))
+        self.assertEqual(len(over_count),257)
+        self.assertLess(sum(map(len,over_count.values())),16_000_000)
+        over_bytes=manifest(dict(tree,**{'metadata.json':tree['metadata.json']+b' '}))
+        self.assertEqual(len(over_bytes),256)
+        self.assertEqual(sum(map(len,over_bytes.values())),16_000_001)
+        for payload,reason in ((over_count,'Invalid tree size'),(over_bytes,'Oversized')):
+            with self.subTest(reason=reason):
+                with self.assertRaisesRegex(u.Failure,reason):fetch(payload)
+                with self.assertRaisesRegex(u.Failure,reason):u.verify(payload,version,sha)
+
     def test_bad_cache(self):
         self.call('auto')
         app=self.root/self.info()['installed']['9.27-dev'][1]/'app'

@@ -1,0 +1,145 @@
+name: Windows exact color and UTF-8 native regressions (review only)
+on:
+  push:
+    branches:
+      - review/windows-color-utf8-fcf8e99f
+    paths:
+      - .github/workflows/windows-color-utf8-fcf8e99f.yml
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      EDITOR_AI: 'off'
+      EDITOR_OFFLINE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PYTHONUTF8: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Extract exact public pilot ZIP in a path with spaces
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/c4ecaef49afe8f97091bf7f98eb08398a86f66be.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
+          $dir = $folders[0].FullName
+          if (!(Test-Path -LiteralPath (Join-Path $dir 'SHA256SUMS')) -or !(Test-Path -LiteralPath (Join-Path $dir 'pilot.py'))) { throw 'Incomplete pilot' }
+          $manifest=(Get-FileHash -LiteralPath (Join-Path $dir 'SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifest -ne '925e2575228f7b5d5e6520f7a7311374912c87a3c2fbe47e20b4f21f2a3a067d') { throw 'Unexpected exact source manifest' }
+          Write-Host 'SOURCE COMMIT c4ecaef49afe8f97091bf7f98eb08398a86f66be TREE fcf8e99f681108772ad7be9e26bccad1e97a17f4'
+          Write-Host ('SOURCE MANIFEST SHA256 '+$manifest)
+          $records = @(Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS'))
+          if ($records.Count -ne 255) { throw 'Unexpected exact manifest file count' }
+          $verified = @{}
+          foreach ($line in $records) {
+            if ($line -notmatch '^(?<digest>[a-f0-9]{64})  (?<path>[A-Za-z0-9_./-]+)$') { throw 'Malformed checksum entry' }
+            $name=$Matches.path; $expected=$Matches.digest
+            if ($name.StartsWith('/') -or ($name.Split('/') -contains '..') -or $verified.ContainsKey($name)) { throw 'Invalid checksum path' }
+            $item=Get-Item -LiteralPath (Join-Path $dir $name)
+            if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected file type' }
+            if ((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source file hash mismatch' }
+            $verified[$name]=$true
+          }
+          $sourceFiles=@(Get-ChildItem -LiteralPath $dir -File -Recurse -Force)
+          if ($sourceFiles.Count -ne 256 -or $sourceFiles.Count -gt 256) { throw 'Unexpected or oversized archive file set' }
+          $sourceBytes=($sourceFiles | Measure-Object -Property Length -Sum).Sum
+          if ($sourceBytes -gt 16000000 -or $sourceBytes -ne 5395811) { throw 'Unexpected or oversized archive bytes' }
+          $cfg=Get-Content -LiteralPath (Join-Path $dir 'compatibility.json') -Raw | ConvertFrom-Json
+          if ($cfg.version -ne '10.0-dev' -or $cfg.bootstrap -ne 3 -or $cfg.data_schema -ne 1 -or $cfg.python -ne '3.12') { throw 'Unexpected managed compatibility/version' }
+          Write-Host ('MANAGED VERSION '+$cfg.version+' FILES '+$sourceFiles.Count+' BYTES '+$sourceBytes)
+          Write-Host 'All 255 manifest file digests and complete archive file count verified before running source.'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('PILOT_DIR=' + $dir) -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('EDITOR_DATA=' + (Join-Path $env:RUNNER_TEMP 'color-utf8-target-data')) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host ('Temporary drive free GiB: ' + [math]::Round((Get-Item $env:RUNNER_TEMP).PSDrive.Free / 1GB, 2))
+      - name: Exact Gyan FFmpeg 9.1 native pair and process PATH
+        run: |
+          $bin = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin'
+          $ffmpeg = Join-Path $bin 'ffmpeg.exe'
+          $ffprobe = Join-Path $bin 'ffprobe.exe'
+          if (!(Test-Path -LiteralPath $ffmpeg -PathType Leaf) -or !(Test-Path -LiteralPath $ffprobe -PathType Leaf)) {
+            winget install --id Gyan.FFmpeg --exact --version 9.1 --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+            if ($LASTEXITCODE -ne 0) { throw 'Exact Gyan 9.1 install failed' }
+          }
+          foreach ($item in @($bin,$ffmpeg,$ffprobe)) {
+            $entry=Get-Item -LiteralPath $item
+            if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Unexpected reparse point' }
+          }
+          if ((Get-FileHash -LiteralPath $ffmpeg -Algorithm SHA256).Hash.ToLowerInvariant() -ne '3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf') { throw 'Exact native ffmpeg fingerprint mismatch' }
+          if ((Get-FileHash -LiteralPath $ffprobe -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed') { throw 'Exact native ffprobe fingerprint mismatch' }
+          $env:PATH = "$bin;$env:PATH"
+          if ((Get-Command ffmpeg -CommandType Application | Select-Object -First 1).Source -ne $ffmpeg -or (Get-Command ffprobe -CommandType Application | Select-Object -First 1).Source -ne $ffprobe) { throw 'Native pair did not resolve exactly' }
+          $v = @(& $ffmpeg -version)
+          if ($LASTEXITCODE -ne 0 -or $v[0] -notmatch '^ffmpeg version 9\.1(?:\D|$)') { throw 'FFmpeg version mismatch' }
+          $p = @(& $ffprobe -version)
+          if ($LASTEXITCODE -ne 0 -or $p[0] -notmatch '^ffprobe version 9\.1(?:\D|$)') { throw 'FFprobe version mismatch' }
+          Write-Host ('EXACT NATIVE '+$v[0])
+          Write-Host ('EXACT NATIVE '+$p[0])
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
+      - name: Isolated Python 3.12 base runtime only (no models)
+        run: |
+          py -3.12 -B -c "import sys,struct; assert sys.version_info[:3]==(3,12,10) and struct.calcsize('P')==8; print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact Windows Python 3.12.10 x64 required' }
+          $venv = Join-Path $env:RUNNER_TEMP 'color-utf8-target-venv'
+          py -3.12 -B -m venv $venv
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic venv failed' }
+          $python = Join-Path $venv 'Scripts\python.exe'
+          & $python -B -m pip install --only-binary=:all: --disable-pip-version-check numpy==2.2.6 opencv-python-headless==4.12.0.88 pillow==13.0.0 requests==2.34.2 scipy==1.17.0 yt-dlp==2026.12.12 psutil==7.2.2
+          if ($LASTEXITCODE -ne 0) { throw 'Exact diagnostic base dependencies failed' }
+          & $python -B -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic base dependency consistency failed' }
+          & $python -B -c "import cv2,numpy,PIL; print('DIAGNOSTIC DEPS',cv2.__version__,numpy.__version__,PIL.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic import failed' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('TARGET_PYTHON='+$python) -Encoding utf8
+      - name: Exact two formerly failing native tests, production fixture code unchanged by harness
+        run: |
+          Set-Location -LiteralPath $env:PILOT_DIR
+          @'
+          import hashlib,locale,os,pathlib,sys,unittest
+          def offline(event,args):
+              if event in ('socket.connect','socket.getaddrinfo','socket.gethostbyname','socket.gethostbyname_ex','socket.sendto'):
+                  raise RuntimeError('Regression network blocked')
+              if event=='socket.bind':
+                  address=args[1]
+                  if not isinstance(address,tuple) or address[0] not in ('127.0.0.1','::1') or address[1]!=0:
+                      raise RuntimeError('Regression network blocked')
+          sys.addaudithook(offline)
+          root=pathlib.Path(os.environ['PILOT_DIR']).resolve()
+          sys.path.insert(0,str(root))
+          sys.path.insert(0,str(root/'tests'))
+          assert sys.flags.utf8_mode==0 and locale.getpreferredencoding(False).lower()=='cp1252', 'Expected exact Windows CP1252 default, not a locale workaround'
+          print('NATIVE WINDOWS LOCALE',locale.getpreferredencoding(False),'UTF8 mode',sys.flags.utf8_mode,flush=True)
+          checks={'tests/test_critic_color_shots.py':'608ac7ed600a882c23e0723e6cf9bc8f331a924c7c9b9a0b78106f6a812fe457',
+                 'tests/test_transition_direction.py':'1dc975e9f7b62f25112b28b0362bdd95ae72ea0eb32900ad6139fdc1773f8abe'}
+          for path,sha in checks.items():
+              assert hashlib.sha256((root/path).read_bytes()).hexdigest()==sha, 'Unexpected regression test source'
+          ids=[
+              'test_critic_color_shots.ActualShortColorShotTests.test_equal_actual_luminance_missing_entire_color_shot_now_visible',
+              'test_transition_direction.ReferenceInteriorEffectsTests.test_histogram_short_intervals_do_not_identify_authored_flash',
+          ]
+          suite=unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(x) for x in ids)
+          def flatten(s):
+              for item in s:
+                  if isinstance(item,unittest.TestSuite):yield from flatten(item)
+                  else:yield item
+          assert [x.id() for x in flatten(suite)]==ids
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          print('NATIVE TARGETED TWO TESTS',result.testsRun,'failures',len(result.failures),'errors',len(result.errors),'skips',len(result.skipped),flush=True)
+          assert result.testsRun==2 and result.wasSuccessful() and not result.skipped and not result.expectedFailures and not result.unexpectedSuccesses
+          print('NATIVE COLOR+UTF8 EXACT TWO TESTS PASS; NO MODEL OR FULL SUITE CLAIM',flush=True)
+          '@ | & $env:TARGET_PYTHON -B -
+          if ($LASTEXITCODE -ne 0) { throw 'Exact two-test native regression failed' }
+          exit 0

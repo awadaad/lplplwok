@@ -18,10 +18,21 @@ class FinalLandscapeGateTests(unittest.TestCase):
         self.assertEqual(f.call_outcome(None,["local AI: no validated final, length"],False),"incomplete_final")
         self.assertEqual(f.call_outcome(None,["local AI: no validated final, complete/other"],False),"invalid_final")
         self.assertEqual(f.call_outcome(None,[],True),"suppressed_by_service_pause")
-        self.assertEqual(f.call_outcome({"genuine":"typed"},[],False),"validated_final")
-        row=lambda outcome:dict(story_prompt=True,outcome=outcome)
+        self.assertEqual(f.call_outcome({"genuine":"typed"},[],False),"returned_without_protocol_evidence")
+        self.assertEqual(f.call_outcome({"genuine":"typed"},["local AI: validated final, complete/other, tokens=54"],False),"validated_final")
+        self.assertEqual(f.call_outcome({"genuine":"typed"},["local AI: validated final, length, tokens=3000"],False),"validated_json_at_length_limit")
+        self.assertEqual(f.call_outcome({"genuine":"partial"},["local AI: no validated final, length, tokens=3000",
+            "local AI: retaining incomplete validated observations"],False),"validated_partial_observation")
+        self.assertEqual(f.call_outcome(None,["local AI request invalid: ValueError"],False),"invalid_local_request")
+        row=lambda outcome:dict(story_prompt=True,valid=outcome in ("validated_final","validated_json_at_length_limit",
+                     "returned_without_protocol_evidence","validated_partial_observation"),outcome=outcome)
+        self.assertTrue(f.actual_valid_story(row("validated_final")))
+        self.assertTrue(f.actual_valid_story(row("validated_json_at_length_limit")))
+        self.assertFalse(f.actual_valid_story(row("validated_partial_observation")))
+        self.assertFalse(f.actual_valid_story(row("returned_without_protocol_evidence")))
         self.assertEqual(f.classify([row("transport_timeout")],False,True),"story_observation_unavailable_service")
         self.assertEqual(f.classify([row("invalid_final")],False,True),"story_observation_unavailable_invalid_final")
+        self.assertEqual(f.classify([row("validated_partial_observation")],False,True),"story_observation_unavailable_invalid_final")
         self.assertEqual(f.classify([row("validated_final")],True,True),"actual_direction_or_semantic_gate_failed")
     def test_frozen_sources_geometry_and_default_route(self):
         self.assertEqual((len(f.CASE_FILES["visual"]),len(f.CASE_FILES["family"])),(6,3))

@@ -59,14 +59,30 @@ def verify_media(work,case):
     emit("FINAL_EXACT_SILENT_MEDIA",case=case,sha256=files)
 
 def call_outcome(reply,events,paused):
-    if reply:return "validated_final"
+    # A returned partial tile observation is useful but is not a validated
+    # final response. Production may also accept a complete parsed JSON
+    # object at the runtime length limit: preserve that actual structured
+    # acceptance, but do not claim a normal completed stop.
+    if reply:
+        if any("retaining incomplete validated observations" in x for x in events):
+            return "validated_partial_observation"
+        final=next((x for x in reversed(events) if x.startswith("local AI: validated final,")),None)
+        if final:
+            return "validated_json_at_length_limit" if ", length," in final else "validated_final"
+        return "returned_without_protocol_evidence"
     if any(x.startswith("local AI service request failed:") for x in events):
         return "transport_timeout" if any("Timeout" in x for x in events) else "transport_failure"
     if any("local AI request HTTP" in x for x in events):return "local_http_failure"
+    if any("local AI request invalid:" in x for x in events):return "invalid_local_request"
     if any("no validated final" in x and "length" in x for x in events):return "incomplete_final"
     if any("no validated final" in x for x in events):return "invalid_final"
     if paused:return "suppressed_by_service_pause"
     return "no_validated_final_unclassified"
+
+
+def actual_valid_story(call):
+    return bool(call.get("story_prompt") and call.get("valid") and
+                call.get("outcome") in ("validated_final","validated_json_at_length_limit"))
 
 def family_narrative(result):
     # Independent prior genuine public source visual review, never model
@@ -96,8 +112,9 @@ def family_narrative(result):
 def classify(calls,story_directed,narrative_failure):
     story=[c for c in calls if c.get("story_prompt")]
     transport=[c for c in story if c.get("outcome") in ("transport_timeout","transport_failure","local_http_failure","suppressed_by_service_pause")]
-    invalid=[c for c in story if c.get("outcome") in ("invalid_final","incomplete_final","no_validated_final_unclassified")]
-    valid=[c for c in story if c.get("outcome")=="validated_final"]
+    invalid=[c for c in story if c.get("outcome") in ("invalid_final","incomplete_final","invalid_local_request",
+        "validated_partial_observation","returned_without_protocol_evidence","no_validated_final_unclassified")]
+    valid=[c for c in story if actual_valid_story(c)]
     if not story_directed and transport:return "story_observation_unavailable_service"
     if not story_directed and invalid and not valid:return "story_observation_unavailable_invalid_final"
     if (not story_directed or narrative_failure) and valid:return "actual_direction_or_semantic_gate_failed"
@@ -142,7 +159,8 @@ def child(work,repo,case):
         msg=" ".join(str(x) for x in a)
         # Only known fixed production protocol messages, no free-text
         # model cue/response, prompt body or private material.
-        if msg.startswith(("local AI service request failed:","local AI request HTTP","local AI:")):
+        if msg.startswith(("local AI service request failed:","local AI request HTTP","local AI request invalid:",
+                           "local AI service paused","local AI:")):
             events.append(msg)
     def ask(prompt,*a,**k):
         start=time.monotonic();paused=time.time()<editor.AI.get("pause_until",0)
@@ -218,8 +236,8 @@ def child(work,repo,case):
         failures.append("Decoded audio/video integrity failure")
     story_directed=bool((result.get("creative_evidence") or {}).get("status")=="directed")
     if not story_directed:failures.append("Selected candidate is not actually verified directed")
-    if result["ai"]!=boot.TAG or not any(c["valid"] and c["story_prompt"] for c in calls):
-        failures.append("No genuine valid creative director response")
+    if result["ai"]!=boot.TAG or not any(actual_valid_story(c) for c in calls):
+        failures.append("No genuinely logged validated structured creative director response")
     if (result.get("story") or {}).get("factual_audit") is not None:
         failures.append("Unexpected opt-in factual route in DEFAULT gate")
     actual_geometry=editor.media_info(result["path"])

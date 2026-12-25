@@ -230,6 +230,20 @@ class MixedCadenceEvidence(unittest.TestCase):
             self.assertEqual(e.window_penalty(dict(old,strict_q=True),9.25,10.25),1.)
             self.assertEqual(e.window_penalty(dict(an,strict_q=True),9.25,10.25),0.)
             self.assertEqual(e.window_penalty(dict(an,strict_q=True),2.,3.),e.window_penalty(dict(old,strict_q=True),2.,3.))
+            # Same actual decoded source ending. The former centered 1s
+            # support had to stop at the clip boundary and lost the final
+            # two bins even with a fully observed preceding second.
+            self.assertTrue(all(local[-4:]))
+            centered=list(local)
+            centered[-2:]=[False,False]  # exact previously measured centered mask
+            centered_q=e.quality_scores(visual,dict(extra,local_smooth_cadence=centered),visual["box"])[0]
+            tail=dict(an,acquisition_relevance_windows=[dict(start=10.5,end=12.,verified=True)])
+            before_tail=e.acquisition_receipt(dict(tail,qbin=centered_q),info,meta)
+            after_tail=e.acquisition_receipt(tail,info,meta)
+            self.assertEqual(before_tail["windows"],[dict(start=10.5,end=11.5)])
+            self.assertEqual(after_tail["windows"],[dict(start=10.5,end=12.)])
+            np.testing.assert_array_equal(an["qbin"][:36],centered_q[:36])
+            print("Actual closing interval verified seconds 1.0→1.5, true source edge not padded.")
             # A quiet or incomplete decode cannot reclaim quality; fixed
             # codec/resolution/lighting/blur factors still dominate even
             # when the actual local cadence is smooth.

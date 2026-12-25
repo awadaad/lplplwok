@@ -1228,10 +1228,11 @@ def _local_smooth_cadence(path, duration):
     """Bounded actual playback-clock evidence for mixed-cadence short clips.
 
     A clip-wide duplicate rate is not proof every shot is choppy. Sample the
-    actual local playback timeline at the writer's 30fps clock, and recover a
-    bin only when both its own motion and a full one-second neighbourhood
-    independently show >=22 distinct moving frames/sec. Missing/truncated
-    decodes, quiet ambiguity and actual repeated cadence do not recover.
+    actual local playback timeline at a fixed 30fps analysis clock (not
+    the configurable output FPS), and recover a bin only when both its own
+    motion and a full one-second neighbourhood independently show >=22
+    distinct moving frames/sec. Missing/truncated decodes, quiet ambiguity
+    and actual repeated cadence do not recover.
     """
     if not math.isfinite(duration) or not 1<=duration<=20:
         return None
@@ -1253,7 +1254,10 @@ def _local_smooth_cadence(path, duration):
         a,b=i*STEP,(i+1)*STEP
         center=(a+b)/2
         own=moving(a,b)
-        surrounding=moving(center-.5,center+.5)
+        # Near a true source edge, shift the full actual neighbourhood
+        # inside the decoded clip instead of losing proof or padding it.
+        start=min(max(0.,center-.5),duration-1.)
+        surrounding=moving(start,start+1.)
         # 6+ transitions in a .25s bin, ≥29 in a full 1s interval (one
         # boundary transition may be omitted by the exact frame lattice).
         # The existing duplicate and moving thresholds are retained.

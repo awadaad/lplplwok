@@ -3994,3 +3994,21 @@ flags, low resolution, blocking, murky light and blur did not escape the
 quality floor. This is measured local temporal quality, not semantic
 verification or artistic preference. No remote media/model downloads,
 audio, generated music, new dependencies or external inference used.
+
+
+The cadence observation clock is fixed 30fps for the established
+22-effective-FPS picture quality floor; it is **not** the configurable
+output FPS or proof of 60fps native uniqueness. A follow-up actual edge
+control found that the first implementation's centered one-second
+neighbourhood needlessly lost support for the final two bins of this
+same smooth chapter. It had real preceding one-second evidence, not
+missing or unknown source pixels. Shift the same full one-second
+neighbourhood within the true source duration when an edge would
+truncate it. Do not extrapolate or pad actual differences, relax the
+minimum-count/motion thresholds, or change any other quality gate.
+On the exact same 360-frame silent control the final two qbins recover
+0.495 → 0.79; independently annotated closing interval [10.5,12]
+formerly counted [10.5,11.5] (1.0s), now exactly [10.5,12] (1.5s).
+Earlier repeating bins remain byte-identical; actual truncated and
+quiet decode controls still abstain. No source-clock extension or
+creative/semantic superiority assertion.

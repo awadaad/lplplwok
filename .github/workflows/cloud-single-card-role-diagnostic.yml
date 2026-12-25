@@ -1,0 +1,297 @@
+name: Independent single-card visual role evidence
+on:
+  push:
+    branches:
+      - review/v10-independent-single-card-role-80f0d01
+    paths:
+      - .github/workflows/cloud-single-card-role-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  single-card-role-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Install exact source dependencies (targeted diagnostic only)
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Prepare independent reviewed silent makeup visual control
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/holdout"
+          cd "$PILOT_ROOT/holdout"
+          # Ksenia Pechinina; CC BY 3.0. Exact reviewed silent source, used in prior independent source-order fixture.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          echo '14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4  makeup.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 makeup.webm)"
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Observe actual isolated visual roles and assemble eligible arcs
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/single_card_role_probe.py <<'PY'
+          """Genuine isolated per-card visual role evidence; no source order in model inputs."""
+          import base64, hashlib, itertools, json, os, random, sys, time
+          from pathlib import Path
+          import cv2
+          import requests
+          ROOT=Path(sys.argv[1]).resolve()
+          os.environ.update(EDITOR_DATA=str(ROOT/"role-data"),EDITOR_REFERENCE_LIBRARY=str(ROOT/"references"),
+              EDITOR_AI="auto",EDITOR_AI_MODEL="qwen3-vl:4b-instruct",EDITOR_VISION="off",EDITOR_POSE="off",
+              EDITOR_MATTE="off",EDITOR_RIFE="off")
+          sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+          import editor_ai as editor
+          from studio import director
+          CASES=json.loads("[{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":3.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.342,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":2,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.15,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":0,\"at\":0.625,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.417,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":1,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.767,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4,5],\"payoff\":[1,2,3,4,5,6],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]},\"sheet_sha256\":\"7b147be835ffac7d2fc2a6d8d583e999ad07bbcae8385c9834dfe42d0a8f0982\",\"previous_actual_closing\":6},{\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":0.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.457,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":1,\"at\":1.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.921,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":1,\"at\":9.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.354,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":2,\"at\":0.375,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.192,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\",\"coverage\":{\"phase_candidates\":{\"hook\":[1,2,3,4],\"payoff\":[1,2,3,4,5],\"resolution\":[1,2,3,4,5,6]},\"feasible_source_assignments\":[[0,1,2],[0,2,1],[1,0,2],[1,2,0]]},\"sheet_sha256\":\"fcff987c2e5db05eddca42b582e489828a2129fb83c475141f66631878320eef\",\"previous_actual_closing\":6}]")
+          PHASES=("hook","payoff","resolution")
+          DESCRIPTIONS={"hook":"initial situation establishing the subject or starting state",
+                        "payoff":"visible progress or main action before the requested conclusion",
+                        "resolution":"visibly fulfilled requested ending or reveal",
+                        "uncertain":"the picture alone cannot establish one of these roles"}
+          assert editor.ai_ready(lambda m,*a,**k:print(m,flush=True)),editor.AI.get("issue")
+          assert editor.AI["model"]=="qwen3-vl:4b-instruct"
+          assert editor.AI["verified_digest"]==os.environ["EDITOR_MODEL_SHA256"]
+          print("VERIFIED MODEL",editor.AI["model"],editor.AI["verified_digest"],flush=True)
+          srcs=[str(p) for p in sorted((ROOT/"sources").glob("*.mp4"))]
+          assert len(srcs)==3
+          infos=[editor.media_info(p) for p in srcs]
+          assert all(x["has_video"] and not x["has_audio"] for x in infos)
+          def sha(path):
+              with open(path,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          print("EXACT SILENT SOURCE SHA256",json.dumps([sha(p) for p in srcs]),flush=True)
+          evidence={};materials={}
+          def model_json(prompt,images,schema,stage,timeout=120):
+              body=editor._ai_payload(prompt,images,fmt=schema,think=False,budget=128)
+              start=time.monotonic()
+              report=dict(stage=stage,budget=128,request_sha256=editor._payload_digest(body))
+              reply=None
+              try:
+                  response=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=(5,timeout),allow_redirects=False)
+                  response.raise_for_status()
+                  result=response.json();message=result.get("message") or {}
+                  parsed=editor._json_from(message.get("content"))
+                  report.update(seconds=round(time.monotonic()-start,2),done=result.get("done_reason"),
+                                prompt_tokens=result.get("prompt_eval_count"),completion_tokens=result.get("eval_count"))
+                  if result.get("done_reason")=="stop":reply=parsed
+              except (requests.RequestException,ValueError) as exc:
+                  report.update(seconds=round(time.monotonic()-start,2),error=type(exc).__name__)
+              return reply,report
+          
+          def single_image(frame):
+              success,encoded=cv2.imencode(".jpg",frame,[cv2.IMWRITE_JPEG_QUALITY,85])
+              assert success
+              raw=encoded.tobytes()
+              return base64.b64encode(raw).decode(),hashlib.sha256(raw).hexdigest()
+          
+          def observe(image,digest,brief,attempt):
+              roles=list(DESCRIPTIONS)
+              random.Random(int(digest[:16],16)^attempt).shuffle(roles)
+              defs="; ".join(k+" = "+DESCRIPTIONS[k] for k in roles)
+              question=("For this ONE actual picture, which narrative role can it visibly support most clearly? " if attempt==0 else
+                  "Independently judge this single actual picture against the visual story brief. Which role is supported? ")
+              prompt=(question+defs+". A still is not proof of motion, identity, or event chronology. "
+                      "Choose uncertain when the visible evidence is insufficient. Return JSON exactly role and a short "
+                      "observation of visible details (max 120 characters). Brief: "+brief)
+              schema=director.json_object_schema({"role":{"type":"string","enum":roles},
+                                "observation":{"type":"string","minLength":1,"maxLength":120}})
+              reply,report=model_json(prompt,[image],schema,"isolated visual role")
+              valid=bool(isinstance(reply,dict) and set(reply)=={"role","observation"} and
+                         isinstance(reply.get("role"),str) and reply["role"] in roles and
+                         isinstance(reply.get("observation"),str) and 1<=len(reply["observation"].strip())<=120 and
+                         all(ord(c)>=32 for c in reply["observation"]))
+              report.update(image_sha256=digest,attempt=attempt,valid=valid,
+                            role=reply["role"] if valid else "uncertain",observation=reply["observation"] if valid else None)
+              print("ACTUAL SINGLE-CARD ROLE "+json.dumps(report),flush=True)
+              return report
+          
+          def register(frame,brief):
+              image,digest=single_image(frame)
+              key=(digest,brief)
+              if key not in materials:materials[key]=(image,digest,brief)
+              if key not in evidence:
+                  obs=observe(*materials[key],0)
+                  evidence[key]=dict(role=obs["role"],observation=obs["observation"],checks=[obs])
+              return key
+          
+          def role(key):
+              return evidence[key]["role"]
+          
+          def legal_arcs(data):
+              cov=director.chronological_coverage(data["cards"],3,director.explicit_chronology(data["brief"]))
+              assert cov==data["coverage"]
+              by={c["n"]:c for c in data["cards"]}
+              arcs=[]
+              for ids in itertools.product(*(cov["phase_candidates"][p] for p in PHASES)):
+                  selected=[by[n] for n in ids]
+                  if len({c["source"] for c in selected})!=3:continue
+                  if [c["source"] for c in selected] not in cov["feasible_source_assignments"]:continue
+                  assert all(p in c["fits"] for p,c in zip(PHASES,selected))
+                  arcs.append(list(ids))
+              return arcs
+          
+          def supported(data,keys):
+              # The previously successful closing observations were genuine model
+              # selections on the exact same sheets; require independent single-card
+              # role evidence to corroborate, never force a contradictory or uncertain
+              # closing. Nothing here uses the independent fixture criterion.
+              chosen_close=data["previous_actual_closing"]
+              if chosen_close is not None and (chosen_close not in keys or role(keys[chosen_close])!="resolution"):
+                  return []
+              return [ids for ids in legal_arcs(data) if (chosen_close is None or ids[-1]==chosen_close)
+                      and all(role(keys[n])==p for p,n in zip(PHASES,ids))]
+          
+          cases=[]
+          for trial,data in enumerate(CASES,1):
+              frames=[]
+              for c in data["cards"]:
+                  f=editor.grab_frame(srcs[c["source"]],c["at"]);assert f is not None
+                  frames.append(f)
+              sheet=editor.grid_jpeg(frames)
+              digest=hashlib.sha256(base64.b64decode(sheet)).hexdigest()
+              assert digest==data["sheet_sha256"],"Exact previously viewed card pixels not reproduced"
+              # Model requests receive one unlabelled original frame each; random
+              # request order is unrelated to source IDs or chronology.
+              order=list(range(len(frames)));random.Random(int(digest[:16],16)).shuffle(order)
+              keys={}
+              for i in order:
+                  keys[data["cards"][i]["n"]]=register(frames[i],data["brief"])
+              cases.append((trial,data,keys))
+          # Only ambiguous independent observations that can unblock an unsupported
+          # arc merit extra checks; cap three unique cards. Two matching positive
+          # independent follow-ups are required to resolve the initial uncertainty.
+          unresolved=set()
+          for trial,data,keys in cases:
+              if not supported(data,keys):
+                  for ids in legal_arcs(data):
+                      if data["previous_actual_closing"] is not None and ids[-1]!=data["previous_actual_closing"]:continue
+                      if all(role(keys[n]) in (p,"uncertain") for p,n in zip(PHASES,ids)):
+                          unresolved.update(keys[n] for n in ids if role(keys[n])=="uncertain")
+          for key in sorted(unresolved)[:3]:
+              second=observe(*materials[key],1)
+              evidence[key]["checks"].append(second)
+              if second["valid"] and second["role"]!="uncertain":
+                  third=observe(*materials[key],2)
+                  evidence[key]["checks"].append(third)
+                  if third["valid"] and third["role"]==second["role"]:
+                      evidence[key].update(role=third["role"],observation=third["observation"])
+          outcomes=[]
+          for trial,data,keys in cases:
+              by={c["n"]:c for c in data["cards"]}
+              arcs=supported(data,keys)
+              card_evidence=[dict(card=c["n"],source=c["source"],at=c["at"],role=role(keys[c["n"]]),
+                                   observation=evidence[keys[c["n"]]]["observation"],checks=len(evidence[keys[c["n"]]]["checks"]))
+                             for c in data["cards"]]
+              report=dict(trial=trial,sheet_sha256=data["sheet_sha256"],evidence=card_evidence,
+                          previous_actual_closing=data["previous_actual_closing"],
+                          closing_corroborated=role(keys[data["previous_actual_closing"]])=="resolution" if data["previous_actual_closing"] else None,
+                          supported_arcs=arcs)
+              selection=None
+              if len(arcs)==1:
+                  selection=arcs[0]
+                  report["selection"]="only legal arc supported by actual role evidence"
+              elif len(arcs)>1:
+                  choices=list(arcs);random.Random(int(data["sheet_sha256"][:16],16)).shuffle(choices)
+                  options={str(i+1):[dict(phase=p,observation=evidence[keys[n]]["observation"]) for p,n in zip(PHASES,ids)]
+                           for i,ids in enumerate(choices)}
+                  prompt=("Choose a coherent original arc for the user brief. Every option is supported by visual "
+                          "role observations and eligible distinct sources. Judge observed content not list order. "
+                          "Choose 0 if insufficient evidence. Return JSON integer arc. Brief: "+data["brief"]+
+                          " Options: "+json.dumps(options,separators=(",",":"),ensure_ascii=True))
+                  schema=director.json_object_schema({"arc":{"type":"integer","enum":list(range(len(choices)+1))}})
+                  reply,transport=model_json(prompt,None,schema,"textual supported arc choice",timeout=60)
+                  code=reply.get("arc") if isinstance(reply,dict) and set(reply)=={"arc"} else None
+                  if type(code) is int and 0<code<=len(choices):
+                      selection=choices[code-1]
+                  report.update(text_choice=code if type(code) is int and 0<=code<=len(choices) else None,text_transport=transport)
+              if selection:
+                  report["selected"]=[dict(phase=p,card=n,source=by[n]["source"],at=by[n]["at"]) for p,n in zip(PHASES,selection)]
+              # Independent family fixture gate only AFTER actual role evidence and
+              # legal assembly/model selection. No source order entered model prompts.
+              result=report.get("selected")
+              report["correct_arc"]=bool(result and [c["source"] for c in result]==[1,2,0] and abs(result[-1]["at"]-8.582)<=.6)
+              outcomes.append(report)
+              print("ROLE EVIDENCE FAMILY GATE "+json.dumps(report),flush=True)
+          # Independent, previously reviewed CC BY silent authored makeup work.
+          # Its three source-time controls were predeclared before this experiment;
+          # do not infer role from filename, timestamps, or order in model requests.
+          hold=ROOT/"holdout"/"makeup.webm"
+          assert sha(hold)=="14189b47e562461f41690d4133a370de8d59551dc66c1731265430d2199b0ea4"
+          hi=editor.media_info(hold);assert hi["has_video"] and not hi["has_audio"]
+          hold_brief="A silent short showing the face before makeup, visible makeup application and progress, and a completed makeup look as the conclusion."
+          times=(10.801,90.006,163.811)
+          keys={}
+          for i in (1,2,0):
+              frame=editor.grab_frame(hold,times[i]);assert frame is not None
+              keys[i]=register(frame,hold_brief)
+          heldout=[dict(source_sample_s=t,predeclared_role=p,actual_role=role(keys[i]),observation=evidence[keys[i]]["observation"])
+                   for i,(p,t) in enumerate(zip(PHASES,times))]
+          heldout_ok=all(x["predeclared_role"]==x["actual_role"] for x in heldout)
+          print("ROLE EVIDENCE HELDOUT SOURCE-TIME CONTROL "+json.dumps(dict(rows=heldout,correct=heldout_ok)),flush=True)
+          print("ROLE EVIDENCE SUMMARY "+json.dumps(dict(family_correct=[x["correct_arc"] for x in outcomes],
+                                   heldout_correct=heldout_ok,unique_images=len(evidence))),flush=True)
+          assert all(x["correct_arc"] for x in outcomes) and heldout_ok,"Genuine single-card visual role evidence did not establish all independent arcs"
+          
+          PY
+          python -u evaluation/single_card_role_probe.py "$PILOT_ROOT"
+      - name: Numeric-only result
+        if: always()
+        run: echo 'No source content, model blobs, audio, video or image uploads.'

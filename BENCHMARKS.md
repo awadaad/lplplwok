@@ -5113,3 +5113,49 @@ Exact actual baseline/proposed JSON receipt hashes (reproducible through the
 embedded evaluator):
 * user_domain_baseline: `3c551437fbc0ae2b3bdaf2e90fcd0ce893f5b5e9b2b7c7f7a3c5b5915a4340be`.
 * user_domain_proposed: `cc5f897920ee147589fc21e4bf368ab62b0c2eaa25d058b2e15d3f37cec109d1`.
+
+### Future review: validity-driven local audition and explicit soundtrack outcome
+
+Main at inspection was `0041a113d552b94002e07ca0e2fff8e7d3279577`
+(9.40-dev), separate from this reviewed frozen parent
+`e90f87a4cb1cf602af41906c316dc474f07965e6`. Both require actual
+authorized local recordings for automatic music; neither authorized
+public usage metadata nor a song title supplies the recording.
+A real local catalog or settings failure cannot be inferred from a
+degraded no-song export alone.
+
+In a pure metadata fixture of 32 distinct authorized-path hypotheses,
+the old actual picker attempted the initial 20, all ineligible, then
+returned no recording even though a distinct valid numeric candidate
+was still present and independently passed the same audition routine.
+The review retains the ordinary first relevance/exploration batch
+when it has an eligible candidate. Otherwise continue through previously
+untried, distinct local identities in batches, carrying the exact byte
+fingerprint dedup/exclusion policy and all audition outcomes. An initial
+file-probe bound and the old 5,000-entry catalog truncation no longer
+imply all available choices have been tried. Stop at a completed eligible
+batch, actual indexed exhaustion, or explicit cooperative deadline/cancel;
+do not claim a partial/inaccessible search exhausted valid media.
+This is search coverage, not a claim that a real song is better than
+another or that every physical file is authorized/readable.
+
+Missing/inaccessible local library, empty eligible inventory, unreadable
+entries, exhausted distinct auditions, deadline, and analysis error
+produce explicit safe status/diagnostics. Optional bad reference-metadata
+research does not prevent auditioning actually authorized local files.
+The candidate and durable result retain its search receipt, and the
+existing Telegram degraded message presents the reason/action. The
+renderer ignores absent/None settings and defaults automatic music on;
+the competition now uses that same default for required soundtrack QC.
+Explicit original/source-only and automatic-off choices remain intact,
+including intended silence. Nothing fetches or fabricates a recording.
+
+15 focused inert/numeric tests passed (0.171 s): initial successful order,
+late eligible candidate, aliases, complete inventory beyond old cap,
+unreadable/missing/empty status, deadline/cancellation, optional metadata
+failure, old queued-default vs explicit-off and degraded status persistence.
+This included an actual competition flow with inert placeholders and
+mocked decoder measurements; no real songs, sound generation, media
+downloads, full suite, target-PC or real Telegram trial occurred.
+Actual local catalog contents, actual authorized audio preference and
+the real end-to-end owner setup remain unverified.

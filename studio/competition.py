@@ -784,6 +784,12 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
             reference_loader=None, preview_factory=None, analysis_memo=None):
     opts = opts or {}
+    # render_candidate overlays only non-None options on DEFAULTS. A
+    # restored/older settings snapshot lacking automusic must mean the same
+    # enabled default here, or an unintended silent montage loses its
+    # required-soundtrack/degraded gate.
+    if opts.get("automusic") is None:
+        opts=dict(opts,automusic=True)
     intent = opts.get("intent", "")
     brief = dict(subject=opts.get("topic") or meta_title, intent=intent,
                  instructions=opts.get("_music_brief", "")[:500])
@@ -954,6 +960,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             required = bool(result['music'] or (result['mode']=='montage' and opts.get('automusic',True)
                             and not opts.get('original')) or music_path or opts.get('song'))
             issue = required_soundtrack_issue(metrics) if required else None
+            if issue and not result["music"]:
+                issue=picker.search_failure_reason(result.get("soundtrack_search")) or issue
             metrics = dict(metrics, soundtrack_required=required, soundtrack_quality_issue=issue)
             result['degraded'] = issue is not None
             if rescue_ids:

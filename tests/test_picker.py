@@ -531,7 +531,7 @@ class Picker(unittest.TestCase):
                 self.assertEqual([r['id'] for r in sound['auditions']],[real(p) for p in expected])
                 self.assertEqual(sum(r.get('selected',False) for r in sound['auditions']),1)
 
-    def test_alias_heavy_scan_is_bounded_and_no_fallback_is_fabricated(self):
+    def test_alias_heavy_search_exhausts_distinct_options_without_fabricated_fallback(self):
         # Mock inventory/fingerprint model exact aliases at library scale;
         # no local track access or synthetic audio.
         rows=[(self.home/f"phonk-alias-{i}.wav",dict(title='phonk',tags=[],artist='')) for i in range(1000)]
@@ -545,9 +545,10 @@ class Picker(unittest.TestCase):
             result=picker.pick(self.home,self.home,'football',.8,None,[],4.,[],False,
                 analyzed,lambda *a:(1.,dict(start=3.,why='phrase')),None,messages.append,7)
             self.assertEqual(result,(None,None))
-            self.assertEqual(identify.call_count,160)
+            self.assertEqual(identify.call_count,len(rows))
             self.assertEqual(analyzed.call_count,1)
-            self.assertTrue(any('scan bound reached' in msg for msg in messages))
+            self.assertTrue(any('initial scan bound reached' in msg for msg in messages))
+            self.assertTrue(any('exhausting 1000 indexed files and 1 distinct recording auditions' in msg for msg in messages))
         with patch.object(picker,'inventory',return_value=[]), \
              patch.object(picker,'fingerprint',side_effect=AssertionError('no authorized recordings')) as identify:
             self.assertEqual(picker.pick(self.home,self.home,'football',.8,None,[],4.,[],False,

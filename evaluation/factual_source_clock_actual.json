@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "scope": "actual exact public silent source decoder-only; no inference or editing-quality certification",
+  "run_id": 51770957934,
+  "job_id": 160047946759,
+  "workflow_commit": "c0e615a4910b460efeeb318946369fb230ad266a",
+  "source_commit": "6848416c90b8bf6a9dfc2b414104deee76381365",
+  "source_tree": "b57673096ca824d42f5e02b5a822109c0fa8a20e",
+  "ffmpeg": "6.1.1-3ubuntu5",
+  "ffprobe": "6.1.1-3ubuntu5",
+  "raw_source_sha256": "5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384",
+  "suite": {
+    "discovered": 849,
+    "eligible": 842,
+    "passed": 840,
+    "skipped": 2,
+    "excluded_generated_audio_fixtures": 7,
+    "wall_seconds": 309.506
+  },
+  "previous_failed_actual_family": {
+    "run_id": 51764988657,
+    "job_id": 160028718915,
+    "source_commit": "53ba722b417e6d000e826195c169f1f613ac5132",
+    "reason": "exact_sample_provenance_unavailable",
+    "factual_request_count": 0,
+    "selected_sequence": [
+      1,
+      0,
+      1,
+      0,
+      2
+    ],
+    "narrative_gate": "failed"
+  },
+  "actual_runtime_matrix": {
+    "run_id": 51770400510,
+    "job_id": 160046141044,
+    "matched_relative_copyts_jpegs": 6,
+    "controls": 6,
+    "root_cause": "FFmpeg6.1 showinfo lookahead before output cap; explicit filter trim before showinfo"
+  },
+  "clocks": [
+    {
+      "source": 0,
+      "sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "time_base": "1/15360",
+      "start_pts": 507,
+      "format_start_time": "2063/62500",
+      "first_pts": 507,
+      "last_pts": 180731,
+      "frames": 353,
+      "old_zero_origin_acceptance": false
+    },
+    {
+      "source": 1,
+      "sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+      "time_base": "1/15360",
+      "start_pts": 0,
+      "format_start_time": "0",
+      "first_pts": 0,
+      "last_pts": 183808,
+      "frames": 360,
+      "old_zero_origin_acceptance": true
+    },
+    {
+      "source": 2,
+      "sha256": "a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7",
+      "time_base": "1/15360",
+      "start_pts": 0,
+      "format_start_time": "0",
+      "first_pts": 0,
+      "last_pts": 199168,
+      "frames": 390,
+      "old_zero_origin_acceptance": true
+    }
+  ],
+  "samples": [
+    {
+      "n": 1,
+      "source": 0,
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "source_frame": 19,
+      "source_pts": 10235,
+      "source_origin_pts": 507,
+      "source_time_base": "1/15360",
+      "source_time_us": 633333,
+      "source_clock_verified": "indexed_and_relative_seek",
+      "image_sha256": "c999aeac44e8d2272d17a58e316026e20a9b15e9656ac1f129e8a83149cfe17a"
+    },
+    {
+      "n": 2,
+      "source": 0,
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "source_frame": 26,
+      "source_pts": 13819,
+      "source_origin_pts": 507,
+      "source_time_base": "1/15360",
+      "source_time_us": 866667,
+      "source_clock_verified": "indexed_and_relative_seek",
+      "image_sha256": "e25ed34367dcb233a3917bcf4e3e2d20b3a3ff8d35588c248d6c19a2c246b340"
+    },
+    {
+      "n": 3,
+      "source": 0,
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "source_frame": 116,
+      "source_pts": 59899,
+      "source_origin_pts": 507,
+      "source_time_base": "1/15360",
+      "source_time_us": 3866667,
+      "source_clock_verified": "indexed_and_relative_seek",
+      "image_sha256": "d0e25c45b8f2bbd5b21de655425450489015c31950385b332c9bd4ac3bc87391"
+    },
+    {
+      "n": 4,
+      "source": 0,
+      "source_sha256": "2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e",
+      "source_frame": 259,
+      "source_pts": 133115,
+      "source_origin_pts": 507,
+      "source_time_base": "1/15360",
+      "source_time_us": 8633333,
+      "source_clock_verified": "indexed_and_relative_seek",
+      "image_sha256": "456cf3cf056a2ad0e8ea644a0896db4455bf51c686622bb1b9989904d86db053"
+    },
+    {
+      "n": 5,
+      "source": 1,
+      "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+      "source_frame": 124,
+      "source_pts": 63488,
+      "source_origin_pts": 0,
+      "source_time_base": "1/15360",
+      "source_time_us": 4133333,
+      "source_clock_verified": "zero_origin_indexed",
+      "image_sha256": "bbad058209cb9937c5935d8219bc359d36c6135b121d9e70b03032b691720371"
+    },
+    {
+      "n": 6,
+      "source": 1,
+      "source_sha256": "7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007",
+      "source_frame": 41,
+      "source_pts": 20992,
+      "source_origin_pts": 0,
+      "source_time_base": "1/15360",
+      "source_time_us": 1366667,
+      "source_clock_verified": "zero_origin_indexed",
+      "image_sha256": "964b6aadf8aa3a7917330971fc688e6ad24c5708afa28e2f91df4cbe8bcf6ec1"
+    },
+    {
+      "n": 7,
+      "source": 2,
+      "source_sha256": "a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7",
+      "source_frame": 41,
+      "source_pts": 20992,
+      "source_origin_pts": 0,
+      "source_time_base": "1/15360",
+      "source_time_us": 1366667,
+      "source_clock_verified": "zero_origin_indexed",
+      "image_sha256": "b80bee3929bb0f51a5347f38d832327da561cd8097957db3b0fb6924ce7f808e"
+    },
+    {
+      "n": 8,
+      "source": 2,
+      "source_sha256": "a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7",
+      "source_frame": 11,
+      "source_pts": 5632,
+      "source_origin_pts": 0,
+      "source_time_base": "1/15360",
+      "source_time_us": 366667,
+      "source_clock_verified": "zero_origin_indexed",
+      "image_sha256": "3b932f3c9c712743c1f9541fd34531b208486f51b9399eda626b348c07975f62"
+    }
+  ],
+  "decoder": {
+    "reason": "exact_source_clocks_verified",
+    "card_count": 8
+  },
+  "gate": {
+    "samples": 8,
+    "positive_origin_samples": 4,
+    "wrong_origin_rejected": true,
+    "model_calls": 0
+  }
+}

@@ -4,9 +4,11 @@ No model, preview, network, audio, inferred remote timestamp, user metadata
 similarity group, or candidate deletion. A bounded same-clock reupload or
 fixed horizontal crop can establish a direct duplicate *window* edge only
 when every decoded sample agrees in appearance and sufficient independently
-changing pixels agree in location, direction and time. Ambiguous movement,
-unknown alignment, insufficient samples, scene differences and other crops
-abstain; the original receipts and candidates remain intact.
+changing pixels agree in location, direction and time. A fully contained
+shorter same-aspect window may use one uniquely verified local playback
+offset in an already qualified longer anchor. Ambiguous movement/offsets,
+unknown alignment, insufficient samples, scene differences and unsupported
+crops abstain; the original receipts and candidates remain intact.
 """
 from dataclasses import dataclass
 import hashlib
@@ -29,6 +31,7 @@ MAX_PACKETS=8
 MAX_BYTES=48*1024*1024
 MAX_EDGES=256
 MIN_WINDOW=2.0
+MAX_OFFSET_CANDIDATES=8
 
 
 @dataclass(frozen=True)
@@ -193,14 +196,73 @@ def _match(a,b):
                 crop_margin=round(gap,6),outside_motion=round(outside_total/max(1,whole_total),6))
 
 
+def _frame_index(t):
+    i=round(t*CLOCK)
+    return i if abs(t*CLOCK-i)<=1e-6 else None
+
+
+def _contained(first,second,short):
+    """Find one fully measured integer local offset; no offset guessed from metadata.
+
+    Only an existing longer qualified anchor and an entire shorter
+    qualified window, same-aspect and frame-lattice aligned. Five actual
+    endpoint/interior samples cheaply reject impossible offsets using the
+    *same* strict appearance gates; every remaining offset receives the
+    full dense test. Too many candidates or >1 full match abstains.
+    """
+    if first.frames.shape[1:]!=second.frames.shape[1:]:
+        return None
+    ib,jb=map(_frame_index,short)
+    if ib is None or jb is None or not 0<=ib<jb<=len(second.frames) or jb-ib<60:
+        return None
+    length=jb-ib
+    fb=second.frames[ib:jb]
+    sample_ids=np.linspace(0,length-1,5,dtype=int)
+    samples=[(j,fb[j].astype(np.int16)) for j in sample_ids]
+    candidates=[]
+    for anchor in first.windows:
+        ia,ja=map(_frame_index,anchor)
+        if ia is None or ja is None or not 0<=ia<ja<=len(first.frames) or ja-ia<=length:
+            continue
+        for k in range(ia,ja-length+1):
+            good=True
+            for j,small in samples:
+                err=np.abs(first.frames[k+j].astype(np.int16)-small)
+                if float(err.mean())>3. or float(np.percentile(err.max(axis=2),99))>28.:
+                    good=False;break
+            if good:
+                candidates.append((anchor,k))
+                if len(candidates)>MAX_OFFSET_CANDIDATES:return None
+    accepted=None
+    for anchor,k in candidates:
+        fa=first.frames[k:k+length]
+        m=_match(fa,fb)
+        if m is None:continue
+        if accepted is not None:return None
+        accepted=(anchor,k,m)
+    if accepted is None:return None
+    anchor,k,m=accepted
+    matched=(k/CLOCK,(k+length)/CLOCK);offset=k-ib
+    m=dict(m,geometry="shifted-contained",anchor_matched_window=list(matched),
+           offset_frames=offset,preliminary_offsets=len(candidates),accepted_offsets=1)
+    fa=first.frames[k:k+length]
+    digest=hashlib.sha256()
+    digest.update(repr((first.sha,second.sha,first.duration,second.duration,anchor,short,
+                        matched,offset,CLOCK,fa.shape,fb.shape,m)).encode("utf-8"))
+    digest.update(memoryview(fa).cast("B"));digest.update(memoryview(fb).cast("B"))
+    edge=VisualDuplicateEdge(first.sha,second.sha,first.duration,second.duration,anchor,short,
+                             digest.hexdigest(),m["samples"],m["moving_pairs"],m["geometry"],
+                             matched,offset)
+    return edge,m
+
+
 def direct_edges(first,second):
-    """Same local clock, exact qualified intervals only. No temporal guessing."""
+    """Exact local windows or unambiguous full shorter-window containment."""
     if not isinstance(first,_Packet) or not isinstance(second,_Packet) or first.sha==second.sha:
         return []
-    if abs(first.duration-second.duration)>1/CLOCK or len(first.frames)!=len(second.frames):
-        return []
+    same_clock=abs(first.duration-second.duration)<=1/CLOCK and len(first.frames)==len(second.frames)
     out=[]
-    for window in first.windows:
+    for window in first.windows if same_clock else ():
         if window not in second.windows or window[1]-window[0]<MIN_WINDOW:
             continue
         a,b=window
@@ -220,6 +282,14 @@ def direct_edges(first,second):
                                  digest.hexdigest(),measurement["samples"],measurement["moving_pairs"],
                                  measurement["geometry"])
         out.append((edge,measurement))
+    # Never infer a partial shorter interval or discard a longer anchor.
+    # This optional extension is directionally limited to a new shorter
+    # window fully contained in an actual previously retained anchor.
+    matched={edge.second_window for edge,_ in out}
+    for short in second.windows:
+        if short in matched or short[1]-short[0]<MIN_WINDOW:continue
+        proof=_contained(first,second,short)
+        if proof is not None:out.append(proof)
     return out
 
 

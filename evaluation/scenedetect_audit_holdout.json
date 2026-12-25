@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "scope": "Locally authored silent abstract pictures with predetermined edit/source timeline; actual decoded frame PTS ground truth for hard cuts only. Flashes, dissolves and motion are intentional negative/transition controls, not judged artistic quality.",
+  "configuration": {
+    "adaptive_threshold": 3.0,
+    "min_scene_len_frames": 15,
+    "production_min_duration_s": 20,
+    "dense_fps": 30,
+    "production_union_merge_s": 0.06,
+    "hard_cut_match_tolerance_s": 0.05,
+    "native_timestamp_exact_tolerance_s": 0.0015,
+    "scope_probe_half_window_s": 0.2
+  },
+  "fixtures": [
+    {
+      "id": "long_cfr30",
+      "fps": 30,
+      "frames": 720,
+      "hard_cut_frame_indices": [90, 210, 270, 360, 363],
+      "flash_frame_ranges": [[150, 151], [315, 317]],
+      "foreign_insert_frame_ranges": [[360, 363]],
+      "dissolve_frame_ranges": [[480, 510]],
+      "motion_frame_ranges": [[510, 720]]
+    },
+    {
+      "id": "short_cfr60",
+      "fps": 60,
+      "frames": 480,
+      "hard_cut_frame_indices": [60, 150, 210, 240, 241, 360, 362, 420],
+      "flash_frame_ranges": [[300, 301]],
+      "foreign_insert_frame_ranges": [[240, 241], [360, 362]],
+      "dissolve_frame_ranges": [],
+      "motion_frame_ranges": []
+    },
+    {
+      "id": "short_cfr30",
+      "fps": 30,
+      "frames": 240,
+      "hard_cut_frame_indices": [30, 60, 90, 120, 122],
+      "flash_frame_ranges": [[150, 151]],
+      "foreign_insert_frame_ranges": [[120, 122]],
+      "dissolve_frame_ranges": [[180, 195]],
+      "motion_frame_ranges": [[195, 240]]
+    },
+    {
+      "id": "long_vfr",
+      "fps": null,
+      "frames": 240,
+      "frame_duration_groups": [[60, 0.04], [60, 0.12], [60, 0.08], [60, 0.16]],
+      "hard_cut_frame_indices": [45, 90, 145, 170, 172, 200],
+      "flash_frame_ranges": [[110, 111]],
+      "foreign_insert_frame_ranges": [[170, 172]],
+      "dissolve_frame_ranges": [],
+      "motion_frame_ranges": [[200, 240]]
+    },
+    {
+      "id": "long_motion_dissolve",
+      "fps": 30,
+      "frames": 660,
+      "hard_cut_frame_indices": [],
+      "flash_frame_ranges": [[90, 91], [420, 421]],
+      "foreign_insert_frame_ranges": [],
+      "dissolve_frame_ranges": [[240, 270]],
+      "motion_frame_ranges": [[0, 240], [270, 660]]
+    }
+  ],
+  "cache_control": {
+    "duration_s": 6,
+    "fps": 30,
+    "frames": 180,
+    "first_expected_hard_cut_frame": 90,
+    "second_expected_hard_cuts": [],
+    "replacement": "Two valid locally authored silent MP4 files padded with ISO free boxes to exactly equal byte size, different file hashes, same path and exact nanosecond mtime. Compare stale cached detector versus fresh detector."
+  },
+  "policy": "No detector threshold tuning on these controls. Current production union, dense alone, AdaptiveDetector current/forced short, and frame-index-native-PTS remapping compared separately; no assumption that a synthetic score proves best real editing. Actual PTS derived from local decoded FFprobe frame metadata; intended authored indices preregistered."
+}

@@ -765,3 +765,106 @@ class FlowGridMemoryTests(unittest.TestCase):
                         self.assertEqual(now.shape,a.shape)
                         self.assertEqual(now.dtype,a.dtype)
                         np.testing.assert_array_equal(prev,now)
+
+
+class ClosedShotReaderMemoryTests(unittest.TestCase):
+    def test_terminal_reader_releases_pixel_buffers_and_keeps_source_receipt(self):
+        import weakref
+        import numpy as np
+        import editor_ai as e
+        from unittest.mock import patch
+        closed=[]
+        def pictures(*args,**kw):
+            try:
+                for i in range(40):
+                    # Locally constructed visual frame; never audio or media downloads.
+                    yield np.full((72,128,3),45+i,np.uint8)
+            finally:
+                closed.append(True)
+        with patch.object(e,'ffmpeg_frames',pictures):
+            reader=e.ShotReader('fixture',128,72,0.,1.4,30)
+            for k in range(32):
+                f=reader.get(k/30,False)
+                self.assertEqual(int(f[0,0,0]),45+k)
+            del f
+            self.assertEqual(len(reader.buf),24)
+            # Both optional per-shot pixel stores must release their references.
+            reader.hold['flow']=(np.zeros((72,128,2),np.float32),np.zeros((72,128,2),np.float32))
+            reader.dense=([np.zeros((72,128,3),np.uint8) for _ in range(3)],60.)
+            refs=[weakref.ref(f) for f in reader.buf.values()]
+            refs.extend(weakref.ref(f) for f in reader.hold['flow'])
+            refs.extend(weakref.ref(f) for f in reader.dense[0])
+            refs.append(weakref.ref(reader.blank))
+            receipt=(reader.sample_time,reader.last_frame_index,reader.idx)
+            reader.close();reader.close()
+            self.assertTrue(reader.closed and reader.ended)
+            self.assertEqual(closed,[True])
+            self.assertEqual((reader.sample_time,reader.last_frame_index,reader.idx),receipt)
+            self.assertTrue(not reader.buf and not reader.hold and reader.dense is None and reader.blank is None)
+            self.assertTrue(all(ref() is None for ref in refs))
+            with self.assertRaises(RuntimeError):reader.get(0.,False)
+            with self.assertRaises(RuntimeError):reader.frame(0)
+
+    def test_decoder_close_failure_still_retires_pixel_storage(self):
+        import numpy as np
+        import editor_ai as e
+        from unittest.mock import patch,Mock
+        gen=Mock();gen.close.side_effect=OSError('decoder close failure')
+        with patch.object(e,'ffmpeg_frames',return_value=gen):
+            reader=e.ShotReader('fixture',128,72,0.,1.,30)
+            reader.buf[0]=np.zeros((72,128,3),np.uint8)
+            with self.assertRaises(OSError):reader.close()
+            self.assertTrue(reader.closed and reader.ended and not reader.buf and reader.blank is None)
+            reader.close();gen.close.assert_called_once()
+
+    def test_actual_landscape_render_card_after_retired_reader_same_pixels_and_clocks(self):
+        import subprocess
+        import editor_ai as e
+        from unittest.mock import patch
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d,patch.multiple(e,W=192,H=108,FPS=30):
+            root=Path(d);src=root/'visual.mp4'
+            subprocess.run([e.FFMPEG,'-v','error','-nostdin','-f','lavfi','-i','testsrc2=s=192x108:r=30:d=3',
+                            '-an','-threads','1','-c:v','libx264',str(src)],check=True)
+            info=e.media_info(str(src));self.assertFalse(info['has_audio'])
+            reader_type=e.ShotReader;popen=e.subprocess.Popen
+            def experiment(old):
+                clocks=[];receipts=[];readers=[]
+                class Reader(reader_type):
+                    def __init__(self,*a,**kw):
+                        super().__init__(*a,**kw);readers.append(self)
+                    def get(self,tau,smooth,blur=0.):
+                        result=super().get(tau,smooth,blur)
+                        clocks.append((float(tau),self.sample_time,float(blur)))
+                        return result
+                    def close(self):
+                        if old:self.gen.close() # exact earlier behavior
+                        else:super().close()
+                        receipts.append((len(self.buf),self.blank is None,self.sample_time))
+                def visual_mux(cmd,*a,**kw):
+                    cmd=list(cmd)
+                    if '-map' in cmd and '1:a' in cmd:
+                        i=cmd.index('-i',cmd.index('-i')+1);del cmd[i:i+2]
+                        for flag,value in (('-map','1:a'),('-c:a','copy')):
+                            i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,value]);del cmd[i:i+2]
+                        cmd.insert(-1,'-an')
+                    return popen(cmd,*a,**kw)
+                plan=[e.shot(0,0.,1.2,t0=0.,speed=.91,zoom='static',look='none',no_track=True),
+                      e.shot(0,1.3,.4,t0=1.2,card=True,look='none',no_track=True)]
+                style=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,vignette=False,grain=0.,loop=True,glow=0.)
+                out=root/('legacy.mp4' if old else 'revised.mp4')
+                with patch.object(e,'master_audio',return_value='no-audio'),patch.object(e,'pick_encoder',return_value='libx264'),\
+                     patch.object(e,'ShotReader',Reader),patch.object(e.subprocess,'Popen',side_effect=visual_mux),\
+                     patch.object(e,'rife_dense',return_value=None):
+                    e.render(plan,[str(src)],[info],root,None,None,out,style,'crop',None,None)
+                pixels=subprocess.check_output([e.FFMPEG,'-v','error','-nostdin','-i',str(out),'-an',
+                                               '-pix_fmt','bgr24','-f','rawvideo','-'],timeout=60)
+                self.assertEqual(len(readers),1)
+                self.assertEqual(len(pixels),48*192*108*3)
+                self.assertFalse(e.media_info(str(out))['has_audio'])
+                return pixels,clocks,receipts
+            old=experiment(True);new=experiment(False)
+            self.assertEqual(old[:2],new[:2]);self.assertEqual(len(old[1]),36)
+            self.assertEqual(old[2][0][0],24);self.assertFalse(old[2][0][1])
+            self.assertEqual(new[2][0][0],0);self.assertTrue(new[2][0][1])
+            self.assertEqual(old[2][0][2],new[2][0][2])

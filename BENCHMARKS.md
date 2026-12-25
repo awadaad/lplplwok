@@ -4551,3 +4551,52 @@ decoder-close exception. The large-control peak is intentionally unchanged:
 useful active work still has full resources. This verifies redundant retention
 only, not Windows system RAM or human creative preference. No actual or generated
 non-silent audio, external media, optional model downloads, or owner PC access.
+
+
+### Grounded neighbour merge: actual source event preservation
+
+A safety fallback may need to merge an unanchored slot that has no confirmed
+replacement into its preceding or following shot. The previous fallback can
+jump to a completely different scene of that neighbour merely because the
+longer window fits there, discarding an already grounded story event. The
+new initial opportunity selects a feasible enlarged window in the **same
+observed continuous source shot**, preserving every already-retained anchor
+and measured impulse in the linear source span. It refuses overlapping
+source windows, uncertain cut boundaries, poor quality, unconfirmed identity,
+nonlinear or beat/hit-timed slots and a filler with its own story target; the
+existing safe fallback remains available when retention is impossible. It never
+changes merge duration, speed, output clock or other slots to manufacture a
+story success. The rendered reader/visibility and story-order gates still
+apply independently.
+
+`tests/test_grounded_neighbor_merge.py` independently authors silent motion
+sources with a visible synthetic subject marker, a red opening scene, gold
+payoff, blue resolution and a different green scene, plus wrong-identity
+filler. The actual deterministic three-beat card selection is a controlled
+fixture, not a model-quality or real-person identity claim. Actual decoded cut
+observations and independent stamp annotations constrain every source window.
+Both masters use the actual renderer, all-zero audio, and exactly 75 frames
+at 30 fps (2.5 seconds). Only the new preservation opportunity is toggled:
+
+| Actual rendered measure | Former generic merge | Retained neighbour merge |
+|---|---:|---:|
+| Opening source interval (s) | 3.05–3.95 | 0.06–0.96 |
+| Confirmed replacement / merge count | 0 / 1 | 0 / 1 |
+| Retained directed story moments | 2/3 | 3/3 |
+| Visible red opening pixel fraction over merged slot | 0.0000185 | 0.0732793 |
+| Unintended green event pixel fraction | 0.0743503 | 0 |
+| Decoded QC notes | 0 | 0 |
+
+The retained opening target is 0.625 source seconds. Actual reader/display
+receipt reports 0.620 s at output frame 28 (5 ms error); independent decoded
+image matching finds source frame 19 with correlation 0.9136 versus 0.7306
+for the next-best frame. Unchanged payoff and resolution have identical
+source and output frame receipts. Two impossible actual controls shorten the
+first continuous scene to 0.8 seconds (required merged span 0.9), or confirm
+synthetic subject identity only in two of four local sample bins. Neither
+can authorize a merge into the original event, and both honestly use the
+existing confirmed clean late scene, with two retained story moments, no
+red opening falsely claimed, and no decoded QC notes. Additional controls
+abstain for ungrounded/timed/occupied windows and anchored fillers. This is
+specific objective preservation evidence, not proof of model taste or human
+preference. No external media or non-silent generated/protected audio used.

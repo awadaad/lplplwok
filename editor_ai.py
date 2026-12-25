@@ -4435,6 +4435,63 @@ def shot_is_clean(an, s, e):
     return not (i1 > i0 and float(np.max(sc[i0:i1])) > 0)
 
 
+def _retained_neighbor_merge_start(q, filler, an, need, limit, preferred, occupied):
+    """Keep the grounded neighbour's source event when a safe merge fits.
+
+    This is only an extra opportunity for an explicitly unanchored slot
+    that has no independent confirmed replacement. The merged output
+    duration/speed, neighbour choice and all other slots stay unchanged.
+    A nonlinear, timed or unverified source mapping cannot justify a move;
+    if identity/cut/quality/occupancy leave no feasible complete window,
+    the caller retains its existing safety fallback and reports lost story.
+    """
+    if filler.get("story_target") or filler.get("story_phase"):
+        return None
+    if any(p.get("ramp") or p.get("pulse") or p.get("loop_tail") or p.get("ref_still")
+           or p.get("hits") or p.get("beats") or p.get("hit_sync") is not None for p in (q,filler)):
+        return None
+    def numeric(v):
+        return (isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_))
+                and math.isfinite(v))
+    if not all(numeric(v) for v in (q.get("s"),q.get("span"),q.get("speed"),q.get("dur"),
+                                    need,limit,preferred)):
+        return None
+    if (need<=0 or q["dur"]<=0 or q["speed"]<=0 or q["span"]<=0
+            or abs(q["span"]-q["dur"]*q["speed"])>1e-6):
+        return None
+    points=director.retained_story_points(q)
+    if not points or not all(numeric(t) and q["s"]<=t<q["s"]+q["span"] for t in points):
+        return None
+    scope=_source_shot_scope(an,points[0])
+    if scope is None or any(_source_shot_scope(an,t)!=scope for t in points[1:]):
+        return None
+    left,right=scope
+    # The complete enlarged window, including the actual writer's last
+    # sampled frame, must stay inside the same observed source shot.
+    # 40ms before an internal cut also agrees with the existing penalty
+    # guard for a partial final analysis bin.
+    margin=min(.04,need/4)
+    if right<float(an["dur"]):
+        right-=.04
+    lo=max(left,max(points)-need+margin)
+    hi=min(right-need,limit-need,min(points))
+    if hi<lo:
+        return None
+    steps=min(201,max(2,int(math.ceil((hi-lo)/.05))+1))
+    candidates=sorted(set([lo,hi,float(clamp(preferred,lo,hi)),*map(float,np.linspace(lo,hi,steps))]),
+                      key=lambda x:(abs(x-preferred),x))
+    for start in candidates:
+        end=start+need
+        if not all(start<=t<end for t in points):continue
+        if any(other==q["src"] and start<other_end and end>other_start
+               for other,other_start,other_end in occupied):
+            continue
+        if (shot_is_them(an,start,end)[0] and shot_is_clean(an,start,end)
+                and window_penalty(an,start,end,False)<1.5):
+            return start
+    return None
+
+
 def enforce_identity(plan, ans, progress=None, allow_merge=True):
     """Hard final pass (v9.12): every shot of a person edit must show THEM. A shot that fails is moved to a confirmed
     stretch of the same length (another moment, any clip, never a stretch already used); if there is none, the
@@ -4509,7 +4566,16 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
                 need = duration * q["speed"]
                 limit = min(an_q["dur"], an_q.get("dead_from", an_q["dur"])) - 0.05
                 start = q["s"] if nb < i else q["s"] - p["dur"] * q["speed"]
-                for s_q in (max(0., start), max(0., limit - need)):
+                # When an unanchored slot has no safe replacement, do
+                # not move a grounded neighbouring event to another
+                # scene merely to make the enlarged identity window fit.
+                keep_start = _retained_neighbor_merge_start(
+                    q, p, an_q, need, limit, start,
+                    [u for j,u in enumerate(used) if j not in (i,nb)])
+                starts = (max(0., start), max(0., limit - need))
+                if keep_start is not None:
+                    starts = (keep_start,) + starts
+                for s_q in starts:
                     if s_q + need > limit or not shot_is_them(an_q, s_q, s_q + need)[0] or \
                             not shot_is_clean(an_q, s_q, s_q + need):
                         continue

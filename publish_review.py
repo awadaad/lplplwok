@@ -17,7 +17,7 @@ FILES = set("""
 SCENE_DETECTOR_AUDIT.md evaluation/frozen_scene_detectors_c37.py evaluation/scenedetect_audit.py evaluation/scenedetect_audit_baseline.json evaluation/scenedetect_audit_corrected.json evaluation/scenedetect_audit_holdout.json studio/cut_evidence.py tests/test_cut_evidence.py evaluation/factual_source_clock_actual.json
 SELECTED_IDENTITY_EVIDENCE.md studio/identity_evidence.py tests/test_selected_identity_evidence.py studio/acquisition_visual.py tests/test_acquisition_visual.py tests/test_landscape_default.py
 FACTUAL_SOURCE_CLOCK.md REPAIR_PREFLIGHT.md SEMANTIC_PACKET_REVIEW.md evaluation/semantic_packet_review.py evaluation/semantic_pts_holdout.json evaluation/semantic_pts_probe.py evaluation/semantic_pts_results.json tests/test_repair_preflight_budget.py tests/test_semantic_packet_review.py
-COMPONENT_AUDIT.md
+COMPONENT_AUDIT.md tests/test_grounded_neighbor_merge.py
 ACQUISITION_COMBINED_PROBE.md evaluation/acquisition_combined_evidence.json evaluation/acquisition_combined_probe.py tests/test_acquisition_combined_evidence.py AUDIO_ONLY_QC.md tests/test_audio_only_qc.py
 FIT_MOTION_GATE.md ACQUISITION_ADAPTIVE.md studio/acquisition.py tests/test_acquisition.py
 PREVIEW_EVIDENCE.md studio/preview_evidence.py tests/test_acquisition_evidence.py tests/test_footage_download.py tests/test_preview_evidence.py

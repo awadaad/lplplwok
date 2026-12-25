@@ -2213,7 +2213,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     def evidence(e, relevance, content_only=False):
         techniques=references.still_advice_profile(e["profile"])
         if content_only:
-            # Related sport/source context cannot become a numerical style vote
+            # Related source context cannot become a numerical style vote
             # when the actual requested scene is unestablished. Do not send
             # pace, color, effects, motion arc or any other numeric prior.
             observed=techniques.get("ai") or {}
@@ -2223,7 +2223,7 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         if p["techniques"].get("ai"):
             p["observation_scope"]="Advisory sampled-still descriptions only; not verified identity, temporal techniques, or human preference."
         if content_only:
-            p["scene_admission"]="Requested sports scene not established; lexical context only, no direct style or pace prior."
+            p["scene_admission"]="Requested specific visual scene not established; lexical context only, no direct style or pace prior."
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
         group=references.measured_group(e,e.get("mode"),e.get("profile"))

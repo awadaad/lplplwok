@@ -5,12 +5,12 @@ from pathlib import Path
 import unittest
 from evaluation import performance_scene_review as review
 from evaluation import performance_scene_source_contract as contracts
-from evaluation import performance_scene_transfer_review as transfer
+from evaluation import performance_scene_frozen_runner as frozen_runner
 
 
 class PerformanceSceneReviewTests(unittest.TestCase):
     def test_exact_frozen_current68_controls_and_scope(self):
-        actual=review.evaluate()
+        actual=frozen_runner.evaluate_review()
         frozen=json.loads(review.LABELS.with_name('performance_scene_results.json').read_bytes())['results']
         self.assertEqual(actual,frozen)
         self.assertEqual(hashlib.sha256(Path(review.__file__).read_bytes()).hexdigest(),
@@ -32,7 +32,7 @@ class PerformanceSceneReviewTests(unittest.TestCase):
                          {'source_soundtrack_clause','source_negated_rap','owner_soundtrack_not_subject','visual_negation'})
 
     def test_exact_historical_transfer(self):
-        r=transfer.evaluate()
+        r=frozen_runner.evaluate_transfer()
         frozen=json.loads(review.LABELS.with_name('performance_scene_transfer_results.json').read_bytes())['results']
         self.assertEqual(r,frozen)
         self.assertTrue(r['original49_61']['identical'])

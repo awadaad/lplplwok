@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
+VOCAL_SCENE_SAFETY.md studio/vocal_scene.py evaluation/frozen_scene_trigger_precision_policy.py evaluation/performance_scene_frozen_runner.py evaluation/vocal_scene_safety.py evaluation/vocal_scene_safety_results.json tests/test_vocal_scene_safety.py
 PERFORMANCE_SCENE_REVIEW.md evaluation/performance_scene_holdout.json evaluation/performance_scene_review.py evaluation/performance_scene_results.json evaluation/performance_scene_source_contract.py evaluation/performance_scene_source_contract_results.json evaluation/performance_scene_transfer_review.py evaluation/performance_scene_transfer_results.json tests/test_performance_scene_review.py
 SCENE_TRIGGER_PRECISION.md evaluation/frozen_original22_lexical.py evaluation/frozen_sports_scene_policy68.py evaluation/scene_trigger_recovery.py evaluation/scene_trigger_recovery_controls.json evaluation/scene_trigger_recovery_results.json tests/test_scene_trigger_recovery.py
 SPORTS_SCENE_SAFETY.md studio/sports_scene.py tests/test_sports_scene_safety.py evaluation/sports_scene_admission_review.py evaluation/sports_scene_holdout_new.json evaluation/sports_scene_transfer_review.py evaluation/sports_scene_frozen_transfer_results.json evaluation/routing_transfer61_holdout_frozen.json

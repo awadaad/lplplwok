@@ -94,8 +94,9 @@ should be represented and tested separately. The existing generic
 performance/story/music-video observations remain valid for the scenes
 actually documented. No source count is increased by this review.
 
-Reproduce with:
-`python -m evaluation.performance_scene_review`,
-`python -m evaluation.performance_scene_source_contract`,
-`python -m evaluation.performance_scene_transfer_review`.
+Reproduce with the later exact-baseline archive runner:
+`python -m evaluation.performance_scene_frozen_runner` and
+`python -m evaluation.performance_scene_source_contract`. The rejected comparator
+code itself remains byte-identical; the archive runner replays its exact prior
+sports baseline instead of silently adopting the subsequent fail-closed guard.
 All are offline metadata-only comparisons.

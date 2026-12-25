@@ -78,6 +78,8 @@ def direct_admitted(query,row):
             aliases=[v for v in row["aliases"] if isinstance(v,str) and v.strip()]
             if aliases:
                 row=dict(row,title=" ".join([str(row.get("title","")),*aliases]))
-        return admitted(str(query),row)
+        if not admitted(str(query),row):return False
+        from studio.vocal_scene import direct_admitted as verified_vocal_admitted
+        return verified_vocal_admitted(str(query),row)
     except (AttributeError,TypeError,ValueError):
         return False

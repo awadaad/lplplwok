@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+from unittest import mock
+from evaluation import frozen_scene_trigger_precision_policy as corrected_sports
 from evaluation import frozen_original22_lexical as old22
 from evaluation import frozen_sports_scene_policy68 as previous
 from evaluation import sports_scene_admission_review as old68
@@ -15,7 +17,7 @@ LABELS_SHA='3bf85fd808694113037d7dcb87435f5f96904b96560f82923804ae4ef50b0c66'  #
 PREVIOUS_SHA='6c9684f6f07cdf83b4e1925b3d3c654833f146731fe7deca2b442ac1ef6e6fae'  # pragma: allowlist secret
 
 
-def evaluate():
+def _evaluate():
     raw=json.loads(LABELS.read_bytes())['frozen_utf8'].encode('utf-8')
     if hashlib.sha256(raw).hexdigest()!=LABELS_SHA:raise ValueError('Frozen recovery controls changed')
     if hashlib.sha256(Path(previous.__file__).read_bytes()).hexdigest()!=PREVIOUS_SHA:raise ValueError('Frozen previous policy changed')
@@ -62,6 +64,14 @@ def evaluate():
                 for phase in ('calibration','challenger')},
         historic22={split:{'previous':x22[split]['metrics'],'corrected':y22[split]['metrics']} for split in ('calibration','held_out')},
         historic49_61={'unchanged':t0==t1,'previous':t0,'corrected':t1})
+
+
+
+def evaluate():
+    # Keep exact recovery-stage sports policy separate from later admission
+    # additions. The historical 26 labels and results remain unchanged.
+    with mock.patch.object(sports_scene,'direct_admitted',corrected_sports.direct_admitted):
+        return _evaluate()
 
 
 if __name__=='__main__':

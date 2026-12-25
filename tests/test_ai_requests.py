@@ -1,0 +1,136 @@
+"""Offline replay of observed local 8B completion failures; no model/network."""
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+import requests
+
+import editor_ai as editor
+from studio import director
+
+
+def response(content='', thinking='', done='stop', prompt=1201, tokens=3000, status=200):
+    r=Mock(status_code=status)
+    r.json.return_value=dict(message=dict(content=content,thinking=thinking),done_reason=done,
+                             prompt_eval_count=prompt,eval_count=tokens)
+    return r
+
+
+def tile(n):
+    return dict(n=n,type='other',hype=5,subject=True,size='big',bad=False)
+
+
+class LocalRequestTests(unittest.TestCase):
+    def setUp(self):
+        self.state=patch.object(editor,'AI',dict(ok=True,model='qwen3-vl:8b',way=2,fails=0))
+        self.state.start();self.addCleanup(self.state.stop)
+        self.log=patch.object(editor,'log');self.logs=self.log.start();self.addCleanup(self.log.stop)
+
+    def bodies(self,post):
+        return [c.kwargs['json'] for c in post.call_args_list]
+
+    def test_length_retry_uses_same_schema_and_ignores_draft_and_old_mode(self):
+        schema=director.tile_schema(2)
+        wanted=dict(tiles=[tile(1),tile(2)])
+        # The old parser could treat this tentative hidden JSON as a final
+        # answer; only actual final content from the next response is valid.
+        hidden=json.dumps(dict(tiles=[dict(tile(1),subject=False),tile(2)]))
+        with patch.object(requests,'post',side_effect=[response(thinking=hidden,done='length'),
+                                                     response(json.dumps(wanted),tokens=1601)]) as post:
+            out=editor.ai_json('synthetic tiles',['synthetic-image'],schema=schema,
+                               accept=lambda j:director.complete_tiles(j,2))
+        self.assertEqual(out,wanted)
+        first,second=self.bodies(post)
+        self.assertEqual([x['format'] for x in (first,second)],[schema,schema])
+        self.assertEqual([x['think'] for x in (first,second)],[False,False])
+        self.assertEqual([x['options']['num_predict'] for x in (first,second)],[3000,5800])
+        self.assertEqual(first['messages'],second['messages'])
+        self.assertEqual(first['options']['num_ctx'],8192)
+        self.assertEqual(editor.AI['fails'],0)
+        self.assertNotIn(hidden,str(self.logs.call_args_list))
+        self.assertNotIn('synthetic-image',str(self.logs.call_args_list))
+
+    def test_preserve_partial_valid_final_observations(self):
+        partial=dict(tiles=[tile(1),dict(tile(1),subject=False)])
+        schema=director.tile_schema(2)
+        with patch.object(requests,'post',side_effect=[response(json.dumps(partial)),response('not JSON')]) as post:
+            got=editor.ai_json('synthetic tiles',schema=schema,
+                               accept=lambda x:director.complete_tiles(x,2),
+                               partial_score=lambda x:sum(len(r)-1 for r in director.valid_tiles(x,2)))
+        self.assertEqual(post.call_count,2)
+        self.assertEqual(director.valid_tiles(got,2),[tile(1)])
+        self.assertFalse(director.complete_tiles(got,2))
+        self.assertEqual(editor.AI['fails'],0)
+        self.assertNotIn('pause_until',editor.AI)
+
+    def test_optional_unfinished_answer_cannot_disable_next_critical_call(self):
+        hidden=json.dumps(dict(title='DRAFT_SENTINEL'))
+        good=dict(preset='cinematic',pace='slow',palette='film')
+        editor.AI['fails']=1
+        with patch.object(requests,'post',side_effect=[response(thinking=hidden,done='length'),
+                                                     response(json.dumps(good))]) as post:
+            self.assertIsNone(editor.ai_json('optional title',optional=True))
+            self.assertEqual(post.call_count,1)
+            self.assertEqual(editor.ai_json('critical style',schema=director.style_schema(),
+                                            accept=lambda value:director.validate(value) is not None),good)
+        self.assertEqual(post.call_count,2)
+        self.assertEqual(editor.AI['fails'],0)
+        self.assertNotIn('pause_until',editor.AI)
+        self.assertNotIn('DRAFT_SENTINEL',str(self.logs.call_args_list))
+
+    def test_context_limit_does_not_evict_original_prompt(self):
+        with patch.object(requests,'post',return_value=response(done='length',prompt=5500)) as post:
+            self.assertIsNone(editor.ai_json('long prompt',['image']))
+        post.assert_called_once()
+        self.assertEqual(self.bodies(post)[0]['options']['num_predict'],3000)
+        self.assertNotIn('pause_until',editor.AI)
+
+    def test_schema_incompatibility_keeps_external_validation(self):
+        wrong=dict(preset='not-a-preset',pace='slow',palette='film')
+        with patch.object(requests,'post',side_effect=[response(status=400),response(json.dumps(wrong))]) as post:
+            self.assertIsNone(editor.ai_json('style',schema=director.style_schema(),
+                                            accept=lambda x:director.validate(x) is not None))
+        first,second=self.bodies(post)
+        self.assertEqual(first['format'],director.style_schema())
+        self.assertEqual(second['format'],'json')
+        self.assertNotIn('think',second)
+        self.assertEqual(editor.AI['fails'],0)
+
+    def test_actual_service_failure_only_trips_existing_pause(self):
+        with patch.object(requests,'post',side_effect=requests.exceptions.Timeout('UNTRUSTED_BODY')) as post:
+            self.assertIsNone(editor.ai_json('first'))
+            self.assertIsNone(editor.ai_json('second'))
+            self.assertIsNone(editor.ai_json('paused'))
+        self.assertEqual(post.call_count,2)
+        self.assertGreater(editor.AI['pause_until'],0)
+        self.assertNotIn('UNTRUSTED_BODY',str(self.logs.call_args_list))
+
+    def test_parser_never_extracts_truncated_or_reasoning_only_fragment(self):
+        valid={'tiles':[tile(1)]}
+        payload=json.dumps(valid)
+        for malformed in ('prefix '+payload,payload[:-1],'<think>'+payload,'{"x":NaN}',
+                          '<think>'+payload+'</think>', 'null', 'true'):
+            self.assertIsNone(editor._json_from(malformed),repr(malformed))
+        self.assertEqual(editor._json_from(payload),valid)
+        self.assertEqual(editor._json_from('```json\n'+payload+'\n```'),valid)
+        self.assertEqual(editor._json_from('<think>{"draft":1}</think>'+payload),valid)
+
+    def test_story_schema_only_displayed_eligible_cards(self):
+        cards=[dict(n=1,source=0,at=.2,fits=['hook']),dict(n=2,source=0,at=.4,fits=['payoff']),
+               dict(n=3,source=1,at=.3,fits=['resolution']),dict(n=4,source=0,at=.1,fits=['payoff'])]
+        schema=director.story_schema(cards)
+        self.assertEqual(schema['properties']['hook']['enum'],[1])
+        self.assertEqual(schema['properties']['payoff']['enum'],[2,4])
+        self.assertEqual(schema['properties']['resolution']['enum'],[3])
+        valid=dict(hook=1,payoff=2,resolution=3,intent='Establish, contrast, resolve.')
+        invalid=dict(valid,payoff=4)
+        with patch.object(requests,'post',side_effect=[response(json.dumps(invalid)),response(json.dumps(valid))]) as post:
+            got=editor.ai_json('story',['image'],schema=schema,
+                               accept=lambda x:director.story_cards_reply(x,cards) is not None)
+        self.assertEqual(got,valid)
+        self.assertEqual(post.call_count,2)
+        self.assertEqual(self.bodies(post)[1]['format'],schema)
+
+
+if __name__=='__main__':
+    unittest.main()

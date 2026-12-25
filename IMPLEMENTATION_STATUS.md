@@ -619,3 +619,15 @@ native Windows and true visual-semantic holdouts remain open.
 ## Additional numeric-only edited reference evidence
 
 A successful reviewed video-only batch measured 14 source editions. Ten with observed cuts in sampled windows enter the seed; four remain held out, not classified as unedited whole works. The current inventory is 59 distinct measured works, 39 prior verified model content descriptions, 10 adequately bounded pacing profiles, two declared cohorts over six works, and 55 potential style votes including 53 ungrouped works. New numeric-only profiles contain no model inference, audio timing, dialogue or popularity claims. The original 49 records and frozen original22 semantic benchmark are preserved.
+
+## Local thinking-capable model response reliability
+
+Real isolated native 8B diagnostics exposed completion-budget exhaustion and
+invalid final structure, not a CUDA or encoder failure. Explicit measured
+style/story/tile schemas, useful first-token budget, bounded length retry,
+final-only parsing, preserved partial tile observations and service/content
+failure separation address those failure paths without model substitution.
+Optional title failure cannot suppress subsequent creative direction.
+See BENCHMARKS.md for actual synthetic response counts and limits. Full
+creative pipeline reachability and independent preference still require
+separate verification.

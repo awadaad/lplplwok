@@ -1,0 +1,136 @@
+name: Review only exact silent family source clock proof (no model)
+on:
+  push:
+    branches:
+      - review/v10-factual-source-clock-hosted-2637de9
+    paths:
+      - .github/workflows/review-factual-source-clock.yml
+permissions:
+  contents: read
+jobs:
+  exact-source-clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EDITOR_AI: 'off'
+      EDITOR_VISION: 'off'
+      EDITOR_POSE: 'off'
+      EDITOR_MATTE: 'off'
+      EDITOR_RIFE: 'off'
+      EDITORAI_EXPLICIT_FACTUAL_STORY: '0'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact reviewed source and verify manifest
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/2637de9bcce6f6131678a8af90b958a0d0b6dc24.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-2637de9bcce6f6131678a8af90b958a0d0b6dc24"
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "PILOT_REPO=$PWD" >> "$GITHUB_ENV"
+          echo "VERIFIED SOURCE 2637de9bcce6f6131678a8af90b958a0d0b6dc24 TREE 26039442d7b0fec4d056b700c58cb2e4cf8345a3"
+      - name: Exact offline eligible suite before any media acquisition
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          ffmpeg -version | sed -n '1p'
+          ffprobe -version | sed -n '1p'
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1'
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/offline-source-clock-tests"
+          python - <<'PY'
+          import sys,unittest
+          skip={"test_av.TimingProbe.test_encoded_marker","test_critic.CriticTests.test_selected_excerpt_not_just_any_sound","test_critic.CriticTests.test_visible_washout","test_critic.TemporalEvidenceTests.test_motion_peak_offset_and_cut_not_counted_as_action","test_momentum.MomentumTests.test_subdivision_and_window_offset","test_momentum.AccentTests.test_sustained_harmonics_and_drum_attacks","test_picker.Picker.test_local_recording_selection_and_no_fabricated_fallback"}
+          def offline(event,args):
+              if event=="socket.connect":raise RuntimeError("Test network denied")
+          sys.addaudithook(offline)
+          def collect(item):
+              if isinstance(item,unittest.TestSuite):
+                  for sub in item:yield from collect(sub)
+              else:yield item
+          tests=list(collect(unittest.defaultTestLoader.discover("tests")))
+          assert len(tests)==849 and skip<={t.id() for t in tests}
+          print("DISCOVERED",len(tests),"EXCLUDED NON-SILENT FIXTURES",len(skip))
+          r=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in tests if t.id() not in skip))
+          assert r.wasSuccessful() and r.testsRun==842
+          PY
+      - name: Prove actual exact authorized silent source PTS and relative seek without model
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/exact-family-decoder"
+          mkdir -p "$root"
+          trap 'rm -rf "$root"' EXIT
+          cd "$root"
+          # Exact previously rights-reviewed CC BY 3.0 authored silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast c.mp4
+          echo '2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e  a.mp4' | sha256sum -c -
+          echo '7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007  b.mp4' | sha256sum -c -
+          echo 'a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7  c.mp4' | sha256sum -c -
+          rm pregnancy.webm
+          for p in a.mp4 b.mp4 c.mp4; do test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"; done
+          export EDITOR_DATA="$RUNNER_TEMP/actual-decoder-data" PYTHONPATH="$PILOT_REPO" FAMILY_DECODER_ROOT="$root"
+          python -u - <<'PY'
+          import base64,hashlib,json,math,os,re,subprocess
+          from fractions import Fraction
+          from pathlib import Path
+          import editor_ai as e
+          root=Path(os.environ["FAMILY_DECODER_ROOT"])
+          paths=[root/(x+".mp4") for x in ("a","b","c")]
+          expected=["2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e","7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007","a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7"]
+          independent=[]
+          for i,p in enumerate(paths):
+              raw=json.loads(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","v:0","-show_frames","-show_streams","-show_format","-show_entries","stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp","-of","json",str(p)]))
+              v=raw["streams"][0];tb=Fraction(v["time_base"]);ticks=[x["best_effort_timestamp"] for x in raw["frames"]];origin=v["start_pts"];fmt=Fraction(raw["format"]["start_time"])
+              assert ticks[0]==origin and all(b>a for a,b in zip(ticks,ticks[1:]))
+              assert abs(fmt-origin*tb)<=Fraction(1,2000000)
+              print("EXACT SOURCE CLOCK "+json.dumps(dict(source=i,sha256=expected[i],time_base=str(tb),start_pts=origin,format_start_time=str(fmt),first_pts=ticks[0],last_pts=ticks[-1],frames=len(ticks),old_zero_origin_acceptance=origin==0)),flush=True)
+              independent.append((tb,ticks,origin))
+          assert independent[0][2]>0, "Original exact hosted closing source did not reproduce positive-origin rejection"
+          raw_times=[(0,.625),(0,.875),(0,3.875),(0,8.625),(1,4.125),(1,1.375),(2,1.375),(2,.375)]
+          rows=[dict(n=i+1,source=si,at=t,fits=list(e.director.STORY_PHASES),temporal=None) for i,(si,t) in enumerate(raw_times)]
+          diag={};out=e._decode_story_cards(rows,paths,[e.media_info(p)["duration"] for p in paths],lambda *a:True,diag)
+          print("ACTUAL DECODER "+json.dumps(diag),flush=True)
+          assert out is not None,diag
+          cards,actual,digests=out
+          assert [digests[i] for i in range(3)]==expected and len(actual)==8
+          positive=0
+          for row,(card,jpeg),(si,t) in zip(actual,cards,raw_times):
+              tb,ticks,origin=independent[si];frame=min(range(len(ticks)),key=lambda k:abs(tb*(ticks[k]-origin)-Fraction(str(t))))
+              rel=tb*(ticks[frame]-origin)
+              assert row["source_frame"]==frame and row["source_pts"]==ticks[frame] and row["source_origin_pts"]==origin
+              assert row["source_time_base"]==str(tb) and row["source_time_us"]==round(rel*1000000)
+              assert row["source_sha256"]==expected[si] and row["image_sha256"]==hashlib.sha256(base64.b64decode(jpeg)).hexdigest()==card.sample.image_sha256
+              if origin:
+                  positive+=1;seek=max(0,int(rel*1000000)-1)
+                  # Independent ordinary input-relative seek on exact public
+                  # source, verify both actual observed absolute tick and exact
+                  # corresponding image digest. No sampled picture is uploaded.
+                  p=subprocess.run([e.FFMPEG,"-hide_banner","-v","info","-ss",f"{seek//1000000}.{seek%1000000:06d}","-copyts","-i",str(paths[si]),"-map","0:v:0","-an","-sn","-dn","-filter_threads","1","-vf","showinfo,scale=320:-2,setsar=1","-frames:v","1","-fps_mode","passthrough","-threads","1","-c:v","mjpeg","-q:v","3","-f","image2pipe","-"],capture_output=True,timeout=25)
+                  seen=re.findall(rb"\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:",p.stderr)
+                  assert p.returncode==0 and seen==[str(ticks[frame]).encode()] and hashlib.sha256(p.stdout).hexdigest()==row["image_sha256"]
+                  assert row["source_clock_verified"]=="indexed_and_relative_seek"
+              print("EXACT SAMPLE "+json.dumps({k:row[k] for k in ("n","source","source_sha256","source_frame","source_pts","source_origin_pts","source_time_base","source_time_us","source_clock_verified","image_sha256")}),flush=True)
+          assert positive>=4
+          # Actual wrong epoch must fail, not merely map a different frame.
+          last=actual[3];tb,ticks,origin=independent[0];bad={}
+          assert e._story_exact_jpeg(paths[0],last["source_frame"],last["source_pts"],tb,origin+int(Fraction(1,5)/tb),bad) is None
+          assert bad.get("reason")=="relative_seek_pts_mismatch",bad
+          print("EXACT SOURCE CLOCK GATE PASS "+json.dumps(dict(samples=len(actual),positive_origin_samples=positive,wrong_origin_rejected=True,model_calls=0)),flush=True)
+          PY
+      - name: No media/model artifacts
+        if: always()
+        run: echo 'Decoder-only exact authorized silent source, numeric receipts only. No model or media artifacts uploaded.'

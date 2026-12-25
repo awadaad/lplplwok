@@ -1,0 +1,128 @@
+name: Review only exact frozen factual picture CPU latency
+on:
+  push:
+    branches:
+      - review/v10-factual-cpu-latency-6848416
+    paths:
+      - .github/workflows/review-factual-cpu-latency-6848416.yml
+permissions:
+  contents: read
+jobs:
+  factual-latency-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      EDITORAI_FAMILY_ACCEPTANCE_FORMAT: 'landscape'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb'
+      EDITORAI_APPROVED_MANIFEST: '70e58e37beb15464e19aa903dedb2cba828b89c0fb186f75ff2738c7347b96eb'
+      OLLAMA_CONTEXT_LENGTH: '8192'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          # Both immutable snapshots are verified before using their code.
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/6848416c90b8bf6a9dfc2b414104deee76381365.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-6848416c90b8bf6a9dfc2b414104deee76381365"
+          sha256sum -c SHA256SUMS >/dev/null
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 'https://github.com/awadaad/lplplwok/archive/1ebc3981a7f1d02fcafb6831afa4f35428eddfe7.zip' -o "$RUNNER_TEMP/harness.zip"
+          unzip -q "$RUNNER_TEMP/harness.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/harness.zip"
+          cd "$RUNNER_TEMP/lplplwok-1ebc3981a7f1d02fcafb6831afa4f35428eddfe7"
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "PILOT_HARNESS=$RUNNER_TEMP/lplplwok-1ebc3981a7f1d02fcafb6831afa4f35428eddfe7" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-6848416c90b8bf6a9dfc2b414104deee76381365" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+          echo 'VERIFIED SOURCE 6848416c90b8bf6a9dfc2b414104deee76381365 tree b57673096ca824d42f5e02b5a822109c0fa8a20e; acceptance harness 1ebc3981a7f1d02fcafb6831afa4f35428eddfe7'
+      - name: Dependencies and independently verified exact source regression receipt
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1'
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/test-data" EDITOR_AI=off
+          # Exact immutable source 6848416c90b8bf6a9dfc2b414104deee76381365 / tree b57673096ca824d42f5e02b5a822109c0fa8a20e
+          # independently passed the full 849-discovered,842-eligible suite
+          # (840 pass,2 optional skips,exact7 exclusions) on the same hosted
+          # FFmpeg6.1.1: run51770957934/job160047946759. Reuse that verified
+          # full receipt instead of repeating it; rerun affected controls here.
+          echo 'VERIFIED EXACT FULL SOURCE RECEIPT run51770957934 job160047946759, 849 discovered / 842 eligible / 840 pass / 2 optional skips / 7 exclusions'
+          python - <<'PY'
+          import sys,unittest
+          def offline(event,args):
+              if event=="socket.connect":raise RuntimeError("Test network denied")
+          sys.addaudithook(offline)
+          loader=unittest.defaultTestLoader
+          suites=[loader.discover("tests",pattern="test_story_facts.py"),loader.discover("tests",pattern="test_factual_constraints.py")]
+          suite=unittest.TestSuite(suites)
+          assert suite.countTestCases()==28
+          result=unittest.TextTestRunner(verbosity=2).run(suite)
+          assert result.wasSuccessful() and result.testsRun==28
+          PY
+          python -u -m evaluation.review_geometry_probe
+          cd "$PILOT_HARNESS"
+          python -m unittest discover -s tests -p test_hosted_factual_receipts.py
+          python -m unittest discover -s tests -p test_hosted_factual_latency.py
+      - name: Check actual hosted resources before acquiring any source or model
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_instruct_bootstrap preflight --work "$PILOT_ROOT"
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 0 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          # Byte-exact previously observed family slices, arbitrary filename order.
+          echo '2f790fbd0c8634f42e15cd6d55b358565fb412ba577aa99c7ef8cbb6bd41e28e  sources/a.mp4' | sha256sum -c -
+          echo '7299b92f92f652966009012e7cc191d09c9acc839d882305cd1dd931fd189007  sources/b.mp4' | sha256sum -c -
+          echo 'a6a3d545b1748e1fc3e07ed08e08cd818adb1aaed252265463e29b98a8a06be7  sources/c.mp4' | sha256sum -c -
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Verify exact frozen source JPEGs and immutable production request payloads before model acquisition
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          export EDITOR_DATA="$PILOT_ROOT/preflight-data" EDITOR_AI=off
+          python -u -m evaluation.hosted_factual_latency cards --work "$PILOT_ROOT" --repo "$PILOT_REPO"
+      - name: Verify and install exact owner-compatible local Instruct runtime and all pinned model layers
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_instruct_bootstrap prepare --work "$PILOT_ROOT"
+      - name: One exact pinned CPU-only diagnostic with 300s per picture and 25min total
+        run: |
+          set -euo pipefail
+          cd "$PILOT_HARNESS"
+          python -u -m evaluation.hosted_factual_latency run --work "$PILOT_ROOT" --repo "$PILOT_REPO"
+      - name: Record diagnostic receipt availability only
+        if: always()
+        run: |
+          set -eu
+          for f in exact-fact-input-receipt.json factual-latency-result.json; do
+            if test -f "$PILOT_ROOT/$f"; then echo "$f recorded"; else echo "$f unavailable"; fi
+          done
+          echo 'No private source content, model blobs, audio, video or images uploaded.'

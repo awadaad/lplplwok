@@ -2904,3 +2904,26 @@ and SQLite fixture releases its DB handle. Full integrated Windows gate
 still needed. The earlier real Windows cleanup/rollback/pin targeted
 protocol gate run51741526034 passed eight tests after the CRLF fixture fix.
 No user media or credentials in these results.
+
+
+### Decoded velocity-ramp return-motion freeze guard
+
+The existing quarter-second endpoint-only freeze check falsely labelled
+continuous periodic motion as a pipeline freeze. A directly authored
+silent, motion-softened rotating-wheel fixture used the actual integrated
+`time_map` velocity curve, including its 0.28x plateau, at 30 and 60fps.
+Lossless 4-second decoded controls (120/240 frames) measured median plateau
+quarter-lag change 0 at both rates despite adjacent-frame median changes
+55.777/36.397 (8-bit gray levels). Old QC marked the genuine motion frozen,
+including with the correct ramp flag; the narrow fix preserves both shots.
+An ordinary lossy x264 30fps control independently measured quarter-lag
+0.447 and adjacent 55.723 and was falsely frozen at 1.07–2.27s; corrected QC
+reports no freeze. In the exact same timeline, injected 1.05-second holds
+still trigger hard frozen-shot repair at both rates, including a single
+intervening changed picture and uniform periodic exposure pulses. Only
+three strong (`>=2` gray levels), non-overlapping, spatially centered
+within-window differences can negate a `<0.5` endpoint-only freeze;
+ambiguous, weak and too-short evidence retains the previous decision.
+Black, flashcut, repeat and detail classifications are unchanged in the
+paired fixtures. These synthetic decoded controls isolate temporal aliasing,
+not model quality, authentic wheels/audio or human preference.

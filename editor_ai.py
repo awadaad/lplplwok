@@ -9967,7 +9967,7 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
     # clearly over 0.25 s; a real freeze (or a still picture) does not change at all over that window
     wq = max(1, int(round(0.25 * fps)))
     if len(F) > wq:
-        dw = np.abs(F[wq:] - F[:-wq]).mean((1, 2))
+        dw = competition.critic.quarter_motion_difference(F, wq)
         d = np.r_[dw, np.full(wq - 1, dw[-1])] if len(dw) else np.zeros(0)
         d = np.minimum(d, np.r_[np.full(wq - 1, d[0]), d][:len(d)]) if len(d) else d
     else:

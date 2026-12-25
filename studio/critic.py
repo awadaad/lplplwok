@@ -60,6 +60,35 @@ def accept(old,new,index):
             and all(after[i]['cost']<=before[i]['cost']+.05 for i in before))
 
 
+def quarter_motion_difference(gray, window):
+    """Preserve the quarter-lag hold test, except for measured return motion.
+
+    A moving subject can return to the same pose after exactly one window
+    (e.g. a revolving wheel during a velocity ramp). A low endpoint delta
+    does not establish a freeze if three disjoint frame pairs inside that
+    very window each show strong spatial change. Using disjoint pairs keeps
+    a single transient frame from vetoing a real hold; subtracting the mean
+    delta prevents a uniform exposure pulse from masquerading as movement.
+    Ambiguous, weak and too-short evidence retains the existing QC result.
+    """
+    length=len(gray)-window
+    change=np.abs(gray[window:]-gray[:length]).mean((1,2))
+    indices=np.flatnonzero(change<.5)
+    if window<5 or not len(indices):
+        return change
+    a,b=window//3,2*window//3
+    weakest=np.full(len(indices),np.inf,dtype=np.float32)
+    for first,last in ((0,a),(a+1,b),(b+1,window)):
+        if first>=last:
+            return change
+        diff=gray[indices+last]-gray[indices+first]
+        diff-=diff.mean((1,2),keepdims=True)
+        np.minimum(weakest,np.abs(diff).mean((1,2)),out=weakest)
+    proven=weakest>=2.0  # four times the existing 0.5-gray-level hold threshold
+    change[indices[proven]]=weakest[proven]
+    return change
+
+
 def black_timing(style, end_card=False):
     """The actual renderer's global fade/break timing, not a whole-shot exemption."""
     opening=0. if style.get("loop") else float(style.get("fade_in",.35))

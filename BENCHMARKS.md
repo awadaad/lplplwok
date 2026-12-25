@@ -1568,3 +1568,40 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Exact descriptive source observation reuse (not creative choice reuse)
+
+On published `0041a113`, the named-subject screening pass asks Qwen to
+visually describe each sampled source group and then independently decide
+which groups appear relevant. With four actual silent procedural inputs in
+three groups, two candidate passes encoded and submitted the exact same
+three descriptive packets twice. The instrumented local-model boundary
+observed six descriptive calls plus two independent group judgments: eight
+calls total. The duplicate JPEG/prompt/timeout packet hashes matched exactly.
+
+With the bounded per-competition observation memo, the same decoded inputs
+and deterministic model-boundary fixture made three descriptive calls plus
+two still-independent group judgments (five total; three calls avoided,
+37.5% fewer in this screening path). The independent group replies were
+intentionally different: candidate advisory `[0,1]`, then `[2]`; both matched
+the uncached control. Exact actual pixel hashes, ordered content fingerprints,
+source duration/decoder-grid/sample ordinals, subject/reference pixels,
+prompt and serialized model-request settings, and admitted local-model digest
+are part of the key. Current Ollama tag digest is checked with the verified
+admission digest before reuse; stale/unavailable model checks, changed request
+modes, changed evidence, partial or failed responses, explicit name assertions
+or uncertain descriptions are not reused. Only complete descriptive packets
+qualify, never the independent group identity/relevance judgment, source tile
+hype scores, creative director, critic or repair choice. The old per-job
+bounded memory store supplies isolated copies and clears at job completion;
+no pixels or responses are stored persistently.
+
+The matched mock-boundary elapsed times were approximately 0.39 s uncached
+and 0.42 s cached, including real local decoding. This demonstrates reduced
+inference requests, **not** a GPU stopwatch improvement or subjective quality
+claim. The actual savings depend on complete unambiguous exact repetition
+in the named-subject screening path and the local model's inference latency.
+The ordinary tile-label path still asked independently and differing hype
+scores remained distinct. Own footage, no-name briefs and single-candidate
+jobs do not acquire a new source memo. Model weights were not downloaded,
+and no protected media or music were used.

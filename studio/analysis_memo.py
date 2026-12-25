@@ -1,8 +1,9 @@
 """Private, bounded, per-competition source-analysis reuse.
 
-Only the original source analysis and successful transcription are shared.
-Candidate-specific identity, labels, bad windows, shot decisions and repair
-mutations operate on fresh copies. Never persist embeddings or source data.
+Only immutable raw analysis, successful transcription and exact descriptive
+source observations are shared. Candidate-specific identity decisions, tile
+hype/labels, bad windows, shot decisions and repair mutations use fresh
+copies. Never persist embeddings, source data or model responses.
 """
 from collections import OrderedDict
 import copy
@@ -56,15 +57,27 @@ class AnalysisMemo:
 
     def get(self,source,kind,config,compute,cacheable=lambda _:True):
         path,signature,sha=source
-        if stat_signature(path)!=signature:
+        return self._get_verified((source,),(path,sha,kind,config),compute,cacheable)
+
+    def get_many(self,sources,kind,config,compute,cacheable=lambda _:True):
+        """One observation of an ordered packet of already fingerprinted sources."""
+        sources=tuple(sources)
+        if not sources or any(s is None for s in sources):
+            return compute(),False
+        key=("group",tuple((path,sha) for path,_,sha in sources),kind,config)
+        return self._get_verified(sources,key,compute,cacheable)
+
+    def _get_verified(self,sources,key,compute,cacheable):
+        def unchanged():
+            return all(stat_signature(path)==signature for path,signature,_ in sources)
+        if not unchanged():
             raise SourceChanged("Source changed after fingerprinting")
-        key=(path,sha,kind,config)
         if key in self.entries:
             value,n=self.entries.pop(key)
             self.entries[key]=(value,n)
             return copy.deepcopy(value),True
         value=compute()
-        if stat_signature(path)!=signature:
+        if not unchanged():
             raise SourceChanged("Source changed during analysis")
         if not cacheable(value):
             return value,False

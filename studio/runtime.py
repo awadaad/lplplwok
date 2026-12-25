@@ -104,6 +104,7 @@ def verify_model(model, cache, host):
             os.replace(temp.name,pin)
         finally:
             Path(temp.name).unlink(missing_ok=True)
+    return found
 
 
 def diagnose(folder):

@@ -356,3 +356,15 @@ Time coordinates identify the selected decoder-grid samples. The original
 seed and existing indexed observations remain for audit/retrieval, while
 unobservable motion/effect guesses are excluded from director advice. No
 actual model quality gain or human preference has been demonstrated.
+
+## Exact descriptive source reuse is narrow
+
+The per-competition memory cache reuses only complete source descriptions
+with identical source evidence and request settings. The existing admitted
+manifest digest and current tag are checked; this does not add a per-frame
+rehash of multi-gigabyte model weights. Decoder-grid ordinals identify
+sample configuration, not native source PTS. Name-bearing or uncertain
+observations and incomplete replies retry normally. A model's description
+is advisory visual text, not verified identity or proof of historical facts.
+All candidate-specific judgments and creative choices are independent; actual
+GPU time saved and human preference remain unmeasured.

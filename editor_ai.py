@@ -1489,7 +1489,7 @@ def ai_ready(progress=None):
         return True
     if AI.get("issue") and time.time() - AI["tried"] < 60:
         return False
-    AI.update(ok=False, issue=None, tried=time.time())
+    AI.update(ok=False, issue=None, tried=time.time(), verified_model=None, verified_digest=None)
     model = AI["model"] or pick_ai_model()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+", model) or "cloud" in model.lower():
         raise UserError("Select a local Ollama model with an explicit tag.")
@@ -1528,7 +1528,7 @@ def ai_ready(progress=None):
         for attempt in range(2):
             stage(f"Verifying local files for {model}…")
             try:
-                verify_model(model,CACHE,OLLAMA)
+                verified_digest=verify_model(model,CACHE,OLLAMA)
                 break
             except ModelError as exc:
                 if attempt or not exc.retryable:
@@ -1544,7 +1544,7 @@ def ai_ready(progress=None):
     except (OSError,ValueError,TypeError,KeyError,AttributeError,StopIteration,ArithmeticError) as exc:
         reason = f"Model setup failed at {error_site(exc)}. Check the local model store."
     else:
-        AI.update(ok=True, model=model, issue=None)
+        AI.update(ok=True, model=model, issue=None, verified_model=model, verified_digest=verified_digest)
         stage(f"Verified {model}.")
         return True
     AI.update(ok=False,issue=f"{model} · {reason}",tried=time.time())
@@ -1605,6 +1605,20 @@ def _json_from(txt):
     return None
 
 
+def _ai_payload(prompt, images, wi):
+    """Exact local request identity, shared by inference and descriptive memo."""
+    way = _AI_WAYS[wi]
+    msg = {"role": "user", "content": prompt + way.get("suffix", "")}
+    if images:
+        msg["images"] = images
+    body = {"model": AI["model"], "messages": [msg], "stream": False, "keep_alive": "15m",
+            "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": way["num_predict"]}}
+    for key in ("think", "format"):
+        if key in way:
+            body[key] = way[key]
+    return body
+
+
 def ai_json(prompt, images=None, timeout=300):
     """Ask the local AI; returns parsed JSON or None. Never raises. Tries the ways above (remembering the one that
     works); after two fully failed requests in a row the AI is paused for 10 minutes instead of costing minutes on
@@ -1615,15 +1629,7 @@ def ai_json(prompt, images=None, timeout=300):
     timeout = min(timeout, 240 if images else 150)    # 9 frames + a reference photo on an 8B vision model
     start = AI.get("way", 0)
     for wi in range(start, len(_AI_WAYS)):
-        way = _AI_WAYS[wi]
-        msg = {"role": "user", "content": prompt + way.get("suffix", "")}
-        if images:
-            msg["images"] = images
-        body = {"model": AI["model"], "messages": [msg], "stream": False, "keep_alive": "15m",
-                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": way["num_predict"]}}
-        for k in ("think", "format"):
-            if k in way:
-                body[k] = way[k]
+        body = _ai_payload(prompt, images, wi)
         try:
             r = requests.post(OLLAMA + "/api/chat", timeout=timeout, json=body, allow_redirects=False)
             if r.status_code != 200:
@@ -3408,7 +3414,85 @@ For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|cl
     return n_done > 0
 
 
-def check_same_subject(srcs, infos, ans, name, meta, progress):
+def _verified_observation_model():
+    """Do not reuse a descriptor from a stale or unverified Ollama tag.
+
+    The digest was verified against the local manifest and weights at model
+    admission. Confirm the currently exposed digest before memo operations.
+    No model is downloaded and an unavailable check merely disables reuse.
+    """
+    model, pinned = AI.get("model"), AI.get("verified_digest")
+    if (not AI.get("ok") or time.time() < AI.get("pause_until",0) or AI.get("verified_model") != model
+            or not isinstance(pinned,str) or not re.fullmatch(r"[a-f0-9]{64}",pinned)):
+        return None
+    env_pin = os.getenv("EDITOR_MODEL_SHA256")
+    if env_pin and env_pin.strip().removeprefix("sha256:").lower() != pinned:
+        return None
+    import requests
+    try:
+        response=requests.get(OLLAMA+"/api/tags",timeout=4,allow_redirects=False)
+        response.raise_for_status()
+        rows=response.json()["models"]
+        found=[r["digest"].strip().removeprefix("sha256:").lower() for r in rows if r.get("name")==model]
+        if found==[pinned]:
+            return OLLAMA,model,pinned
+    except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError):
+        pass
+    return None
+
+
+def _observation_pixels(image):
+    """Hash exact decoded pixels, including their shape and dtype."""
+    image=np.asarray(image)
+    return (image.shape,str(image.dtype),hashlib.sha256(np.ascontiguousarray(image).tobytes()).hexdigest())
+
+
+def _complete_description(reply,name):
+    """Only complete, bounded appearance descriptions, not identity claims."""
+    if not isinstance(reply,dict) or set(reply)!={"main_subject","category","people"}:
+        return False
+    text=reply.get("main_subject")
+    if not isinstance(text,str):
+        return False
+    # The independent subject adjudicator must remain fresh. Treat even a
+    # seemingly definite name assertion in a description as identity-sensitive.
+    name_words={w for w in re.findall(r"\w+",str(name).casefold()) if len(w)>=2}
+    if name_words.intersection(re.findall(r"\w+",text.casefold())) or re.search(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b",text):
+        return False
+    return bool(isinstance(text,str) and 1<=len(text.strip())<=160 and 1<=len(text.split())<=12
+                and all(ord(c)>=32 for c in text)
+                and not re.search(r"(?i)\b(?:unknown|unclear|uncertain|unidentified|unrecognizable|indeterminate|"
+                                  r"possibly|maybe|cannot tell|cannot identify|not visible|appears to be|looks like|"
+                                  r"someone|something)\b",text)
+                and not re.fullmatch(r"(?i)(?:a |the )?(?:scene|person|subject|object|picture|video|image|nothing|other)",text.strip())
+                and reply.get("category") in ("music","sport","film","gaming","vlog","other")
+                and reply.get("people") in ("one person","several","none"))
+
+
+def _describe_source_packet(prompt, images, name, reference, samples, signatures, memo):
+    """Reuse a complete source description only on an identical verified request.
+
+    The group keep/identity decision, hype tiles, director and critic are not
+    routed here. No pixels, prompt text or descriptions are persisted.
+    """
+    def ask():
+        return ai_json(prompt,images,timeout=180)
+    model=_verified_observation_model() if memo is not None and signatures and all(signatures) else None
+    way=AI.get("way",0)
+    if model is None or type(way) is not int or not 0<=way<len(_AI_WAYS):
+        return ask(),False
+    body=_ai_payload(prompt,images,way)
+    payload=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    key=("source-description-v1",model,way,180,payload,str(name),reference,tuple(samples))
+    def valid(reply):
+        return (_complete_description(reply,name) and AI.get("way",0)==way and _verified_observation_model()==model)
+    value,reused=memo.get_many(signatures,"source-description",key,ask,cacheable=valid)
+    if reused and _verified_observation_model()!=model:
+        return ask(),False  # do not deliver stale evidence after a service/model change
+    return value,reused
+
+
+def check_same_subject(srcs, infos, ans, name, meta, progress, memo=None, signatures=None, ref_img=None):
     """Drop sources that are not about the requested person: the official videos are the reference.
     Local AI compares what each video shows; without AI, face recognition decides. Returns indices to keep."""
     keep = list(range(len(srcs)))
@@ -3419,20 +3503,30 @@ def check_same_subject(srcs, infos, ans, name, meta, progress):
         vids.setdefault((meta.get(p) or {}).get("vid", p), []).append(i)
     if AI.get("ok"):
         desc = {}
+        reference=_observation_pixels(ref_img) if memo is not None and ref_img is not None else None
         for vid, idx in vids.items():
-            frames = []
+            frames, samples, packet = [], [], []
             for i in idx[:3]:
                 inf = infos[i]
                 h_ = even(320 * inf["h"] / inf["w"])
-                fr = list(ffmpeg_frames(srcs[i], 320, h_, fps=f"1/{max(1.0, ans[i]['dur'] / 3):.2f}"))[:3]
+                rate=f"1/{max(1.0, ans[i]['dur'] / 3):.2f}"
+                fr = list(ffmpeg_frames(srcs[i], 320, h_, fps=rate))[:3]
                 frames += fr
+                if memo is not None and signatures is not None and len(signatures)==len(srcs):
+                    packet.append(signatures[i])
+                    # FFmpeg's output sampling grid, not a claim about native
+                    # PTS; hash each exact decoded frame as well as the grid.
+                    samples.append((rate,320,h_,float(ans[i]["dur"]),tuple(
+                        (k,_observation_pixels(frame)) for k,frame in enumerate(fr))))
             if not frames:
                 continue
             m_ = meta.get(srcs[idx[0]]) or {}
-            j = ai_json(f"""Frames from a video titled "{m_.get('title', '')}" (channel: {m_.get('channel', '?')}).
+            prompt = f"""Frames from a video titled "{m_.get('title', '')}" (channel: {m_.get('channel', '?')}).
 Describe the MAIN person/subject shown. Return JSON: {{"main_subject": "max 12 words: who/what is shown, clothing, setting",
-"category": "music|sport|film|gaming|vlog|other", "people": "one person|several|none"}}""",
-                        [grid_jpeg(frames[:9])], timeout=180)
+"category": "music|sport|film|gaming|vlog|other", "people": "one person|several|none"}}"""
+            j,reused=_describe_source_packet(prompt,[grid_jpeg(frames[:9])],name,reference,samples,packet,memo)
+            if reused and progress:
+                progress("Reusing an identical source-description observation…",stage=True)
             if isinstance(j, dict):
                 subject_ = j.get("main_subject")
                 category_ = j.get("category")
@@ -13229,7 +13323,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # the requested identity, so do not discard sources based on that cluster.
         keep = list(range(len(srcs)))
         if not own_footage and AI.get("ok"):
-            keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress)
+            by_index=dict(zip(source_indices,signatures))
+            keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress,
+                                      memo=memo, signatures=[by_index.get(an["source_index"]) for an in ans],
+                                      ref_img=(ident or {}).get("img"))
         # A sparse group-level model response is not proof that every moment is
         # irrelevant. Keep sources for independent identity and shot-level review.
         for i, an in enumerate(ans):

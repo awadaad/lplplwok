@@ -1568,3 +1568,151 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Independent whip direction at successive joins (visual-only)
+
+The audited `5263a74` planner stored one mutable `tdir` on both sides of
+adjacent shots. A second join could overwrite the middle shot's incoming
+camera direction, even when it was only a flash. Keep separate incoming and
+outgoing directions; older plans with only `tdir` retain their camera behavior.
+Normal reference-vote and heuristic planners, the forced drop route, and the
+template planner now agree on the per-join assignment. This does not change
+the chosen transition type, strength, length, source or cut timing.
+
+Paired Linux renders used three constructed silent 320×180, 60fps sources with
+a bright vertical landmark moving vertically. The actual frame writer, reader,
+long shutter blur and libx264 encoder ran; the test replaced the audio
+master/mux boundary with video-only output. Both versions decoded 144 frames
+with identical source-time traces (48 per shot, relative 0–0.78333s). Measured
+landmark displacement over the last four frame intervals before and first
+four after each join, in decoded pixels:
+
+| Intended first whip | Legacy outgoing / incoming | Corrected outgoing / incoming |
+|---|---:|---:|
+| Left | -47.47 / +60.60 | -47.51 / -60.45 |
+| Right | +46.53 / -60.48 | +46.48 / +60.60 |
+
+The unintended reversal disappeared in both mirrored cases. The following
+opposite-direction join's measurements were unchanged; same-direction whip
+and hard/flash-only controls were decoded byte-identical across the entire
+master. This is a bounded continuity regression, not evidence that a selected
+whip suits unfamiliar footage or that the edits beat human work. Three
+focused tests passed. Reproduce with `python -m unittest discover -s tests -p test_transition_direction.py -v` on an isolated silent test installation.
+
+### Fast retime shutter at a source cut (visual-only)
+
+The `5263a74` stream reader averaged trailing native frames for fast playback
+without the decoded-scene guard already used by DIS and RIFE. It could mix a
+previous scene into the first frame of the new one. The fast shutter now stops
+at the first adjacent frame pair with an unsupported scene-continuity check;
+this leaves timing, other interpolation, and intentional edit effects alone.
+
+Paired Linux renders used constructed silent 192×108, 60fps sources with a
+moving landmark, an eight-bit native frame code and a known source hard cut.
+The real frame writer, reader, DIS fallback and libx264 encode ran. Only the
+audio master/mux boundary was substituted with video-only output; optional
+RIFE inference was disabled for this test. Source background decoded luma
+was 62 before and 181 after the cut. In the first new-scene output frame:
+
+| Treatment | Native/output frame | Legacy luma | Corrected luma |
+|---|---:|---:|---:|
+| Constant 3.2× | 96 / 30 | 99 | 179 |
+| Integrated variable-speed ramp | 54 / 81 | 120 | 179 |
+
+Both corrected frames decoded the exact native time-code index. The old/new
+reader traces were identical (60 and 108 output frames respectively), and
+background luma outside the two-frame cut window was unchanged. Continuous
+fast-motion masters were decoded byte-identical with and without deliberate
+stutter/rewind, including repeated and backward source samples. An A-B-A
+control also rejects blending across the latest boundary despite a similar
+earlier picture. Three focused tests passed. Reproduce with
+`python -m unittest discover -s tests -p test_fast_shutter.py -v`.
+
+The existing visual continuity heuristic is conservative, not a complete cut
+classifier; abrupt within-scene motion can also shorten the trailing shutter.
+These controls verify a specific unwanted dissolve, not all scene detection,
+actual RIFE/NVIDIA performance, or improved creative preference.
+
+### Kinetic subtitle viewport (decoded silent controls)
+
+The `5263a74` kinetic ASS generator positions a block at x=.27/.73 on
+landscape and center on portrait, regardless of its glyph width. Long words
+could be cut off. Width estimates from a different installed typeface are
+unsafe: on this Linux runtime the default Impact request fell back in libass
+to OpenAI Sans, while the separate Pillow font finder returned Bebas Neue.
+The viewport fit therefore measures potentially oversized blocks with the
+actual local libass provider, using silent quarter-resolution overscan and
+explicit line breaks at full animation scale. Batches contain at most 24
+frames; safe estimated blocks bypass the subprocess, and unavailable probes
+use conservative local estimates. Translate first; only reduce the whole
+block proportionally if it physically cannot fit. Keep text, per-word font
+sizes, reveal times, red emphasis, and already-safe animation unchanged.
+
+Paired Linux libass/libx264 visual controls used authored placeholder words
+"Uncharacteristically Electroencephalographically", an Arial Black request
+(the local provider selected its fallback), and the actual supported output
+rasters. Ink retention compares each word's decoded mask area against an
+unclipped wide overscan reference rendered at that variant's font scale;
+proportional shrink is therefore not misreported as missing letters.
+
+| Output | Emphasized word legacy retention | Corrected retention | Final scale |
+|---|---:|---:|---:|
+| 1920×1080, subject left | 82.13% | 99.46% | 100% |
+| 1920×1080, subject right | 80.82% | 99.47% | 100% |
+| 1080×1920 | 63.47% | 101.33% | 57% |
+
+Small values over 100% reflect chroma/codec mask threshold differences.
+All corrected words stayed inside the picture at early/late reveals, the red
+word did not appear before its authored start, and short controls produced
+byte-identical ASS and decoded frames without probing. Classic captions are
+unchanged. A forced unavailable-probe control retained both words without
+clipping, but used a more conservative smaller size. The measured one-block
+layout overhead was 65–74ms on this Linux host. Three focused checks passed;
+run `python -m unittest discover -s tests -p test_kinetic_viewport.py -v`.
+No claim is made about arbitrary fonts/scripts, extremely oversized words,
+subject occlusion after repositioning, Windows font rendering, or human
+preference. No user media or soundtrack was accessed.
+
+### Absolute visual layer clock (decoded silent controls)
+
+The `5263a74` renderer sampled global overlays at the unquantized planned
+shot start plus local frame time, even when cumulative frame allocation put
+the actual cut slightly earlier or later. Global visual effects now use the
+written output frame index divided by FPS. Shot-local camera, retime and
+transition clocks, selected source windows, and frame allocation are unchanged.
+
+Paired Linux renders used a constructed 320×180, 60fps silent moving marker
+source, the actual TypeLayer typography compositor, frame writer, libx264
+encoder, and independent ffprobe presentation timestamps. The authored fully
+opaque visual layer had an explicit end timestamp, separate from the
+fractional first-shot duration. At output frame 42 (actual PTS 0.700 s):
+
+| Planned first shot / layer end | Legacy layer clock | Legacy bright ink pixels | Corrected ink pixels |
+|---|---:|---:|---:|
+| 0.479 / 0.700 s | 0.695667 | 1083 (unwanted) | 0 |
+| 0.488 / 0.701 s | 0.704667 | 0 (missing) | 1083 |
+
+Both joins are allocated at output frame 29 (0.483333 s); the corrected
+layer clock is exactly 0.700 s at frame 42. Each pair preserves all 72
+encoded frames, independently decoded PTS, and actual source reader traces.
+The final visible frame changes from 42 to 41 in the first case, and from 41
+to 42 in the mirrored case. A frame-aligned 0.500 s join produced a
+byte-identical decoded master. The test only substitutes a video-only mux
+for the audio master boundary and reconstructs the legacy global-clock input
+at the unchanged layer compositor. No soundtrack or model is involved.
+One focused regression passed; run `python -m unittest discover -s tests -p test_effect_clock.py -v`. This verifies global effect timing, not creative
+choice, arbitrary subtitle timing, or human preference.
+
+### Combined post-61-work visual review
+
+The five independent corrections above (source-to-active-picture tracking in
+`evaluation/README.md`, per-join camera direction, cut-safe fast shutter,
+kinetic ASS viewport, and global visual frame clock) were reapplied together
+to the corrected 61-work checkpoint `0041a113`. No reference profiles,
+creative-selection policies, TypeLayer vertical bounds, alpha compositing,
+or full-picture critic-sheet implementation were replaced. All five paired
+visual regressions and the neighboring existing typography, critic-sheet,
+alpha and RIFE safeguards ran together: 26 focused tests passed on Linux.
+The source-time/crop coordinate conversion remains separate from the global
+output-time conversion. This remains a review checkpoint, not a release or
+an independent human-preference validation.

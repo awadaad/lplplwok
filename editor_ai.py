@@ -2968,6 +2968,12 @@ def shot(src, s, dur, speed=1.0, zoom="static", base=1.0, cx=0.5, cy=0.5, face=F
     return d
 
 
+def pair_transition_direction(previous, current, direction):
+    """Set direction for this join without changing the preceding join."""
+    current["tdir"] = current["tdir_in"] = direction or 1
+    previous["tdir_out"] = current["tdir_in"]
+
+
 RAMP_HI, RAMP_LO = 1.9, 0.28          # velocity edit speeds
 RAMP_AVG = (RAMP_HI + RAMP_LO) / 2
 
@@ -5306,6 +5312,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if plan and not plan[-1].get("dialogue") and plan[-1]["dur"] >= 0.32:   # whip into the drop
                 plan[-1]["tout"] = "whip"
                 p["tin"] = "whip"
+                pair_transition_direction(plan[-1], p, 1)
         elif (not intro and i > 0 and plan and not plan[-1].get("dialogue") and trans_budget > 0
               and (tr_db_ := _db_transition(i, p, plan, d, tt, mdir, prev_dir, roles, role, strengths, strong_b or strong,
                                             _last_holder[0], rng)) is not None):
@@ -5316,8 +5323,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             elif tr in ("dip", "blur"):
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr in ("zoom", "whip") else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -5333,8 +5339,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if tr != "flash":
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr != "flash" else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -6437,7 +6442,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if captions_on:
         mapped = _mapped_words(plan, ans, only_dialogue=(mode != "talk"))
         if cap_style == "cinematic":
-            ev += kinetic_events(mapped, land, cap_size, red)
+            ev += kinetic_events(mapped, land, cap_size, red, hdr)
         else:
             ev += classic_events(mapped)
     if watermark:
@@ -6446,9 +6451,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return bool(ev)
 
 
-def kinetic_events(mapped, land, size, red):
+def _kinetic_extents(rows, header):
+    """Measure risky blocks with the same libass font provider as the final render.
+
+    Overscan at quarter raster resolution and maximum animation scale, with
+    explicit white outlines/shadows, preserves real fallback glyph widths.
+    No media is opened; a small temporary ASS and flat video are sufficient.
+    """
+    pad = max(12, int(min(W, H) * .018))
+    extents = [row["estimate"] for row in rows]
+    risky = [i for i, row in enumerate(rows) if
+             row["x"] + extents[i][0] < pad or row["x"] + extents[i][2] > W - pad or
+             row["y"] + extents[i][1] < pad or row["y"] + extents[i][3] > H - pad]
+    if not risky or not header:
+        return extents
+    pw, ph = even(W / 2), even(H / 2)
+    probe_header = header.replace(f"PlayResX: {W}\n", f"PlayResX: {2*W}\n").replace(
+        f"PlayResY: {H}\n", f"PlayResY: {2*H}\n").replace("WrapStyle: 0", "WrapStyle: 2")
+    sx, sy = 2*W/pw, 2*H/ph
+    for start in range(0, len(risky), 24):
+        indices = risky[start:start+24]
+        try:
+            with tempfile.TemporaryDirectory(prefix="editor-caption-") as temp:
+                lines = [f"Dialogue: 0,{ass_time(j)},{ass_time(j+1)},Kin,,0,0,0,,"
+                         f"{{\\an5\\pos({W},{H})\\q2\\1c&HFFFFFF&\\3c&HFFFFFF&\\4c&HFFFFFF&}}" + rows[i]["probe"]
+                         for j, i in enumerate(indices)]
+                (Path(temp) / "layout.ass").write_text(probe_header + "\n".join(lines) + "\n", encoding="utf-8")
+                result = sh([FFMPEG, "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                             f"color=black:s={pw}x{ph}:r=1:d={len(indices)}", "-vf", "subtitles=layout.ass",
+                             "-an", "-frames:v", str(len(indices)), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                            timeout=30, cwd=temp)
+            if result.returncode or len(result.stdout) != len(indices)*pw*ph:
+                raise ValueError("caption layout probe failed")
+            images = np.frombuffer(result.stdout, np.uint8).reshape(len(indices), ph, pw)
+            for i, frame in zip(indices, images):
+                yy, xx = np.where(frame > 25)
+                if len(xx) and min(xx.min(), yy.min()) > 1 and xx.max() < pw-2 and yy.max() < ph-2:
+                    extents[i] = ((xx.min()-pw/2-2)*sx, (yy.min()-ph/2-2)*sy,
+                                  (xx.max()-pw/2+3)*sx, (yy.max()-ph/2+3)*sy)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log("caption layout probe unavailable; conservative fitting")
+            break  # one failed executable/probe is enough; retain estimates
+    return extents
+
+
+def _kinetic_fit(row, extent):
+    """Translate first, proportionally shrink only when the full block cannot fit."""
+    l, t, r, b = extent
+    pad = max(12, int(min(W, H) * .018))
+    pct = max(1, min(100, math.floor(100 * min((W-2*pad)/max(1.,r-l), (H-2*pad)/max(1.,b-t)))))
+    scale = pct / 100
+    x = int(round(clamp(row["x"], pad-l*scale, W-pad-r*scale)))
+    y = int(round(clamp(row["y"], pad-t*scale, H-pad-b*scale)))
+    return x, y, pct
+
+
+def kinetic_events(mapped, land, size, red, header=None):
     """Movie-edit captions: phrase stacked next to the subject, words pop in when spoken, key word big and red."""
-    ev = []
+    rows = []
     phrases, cur = [], []
     for m in mapped:
         if cur and (m[0] - cur[-1][1] > 0.6 or len(cur) >= 7 or re.search(r"[.?!]$", cur[-1][2])
@@ -6483,24 +6543,40 @@ def kinetic_events(mapped, land, size, red):
             line.append(i)
         if line:
             lines.append(line)
-        parts = []
+        parts, probes, widths, heights = [], [], [], []
         for ln in lines:
-            seg = []
+            seg, measure, sizes = [], [], []
             for i in ln:
                 ms = int(max(0.0, ph[i][0] - start) * 1000)
                 fs = int(size * (1.45 if i == emph else (0.62 if len(words[i]) <= 3 else 1.0)))
                 col = f"\\1c{red}" if i == emph else "\\1c&H00FFFFFF&"
                 seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{ms + 50},\\alpha&H00&)}}{ass_escape(words[i])}")
+                measure.append(f"{{\\fs{fs}}}{ass_escape(words[i])}")
+                sizes.append(fs)
             parts.append(" ".join(seg))
+            probes.append(" ".join(measure))
+            # Conservative fallback if the matching libass probe cannot run or
+            # an unusually long block exceeds its overscan canvas.
+            widths.append(sum((len(words[i])+1)*fs*1.25 for i,fs in zip(ln,sizes)))
+            heights.append(max(sizes)*1.3)
         p = ph[0][3]
         if land:
             x = int(W * (0.73 if p.get("cx", 0.5) < 0.5 else 0.27))
             y = int(H * 0.58)
         else:
             x, y = W // 2, int(H * 0.66)
-        ev.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Kin,,0,0,0,,"
-                  f"{{\\an5\\pos({x},{y})\\fad(0,120)\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
-                  + "\\N".join(parts))
+        hw, hh = max(widths)/2 + 8, sum(heights)/2 + 8
+        rows.append(dict(start=start, end=end, x=x, y=y, parts="\\N".join(parts),
+                         probe="\\N".join(probes), estimate=(-hw,-hh,hw,hh)))
+    ev = []
+    for row, extent in zip(rows, _kinetic_extents(rows, header)):
+        x, y, pct = _kinetic_fit(row, extent)
+        initial = max(1, round(.96*pct))
+        duration = int((row["end"]-row["start"])*1000)
+        wrap = "\\q2" if (x,y,pct) != (row["x"],row["y"],100) else ""
+        ev.append(f"Dialogue: 0,{ass_time(row['start'])},{ass_time(row['end'])},Kin,,0,0,0,,"
+                  f"{{\\an5\\pos({x},{y}){wrap}\\fad(0,120)\\fscx{initial}\\fscy{initial}\\t(0,{duration},\\fscx{pct}\\fscy{pct})}}"
+                  + row["parts"])
     return ev
 
 
@@ -6719,7 +6795,7 @@ def camera(p, t, T, pi):
             q = 1 - t / TRs                  # 1 -> 0 after the cut
         e = q ** 2.6                       # accelerate into the cut, decelerate out of it (expo-like)
         sign = 1 if side == "out" else -1
-        dirn = p.get("tdir", 1) or 1
+        dirn = p.get("tdir_" + side) or p.get("tdir") or 1
         if kind == "zoom":
             z *= 1 + 1.7 * amp_ * e
         elif kind == "whip":                 # along the direction the action moves, with a slight roll
@@ -7431,7 +7507,15 @@ class ShotReader:
         self.sample_time = k_actual / self.fps
         if blur >= 1.5:                                  # fast playback: blend the frames passed (motion blur)
             n = int(min(4, blur))
-            fs = [self.frame(k0 - j) for j in range(n)]
+            fs = [f0]
+            for j in range(1, n):
+                previous = self.frame(k0 - j)
+                # A trailing shutter must stop at a scene boundary; otherwise
+                # fast playback dissolves the previous scene into the new one.
+                if previous is None or (previous is not fs[-1] and
+                                        not _same_temporal_scene(previous, fs[-1])):
+                    break
+                fs.append(previous)
             acc = np.zeros(f0.shape, np.float32)
             for f_ in fs:
                 acc += f_
@@ -9005,10 +9089,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
                     fr = cv2.LUT(fr, color_luts[pi])
+                source_width=fr.shape[1]
+                crop_left=0
                 if box != (0.0, 0.0, 1.0, 1.0):          # letterbox / black bars cut away
                     hb, wb = fr.shape[:2]
+                    crop_left=int(box[0]*wb)
                     fr = fr[int(box[1] * hb):max(int(box[1] * hb) + 2, int(box[3] * hb)),
-                            int(box[0] * wb):max(int(box[0] * wb) + 2, int(box[2] * wb))]
+                            crop_left:max(crop_left + 2, int(box[2] * wb))]
                 img = fit.compose(fr, i) if fit else fr
                 fh, fw = img.shape[:2]
                 if fit:
@@ -9025,6 +9112,11 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     probes = {index: None for _, index in indices}
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
+                            # Both trackers observe the uncropped source
+                            # thumbnails. Their clamp ratio is in raw pixels;
+                            # the camera below uses the active-picture width.
+                            raw_ratio=cw0/source_width
+                            geometry=dict(source_width=source_width,crop_left=crop_left,crop_width=fw)
                             window = None if pending or p.get("face") else tracking.scene_window(
                                 info, p["s"], p["span"])
                             if window:
@@ -9035,18 +9127,18 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                                                   ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
                                                                 dur=window[1],fps=composition.TRACK_FPS)]
                                         scene_paths[key] = tracking.foreground_path(
-                                            frames, composition.TRACK_FPS, cw0/fw)
+                                            frames, composition.TRACK_FPS, raw_ratio)
                                         del frames
                                     except (cv2.error, OSError):
                                         scene_paths[key] = None
                                 if scene_paths[key]:
-                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]))
+                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]),**geometry)
                             if centers is None:
                                 path = subject_path(srcs[p["src"]], p["s"], p["span"],
-                                                    p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
+                                                    p["cx"], raw_ratio, prior_w=0.6 if p.get("face") else 0.0,
                                                     probes=probes if pending else None)
                                 if path:
-                                    centers = timing.tracked_centers(path, tau)
+                                    centers = timing.tracked_centers(path, tau,**geometry)
                             if centers is not None:
                                 track_n[0] += 1
                         except Exception as ex_:
@@ -9110,7 +9202,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                             out = cv2.GaussianBlur(out, (0, 0), e_ ** 1.5 * 5.0 * W / 1920)
                 if p["_reveal"] and not in_tr:
                     out = p["_reveal"].composite(out, img, t, cx, cy)
-                gt = p["t0"] + t
+                # Global overlays share the encoder's output frame clock.
+                # Planned shot starts can lie between the rounded frame boundaries.
+                gt = done / FPS
                 look = p.get("look")
                 active = [h for h in p.get("hits", ()) if h[0] <= t < h[0] + h[2] / FPS]
                 for h in active:
@@ -11504,7 +11598,7 @@ def apply_template_shot(p, ts, prev, pal, rng):
             elif tin == "whip":
                 prev["tz_out"] = clamp(cp["xin"] / 0.166, 0.1, 2.5)
                 p["tz_in"] = clamp(cp["xout"] / 0.166, 0.1, 2.5)
-        p["tdir"] = prev["tdir"] = p.get("tdir") or 1
+        pair_transition_direction(prev, p, p.get("tdir_in") or p.get("tdir") or 1)
         p["sfx"] = "whoosh" if p["dur"] >= 0.3 else None
     elif tin == "flash":
         p["flash"] = True
@@ -13714,7 +13808,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             style["_effect_plan"]={"status":"effect planning unavailable","adjustments":[]}
 
     try:                                                 # the edit decision list, for debugging / re-renders
-        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "flash", "look", "ramp", "hits",
+        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "tdir", "tdir_in", "tdir_out", "flash", "look", "ramp", "hits",
                  "is_drop", "hit_sync", "cx", "cy")
         (wd / "plan.json").write_text(json.dumps([{k: p_.get(k) for k in keys_} for p_ in plan], default=str))
         (wd / "srcs.json").write_text(json.dumps([str(x) for x in srcs]))
@@ -14156,7 +14250,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             sheet_=competition.critic.color_midpoint_sheet(out,entries,wd/"shots.jpg",FPS)
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]

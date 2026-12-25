@@ -527,3 +527,59 @@ This is a specific actual-output correctness improvement; it is not
 evidence of chosen typography taste, general subtitle readability,
 safe social-media UI overlay zones, or human preference. Horizontal
 line behavior outside this vertical-fit defect remains unchanged.
+
+### Source-to-active-picture tracking coordinates
+
+The scene/shot trackers observe the complete source canvas, including any
+black side bars. Previously, the renderer used the returned full-source
+normalized x-coordinates directly in the narrower active-picture crop
+(and supplied a crop-width ratio in the wrong units to the tracker).
+That could hide a tracked object even though a feasible portrait crop
+existed. The corrected tracker clamp ratio uses the actual uncropped
+width; interpolate the same source-time path and then convert once using
+the exact integer crop-left offset and active width. Full-width crops
+remain identity; the camera and reveal review share the mapped centers.
+
+Run `python -m tests.test_crop_coordinates --probe` and
+`python -m unittest tests.test_crop_coordinates` in an isolated runtime.
+The test constructs and encodes silent moving-target sources with asymmetric
+and symmetric side bars, vertical-only bars, and no bars. Real decoded
+bar analysis, subject_path, ShotReader timestamps, camera transforms,
+and decoded output measure the unique bright object's area; there is
+no identity-model claim. The fixed camera transform is the same in
+each pair except for the source/crop coordinate correction. At 180×320
+the following 44-frame controls were measured (a frame is counted as
+clipped when decoded core-area retention falls below 96%):
+
+| Control | Minimum visible core area, old → new | Clipped frames, old → new |
+| --- | ---: | ---: |
+| Left side bar | 58.07% → 97.49% | 44 → 0 |
+| Right side bar | 56.14% → 97.40% | 44 → 0 |
+| Symmetric side bars | 97.46% → 97.61% | 0 → 0 |
+| .75× retimed left side bar | 58.07% → 97.46% | 44 → 0 |
+
+No-bar and vertical-only letterbox controls are byte-identical in both
+raw and decoded pictures. All corrected controls have decoded object
+centroid step-change at most 2 output pixels, the same maximum measured
+in those normal controls. Correct tracking can move the camera farther
+than the erroneous compressed coordinate, and camera/centroid variation
+was not identical to the clipped legacy output; peak corrected source
+camera step-change remained under 1.5 pixels of 640 source width.
+The source-time sampling error was zero on these paired traces.
+
+Two additional controls execute the actual production render frame writer;
+only the audio-master boundary and FFmpeg mux are substituted with a
+video-only path, explicitly removing the second input/audio map before
+launch. No audio file is created or opened. The ordinary shot tracker
+retained 44 identical native source times from .20–1.63333 s and improved
+minimum visible area 58.08% → 97.78%, clipped frames 44 → 0. A known-cut,
+fast-moving target at .75× used the actual reusable scene tracker in both
+pairs (no shot fallback), preserved all 44 identical retrieved source
+times .20–1.275 s, and improved minimum area 64.97% → 99.40%, clipped
+frames 16 → 0. The hold/reversal control verifies one conversion after
+source-time interpolation rather than a second time transform.
+
+These are isolated actual-pixel/source-clock controls, not evidence of
+general identity recognition, multi-target or arbitrary action understanding,
+real footage preference, or native GPU performance. No effect intensity,
+transition timing, source order, or creative selection is changed.

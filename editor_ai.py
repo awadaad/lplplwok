@@ -13501,10 +13501,22 @@ def section_context(mus, opts, insp, progress):
     return data
 
 
-def user_song_window(mus, L, o):
-    """Choose a section, preserving explicit timestamps on the decoded sample grid."""
+def user_song_window(mus, L, o, sound=None):
+    """Choose within the stated recording; explicit start/time never move."""
     mus["user_song"] = True
     how = o.get("song_from", "best")
+
+    def ordinary(start, reason):
+        # A shorter requested best window may now have real structure.
+        # Remove stale RMS-only flags and receipts when its selection changes.
+        mus.pop("_rms_only_excerpt", None)
+        mus.pop("_unmetered_excerpt", None)
+        if sound is not None and sound.get("section_evidence")=="rms-backed":
+            for key in ("section_evidence","metered","fit_confidence","bpm","why","section_reason","section"):
+                sound.pop(key,None)
+        mus["section_why"] = reason
+        set_music_window(mus,L,0,start=start)
+
     if how == "time":
         t = float(o["song_at"])
         if not math.isfinite(t) or t < 0:
@@ -13514,21 +13526,41 @@ def user_song_window(mus, L, o):
         if available < round(L * SR):
             raise UserError(f"Only {max(0,available)/SR:.3f}s remain at {t:.3f}s. "
                             f"Choose an earlier time or a shorter edit than {L:g}s.")
-        mus["section_why"] = "requested timestamp"
-        set_music_window(mus, L, 0, start=sample/SR)
+        ordinary(sample/SR, "requested timestamp")
         return
-    if how == "start" or mus["dur"] <= L + 0.5 or mus.get("acc") is None:
-        mus["section_why"] = ("requested start" if how=="start" else
-                              "whole track" if mus["dur"]<=L+.5 else "audio analysis unavailable")
-        set_music_window(mus, L, 0, start=0.0)
+    if how == "start":
+        ordinary(0.0, "requested start")
         return
-    mus["prefer_start"] = 0.0
-    secs = song_sections(mus, L, prefer_start=mus["prefer_start"])
-    start = float(secs[0]["start"])
-    mus["section_why"] = secs[0]["why"] or "audio energy"
-    log(f"your song: {'its start' if start < 0.05 else f'from {start:.1f}s'} "
-        f"({secs[0]['why'] or 'strongest part'}; mode {how})")
-    set_music_window(mus, L, 0, start=start)
+    length=min(L,mus["dur"])
+    if mus["dur"] <= L + 0.5 or mus.get("acc") is None:
+        secs=[dict(start=0.0,why=("whole track" if mus["dur"]<=L+.5 else "audio analysis unavailable"))]
+    else:
+        mus["prefer_start"] = 0.0
+        secs = song_sections(mus,L,prefer_start=mus["prefer_start"])
+
+    # "Best part" authorizes choosing a better interval of this same
+    # recording, not choosing a different song or overriding a timestamp.
+    if "rms" not in mus:
+        raise UserError("No verified measured excerpt in the requested recording.")
+    measured=next((sec for sec in secs if picker.audible_excerpt(mus,sec["start"],length)),None)
+    if measured is not None:
+        start=float(measured["start"])
+        ordinary(start,measured["why"] or "audio energy")
+        log(f"your song: {'its start' if start < 0.05 else f'from {start:.1f}s'} "
+            f"({measured['why'] or 'strongest part'}; mode {how})")
+        return
+    alternate=picker.rms_backed_window(mus,length,SR,prefer_metered=bool(o.get("style_profile")))
+    if alternate is None:
+        raise UserError("No verified audible best-part window in the requested recording. Choose a timestamp or another recording.")
+    start=alternate["start"]
+    metered=picker.measured_beat_support(mus,start,length)
+    evidence=dict(section=start,section_evidence="rms-backed",metered=metered,
+                  why=alternate["why"],fit_confidence="low",
+                  bpm=round(float(mus["bpm"])) if metered else None)
+    apply_ranked_music_window(mus,length,start,evidence)
+    if sound is not None:
+        sound.update(evidence)
+    log(f"your song: from {start:.1f}s ({alternate['why']}; mode {how})")
 
 
 def song_sections(mus, L, prefer_start=0.0):
@@ -14442,7 +14474,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if o.get("_locked_start") is None and (named or music_path):
             if o.get("song_from","best") == "best" and music.get("acc") is not None and music["dur"]>L+.5:
                 music["context"] = section_context(music, o, insp, progress)
-            user_song_window(music, L, o)
+            user_song_window(music, L, o, sound)
         if o.get("_locked_start") is not None:
             sound=o["_locked_sound"]
             apply_ranked_music_window(music,L,o["_locked_start"],sound)
@@ -14556,7 +14588,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             # the edit got shorter than planned (little footage): choose the song section again for THIS length
             # (a long window's opening can be its quiet build-up)
             if music.get("user_song"):
-                user_song_window(music, L, o)
+                user_song_window(music, L, o, sound)
             elif not music.get("fixed"):
                 set_music_window(music, L, clamp(L * 0.22, 2.0, 6.0))
         if music is not None:

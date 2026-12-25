@@ -3134,3 +3134,34 @@ timed interval; one local run took 3.9/11.1 ms respectively. This
 is a bounded numeric selection correction, not proof of actual
 recording suitability or musical taste. No music, audio or user
 recording was accessed or generated.
+
+### The named recording's requested best part needs measured audio
+
+On 36544dac, the default best-part choice for a named authorized
+recording returned its source start when detailed accent analysis
+was unavailable, even if measured RMS bins showed its opening was
+silent and its 8–14-second interval was fully audible. A structural
+selector could similarly prefer a silent opening despite a real
+audible structural alternate. The recording was not wrong; its
+chosen source interval was.
+
+For best-part mode only, choose the highest ranked existing
+structural candidate with actual within-window audible evidence.
+If none qualify, use a legal measured RMS-only alternate under the
+same bounded rules, carrying its low confidence and metered/unmetered
+evidence into the soundtrack receipt. Never substitute a recording.
+The actual named-track resolver and real render planning controls
+now pass source sample 384000 (8 seconds at 48 kHz), preserving the
+recording's path and identity; locked replay restores that same
+interval and rejects missing fresh evidence before planning rather
+than shifting it. Numeric checks preserve a quiet but measured
+opening, the real structural phrase alternate at 6 seconds, a
+short audible recording's full length, and the explicit start and
+4.125-second timestamp. Re-selecting an explicit or ordinary
+structural window removes stale RMS evidence. Missing measurement,
+an isolated peak or no legal audible alternate produce an honest
+unavailable error in best mode rather than a silent recommendation.
+No new audio was generated or accessed; the actual pipeline was
+exercised with inert authorized fixture identity files and numeric
+analyzer outputs. This verifies choice and exact source evidence,
+not actual music quality.

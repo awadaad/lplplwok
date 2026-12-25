@@ -226,6 +226,142 @@ class Picker(unittest.TestCase):
         self.assertEqual(named['start'],4.125)
         self.assertNotIn('_rms_only_excerpt',named)
 
+    def test_named_best_part_rescues_same_recording_without_overriding_explicit_time(self):
+        import numpy as np
+        import editor_ai as e
+        from studio import sections
+        library=self.home/"music-library";library.mkdir()
+        path=library/"local-fixture.wav";path.write_bytes(b"authorized fixture identity")
+        with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)):
+            named=e.fetch_song('local-fixture')
+        self.assertEqual(named['id'],hashlib.sha256(path.read_bytes()).hexdigest())
+        def analyzed(metered=False,with_acc=False):
+            duration=20.;rms=np.full(int(duration*2),-99.)
+            rms[16:32]=-23.
+            beats=np.arange(0.,duration,.5);strength=np.zeros(len(beats))
+            if metered:strength[(beats>=8.)&(beats<16.)]=.9
+            energy=np.ones(round(duration*e.AM_HZ))
+            return dict(path=str(path),dur=duration,bpm=120.,period=.5,
+                beats_abs=beats,strength_abs=strength,
+                drop_abs=None,phrases_abs=np.array([]),downbeats_abs=np.array([]),rms=rms,
+                acc=dict(energy=energy,vocal=energy*0,pause=energy*0) if with_acc else None)
+        for metered in (False,True):
+            for with_acc in (False,True):
+                with self.subTest(metered=metered,with_acc=with_acc):
+                    mus=analyzed(metered,with_acc);sound=dict(named)
+                    self.assertEqual(e.song_sections(mus,6.)[0]['start'],0.)
+                    self.assertFalse(picker.audible_excerpt(mus,0.,6.))
+                    e.user_song_window(mus,6.,dict(song_from='best'),sound)
+                    self.assertEqual((mus['start'],mus['L']),(8.,6.))
+                    self.assertTrue(picker.audible_excerpt(mus,8.,6.))
+                    self.assertEqual(sound['id'],named['id'])
+                    self.assertEqual(sound['path'],named['path'])
+                    self.assertEqual(sound['section'],8.)
+                    self.assertEqual(sound['section_evidence'],'rms-backed')
+                    self.assertEqual(sound['fit_confidence'],'low')
+                    self.assertEqual(sound['metered'],metered)
+                    self.assertEqual(sound['bpm'],120 if metered else None)
+                    self.assertTrue(mus['fixed'])
+                    self.assertTrue(mus['user_song'])
+                    self.assertIsNone(mus['drop'])
+                    self.assertFalse(len(mus['phrases']))
+                    self.assertFalse(len(mus['downbeats']))
+                    self.assertEqual(len(mus['beats']),12 if metered else 0)
+                    replay=analyzed(metered,with_acc)
+                    e.apply_ranked_music_window(replay,6.,sound['section'],sound)
+                    self.assertEqual(replay['start'],8.)
+                    self.assertEqual(len(replay['beats']),12 if metered else 0)
+                    stale=analyzed(metered,with_acc);stale['rms'][:]=-99.;stale['rms'][24:40]=-23.
+                    self.assertIsNotNone(picker.rms_backed_window(stale,6.))
+                    with self.assertRaisesRegex(e.UserError,'fixed RMS-backed'):
+                        e.apply_ranked_music_window(stale,6.,sound['section'],sound)
+                    # Explicit selection on the same analysis must clear
+                    # the prior fallback receipt, never relocate a lock.
+                    e.user_song_window(mus,6.,dict(song_from='time',song_at=4.125),sound)
+                    self.assertEqual(mus['start'],4.125)
+                    self.assertNotIn('_rms_only_excerpt',mus)
+                    self.assertNotIn('section_evidence',sound)
+                    self.assertEqual(sound['id'],named['id'])
+        expected_start=analyzed();e.user_song_window(expected_start,6.,dict(song_from='start'))
+        self.assertEqual(expected_start['start'],0.)
+        self.assertFalse(picker.audible_excerpt(expected_start,0.,6.))
+        self.assertNotIn('_rms_only_excerpt',expected_start)
+        # Keep a measured quiet introduction rather than relocating it
+        # merely because later audio is louder.
+        quiet=analyzed();quiet['rms'][5]=-50.
+        e.user_song_window(quiet,6.,{},dict(named))
+        self.assertEqual(quiet['start'],0.)
+        self.assertNotIn('_rms_only_excerpt',quiet)
+        # A legal measured structural alternate remains first choice.
+        dur=12;energy=np.ones(dur*int(e.AM_HZ));hits=np.arange(0,dur,.5)
+        structural=dict(dur=dur,bpm=120,beats_abs=hits,strength_abs=np.ones(len(hits)),
+            downbeats_abs=hits[::4],phrases_abs=np.array([0.,6.]),drop_abs=None,
+            rms=[-99.]*12+[-28.]*4+[-99.]*8,
+            acc=dict(energy=energy,vocal=energy*0,pause=energy*0),
+            context=sections.evidence([(0.,'opening hook')],[0.],dur,'opening hook',lambda _:None))
+        self.assertEqual(e.song_sections(structural,2.)[0]['start'],0.)
+        e.user_song_window(structural,2.,{},dict(named))
+        self.assertEqual(structural['start'],6.)
+        self.assertNotIn('_rms_only_excerpt',structural)
+        # No recommendation from an isolated peak or missing measurements.
+        for rms in ([-99.]*40,[-99.]*16+[-20.]+[-99.]*23,[]):
+            bad=analyzed();bad['rms']=rms
+            with self.assertRaisesRegex(e.UserError,'No verified audible best-part window'):
+                e.user_song_window(bad,6.,{},dict(named))
+        short=analyzed();short.update(dur=4.,rms=[-23.]*8)
+        e.user_song_window(short,6.,{},dict(named))
+        self.assertEqual((short['start'],short['L']),(0.,4.))
+
+    def test_named_best_actual_render_and_locked_replay_use_same_evidence(self):
+        import editor_ai as e
+        import numpy as np
+        from unittest.mock import Mock
+        source=self.home/'source.mp4';source.write_bytes(b'placeholder local video metadata')
+        library=self.home/'music-library';library.mkdir()
+        recording=library/'local-fixture.wav';recording.write_bytes(b'authorized fixture identity')
+        def metadata(valid=True):
+            beats=np.arange(0.,20.,.5)
+            return dict(path=str(recording),dur=20.,period=.5,bpm=120.,beats_abs=beats,
+                strength_abs=np.zeros(len(beats)),rms=([-99.]*16+[-23.]*16+[-99.]*8 if valid else [-99.]*40),
+                drop_abs=None,phrases_abs=np.array([]),downbeats_abs=np.array([]),
+                sections_abs=[],acc=None)
+        info=dict(has_video=True,has_audio=False,duration=15.,w=640,h=480,fps=30.)
+        analysis=dict(dur=15.,words=[],sents=[],lang=None,motion=np.zeros(4))
+        opts=dict(ai=False,inspire=False,mode='montage',length=6.,pace='normal',song='local-fixture')
+        with patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)), \
+             patch.multiple(e,AI_MODE='off',set_format=Mock(),media_info=Mock(return_value=info),
+                analyze=Mock(return_value=analysis),local_brief=Mock(return_value={}),
+                reference_style=Mock(return_value=None),subject_evidence=Mock(return_value=('other','fixture')),
+                make_style=Mock(return_value=dict(shot=.5,slowmo=False)),
+                choose_edit_style=Mock(return_value='fixture'),
+                automatic_music=Mock(side_effect=AssertionError('unexpected replacement soundtrack')),
+                prepare_music=Mock(side_effect=lambda *a,**kw:metadata())),patch.dict(e.AI,{'ok':False}), \
+             patch.dict(e.AUDIO_EXTRAS), \
+             patch.object(e,'plan_montage',side_effect=e.UserError('controlled planning stop')) as planner:
+            locked=e.fetch_song('local-fixture')
+            e.user_song_window(metadata(),6.,opts,locked)
+            with self.assertRaisesRegex(e.UserError,'controlled planning stop'):
+                e.render_candidate([str(source)],opts,None,self.home/'first')
+            first=planner.call_args.args[3]
+            self.assertEqual((first['start'],first['L']),(8.,6.))
+            self.assertTrue(first['_unmetered_excerpt'])
+            self.assertFalse(len(first['beats']))
+            self.assertIsNone(first['drop'])
+            with self.assertRaisesRegex(e.UserError,'controlled planning stop'):
+                e.render_candidate([str(source)],dict(opts,_locked_start=8.,_locked_sound=locked),
+                                   None,self.home/'locked',music_path=str(recording))
+            replay=planner.call_args.args[3]
+            self.assertEqual((replay['start'],replay['L']),(8.,6.))
+            self.assertTrue(replay['_unmetered_excerpt'])
+            self.assertFalse(len(replay['beats']))
+            self.assertIsNone(replay['drop'])
+            calls=planner.call_count
+            e.prepare_music.side_effect=lambda *a,**kw:metadata(False)
+            with self.assertRaisesRegex(e.UserError,'fixed RMS-backed'):
+                e.render_candidate([str(source)],dict(opts,_locked_start=8.,_locked_sound=locked),
+                                   None,self.home/'stale',music_path=str(recording))
+            self.assertEqual(planner.call_count,calls)
+
     def test_rms_fallback_requires_real_contiguous_and_complete_bounded_evidence(self):
         import numpy as np
         # The existing structural candidate check can retain a quiet build.

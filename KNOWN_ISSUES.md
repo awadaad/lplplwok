@@ -315,7 +315,7 @@ visual occlusion by effects and creative preference remain unverified.
 
 ## Explicit chronology is a bounded continuity check
 
-The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
+The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent montages with up to 16 shots enter the planner: either exactly three input sources with distinct grounded anchor sources or the sole input with three strictly increasing, actually observed anchor timestamps. Source timestamps are not independent evidence of factual event order in pre-edited footage. Conflicting nonlinear instructions, unseen material, mixed repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
 
 ## Reference cohorts are declared, not inferred
 
@@ -356,3 +356,70 @@ Time coordinates identify the selected decoder-grid samples. The original
 seed and existing indexed observations remain for audit/retrieval, while
 unobservable motion/effect guesses are excluded from director advice. No
 actual model quality gain or human preference has been demonstrated.
+
+## Source-cut provenance and time quantization
+
+The corrected window penalty bypasses only a trailing partial bin added
+solely by a sufficiently later exact cut. If coarse observations overlap,
+exact timing is missing or uncertain, or an actual cut lies inside the
+window, the prior conservative penalty remains. This does not certify
+that every scene transition is detected or that every good source moment
+is selected.
+
+## Partial rendered visibility evidence
+
+A known strobe that fully replaces the source picture cannot earn
+source-picture retention merely from its reader clock. Other renderer
+effects, grading, crop, foreground layers and subtitles can still obscure
+semantic details. Non-erasure is not a recognition or visibility guarantee.
+The audit neither bans intentional effects nor independently certifies that
+every source-time anchor is perceptually readable.
+
+### Pairwise visual critic scope
+
+Swapped-position confirmation guards simple order effects but cannot
+establish model accuracy or human aesthetics. Final confirmation of a
+nontechnical winner only considers completed candidates within the fixed
+technical-best window, and otherwise retains the deterministic technical
+leader (earliest completed trial breaks exact metric ties). It may abstain
+on useful but conflicting preferences, and does not discover unrendered
+alternatives or prove a global optimum. Four-candidate jobs can require up
+to four extra visual inference requests; the default two-candidate job
+requires none beyond the existing reversed pair. Real Qwen position bias,
+GPU memory, completion time and held-out human preference remain unverified.
+
+### Black-frame measurement scope
+
+Unplanned contiguous true-black runs are detected only after removing the
+actual planned black-hit, fade, break and card intervals. The existing
+minimum .2 s duration and low-detail pixel criterion remain. The legacy
+explicit reference-dark shot exemption is retained. The shot-repair guard
+uses measured per-shot black spans when available; the previous behavior
+is retained for historical records without spans. Detection is not semantic
+judgment of low-light composition, and does not guarantee discovery of
+sub-threshold flashes or intentional but unmarked blackouts. Candidate
+visual preference, end-to-end Windows rendering and general perceptual
+quality still require separate validation.
+
+### Repeated-shot evidence limits
+
+Five low-resolution decoded picture samples and signed motion residuals
+conservatively confirm near-duplicate sequences. Shared backgrounds, short
+or near-static shots, and insufficient motion abstain; the separate freeze
+check is unchanged. This may miss re-edited, mirrored, heavily graded or
+retimed duplicates. Exact planner callback provenance protects a single
+validated pair only, not unrelated repeats or corruption in that shot.
+No claim of semantic action recognition, intentionality in unmarked motifs,
+or real-model/human aesthetic calibration follows.
+
+### Matched soft-shot evidence limits
+
+A pre-encode intended-raster sample only validates its corresponding decoded
+frame, not every frame or the original camera's focus. Intended in-picture
+blur and contrast changes may retain the matched evidence even when other
+shots have more texture. Invalid/missing references, uncertain texture or
+retention, unsupported exact seeks and later ASS overlays use the established
+relative-detail path. The separate speed-ramp, dialogue, card and edge-shot
+exceptions remain. New severe-loss checks require strong matched evidence;
+not all visually unappealing sources or brief blur events are identifiable.
+No claim of human aesthetic calibration or model improvement is made.

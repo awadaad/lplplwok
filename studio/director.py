@@ -193,6 +193,30 @@ def explicit_chronology(brief):
         r"(?:tell|show|present|order|arrange|edit) (?:it|the (?:story|events|clips)) chronologically)\b",t))
 
 
+def sole_source_anchors(story):
+    """Three explicitly observed, strictly increasing moments in source zero.
+
+    This validates source-time order only. It cannot prove the events in a
+    pre-edited source actually occurred chronologically.
+    """
+    if not isinstance(story,dict) or story.get("status")!="directed":return False
+    anchors=story.get("anchors") or {}
+    times=[]
+    cards=story.get("observed_cards") or []
+    if not isinstance(anchors,dict) or not isinstance(cards,(list,tuple)):return False
+    for phase in STORY_PHASES:
+        a=anchors.get(phase,{})
+        if not isinstance(a,dict):return False
+        si,at=a.get("source"),a.get("at")
+        if type(si) is not int or si!=0 or type(at) not in (int,float) or not math.isfinite(at) or at<0:
+            return False
+        if not any(isinstance(c,(list,tuple)) and len(c)==2 and type(c[0]) is int and
+                   c[0]==0 and type(c[1]) in (int,float) and c[1]==at for c in cards):
+            return False
+        times.append(at)
+    return times[0]<times[1]<times[2]
+
+
 def ordered_windows(rows, sources):
     """Maximum-value monotone path. Fixed anchor slots have singleton rows.
     Each offer is (source, start, end, score); do not manufacture a feasible path.
@@ -224,7 +248,8 @@ def source_progression(plan, story, rendered=False):
     policy=(story or {}).get("progression_policy")
     if policy is None:return None
     sources=policy.get("sources") or []
-    if len(sources)!=3 or len(set(sources))!=3 or not plan:
+    single=(sources==[0] and sole_source_anchors(story))
+    if (not single and (len(sources)!=3 or len(set(sources))!=3)) or not plan:
         return dict(status="unverified",reason=policy.get("reason","insufficient distinct anchors"))
     rank={si:i for i,si in enumerate(sources)}
     regions=policy.get("regions",())
@@ -248,7 +273,8 @@ def source_progression(plan, story, rendered=False):
         ends[si]=max(ends.get(si,-1),b);last_rank=max(last_rank,rank[si])
     return dict(status="violation" if errors else "unverified" if unknown else "consistent",
                 evidence="source reader" if rendered else "planned windows",
-                scope="model anchor-source order; not independent event semantics",
+                scope=("sole-source timestamp order; not independent event semantics" if single else
+                       "model anchor-source order; not independent event semantics"),
                 sequence=sequence,violations=errors,unverified_shots=unknown)
 
 
@@ -269,12 +295,14 @@ def observe_progression(p, sample, expected, source_fps):
     tr["last"]=sample;tr["count"]+=1
 
 
-def observe_rendered_anchor(shot, source_time, frame, fps, source_fps):
-    """Record the nearest actually retrieved source-time sample, not the plan.
+def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None):
+    """Separate reader proof from known full-picture replacement.
 
     The reader reports logical native/interpolated frame time and accounts
-    for end-of-source repeats and buffer fallback. This is time-map evidence,
-    not proof that the subject is still visible through graphics or grading.
+    for end-of-source repeats and buffer fallback. A renderer strobe may
+    replace that source picture after retrieval. Keep nearest reader,
+    non-erased and explicitly erased samples separately. Non-erasure is
+    not independent proof of semantic visibility through all effects.
     Retain only compact nearest-sample evidence, no pixels or per-frame log.
     """
     target=shot.get("story_target") or {}
@@ -285,20 +313,26 @@ def observe_rendered_anchor(shot, source_time, frame, fps, source_fps):
     points={"anchor":target["at"]}
     if temporal.get("source")==target["source"] and temporal.get("measured_impulse") is not None:
         points["impulse"]=temporal["measured_impulse"]
+    def nearest(table,name,evidence):
+        prior=record.setdefault(table,{}).get(name)
+        if prior is None or evidence["source_error_s"]<prior["source_error_s"]:
+            record[table][name]=evidence
     for name,expected in points.items():
-        error=abs(source_time-expected)
-        prior=record["points"].get(name)
-        if prior is None or error<prior["source_error_s"]:
-            record["points"][name]=dict(expected=expected,source_sample_s=source_time,source_error_s=error,
-                output_frame=frame,output_time_s=frame/fps,tolerance_s=1./source_fps+.001)
+        evidence=dict(expected=expected,source_sample_s=source_time,source_error_s=abs(source_time-expected),
+                      output_frame=frame,output_time_s=frame/fps,tolerance_s=1./source_fps+.001)
+        nearest("points",name,evidence)
+        if erased_by:
+            nearest("erased_points",name,dict(evidence,erased_by=erased_by))
+        else:
+            nearest("displayed_points",name,evidence)
 
 
 def story_alignment(plan, story, rendered=False):
     """Check anchor presence and edit order; require reader evidence after rendering.
 
     Plan-only checks remain useful before a tentative revision. A rendered
-    check fails closed if a nominal window contains an event that never
-    reached the actual source frame reader.
+    check fails closed if the source frame never arrived or its only
+    in-tolerance observations were explicitly replaced by the renderer.
     """
     if not story or story.get("status") != "directed":
         return None
@@ -318,25 +352,51 @@ def story_alignment(plan, story, rendered=False):
         if has_impulse:
             check["measured_impulse_retained"]=any(p["s"]<=impulse<=p["s"]+p["span"] for _,p in matches)
         if rendered:
-            def sample(p,name,time):
+            def sample(p,name,time,table="points"):
                 report=p.get("_story_sample") or {}
-                r=report.get("points",{}).get(name)
+                r=report.get(table,{}).get(name)
                 if report.get("source")==expected["source"] and r and r.get("expected")==time:
                     return r
                 return None
-            found=[(j,p,r) for j,p in matches if (r:=sample(p,"anchor",expected["at"])) is not None]
-            check.update(retained=False,rendered_evidence="missing")
-            if found:
-                j,p,r=min(found,key=lambda item:item[2]["source_error_s"])
+            def nearest(table,name="anchor",time=expected["at"]):
+                found=[(j,p,r) for j,p in matches if (r:=sample(p,name,time,table)) is not None]
+                return min(found,key=lambda item:item[2]["source_error_s"]) if found else None
+            def within(r):
+                return bool(r and r["source_error_s"]<=r["tolerance_s"])
+            raw=nearest("points")
+            shown=nearest("displayed_points")
+            erased=nearest("erased_points")
+            check.update(retained=False,source_time_retained=False,rendered_evidence="missing")
+            if raw:
+                j,p,reader=raw
+                check.update(source_time_retained=within(reader),
+                             source_reader_sample_s=round(reader["source_sample_s"],6),
+                             source_reader_output_frame=reader["output_frame"])
+                retained=bool(shown and within(shown[2]))
+                reason="outside tolerance"
+                r=reader
+                if retained:
+                    j,p,r=shown
+                    reason="source-time"
+                elif erased and within(erased[2]):
+                    j,p,r=erased
+                    reason="renderer-erased"
+                    check["erased_by"]=r["erased_by"]
+                elif within(reader):
+                    reason="display evidence unavailable"
                 check.update({k:round(r[k],6) if k!="output_frame" else r[k]
                               for k in ("source_sample_s","source_error_s","output_frame","output_time_s")})
-                retained=r["source_error_s"]<=r["tolerance_s"]
-                check.update(retained=retained,rendered_evidence="source-time" if retained else "outside tolerance")
+                check.update(retained=retained,rendered_evidence=reason)
                 if retained:
                     order.append((len(checks),r["output_frame"]))
                 if has_impulse:
-                    m=sample(p,"impulse",impulse)
-                    check["measured_impulse_retained"]=bool(retained and m and m["source_error_s"]<=m["tolerance_s"])
+                    raw_impulse=sample(p,"impulse",impulse)
+                    shown_impulse=sample(p,"impulse",impulse,"displayed_points")
+                    erased_impulse=sample(p,"impulse",impulse,"erased_points")
+                    check["measured_impulse_source_time_retained"]=within(raw_impulse)
+                    check["measured_impulse_retained"]=bool(retained and within(shown_impulse))
+                    if not within(shown_impulse) and within(erased_impulse):
+                        check["measured_impulse_erased_by"]=erased_impulse["erased_by"]
             elif has_impulse:
                 check["measured_impulse_retained"]=False
         elif matches:

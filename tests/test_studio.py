@@ -291,11 +291,13 @@ class CreativeTests(unittest.TestCase):
                         pace=.5,_preview=preview)
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
              mock.patch.object(competition,'inspect_render',return_value=metrics), \
+             mock.patch.object(competition,'verify_preview') as validate, \
              mock.patch.object(competition,'refresh'):
             root=Path(d)
             result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
             self.assertEqual(result["preview"],"preview.mp4")
             preview.assert_called_once_with(root/'trial_0'/'candidate.mp4')
+            validate.assert_called_once_with(Path(result['path']),"preview.mp4",metrics)
 
 
 class BlindReviewTests(unittest.TestCase):
@@ -334,6 +336,140 @@ class BlindReviewTests(unittest.TestCase):
             self.assertEqual(review_pair(shot,other,(0,.1),(0,.1),{},ask,True), (None,'model unavailable'))
         ask.assert_called_once()
 
+    def _mock_tournament(self, order, costs, choose, faults=None):
+        """Exercise actual competition, comparator, image mapping and journal.
+
+        Visual marker PNGs and mocked decoded metrics establish control logic,
+        not subjective editing performance. No audio, media, model or network.
+        """
+        import base64, os, sqlite3
+        from PIL import Image
+        from studio import competition
+        colors=dict(A=(190,20,20),B=(20,190,20),C=(20,20,190),D=(160,160,20))
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); by_image={}; calls=[]
+            for key in order:
+                path=root/(key+".png")
+                Image.new("RGB",(16,16),colors[key]).save(path)
+                by_image[path.read_bytes()]=key
+            def render(srcs,settings,progress,work,**kw):
+                key=order[kw["seed"]]; work.mkdir(); kw["out_path"].write_bytes(key.encode())
+                return dict(path=kw["out_path"],sheet=root/(key+".png"),mode="montage",timeline=[],
+                            excerpt={},music=False,ai=True,pace=ord(key)-64,qc={})
+            def inspect(result):
+                key=Path(result["path"]).read_text()
+                metric=dict(soundtrack=dict(verified=True),watch=dict(joins=[],weak=None,mean_cost=costs[key]),
+                            faults_s={k:[] for k in ("black","frozen","flashcut","repeat","soft")},
+                            frames=90,silent=True,intentional_silence=True,av_length_gap_s=0,video_error_s=0,
+                            over_full_scale=0,near_static_s=[],story_lost=0)
+                metric.update((faults or {}).get(key,{}))
+                return metric
+            def ask(prompt,images=None):
+                pair=[by_image[base64.b64decode(image)] for image in images]
+                measurements=json.loads(prompt.split("Brief data: ")[1])["measurements"]
+                self.assertEqual([int(x["median_shot_s"]) for x in measurements],[ord(k)-64 for k in pair])
+                winner=choose(pair)
+                calls.append((tuple(pair),winner))
+                return dict(winner=pair.index(winner)+1 if winner is not None else None,reason="mocked judge control")
+            with mock.patch.dict(os.environ,EDITOR_CANDIDATES=str(len(order)),EDITOR_AI="auto",EDITOR_REPAIR="0"), \
+                 mock.patch.object(competition,"inspect_render",side_effect=inspect),mock.patch.object(competition,"refresh"):
+                result=competition.compete(render,ask,root,root,[],dict(ai=True,pace="fast",preview=False,
+                                            automusic=False,original=True),None,root)
+            with closing(sqlite3.connect(root/"trials.sqlite3")) as db:
+                records={order[i]:json.loads(data) for i,data in db.execute("SELECT trial,report FROM trials")}
+                chosen=db.execute("SELECT trial FROM trials WHERE chosen=1").fetchall()
+            winner=Path(result["path"]).read_text()
+            self.assertEqual(chosen,[(order.index(winner),)])
+            return winner,calls,records,result["competition"]
+
+    def test_global_window_prevents_confirmed_pair_cost_ratchet(self):
+        costs=dict(A=.10,B=.14,C=.18)
+        winner,calls,records,selection=self._mock_tournament("ABC",costs,lambda pair:max(pair,key=costs.get))
+        self.assertEqual(winner,"B")
+        self.assertEqual(calls,[(('A','B'),'B'),(('B','A'),'B')])
+        self.assertEqual(records["C"]["review_status"],"outside global comparison window")
+        self.assertEqual(selection["visual_selection"],"visual champion confirmed")
+        self.assertTrue(records["B"]["final_visual_validation"]["checks"][0]["cached"])
+        self.assertLessEqual(costs[winner]-min(costs.values()),.05)
+
+    def test_confirmed_cyclic_preferences_fall_back_to_technical_leader(self):
+        import itertools
+        cyclic={frozenset(('A','B')):'A',frozenset(('B','C')):'B',frozenset(('C','A')):'C'}
+        for order in itertools.permutations("ABC"):
+            with self.subTest(order=order):
+                winner,calls,records,selection=self._mock_tournament(order,dict(A=.10,B=.11,C=.12),
+                                                                    lambda pair:cyclic[frozenset(pair)])
+                self.assertEqual(winner,"A")
+                self.assertLessEqual(len(calls),6)
+                # No rechecking any existing pair, even under reversed positions.
+                self.assertTrue(all(calls[i][0]==calls[i+1][0][::-1] and calls[i][1]==calls[i+1][1]
+                                    for i in range(0,len(calls),2)))
+                self.assertEqual(len({frozenset(pair) for pair,_ in calls})*2,len(calls))
+                if order==tuple("ABC"):
+                    audit=records["C"]["final_visual_validation"]
+                    self.assertEqual(audit["status"],"visual champion not confirmed; technical fallback")
+                    self.assertEqual(audit["checks"][1]["trial_order"],[1,2])
+                    self.assertEqual(audit["checks"][1]["winner_trial"],1)
+                    self.assertEqual(selection["visual_selection"],audit["status"])
+
+    def test_transitive_visual_champion_and_bounded_confirmation_cost(self):
+        costs=dict(A=.10,B=.11,C=.12,D=.13)
+        winner,calls,records,selection=self._mock_tournament("ABCD",costs,lambda pair:max(pair))
+        self.assertEqual(winner,"D")
+        self.assertEqual(len(calls),10)  # three provisional pairs + two missing confirmations
+        checks=records["D"]["final_visual_validation"]["checks"]
+        self.assertEqual([x["against"] for x in checks],[0,1,2])
+        self.assertEqual([x["cached"] for x in checks],[False,False,True])
+        self.assertEqual([x["winner_trial"] for x in checks],[3,3,3])
+        self.assertEqual(selection["visual_selection"],"visual champion confirmed")
+        winner,calls,_,selection=self._mock_tournament("AB",costs,lambda pair:max(pair))
+        self.assertEqual(winner,"B")
+        self.assertEqual(len(calls),2)  # default two candidates unchanged cost
+        winner,calls,_,selection=self._mock_tournament("ABCD",costs,lambda pair:min(pair))
+        self.assertEqual(winner,"A")
+        self.assertEqual(len(calls),6)  # technical leader needs no extra review
+        self.assertNotIn("visual_selection",selection)
+
+    def test_critic_cannot_override_hard_story_or_qc_gate(self):
+        from studio.competition import prefers_challenger
+        costs=dict(A=.14,B=.10,C=.11)
+        critical_faults=dict(black=[0.],frozen=[],flashcut=[],repeat=[],soft=[])
+        winner,calls,records,_=self._mock_tournament("ABC",costs,lambda pair:max(pair),
+                                                   faults=dict(B=dict(story_lost=1),C=dict(faults_s=critical_faults)))
+        self.assertEqual(winner,"A")
+        self.assertEqual(calls,[])
+        self.assertEqual(records["B"]["review_status"],"outside global comparison window")
+        self.assertFalse(prefers_challenger((1,.10),(0,.14),dict(winner=2,reason="bad override")))
+        self.assertFalse(prefers_challenger((0,.20),(0,.10),dict(winner=2,reason="bad override")))
+
+    def test_explicit_abstention_invalid_evidence_and_optional_failure(self):
+        from studio.competition import review_pair
+        from studio.speech import Cancelled
+        shot=dict(sheet=__file__,ai=True);audit=[]
+        ask=mock.Mock(return_value=dict(winner=None,reason="indistinguishable from stills"))
+        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),{},ask,True,audit),(None,"model abstained"))
+        ask.assert_called_once()
+        self.assertEqual(audit,[dict(order=[1,2],winner=None,reason="indistinguishable from stills")])
+        ask=mock.Mock(side_effect=RuntimeError("optional reviewer failed"))
+        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),{},ask,True),(None,"model unavailable"))
+        self.assertEqual(review_pair(shot,shot,(0,.1),(0,.11),dict(measurements=[1]),ask,True),
+                         (None,"invalid comparison evidence"))
+        ask.assert_called_once()
+        with self.assertRaises(Cancelled):
+            review_pair(shot,shot,(0,.1),(0,.11),{},mock.Mock(side_effect=Cancelled),True)
+        self.assertEqual(review_pair(shot,shot,(0,float("nan")),(0,.11),{},ask,True),
+                         (None,"outside comparison window"))
+
+    def test_final_confirmation_abstention_keeps_technical_render(self):
+        costs=dict(A=.10,B=.11,C=.12)
+        # B beats A, C beats B, but the missing C/A review abstains.
+        winner,calls,records,selection=self._mock_tournament("ABC",costs,
+                            lambda pair:None if set(pair)==set("AC") else max(pair))
+        self.assertEqual(winner,"A")
+        self.assertEqual(len(calls),5)  # no reverse query after explicit abstention
+        self.assertEqual(records["C"]["final_visual_validation"]["checks"][0]["review_status"],"model abstained")
+        self.assertEqual(selection["visual_selection"],"visual champion not confirmed; technical fallback")
+
     def test_gpu_probe(self):
         from evaluation.resources import gpu_snapshot
         with mock.patch('shutil.which', return_value=None):
@@ -357,6 +493,7 @@ class CandidateFailureTests(unittest.TestCase):
         def exercise(error):
             with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
                  mock.patch.object(competition,'inspect_render',return_value=metrics), \
+                 mock.patch.object(competition,'verify_preview') as validate, \
                  mock.patch.object(competition,'refresh'):
                 root = Path(d)
                 def render(srcs,settings,progress,work,**kw):
@@ -369,8 +506,10 @@ class CandidateFailureTests(unittest.TestCase):
                 if isinstance(error, Cancelled):
                     with self.assertRaises(Cancelled):
                         competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                    validate.assert_not_called()
                     return
                 result = competition.compete(render,None,root,root,[],dict(ai=False,pace='fast'),None,root)
+                validate.assert_called_once()
                 self.assertEqual(Path(result['path']).read_bytes(),b'first candidate')
                 self.assertEqual(result['competition']['failed_trial'],dict(trial=2,error_type='OSError'))
                 import sqlite3

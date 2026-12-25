@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence
-from studio.outbox import PreviewOutbox, valid_payload
+from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
 
@@ -1364,8 +1364,15 @@ def analyze(path, info, progress):
         cuts_ = [c_ for i_, c_ in enumerate(cuts_) if i_ == 0 or c_ - cuts_[i_ - 1] > 0.06]
         if cuts_ and len(scene):
             scene = np.array(scene, float)
+            exact_only = set()
             for c_ in cuts_:
-                scene[min(len(scene) - 1, int(c_ / STEP))] = 1.0
+                j=min(len(scene) - 1, int(c_ / STEP))
+                if scene[j]<=0:
+                    exact_only.add(j)
+                scene[j]=1.0
+            # Retain which coarse bins were added solely by exact timestamps.
+            # An independently observed coarse cut in that bin stays evidence.
+            an["exact_only_cut_bins"]=tuple(sorted(exact_only))
             an["cut_times"] = [float(c_) for c_ in cuts_]     # exact, for "no source cut inside a shot"
             log(f"scene cuts: {len(cuts_)} in {Path(path).name}")
     except Exception as e_:
@@ -2968,6 +2975,12 @@ def shot(src, s, dur, speed=1.0, zoom="static", base=1.0, cx=0.5, cy=0.5, face=F
     return d
 
 
+def pair_transition_direction(previous, current, direction):
+    """Set direction for this join without changing the preceding join."""
+    current["tdir"] = current["tdir_in"] = direction or 1
+    previous["tdir_out"] = current["tdir_in"]
+
+
 RAMP_HI, RAMP_LO = 1.9, 0.28          # velocity edit speeds
 RAMP_AVG = (RAMP_HI + RAMP_LO) / 2
 
@@ -3649,7 +3662,19 @@ def window_penalty(an, s, e, strict=True):
         pen += 1.0
     sc = an["scene"][i0 + 1:i1]
     if len(sc) and sc.max() > 0:
-        pen += 1.5
+        # A partial final 0.25s bin may have been marked solely because
+        # its known exact cut is AFTER this window. Do not charge a false
+        # interior cut. Keep genuine interior cuts and independent coarse
+        # observations (including uncertainty in old analysis without this
+        # provenance). A >=40ms gap guards exact detector/frame tolerance.
+        last=i1-1
+        exact=an.get("cut_times") or ()
+        outside=False
+        if (i1<=len(an["scene"]) and sc[-1]>0 and not np.any(sc[:-1]>0)
+                and last in an.get("exact_only_cut_bins",())):
+            tail=[c for c in exact if math.isfinite(c) and int(c/STEP)==last]
+            outside=bool(tail and min(tail)>=e+.04 and not any(s<c<e for c in exact))
+        if not outside:pen += 1.5
     cd_ = an.get("card")
     if cd_ is not None and len(cd_):
         j0 = int(i0 * len(cd_) / max(1, len(an["motion"])))
@@ -5306,6 +5331,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if plan and not plan[-1].get("dialogue") and plan[-1]["dur"] >= 0.32:   # whip into the drop
                 plan[-1]["tout"] = "whip"
                 p["tin"] = "whip"
+                pair_transition_direction(plan[-1], p, 1)
         elif (not intro and i > 0 and plan and not plan[-1].get("dialogue") and trans_budget > 0
               and (tr_db_ := _db_transition(i, p, plan, d, tt, mdir, prev_dir, roles, role, strengths, strong_b or strong,
                                             _last_holder[0], rng)) is not None):
@@ -5316,8 +5342,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             elif tr in ("dip", "blur"):
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr in ("zoom", "whip") else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -5333,8 +5358,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             if tr != "flash":
                 plan[-1]["tout"] = tr
             p["tin"] = tr
-            p["tdir"] = mdir or prev_dir or 1
-            plan[-1]["tdir"] = p["tdir"]
+            pair_transition_direction(plan[-1], p, mdir or prev_dir or 1)
             p["sfx"] = "whoosh" if tr != "flash" else "hit"
             trans_budget -= 1
             last_tr_ = tr
@@ -5458,6 +5482,11 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     p_.update(cx=cx_, cy=cy_, face=face_)
                     used_w[i] = (alt[0], alt[1], alt[1] + p_["span"])
         return plan, []
+    # The role assignment replaces the initial quota-aware selection. Restore
+    # its symbolic-insert budget on the realized, directed subject windows,
+    # before any deliberate callbacks or A/B motifs are added.
+    if narrative.get("status") == "directed" and any(a.get("broll") for a in ans):
+        narrative["insert_budget"] = limit_directed_inserts(plan, ans, bcap)
     # call-back: a 3-4 shot sequence from the drop comes back later (same moments, new timing), like the references
     if rng.random() < st.get("repeat", 0) and len(plan) >= 14:
         k0 = next((i for i, p in enumerate(plan) if p.get("is_drop")), None)
@@ -5474,6 +5503,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     dst["speed"] = min(src_p["speed"], src_p["span"] / max(0.05, dst["dur"]))
                     dst["span"] = dst["dur"] * dst["speed"]
                     dst["ramp"] = False
+                    competition.critic.mark_callback(src_p,dst,k0+q)
     # the four "3D" looks of the reference edits, at most one each: split-screen, 3D photo card, eye strip, wireframe
     if st.get("fx3d", 1) and len(plan) >= 10:
         free = [i for i, p in enumerate(plan) if i > 0 and not p.get("dialogue") and not p.get("card")
@@ -5593,22 +5623,39 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
     # seamless loop: the last shot is the source moment right before the first shot, so the replay continues the
     # motion instead of jumping (looping endings raise replays)
     if st.get("loop") and len(plan) >= 6:
-        f0, la = plan[0], plan[-1]
-        if not f0.get("dialogue") and not la.get("card"):
-            sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
-            span = la["dur"] * sp
-            an0 = ans[f0["src"]]
-            room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
-            if f0["s"] - span < 0.05 and room > span + 0.05:   # first moment too close to the start: move it on
-                f0["s"] = min(room, span + 0.1)
-            if f0["s"] - span >= 0.05:
-                for key in ("src", "cx", "cy", "face", "look", "base"):
-                    la[key] = f0[key]
-                la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
-                          rgb=False, tout=None, beats=[], loop_tail=True)
-                for k_ in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
-                    la.pop(k_, None)
+        # Propose both ends transactionally. A replay motif is optional; it
+        # must not erase a grounded hook, payoff or resolution at the longer
+        # edit's six-shot threshold. Keep the loop's audio/no-fade style.
+        try_visual_loop(plan, ans, st.get("_story"))
     return plan, breaks
+
+
+def try_visual_loop(plan, ans, story=None):
+    """Apply the existing source-continuity loop only if story evidence survives."""
+    if len(plan) < 6 or plan[0].get("dialogue") or plan[-1].get("card"):
+        return False
+    f0, la = dict(plan[0]), dict(plan[-1])
+    sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
+    span = la["dur"] * sp
+    an0 = ans[f0["src"]]
+    room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
+    if f0["s"] - span < 0.05 and room > span + 0.05:
+        f0["s"] = min(room, span + 0.1)
+    if f0["s"] - span < 0.05:
+        return False
+    for key in ("src", "cx", "cy", "face", "look", "base"):
+        la[key] = f0[key]
+    la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
+              rgb=False, tout=None, beats=[], loop_tail=True)
+    for key in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
+        la.pop(key, None)
+    proposal = [f0, *plan[1:-1], la]
+    if not director.preserves_story(director.story_alignment(plan, story), director.story_alignment(proposal, story)):
+        story["visual_loop"] = {"status": "withheld", "reason": "would lose retained story evidence"}
+        log("Seamless visual loop withheld: grounded story evidence takes priority")
+        return False
+    plan[0], plan[-1] = f0, la
+    return True
 
 
 FILLER = re.compile(r"^(e+h+m*|u+h+m*|u+m+|h+m+|m{2,}|e+u+h+|e+r+m+|ö+h+m*)$")
@@ -5795,7 +5842,8 @@ AUDIO_EXTRAS = {"sfx": False, "bed": False}
 
 
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
-    N = int(round(total * SR)) + SR // 5
+    end = round(total * SR)
+    N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
     for p in plan:
@@ -5831,7 +5879,10 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     mix = voice.copy()
     if music is not None:
         ms = round(music["start"] * SR)
-        m = music["audio"][ms: ms + N]
+        # Read exactly the excerpt that will be delivered and hashed. The
+        # processing tail is silence, not unselected recording samples that
+        # could change peak normalization of the real excerpt.
+        m = music["audio"][ms: ms + end]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
         has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
@@ -5854,7 +5905,6 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             m = m * g.astype(np.float32)[:, None]
         fi = int(0.03 * SR)
         m[:fi] *= np.linspace(0, 1, fi)[:, None]
-        end = int(total * SR)
         drop_t = next((p["t0"] for p in plan if p.get("is_drop")), None) if drop_fx else None
         if drop_t is not None and drop_t > 1.2 and mode != "talk":
             gap0 = next((a_ for a_, b_ in breaks if abs(b_ - drop_t) < 0.05), drop_t)
@@ -5912,7 +5962,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = min(len(fx), N - a0)
         if m > 0:
             mix[a0:a0 + m] += fx[:m] * gain
-    mix = mix[: int(round(total * SR))]
+    mix = mix[:end]
     peak = np.abs(mix).max()
     if peak > 0.98:
         mix *= 0.98 / peak
@@ -5949,14 +5999,18 @@ def _mapped_words(plan, ans, only_dialogue):
         words = ans[p["src"]].get("words") or []
         s0 = p["s"]
         s1 = s0 + p["span"]
+        first, last = p["t0"], p["t0"] + p["dur"]
         k = p["dur"] / max(1e-6, p["span"])
         for w in words:
-            if s0 - 0.02 <= w["s"] < s1 - 0.04 and not is_filler(w):
-                a = p["t0"] + (w["s"] - s0) * k
-                b = min(p["t0"] + p["dur"], p["t0"] + (w["e"] - s0) * k)
+            if s0 - 0.02 <= w["s"] < s1 - 0.04 and w["e"] > s0 and not is_filler(w):
+                # Match the linear audio resample, then intersect with the
+                # audible shot. ASR tolerances/display floors cannot expose
+                # a removed word or carry it into unrelated source footage.
+                a = max(first, first + (w["s"] - s0) * k)
+                b = min(last, first + (w["e"] - s0) * k)
                 txt = re.sub(r"[^\w'’?!%$€&.,-]", "", w["w"], flags=re.U)
-                if txt.strip(".,"):
-                    mapped.append([a, max(b, a + 0.08), txt.upper(), p])
+                if b > a and txt.strip(".,"):
+                    mapped.append([a, min(last, max(b, a + 0.08)), txt.upper(), p])
     mapped.sort(key=lambda x: x[0])
     return mapped
 
@@ -6437,7 +6491,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if captions_on:
         mapped = _mapped_words(plan, ans, only_dialogue=(mode != "talk"))
         if cap_style == "cinematic":
-            ev += kinetic_events(mapped, land, cap_size, red)
+            ev += kinetic_events(mapped, land, cap_size, red, hdr)
         else:
             ev += classic_events(mapped)
     if watermark:
@@ -6446,9 +6500,71 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return bool(ev)
 
 
-def kinetic_events(mapped, land, size, red):
+def _caption_bounds(p, start, end):
+    """ASS uses centiseconds: round shot boundaries inward, not across cuts."""
+    first = math.ceil(p["t0"] * 100 - 1e-7) / 100
+    last = math.floor((p["t0"] + p["dur"]) * 100 + 1e-7) / 100
+    return max(first, start), min(last, end)
+
+
+def _kinetic_extents(rows, header):
+    """Measure risky blocks with the same libass font provider as the final render.
+
+    Overscan at quarter raster resolution and maximum animation scale, with
+    explicit white outlines/shadows, preserves real fallback glyph widths.
+    No media is opened; a small temporary ASS and flat video are sufficient.
+    """
+    pad = max(12, int(min(W, H) * .018))
+    extents = [row["estimate"] for row in rows]
+    risky = [i for i, row in enumerate(rows) if
+             row["x"] + extents[i][0] < pad or row["x"] + extents[i][2] > W - pad or
+             row["y"] + extents[i][1] < pad or row["y"] + extents[i][3] > H - pad]
+    if not risky or not header:
+        return extents
+    pw, ph = even(W / 2), even(H / 2)
+    probe_header = header.replace(f"PlayResX: {W}\n", f"PlayResX: {2*W}\n").replace(
+        f"PlayResY: {H}\n", f"PlayResY: {2*H}\n").replace("WrapStyle: 0", "WrapStyle: 2")
+    sx, sy = 2*W/pw, 2*H/ph
+    for start in range(0, len(risky), 24):
+        indices = risky[start:start+24]
+        try:
+            with tempfile.TemporaryDirectory(prefix="editor-caption-") as temp:
+                lines = [f"Dialogue: 0,{ass_time(j)},{ass_time(j+1)},Kin,,0,0,0,,"
+                         f"{{\\an5\\pos({W},{H})\\q2\\1c&HFFFFFF&\\3c&HFFFFFF&\\4c&HFFFFFF&}}" + rows[i]["probe"]
+                         for j, i in enumerate(indices)]
+                (Path(temp) / "layout.ass").write_text(probe_header + "\n".join(lines) + "\n", encoding="utf-8")
+                result = sh([FFMPEG, "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                             f"color=black:s={pw}x{ph}:r=1:d={len(indices)}", "-vf", "subtitles=layout.ass",
+                             "-an", "-frames:v", str(len(indices)), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                            timeout=30, cwd=temp)
+            if result.returncode or len(result.stdout) != len(indices)*pw*ph:
+                raise ValueError("caption layout probe failed")
+            images = np.frombuffer(result.stdout, np.uint8).reshape(len(indices), ph, pw)
+            for i, frame in zip(indices, images):
+                yy, xx = np.where(frame > 25)
+                if len(xx) and min(xx.min(), yy.min()) > 1 and xx.max() < pw-2 and yy.max() < ph-2:
+                    extents[i] = ((xx.min()-pw/2-2)*sx, (yy.min()-ph/2-2)*sy,
+                                  (xx.max()-pw/2+3)*sx, (yy.max()-ph/2+3)*sy)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log("caption layout probe unavailable; conservative fitting")
+            break  # one failed executable/probe is enough; retain estimates
+    return extents
+
+
+def _kinetic_fit(row, extent):
+    """Translate first, proportionally shrink only when the full block cannot fit."""
+    l, t, r, b = extent
+    pad = max(12, int(min(W, H) * .018))
+    pct = max(1, min(100, math.floor(100 * min((W-2*pad)/max(1.,r-l), (H-2*pad)/max(1.,b-t)))))
+    scale = pct / 100
+    x = int(round(clamp(row["x"], pad-l*scale, W-pad-r*scale)))
+    y = int(round(clamp(row["y"], pad-t*scale, H-pad-b*scale)))
+    return x, y, pct
+
+
+def kinetic_events(mapped, land, size, red, header=None):
     """Movie-edit captions: phrase stacked next to the subject, words pop in when spoken, key word big and red."""
-    ev = []
+    rows = []
     phrases, cur = [], []
     for m in mapped:
         if cur and (m[0] - cur[-1][1] > 0.6 or len(cur) >= 7 or re.search(r"[.?!]$", cur[-1][2])
@@ -6464,7 +6580,13 @@ def kinetic_events(mapped, land, size, red):
         end = ph[-1][1] + 0.55
         if pi + 1 < len(phrases):
             end = min(end, phrases[pi + 1][0][0] - 0.02)
-        if end - start < 0.15:
+        p = ph[0][3]
+        hold_end = end
+        start, end = _caption_bounds(p, start, end)
+        boundary_limited = end < hold_end - 1e-7
+        # A clipped tail may be brief but should not need a following shot
+        # to be readable. Retain representable short boundary-limited cues.
+        if end - start < (0.03 if boundary_limited else 0.15):
             continue
         words = [re.sub(r"[.,]+$", "", w[2]) or w[2] for w in ph]
         cand = [i for i, w in enumerate(words) if len(w.strip("?!'")) >= 4]
@@ -6483,24 +6605,43 @@ def kinetic_events(mapped, land, size, red):
             line.append(i)
         if line:
             lines.append(line)
-        parts = []
+        parts, probes, widths, heights = [], [], [], []
         for ln in lines:
-            seg = []
+            seg, measure, sizes = [], [], []
             for i in ln:
                 ms = int(max(0.0, ph[i][0] - start) * 1000)
                 fs = int(size * (1.45 if i == emph else (0.62 if len(words[i]) <= 3 else 1.0)))
                 col = f"\\1c{red}" if i == emph else "\\1c&H00FFFFFF&"
-                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{ms + 50},\\alpha&H00&)}}{ass_escape(words[i])}")
+                reveal_end = (min(ms + 50, max(ms + 1, int((end - start) * 1000)))
+                              if boundary_limited else ms + 50)
+                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{reveal_end},\\alpha&H00&)}}{ass_escape(words[i])}")
+                measure.append(f"{{\\fs{fs}}}{ass_escape(words[i])}")
+                sizes.append(fs)
             parts.append(" ".join(seg))
+            probes.append(" ".join(measure))
+            # Conservative fallback if the matching libass probe cannot run or
+            # an unusually long block exceeds its overscan canvas.
+            widths.append(sum((len(words[i])+1)*fs*1.25 for i,fs in zip(ln,sizes)))
+            heights.append(max(sizes)*1.3)
         p = ph[0][3]
         if land:
             x = int(W * (0.73 if p.get("cx", 0.5) < 0.5 else 0.27))
             y = int(H * 0.58)
         else:
             x, y = W // 2, int(H * 0.66)
-        ev.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Kin,,0,0,0,,"
-                  f"{{\\an5\\pos({x},{y})\\fad(0,120)\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
-                  + "\\N".join(parts))
+        fade = min(120, max(0, int((end - ph[-1][0]) * 500))) if boundary_limited else 120
+        hw, hh = max(widths)/2 + 8, sum(heights)/2 + 8
+        rows.append(dict(start=start, end=end, x=x, y=y, fade=fade, parts="\\N".join(parts),
+                         probe="\\N".join(probes), estimate=(-hw,-hh,hw,hh)))
+    ev = []
+    for row, extent in zip(rows, _kinetic_extents(rows, header)):
+        x, y, pct = _kinetic_fit(row, extent)
+        initial = max(1, round(.96*pct))
+        duration = int((row["end"]-row["start"])*1000)
+        wrap = "\\q2" if (x,y,pct) != (row["x"],row["y"],100) else ""
+        ev.append(f"Dialogue: 0,{ass_time(row['start'])},{ass_time(row['end'])},Kin,,0,0,0,,"
+                  f"{{\\an5\\pos({x},{y}){wrap}\\fad(0,{row['fade']})\\fscx{initial}\\fscy{initial}\\t(0,{duration},\\fscx{pct}\\fscy{pct})}}"
+                  + row["parts"])
     return ev
 
 
@@ -6510,7 +6651,8 @@ def classic_events(mapped):
     groups, cur = [], []
     for m in mapped:
         if cur and (len(cur) >= 3 or len(" ".join(x[2] for x in cur)) + len(m[2]) > 16
-                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])):
+                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])
+                    or m[3] is not cur[-1][3]):
             groups.append(cur)
             cur = []
         cur.append(m)
@@ -6524,6 +6666,7 @@ def classic_events(mapped):
         for j, m in enumerate(g):
             a = m[0]
             end = g[j + 1][0] if j + 1 < len(g) else g_end
+            a, end = _caption_bounds(m[3], a, end)
             if end - a < 0.03:
                 continue
             parts = []
@@ -6719,7 +6862,7 @@ def camera(p, t, T, pi):
             q = 1 - t / TRs                  # 1 -> 0 after the cut
         e = q ** 2.6                       # accelerate into the cut, decelerate out of it (expo-like)
         sign = 1 if side == "out" else -1
-        dirn = p.get("tdir", 1) or 1
+        dirn = p.get("tdir_" + side) or p.get("tdir") or 1
         if kind == "zoom":
             z *= 1 + 1.7 * amp_ * e
         elif kind == "whip":                 # along the direction the action moves, with a slight roll
@@ -7431,7 +7574,15 @@ class ShotReader:
         self.sample_time = k_actual / self.fps
         if blur >= 1.5:                                  # fast playback: blend the frames passed (motion blur)
             n = int(min(4, blur))
-            fs = [self.frame(k0 - j) for j in range(n)]
+            fs = [f0]
+            for j in range(1, n):
+                previous = self.frame(k0 - j)
+                # A trailing shutter must stop at a scene boundary; otherwise
+                # fast playback dissolves the previous scene into the new one.
+                if previous is None or (previous is not fs[-1] and
+                                        not _same_temporal_scene(previous, fs[-1])):
+                    break
+                fs.append(previous)
             acc = np.zeros(f0.shape, np.float32)
             for f_ in fs:
                 acc += f_
@@ -8929,6 +9080,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             p["anchor_applied"] = False
             p.pop("_story_sample",None)
             p.pop("_progression_trace",None)
+            p.pop("_qc_detail_sample",None)  # never carry a stale render observation into a rerender
             tau, vel = time_map(p, n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -8999,16 +9151,17 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
                 if p.get("_audit_progression") and reader.sample_time is not None:
                     director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
-                if p.get("story_target") and reader.sample_time is not None:
-                    director.observe_rendered_anchor(p, float(p["s"])+reader.sample_time, done, FPS, sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
                     fr = cv2.LUT(fr, color_luts[pi])
+                source_width=fr.shape[1]
+                crop_left=0
                 if box != (0.0, 0.0, 1.0, 1.0):          # letterbox / black bars cut away
                     hb, wb = fr.shape[:2]
+                    crop_left=int(box[0]*wb)
                     fr = fr[int(box[1] * hb):max(int(box[1] * hb) + 2, int(box[3] * hb)),
-                            int(box[0] * wb):max(int(box[0] * wb) + 2, int(box[2] * wb))]
+                            crop_left:max(crop_left + 2, int(box[2] * wb))]
                 img = fit.compose(fr, i) if fit else fr
                 fh, fw = img.shape[:2]
                 if fit:
@@ -9025,6 +9178,11 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     probes = {index: None for _, index in indices}
                     if not fit and cw0 < fw * 0.8 and p["dur"] >= 0.4 and not p.get("no_track"):
                         try:
+                            # Both trackers observe the uncropped source
+                            # thumbnails. Their clamp ratio is in raw pixels;
+                            # the camera below uses the active-picture width.
+                            raw_ratio=cw0/source_width
+                            geometry=dict(source_width=source_width,crop_left=crop_left,crop_width=fw)
                             window = None if pending or p.get("face") else tracking.scene_window(
                                 info, p["s"], p["span"])
                             if window:
@@ -9035,18 +9193,18 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                                                   ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
                                                                 dur=window[1],fps=composition.TRACK_FPS)]
                                         scene_paths[key] = tracking.foreground_path(
-                                            frames, composition.TRACK_FPS, cw0/fw)
+                                            frames, composition.TRACK_FPS, raw_ratio)
                                         del frames
                                     except (cv2.error, OSError):
                                         scene_paths[key] = None
                                 if scene_paths[key]:
-                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]))
+                                    centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]),**geometry)
                             if centers is None:
                                 path = subject_path(srcs[p["src"]], p["s"], p["span"],
-                                                    p["cx"], cw0 / fw, prior_w=0.6 if p.get("face") else 0.0,
+                                                    p["cx"], raw_ratio, prior_w=0.6 if p.get("face") else 0.0,
                                                     probes=probes if pending else None)
                                 if path:
-                                    centers = timing.tracked_centers(path, tau)
+                                    centers = timing.tracked_centers(path, tau,**geometry)
                             if centers is not None:
                                 track_n[0] += 1
                         except Exception as ex_:
@@ -9110,7 +9268,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                             out = cv2.GaussianBlur(out, (0, 0), e_ ** 1.5 * 5.0 * W / 1920)
                 if p["_reveal"] and not in_tr:
                     out = p["_reveal"].composite(out, img, t, cx, cy)
-                gt = p["t0"] + t
+                # Global overlays share the encoder's output frame clock.
+                # Planned shot starts can lie between the rounded frame boundaries.
+                gt = done / FPS
                 look = p.get("look")
                 active = [h for h in p.get("hits", ()) if h[0] <= t < h[0] + h[2] / FPS]
                 for h in active:
@@ -9220,6 +9380,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     out = cv2.addWeighted(out, 1 - a, white, a, 0)
                 elif p.get("flash") and t < 0.18:
                     out = exposure_flash(out, (1 - t / 0.18) ** 1.6, glow=False)
+                erased_anchor_by=None
                 for h in active:
                     if h[1] == "glitch":
                         out = glitch_fx(out, pi * 1000 + i, 1.0)
@@ -9227,6 +9388,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         out = (out * 0.05).astype(np.uint8)
                     elif h[1] == "strobe":
                         out = white.copy() if (i % 2 == 0) else np.zeros_like(out)
+                        # This effect replaces the entire sampled source
+                        # picture. Reader proof alone cannot credit its anchor.
+                        erased_anchor_by="strobe"
                 if p.get("rgb") and t < 0.22:
                     out = chroma_split(out, 0.011 * (1 - t / 0.22) ** 2)
                 if pfx is not None and (p.get("aura") or p.get("pop") or p.get("eyes")):
@@ -9286,9 +9450,20 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     fade = min(fade, 0.06)
                 if fade < 0.999:
                     out = (out.astype(np.float32) * fade).astype(np.uint8)
+                if not ass_name and i==n//2 and 0<pi<len(plan)-1 and not (p.get("dialogue") or p.get("ramp")):
+                    try:
+                        # Compare the actual intended picture, including any
+                        # deliberate motion blur/glow, before encoding. A later
+                        # ASS overlay is not in this raster; abstain in that case.
+                        p["_qc_detail_sample"]=competition.critic.detail_reference(out,done,FPS,p)
+                    except (cv2.error,ValueError,TypeError,KeyError,ArithmeticError):
+                        pass  # optional evidence must not prevent rendering
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
+                if p.get("story_target") and reader.sample_time is not None:
+                    director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
+                                                       erased_by=erased_anchor_by)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))
@@ -9360,7 +9535,7 @@ def freeze_cause(p, t_in, dur, src, held=(), out_ar=16 / 9):
     return "pipeline"                                      # the source moves in that region, the output does not
 
 
-def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None):
+def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None, *, black_policy=None):
     """Check the RENDERED edit: frozen pictures (film grain ignored), unplanned black frames, audio peaks /
     loudness / music dropouts, monotone pacing. -> {"frozen": [shot idx], "black": [shot idx], "notes": [...]}"""
     res = {"frozen": [], "black": [], "notes": []}
@@ -9422,22 +9597,11 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         else:
             i += 1
     dark = (lum < 5) & (F.reshape(len(F), -1).std(1) < 3)      # truly black (a dark shot still has detail)
-    i = 0
-    while i < len(dark):                                 # black frames nobody planned (black source moments)
-        if dark[i]:
-            j = i
-            while j < len(dark) and dark[j]:
-                j += 1
-            t0, dur = i / fps, (j - i) / fps
-            if dur >= 0.2 and not planned_dark(t0 + dur / 2):
-                k = shot_at(t0 + dur / 2)
-                if k is not None and k not in res["black"] and not any(h[1] == "black" for h in plan[k].get("hits", ())) \
-                        and not plan[k].get("ref_dark"):
-                    res["black"].append(k)
-                    res["notes"].append(f"unplanned black {t0:.2f}-{t0 + dur:.2f}s (shot {k})")
-            i = j
-        else:
-            i += 1
+    res["black_spans"]=competition.critic.unexpected_black_spans(dark,plan,fps,total,breaks,end_card,black_policy)
+    for t0,dur,k in res["black_spans"]:
+        if k not in res["black"]:
+            res["black"].append(k)
+            res["notes"].append(f"unplanned black {t0:.2f}-{t0 + dur:.2f}s (shot {k})")
     # unplanned cuts (v9.16): the picture jumps to something else and STAYS different, at a moment where no cut,
     # transition, beat hit or effect was planned -> a cut of the source video inside our shot (a 2-6 frame flash
     # of another scene / another person). That shot gets a new moment and the edit is rendered again.
@@ -9476,50 +9640,62 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
             if j not in res["flashcut"]:
                 res["flashcut"].append(j)
                 res["notes"].append(f"unplanned cut inside shot {j} at {t:.2f}s (a cut of the source video)")
-    # repeated footage IN THE RENDER (v9.18): the middle frame of every shot against every other shot that is not
-    # its neighbour - the same picture twice (another upload of the same video, a mirrored clip) is found here even
-    # when the plan could not see it
+    # Repeated footage needs actual decoded temporal agreement, not only
+    # a shared midpoint. Deliberate, still-valid planner callbacks are not
+    # erroneous duplicates; all other hard QC gates remain independent.
     res["repeat"] = []
-    res["repeat_pairs"] = []
-    mids = []
-    for k, p in enumerate(plan):
-        fi = int((p["t0"] + 0.5 * p["dur"]) * fps)
-        if 0 <= fi < len(F) and not p.get("card") and not p.get("dialogue"):
-            v = F[fi] - F[fi].mean()
-            nv = float(np.linalg.norm(v))
-            if nv > 1e-3:
-                mids.append((k, v.ravel() / nv))
-    for x in range(len(mids)):
-        for y in range(x + 1, len(mids)):
-            ka, va = mids[x]
-            kb, vb = mids[y]
-            if kb - ka >= 2 and float(va @ vb) > 0.96:
-                res["repeat_pairs"].append((ka,kb))
-                if kb not in res["repeat"]:
-                    res["repeat"].append(kb)
-                    res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
-    # sharpness per shot (Laplacian on a 160x90 frame): a soft / blurry shot well below the rest of the edit
+    res["repeat_pairs"],res["repeat_review"]=competition.critic.repeated_shot_evidence(F,plan,fps)
+    for ka,kb in res["repeat_pairs"]:
+        if kb not in res["repeat"]:
+            res["repeat"].append(kb)
+            res["notes"].append(f"repeated decoded sequence: shot {kb} matches shot {ka}")
+    # Sharpness: do not confuse unrelated scene texture with a demonstrated
+    # loss of detail from the renderer's actual intended picture.
     res["soft"] = []
+    res["soft_review"] = []
+    cap=None
     try:
         cap = cv2.VideoCapture(str(path))
-        shp = []
-        for k, p in enumerate(plan):
-            if p.get("card") or p.get("ramp") or p.get("dialogue") or k == 0 or k == len(plan) - 1:
-                continue                                 # (first / last shot: fade-in, title, end card)
-            cap.set(cv2.CAP_PROP_POS_MSEC, (p["t0"] + 0.5 * p["dur"]) * 1000)
-            ok, fr = cap.read()
+        shp=[];offset=0
+        counts=timing.frame_counts([p["dur"] for p in plan],fps) if plan else []
+        for k,(p,count) in enumerate(zip(plan,counts)):
+            index=offset+count//2;offset+=count
+            if p.get("card") or p.get("ramp") or p.get("dialogue") or k==0 or k==len(plan)-1:
+                continue  # preserve intentional speed ramps, dialogue and edge/caption exceptions
+            ref=p.get("_qc_detail_sample")
+            matched=competition.critic.valid_detail_reference(ref,p,index,fps)
+            if matched:
+                seek=cap.set(cv2.CAP_PROP_POS_FRAMES,index)
+                ok,fr=cap.read()
+                matched=(seek and ok and abs(cap.get(cv2.CAP_PROP_POS_FRAMES)-(index+1))<.5
+                         and list(fr.shape[1::-1])==ref["size"])
+            if not matched:
+                # Historical caller or unsupported exact-seek/geometry: retain
+                # the legacy evidence path, never claim an unverified pairing.
+                cap.set(cv2.CAP_PROP_POS_MSEC,(p["t0"]+.5*p["dur"])*1000)
+                ok,fr=cap.read()
             if ok:
-                g = cv2.cvtColor(cv2.resize(fr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-                shp.append((k, float(cv2.Laplacian(g, cv2.CV_32F).var())))
-        cap.release()
-        if len(shp) >= 5:
-            med = float(np.median([v for _, v in shp]))
-            for k, v in shp:
-                if v < 0.2 * med:
-                    res["soft"].append(k)
-                    res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+                detail=competition.critic.picture_detail(fr)
+                review=(dict(shot=k,frame=index,**competition.critic.matched_detail(ref,detail)) if matched else
+                        dict(shot=k,status="legacy relative detail",after={a:round(v,4) for a,v in detail.items()}))
+                shp.append((k,detail["laplacian"],review))
+        med=float(np.median([v for _,v,_ in shp])) if len(shp)>=5 else None
+        for k,v,review in shp:
+            relative=med is not None and v<.2*med
+            review["legacy_relative"]=relative
+            status=review["status"]
+            if status=="severe matched detail loss":
+                res["soft"].append(k)
+                res["notes"].append(f"matched detail loss in shot {k} (retained {review['retention']:.0%})")
+            elif relative and status!="matched detail preserved":
+                res["soft"].append(k)
+                res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+            res["soft_review"].append(review)
     except Exception as e:
         res["notes"].append(f"sharpness check failed: {e}")
+    finally:
+        if cap is not None:
+            cap.release()
     # pacing summary (reported, measured on the plan that was rendered)
     durs_ = [p["dur"] for p in plan if not p.get("card")]
     if durs_:
@@ -9664,6 +9840,61 @@ def shot_quality(an, p):
         q += 0.2 * min(1.0, float(p["face"]) / 0.25) if isinstance(p.get("face"), (int, float)) else 0.1
     q -= 0.25 * window_penalty(an, p["s"], p["s"] + p["span"], False)
     return q
+
+
+def limit_directed_inserts(plan, ans, budget):
+    """Keep the existing symbolic-insert allowance after role assignment.
+
+    Use only explicit b-roll metadata and genuinely confirmed, unused subject
+    windows. An uncertain subject, unavailable clean window, or intentional
+    timing is not grounds to discard a source or manufacture a replacement.
+    Called before optional callback/flicker motifs, not on templates.
+    """
+    inserts = [i for i, p in enumerate(plan) if not p.get("card") and ans[p["src"]].get("broll")]
+    result = dict(allowed=budget, before=len(inserts), replaced=[], remaining=len(inserts))
+    if len(inserts) <= budget:
+        return result
+    confirmed = [(si, an) for si, an in enumerate(ans)
+                 if not an.get("broll") and an.get("person_mode") and an.get("needs_id")
+                 and an.get("id_ref") and not an.get("own_footage") and "main" in an]
+    while len(inserts) > budget:
+        best = None
+        for i in inserts:
+            p = plan[i]
+            if p.get("story_target") or p.get("dialogue") or p.get("card"):
+                continue
+            need = p["span"]
+            target = win_feats(ans[p["src"]], p["s"], p["s"] + need)["mot_rel"]
+            quality = shot_quality(ans[p["src"]], p)
+            used = [(q["src"], q["s"], q["s"] + q["span"]) for j, q in enumerate(plan)
+                    if j != i and not q.get("card")]
+            for si, an in confirmed:
+                limit = min(an["dur"], an.get("dead_from", an["dur"])) - need - .05
+                for start in np.arange(0., limit + 1e-6, STEP):
+                    end = start + need
+                    if any(si == u and start < b and end > a for u, a, b in used):
+                        continue
+                    if (not shot_is_them(an, start, end)[0] or not shot_is_clean(an, start, end)
+                            or window_penalty(an, start, end, False) >= 1.5):
+                        continue
+                    f = win_feats(an, start, end)
+                    score = (shot_quality(an, dict(s=start, span=need)) - quality
+                             - .35 * abs(f["mot_rel"] - target))
+                    if best is None or score > best[0]:
+                        best = (score, i, si, float(start))
+        if best is None:
+            break  # honest shortage, not an excuse to reuse or show unconfirmed material
+        _, i, si, start = best
+        p = plan[i]
+        old = p["src"]
+        cx, cy, face = crop_center(ans[si], start, start + p["span"])
+        p.update(src=si, s=start, cx=cx, cy=cy, face=face, hit_sync=None)
+        inserts.remove(i)
+        result["replaced"].append(dict(shot=i, previous_source=old, source=si, start=start))
+    result["remaining"] = len(inserts)
+    log(f"directed inserts: {result['before']} planned, {result['remaining']} remain "
+        f"(allowance {budget}, {len(result['replaced'])} clean subject replacements)")
+    return result
 
 
 def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
@@ -9917,15 +10148,22 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
 def plan_source_progression(plan, ans, story):
     """Bounded, atomic post-review pass for explicit untimed chronological montages.
 
-    Three distinct model-selected anchor sources establish intended progression,
+    Three distinct model-selected anchor sources, or three strictly increasing
+    observed anchors in the sole input, establish intended source progression,
     not objective event dates. Only offer windows near actual story-sheet cards
     inside the same continuous scene; preserve three exact rendered intentions,
     cut times, speeds, ramps and identity. Unknown sources are not thrown away.
     """
     sources=[(story.get("anchors") or {}).get(k,{}).get("source") for k in director.STORY_PHASES]
     policy=story["progression_policy"]=dict(reason="insufficient grounded anchors")
-    if (story.get("status")!="directed" or len(set(sources))!=3 or set(sources)!=set(range(len(ans)))
+    # A sole source has a factual local timestamp order even when all three
+    # story anchors use that source. Never expand this to mixed/repeated
+    # sources or infer chronology from filenames. Caller remains explicit-only.
+    single=len(ans)==1 and director.sole_source_anchors(story)
+    if (story.get("status")!="directed" or (not single and
+            (len(set(sources))!=3 or set(sources)!=set(range(len(ans)))))
             or len(plan)>16 or len(plan)<3 or not story.get("observed_cards")):return False
+    if single:sources=[0]
     if any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
            or any(p.get(k) for k in ("ref_still","censor","eyes","fx3d","loop_tail","echo","ref_dark",
                                       "aura","doodle","pop","reveal_s","layered_treatment","hit_sync"))
@@ -10133,11 +10371,14 @@ def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=(), prefer_motion=Fal
 def make_preview(master, out, total, max_mb=45, size=None):
     """Smaller copy for Telegram (bots can send at most 50 MB)."""
     width, height = size or (W, H)
-    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 180, 700, 7000))
-    sh([FFMPEG, "-y", "-v", "error", "-i", master, "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
+    # HQ already contains mastered AAC at up to 320 kbps. Copy that exact
+    # verified stream, including its sample clock; only re-encode picture.
+    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 340, 700, 7000))
+    r = sh([FFMPEG, "-y", "-v", "error", "-i", master, "-map", "0:v:0", "-map", "0:a:0",
+        "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
         "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",
-        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
-    if not Path(out).exists() or Path(out).stat().st_size == 0:
+        "-c:a", "copy", "-movflags", "+faststart", out])
+    if r.returncode != 0 or not Path(out).exists() or Path(out).stat().st_size == 0:
         raise RuntimeError("could not make the Telegram preview")
     return out
 
@@ -11504,7 +11745,7 @@ def apply_template_shot(p, ts, prev, pal, rng):
             elif tin == "whip":
                 prev["tz_out"] = clamp(cp["xin"] / 0.166, 0.1, 2.5)
                 p["tz_in"] = clamp(cp["xout"] / 0.166, 0.1, 2.5)
-        p["tdir"] = prev["tdir"] = p.get("tdir") or 1
+        pair_transition_direction(prev, p, p.get("tdir_in") or p.get("tdir") or 1)
         p["sfx"] = "whoosh" if p["dur"] >= 0.3 else None
     elif tin == "flash":
         p["flash"] = True
@@ -12658,17 +12899,36 @@ def song_sections(mus, L, prefer_start=0.0):
     ph = np.asarray(mus.get("phrases_abs", []), float)
     drop = mus.get("drop_abs")
     cands = {0.0}
+    # Score the actual legal sample-grid offset. A fractional final start
+    # must round into, not beyond, the full remaining recording window.
+    last_start = dur - L
+    last_sample = math.floor(last_start * SR + 1e-6)
+
+    def legal_start(t):
+        t = float(t)
+        if math.isfinite(t) and -1e-9 <= t <= last_start + 1e-9:
+            return min(last_sample, max(0, round(t * SR))) / SR
+        return None
+
     context = mus.get("context")
+    candidates = list(ph) + list(db)
     if context:
-        cands.update(x for x in context["refs"] + context["lines"] if 0 <= x <= dur-L)
-    cands.update(float(x) for x in ph if x + L <= dur)
-    cands.update(float(x) for x in db if x + L <= dur)
+        candidates += context["refs"] + context["lines"]
+    for t in candidates:
+        start = legal_start(t)
+        if start is not None:
+            cands.add(start)
     if drop is not None:
         per = float(np.median(np.diff(b))) if len(b) > 2 else 0.5
         for k in (4, 8, 12, 16):                              # 1-4 bars before the drop
             x = drop - k * per
-            if x >= 0 and x + L <= dur:
-                cands.add(float(db[np.argmin(np.abs(db - x))]) if len(db) else x)
+            start = legal_start(x)
+            if start is not None:
+                snapped = legal_start(db[np.argmin(np.abs(db - x))]) if len(db) else None
+                # Variable local tempo can move the closest downbeat beyond
+                # the last legal start. Retain the legal pre-drop estimate
+                # instead of ranking a truncated (or later clamped) section.
+                cands.add(start if snapped is None else snapped)
     en, voc, pa = acc["energy"], acc["vocal"], acc["pause"]
     hz = AM_HZ
 
@@ -13154,7 +13414,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-evidence-v1",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-evidence-v2",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
@@ -13475,12 +13735,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if tmpl and not Path(str(tmpl["source"])).exists() and (TEMPLATES_DIR / f"{tmpl['name']}.mp4").exists():
         tmpl["source"] = str(TEMPLATES_DIR / f"{tmpl['name']}.mp4")
     if tmpl and not named and not o.get("song") and not music_path and Path(str(tmpl["source"])).exists():
-        progress("🎵 Using the reference edit's own sound…", stage=True)
         L = float(tmpl["dur"]) if not o.get("length_set") else min(L, float(tmpl["dur"]))
-        music = prepare_music(tmpl["source"], L)
-        if music:
-            set_music_window(music, L, 0, start=0.0)
-        sound = {"title": tmpl["name"], "source": "template"}
+        # A visual template remains usable with source-only sound. Its
+        # recording is not a fallback when the brief rejects added music.
+        if not o.get("original"):
+            progress("🎵 Using the reference edit's own sound…", stage=True)
+            music = prepare_music(tmpl["source"], L)
+            if music:
+                set_music_window(music, L, 0, start=0.0)
+            sound = {"title": tmpl["name"], "source": "template"}
     elif named:
         progress("🎵 Finding the beat in your song…", stage=True)
         music = prepare_music(named["path"], L)
@@ -13714,7 +13977,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             style["_effect_plan"]={"status":"effect planning unavailable","adjustments":[]}
 
     try:                                                 # the edit decision list, for debugging / re-renders
-        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "flash", "look", "ramp", "hits",
+        keys_ = ("src", "s", "dur", "t0", "speed", "zoom", "zr", "tin", "tout", "tdir", "tdir_in", "tdir_out", "flash", "look", "ramp", "hits",
                  "is_drop", "hit_sync", "cx", "cy")
         (wd / "plan.json").write_text(json.dumps([{k: p_.get(k) for k in keys_} for p_ in plan], default=str))
         (wd / "srcs.json").write_text(json.dumps([str(x) for x in srcs]))
@@ -13938,8 +14201,12 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             else:
                 k += 1
     out_ar_ = W / H if "W" in globals() else 16 / 9
+    # The ASS end card is only dark when an actual handle is supplied. Loop
+    # renders have no global fades. Pass exact renderer timing to black QC.
+    black_policy=competition.critic.black_timing(style,bool(has_ass and style.get("end_card")
+        and str(o.get("watermark") or WATERMARK or "").lstrip("@")))
     qc = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
-                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
+                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans,black_policy=black_policy)
     for n_ in qc["notes"]:
         log("QC:", n_)
     story_before_repair=director.story_alignment(plan,style.get("_story"),rendered=True)
@@ -14047,7 +14314,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 render(plan,srcs,infos,wd,"audio.wav","captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
                 log("QC after the fix:",qc2["notes"])
             except Cancelled:
                 raise
@@ -14089,7 +14356,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         render(edited, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, candidate,
                local_style, o["layout"], progress, fonts, breaks, titles=tfx)
         checked = qc_render(candidate,edited,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
         current=director.story_alignment(plan,style.get("_story"),rendered=True)
         measured=director.story_alignment(edited,style.get("_story"),rendered=True)
         if not director.preserves_story(current,measured):
@@ -14156,7 +14423,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             sheet_=competition.critic.color_midpoint_sheet(out,entries,wd/"shots.jpg",FPS)
     except Exception as e_s:
         log("contact sheet:", e_s)
-    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tr_in","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
+    timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
     for entry, shot in zip(timeline, plan):
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]
@@ -14284,6 +14551,15 @@ def parse_opts(text):
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
     low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    # Song names and quoted hooks have already been isolated; this phrase
+    # is the ordinary-language equivalent of the source-only `nomusic`.
+    low = re.sub(r"\b(?:no|without)\s+(?:background\s+)?music\b", "nomusic", low, flags=re.I)
+    # Isolate explicit sound-effect exclusions before individual positive
+    # tokens. The song/title and quoted hook have already been separated.
+    no_sfx = re.compile(r"(?i)\b(?:(?:no|without|not|zonder)\s+(?:sfx|whoosh(?:es)?|sound\s+effects?|effects-sound)"
+                        r"|sfx\s*(?::|=)?\s*(?:off|false)|nosfx)\b")
+    disable_sfx = bool(no_sfx.search(low))
+    low = no_sfx.sub(" ", low)
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -14360,6 +14636,10 @@ def parse_opts(text):
             o["inspire"] = False
         else:
             rest.append(tok)
+    if disable_sfx:
+        # The existing single SFX gate is opt-in. An explicit exclusion
+        # always wins over another visual/style token that mentions effects.
+        o["sfx"] = False
     if o.get("no_flash"):
         o["flicker"] = False
     if o.get("no_glow"):
@@ -14377,7 +14657,7 @@ Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names
 Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
 I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 
-🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` keeps source sound if available. /nomusic clears saved music; /automusic off disables automatic selection.
+🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` or `no music` keeps source sound only (not mute). /nomusic clears saved music; /automusic off disables automatic selection.
 📚 Send an authorized edit with caption `ref` to study its style, or `template NAME` to learn its timeline. Other ordinary video captions are edit instructions. /learn links indexes permitted metadata and, where allowed, measured visual profiles. /study maintains compact research reports.
 🪪 Send a clear face photo with the person's name as caption, or specify `focus: Name` on your own footage. Identity matching is not a guarantee.
 💾 HQ masters stay in the PC's edits folder; previews appear here. Send HQ file works only within Telegram's size limit. Private download links require explicit server configuration and are off by default. /again remakes the latest saved sources; older sources may no longer be available.
@@ -14394,8 +14674,8 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 /diagnostics — model status and last error
 /feedback — ratings and reference statistics
 /library [genre] [brief] — private measured vs discovery evidence inventory
-/review — private delivery review availability
-/help — these commands, even if the Telegram menu is out of date
+/review — private verified preview delivery, candidate and measured QC evidence
+/help (or /start) — these commands, even if the Telegram menu is out of date
 
 *Defaults*
 /mode auto|talk|montage
@@ -14419,6 +14699,27 @@ Running jobs stop at their next safe checkpoint; finalizing uploads cannot be ca
 In the normal managed launcher, send /versions (alias /version) for installed releases and a temporary owner-only code for /pin, /latest or /rollback. The v10 pilot reports its snapshot but cannot switch releases. /stopbot finishes active and queued edits and exits; restart with the launcher. During a switch or stop, messages may wait. Direct engine process controls /restart and /shutdown are disabled by the supervisor. /vision reports the crash guard; /vision on clears it, and managed operation requires a restart from the launcher.
 
 Telegram bot downloads of uploaded files are limited to 20 MB in this setup. Put larger authorized files into the PC input folder and use /local."""
+
+
+TELEGRAM_COMMANDS = (
+    ("person", "Make an edit: /person LeBron James"), ("again", "Another version of the last saved sources"),
+    ("local", "List or select authorized input videos"), ("status", "Current progress and queue"),
+    ("jobs", "Owner: list exact waiting and active job IDs"), ("cancel", "Request cancellation of your active job; use /cancel JOB_ID for one job"),
+    ("settings", "Your saved defaults"), ("mode", "auto, talk or montage"), ("format", "auto, landscape or vertical"),
+    ("length", "Length: whole number from 5 to 180 seconds"), ("pace", "auto, slow, normal, fast or insane"),
+    ("captions", "Captions on or off"), ("layout", "crop or fit"), ("research", "Reference research on or off"),
+    ("song", "Set exact authorized recording title"), ("music", "Current saved music"),
+    ("nomusic", "Clear saved music and timing"), ("automusic", "Automatic authorized recording selection on or off"),
+    ("watermark", "Your watermark or off"), ("style", "Your reference style; /style reset"),
+    ("editstyle", "List or select a learned style"), ("template", "List or select a saved template"),
+    ("learn", "Index permitted reference links or reviewed seeds"), ("study", "Study authorized reference videos or links"),
+    ("learnrefs", "Analyze newly saved local references"), ("musicresearch", "Research soundtrack usage evidence"),
+    ("feedback", "Saved ratings and reference statistics"), ("library", "Owner: measured and discovery evidence inventory"),
+    ("review", "Owner: acknowledged preview and measured review evidence"), ("ai", "Local model on or off"),
+    ("diagnostics", "Model status and last error"), ("vision", "Vision crash guard status"),
+    ("version", "Current version"), ("stopbot", "Managed launcher: finish work and stop"),
+    ("help", "All commands, aliases and usage"),
+)
 
 
 # ----------------------------------------------------------------------------- HQ downloads straight from this PC
@@ -14621,7 +14922,7 @@ class Bot:
     # --- api
     def call(self, method, files=None, timeout=70, **params):
         params = {k: v for k, v in params.items() if v is not None}
-        transient = method == "editMessageText"
+        transient = method in ("editMessageText", "setMyCommands")
         rq = getattr(self._http_local, "session", self.rq)
         if transient:
             timeout = min(timeout, 6)
@@ -14637,7 +14938,8 @@ class Bot:
                     return j["result"]
                 if j.get("error_code") == 429:
                     if transient:
-                        self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
+                        if method == "editMessageText":
+                            self.next_edit = time.monotonic()+int((j.get("parameters") or {}).get("retry_after",3))+1
                         return None
                     time.sleep(int((j.get("parameters") or {}).get("retry_after", 3)) + 1)
                     continue
@@ -14683,45 +14985,84 @@ class Bot:
             raise UserError("Telegram download failed") from None
         return dest
 
-    def send_preview(self, chat, source, caption, width, height, duration, markup, master):
+    def preview_review(self, chat, job_id, result, wd):
+        if not checkpoints.valid_id(job_id) or not getattr(self, "bot_key", None):
+            return None
+        try:
+            return build_review(self.bot_key, chat, job_id, result, (OUT_DIR, wd))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            log("Preview delivery review unavailable; no verified receipt will be inferred.")
+            return None
+
+    def send_preview(self, chat, source, caption, width, height, duration, markup, master, review=None):
         payload = dict(chat=chat, caption=caption, width=width, height=height,
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
+            if review is not None and (not valid_review(review) or review["bot"] != getattr(self,"bot_key",None)
+                                       or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
+                self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
+                return False
             ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                            timeout=600, chat_id=chat, caption=caption, supports_streaming=True,
                            width=width, height=height, duration=duration, reply_markup=markup)
-        if ok:
+            if review is not None and not preview_matches(f, review):
+                self.send(chat, "⚠️ Preview changed during upload; delivery review unavailable. HQ edit stays on the PC.")
+                return False
+        if review is not None and acknowledged(chat, ok):
+            try:
+                self.outbox.record_delivery(chat, review, ok)
+            except (OSError, sqlite3.Error, TypeError, ValueError):
+                # Telegram already accepted the preview; do not resend merely
+                # because the local receipt could not be saved.
+                log("Telegram accepted preview, but verified delivery receipt could not be saved.")
+            return True
+        if review is None and ok:
+            # Legacy uploads can still work, but are never review evidence.
             return True
         try:
-            self.outbox.add(source, payload)
-            self.send(chat, "⚠️ Upload failed. I saved the preview and will retry automatically.")
+            self.outbox.add(source, payload, review=review)
+            self.send(chat, "⚠️ Upload was not confirmed. I saved the preview and will retry automatically.")
         except (OSError, sqlite3.Error, TypeError, ValueError):
-            self.send(chat, f"⚠️ Upload failed and I could not save a retry. The HQ edit is on the PC: {master}")
+            self.send(chat, f"⚠️ Upload was not confirmed and I could not save a retry. The HQ edit is on the PC: {master}")
         return False
 
     def retry_deliveries(self, now=None):
         for item in self.outbox.due(now):
-            data = item["payload"]
-            if not valid_payload(data):
+            data, review = item["payload"], item.get("review")
+            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"])):
                 log("pending preview metadata is invalid")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if not self.is_allowed(data["chat"], data["chat"], ""):
-                log("pending preview recipient is no longer authorized")
+            if (not self.is_allowed(data["chat"], data["chat"], "") or
+                    (review is not None and review["bot"] != getattr(self,"bot_key",None))):
+                log("pending preview recipient or bot is no longer authorized")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
             try:
-                with self.outbox.path(item["id"]).open("rb") as f:
+                path = self.outbox.path(item["id"])
+                with path.open("rb") as f:
+                    if review is not None and (path.is_symlink() or not preview_matches(f, review)):
+                        raise ValueError("Queued preview hash changed")
                     ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                                    timeout=600, chat_id=data["chat"], caption=data["caption"],
                                    supports_streaming=True, width=data["width"], height=data["height"],
                                    duration=data["duration"], reply_markup=data["markup"])
-            except OSError:
-                log("pending preview could not be read; retry deferred")
+                    if review is not None and not preview_matches(f, review):
+                        raise ValueError("Queued preview changed during upload")
+            except (OSError, ValueError):
+                log("pending preview could not be verified; retry deferred")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
-            if ok:
+            if review is None and ok:
                 self.outbox.complete(item["id"])
+            elif review is not None and acknowledged(data["chat"], ok):
+                # Successful receipt and removal of the pending row commit in
+                # one SQLite transaction. A failure leaves the row for retry.
+                try:
+                    self.outbox.complete(item["id"], response=ok, review=review)
+                except (OSError, sqlite3.Error, TypeError, ValueError):
+                    log("Successful preview acknowledgement not committed; retry deferred.")
+                    self.outbox.defer(item["id"], item["attempts"], now)
             else:
                 self.outbox.defer(item["id"], item["attempts"], now)
 
@@ -14808,16 +15149,20 @@ class Bot:
             return 1
         log(f"Telegram bot @{me.get('username')} is awake.")
 
-        self.call("setMyCommands", commands=[{"command": c_, "description": d_} for c_, d_ in [
-            ("person", "Make an edit of a person: /person LeBron James"), ("again", "Another version of the last edit"),
-            ("settings", "Your defaults"), ("format", "landscape or vertical"), ("length", "Length in seconds"),
-            ("pace", "slow / normal / fast / insane"), ("style", "Your learned style (/style reset)"),
-            ("song", "Use this song: /song Artist - Title"), ("automusic", "Use automatic song selection on/off"), ("research", "Research popular edits on/off"), ("learn", "Study viral edits (or send links)"),
-            ("study", "Learning mode: study reference edits"),
-            ("watermark", "Your name on the edits"), ("local", "Edit a file from the input folder"),
-            ("status", "What I'm doing"), ("cancel", "Stop the current edit"), 
-            ("version", "Which version is running"), ("diagnostics", "Model status and last error"), ("stopbot", "Finish edits and exit"),
-            ("help", "Everything I can do")]])
+        key=getattr(self,"bot_key",None)
+        username=me.get("username")
+        self.command_username=(username.lower() if isinstance(username,str) and
+                               re.fullmatch(r"[A-Za-z0-9_]{5,32}",username) and key and
+                               type(me.get("id")) is int and str(me["id"])==key else None)
+        owner=self.cfg.get("owner")
+        if telegram_evidence.owner_only(owner,self.cfg,getattr(self,"allowed",set())):
+            try:
+                ok=self.call("setMyCommands", commands=[{"command":c_,"description":d_} for c_,d_ in TELEGRAM_COMMANDS],
+                             scope={"type":"chat","chat_id":owner},timeout=5)
+                if ok is not True:
+                    log("Telegram owner command menu unavailable. /help remains available.")
+            except Exception:
+                log("Telegram owner command menu unavailable. /help remains available.")
         if self.pair_code:
             print("\n" + "=" * 60)
             print(f"  FIRST TIME: open Telegram, go to @{me.get('username')} and send:")
@@ -14931,7 +15276,7 @@ class Bot:
                     job["album_split"]=group["split"]
                     saved=self.journal.album_promote(self.bot_key,group,job)
                     if saved is not None:
-                        if not action and not error:
+                        if not action and not error and not parse_opts(text).get("original"):
                             self.pending_opts.pop(chat,None)
                         self.jobs.put(saved)
                         if self.is_allowed(chat,chat,""):
@@ -14990,7 +15335,9 @@ class Bot:
         # Album promotion consumes one-off settings only after its transaction.
         pend=self.pending_opts.get(chat) if use_pending else None
         current=parse_opts(text)
-        if pend and time.time()-pend[1]<1800:
+        # A source-only edit must neither inherit nor consume a previously
+        # queued song/timestamp intended for a later music-backed edit.
+        if pend and time.time()-pend[1]<1800 and not current.get("original"):
             saved=pend[0]
             if current.get("song_from"):
                 saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
@@ -15012,7 +15359,8 @@ class Bot:
         pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
-        self.pending_opts.pop(chat,None)
+        if not parse_opts(text).get("original"):
+            self.pending_opts.pop(chat,None)
         if pos:
             self.send(chat,f"📥 Added to the queue (position {pos+1}).")
 
@@ -15138,8 +15486,8 @@ class Bot:
         except UserError as err:
             self.send(chat,str(err))
             return
-        if text.startswith("/"):
-            self.command(chat, c, text)
+        if text.lstrip().startswith("/"):
+            self.command(chat, c, text.lstrip())
             return
 
         # music
@@ -15478,7 +15826,7 @@ class Bot:
                         "edit_date", "caption", "document", "audio", "video", "photo", "voice",
                         "animation", "sticker", "video_note"))):
             return True
-        if "@" in parts[0]:
+        if not self.command_addressed_here(parts[0]):
             self.send(uid, "Send /jobs or /cancel JOB_ID without @ in this private chat.")
             return True
         self.command(uid, self.chat_cfg(uid), " ".join(parts))
@@ -15596,10 +15944,24 @@ class Bot:
             if getattr(self,"current",None) is job:
                 self._job_finalizing = job
 
+    def command_addressed_here(self, token):
+        command,separator,name=token.lower().partition("@")
+        return not separator or (bool(re.fullmatch(r"[a-z0-9_]{5,32}",name)) and
+                                 name==getattr(self,"command_username",None))
+
     def command(self, chat, c, text):
         parts = text.split()
+        if not parts:
+            return
+        if not self.command_addressed_here(parts[0]):
+            self.send(chat,"That addressed command is not verified for this bot. Send it without @ here.")
+            return
         cmd = parts[0].split("@")[0].lower()
         arg = " ".join(parts[1:]).strip().lower()
+        if arg and cmd in ("/nomusic","/music","/learnrefs","/settings","/status","/diagnostics",
+                          "/feedback","/review","/version","/stopbot","/restart","/shutdown","/help"):
+            self.send(chat,f"Use {cmd} without arguments. Nothing changed.")
+            return
 
         def setting(key, allowed, val):
             if val in allowed:
@@ -15618,7 +15980,8 @@ class Bot:
             if cmd == "/library":
                 self.send(chat, telegram_evidence.library_report(CACHE, DATA, " ".join(parts[1:])))
             else:
-                self.send(chat, telegram_evidence.REVIEW_UNAVAILABLE)
+                self.send(chat, telegram_evidence.review_report(getattr(self,"outbox",None), chat,
+                                                               getattr(self,"bot_key",None)))
         elif cmd == "/settings":
             s = "\n".join(f"{k}: {c.get(k)}" for k in DEFAULTS)
             s += f"\nmusic: {c.get('music_name') or 'none'}"
@@ -15671,8 +16034,10 @@ class Bot:
                 self.learn_links(chat, urls[:40])
             elif re.search(ESDEE_RE, arg):
                 self.learn_links(chat, ESDEE_EDITS)
-            else:
+            elif not arg:
                 self.learn_links(chat, VIRAL_EDITS + ESDEE_EDITS)
+            else:
+                self.send(chat,"Use /learn with authorized reference links, /learn alone for reviewed seeds, or /study SUBJECT.")
         elif cmd == "/research":
             setting("inspire", ["on", "off"], arg)
         elif cmd == "/watermark":
@@ -16160,8 +16525,12 @@ class Bot:
                 paths=acquired["paths"] if acquired else []
                 title=completed.get("title","")
                 local_subject=bool(acquired and acquired.get("local_subject"))
+                # Old "delivered" checkpoints are only local handoff markers;
+                # a retry can have been queued without Telegram acceptance.
                 receipt=cp.load("delivered",request)
-                if receipt and receipt.get("master")==completed["result"]["path"]:
+                evidence=self.preview_review(chat,durable_id,completed["result"],wd)
+                if ((receipt and receipt.get("master")==completed["result"]["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True)):
                     if mid:self.call("deleteMessage",chat_id=chat,message_id=mid)
                     return
                 progress("Resuming previously verified render; no new rendering.",stage=True)
@@ -16467,13 +16836,21 @@ class Bot:
                  {"text": "🔁 Another version", "callback_data": f"again:{oid}"}]]}
             if not self.hq:
                 kb["inline_keyboard"][0].pop(0)
-            already_queued=bool(completed and self.outbox.contains_master(chat,res["path"]))
+            if not completed:
+                evidence=self.preview_review(chat,durable_id,res,wd)
+            # Query pending before receipt: if retry completes between them,
+            # the atomic receipt succeeds where the pending lookup no longer can.
+            def handed_off():
+                return (self.outbox.contains_master(chat,res["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
+            already_queued=bool(completed and handed_off())
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
-                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"])
-            if cp and (sent_now or self.outbox.contains_master(chat,res["path"])):
+                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
+                                         review=evidence)
+            if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
                 except (OSError,ValueError,TypeError):
-                    log("Delivery receipt checkpoint unavailable.")
+                    log("Preview handoff checkpoint unavailable.")
             # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
                 eid = f"{int(time.time())}_{oid}"
@@ -16507,7 +16884,7 @@ class Bot:
                 self.call("deleteMessage", chat_id=chat, message_id=mid)
         except Cancelled:
             self.send(chat, "🛑 Edit cancelled.")
-        except UserError as e:
+        except (UserError, competition.PreviewUnavailable) as e:
             self.send(chat, f"❌ {e}")
         except Exception as e:
             log("edit failed:\n" + traceback.format_exc())
@@ -17641,7 +18018,7 @@ def main():
             opts.update(song_from="time",song_at=a.song_start)
         res = make_edit(srcs, opts, progress, wd, seed=a.seed, meta_title=Path(srcs[0]).stem,
                         music_path=a.music, out_path=a.out)
-    except UserError as e:
+    except (UserError, competition.PreviewUnavailable) as e:
         print("Error:", e)
         return 1
     finally:

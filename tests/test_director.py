@@ -665,3 +665,582 @@ class WholeTimelineChronologyTests(unittest.TestCase):
                 self.assertEqual(measured["frames"],75)
                 self.assertTrue(measured["silent"])
                 self.assertEqual(measured["story_lost"],int(label=="bad"))
+
+
+class SoleSourceChronologyTests(unittest.TestCase):
+    @staticmethod
+    def fixture(starts=(1.,3.,5.,2.,10.)):
+        import editor_ai as e
+        anchors={phase:dict(source=0,at=at) for phase,at in zip(director.STORY_PHASES,(1.5,5.5,10.5))}
+        story=dict(status="directed",anchors=anchors,observed_cards=[(0,t) for t in (1.5,3.5,5.5,7.5,10.5)])
+        ans=[dict(dur=12.,score=np.full(48,2.),motion=np.full(48,2.),
+                  faces=[[]]*48,mx=np.full(48,.5),scene=np.zeros(48))]
+        plan=[e.shot(0,t,1.,t0=float(i),no_track=True,zi=0.,zoom="static",base=1.) for i,t in enumerate(starts)]
+        for i,phase in zip((0,2,4),director.STORY_PHASES):
+            plan[i].update(story_phase=phase,story_target=anchors[phase])
+        return plan,ans,story
+
+    def test_require_observed_strict_increasing_anchors_and_only_one_source(self):
+        import editor_ai as e
+        for reason in ("nonmonotone","missing inspected card","unknown additional source","duplicate timestamp"):
+            plan,ans,story=self.fixture()
+            if reason=="nonmonotone":
+                story["anchors"]["payoff"]["at"]=.5
+                story["observed_cards"].append((0,.5))
+            elif reason=="missing inspected card":
+                story["observed_cards"].remove((0,5.5))
+            elif reason=="unknown additional source":
+                ans.append(ans[0])
+            else:story["anchors"]["payoff"]["at"]=1.5
+            old=[(p["src"],p["s"],p["span"]) for p in plan]
+            if reason!="unknown additional source":
+                self.assertFalse(director.sole_source_anchors(story),reason)
+            self.assertFalse(e.plan_source_progression(plan,ans,story),reason)
+            self.assertEqual(old,[(p["src"],p["s"],p["span"]) for p in plan],reason)
+            self.assertEqual(director.source_progression(plan,story)["status"],"unverified",reason)
+
+    def test_overlap_between_fixed_anchors_cannot_be_repaired_by_invention(self):
+        import editor_ai as e
+        plan,ans,story=self.fixture()
+        # Opening anchor window overlaps the later fixed payoff. Their
+        # exact anchor times are still distinct/increasing and retained.
+        plan[0]["span"]=4.25
+        self.assertTrue(director.sole_source_anchors(story))
+        self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,story)))
+        old=[(p["src"],p["s"],p["span"]) for p in plan]
+        self.assertFalse(e.plan_source_progression(plan,ans,story))
+        self.assertEqual(old,[(p["src"],p["s"],p["span"]) for p in plan])
+        audit=director.source_progression(plan,story)
+        self.assertEqual(audit["status"],"violation")
+        self.assertTrue(any("source time reused" in reason for _,reason in audit["violations"]))
+
+    def test_rendered_sole_source_rewind_repaired_without_moving_anchor_or_cut(self):
+        """Procedural silent timestamp labels test actual reader/decoded order, not taste."""
+        import copy
+        import os
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        import cv2
+        import editor_ai as e
+        from studio import competition
+        plan,ans,story=self.fixture()
+        baseline=copy.deepcopy(plan)
+        nonlinear=copy.deepcopy(plan)
+        nonlinear_story=copy.deepcopy(story)
+        self.assertTrue(director.explicit_chronology("Preserve natural chronology."))
+        self.assertFalse(director.explicit_chronology("Use flashbacks, cut out of order."))
+        self.assertTrue(director.sole_source_anchors(story))
+        anchor_fields=[(p["s"],p["span"],p["dur"],p["t0"],p["story_target"]) for p in plan if p.get("story_target")]
+        slots=[(p["dur"],p["span"],p["t0"]) for p in plan]
+        self.assertTrue(e.plan_source_progression(plan,ans,story))
+        self.assertEqual(story["progression_policy"]["sources"],[0])
+        self.assertEqual(anchor_fields,[(p["s"],p["span"],p["dur"],p["t0"],p["story_target"]) for p in plan if p.get("story_target")])
+        self.assertEqual(slots,[(p["dur"],p["span"],p["t0"]) for p in plan])
+        for p in baseline:p["_audit_progression"]=True
+        with tempfile.TemporaryDirectory() as tmp,mock.patch.dict(os.environ,{"EDITOR_RIFE":"off"}), \
+             mock.patch.multiple(e,W=160,H=96,FPS=15,_ENC="libx264"), \
+             mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+            wd=Path(tmp);path=wd/"time-coded.mp4"
+            vid=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(160,96))
+            self.assertTrue(vid.isOpened())
+            for j in range(180):
+                frame=np.full((96,160,3),45,np.uint8)
+                x=8+round(j*.7)
+                cv2.rectangle(frame,(x,8),(x+18,24),(235,235,235),-1)
+                q=24+int(30*np.sin(j/9.))+50; y=57+int(10*np.cos(j/11.))
+                cv2.circle(frame,(q,y),18,(95,95,95),-1)
+                cv2.rectangle(frame,((j*3)%120,75),((j*3)%120+36,93),(155,155,155),-1)
+                cv2.line(frame,(8,39),(152,39),(80,80,80),2)
+                vid.write(frame)
+            vid.release()
+            info=e.media_info(path);self.assertFalse(info["has_audio"])
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t","5",
+                            "-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            results={};audits={}
+            for name,trial,context,status in (("bad",baseline,story,"violation"),
+                                               ("fixed",plan,story,"consistent"),
+                                               ("nonlinear",nonlinear,nonlinear_story,None)):
+                out=wd/f"{name}.mp4"
+                e.render(trial,[str(path)],[info],wd,"silent.wav",None,out,dict(style),"crop",None,None)
+                cap=cv2.VideoCapture(str(out));times=[]
+                for i,p in enumerate(trial):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,i*15+7)
+                    ok,image=cap.read();self.assertTrue(ok)
+                    where=np.where(image[3:30].mean(2)>200)[1]
+                    self.assertTrue(where.size)
+                    observed=(float(where.mean())-17)/(.7*15)
+                    self.assertAlmostEqual(observed,p["s"]+7/15,delta=.16)
+                    times.append(observed)
+                cap.release()
+                if name=="fixed":self.assertTrue(all(a<b for a,b in zip(times,times[1:])),times)
+                else:self.assertGreater(times[2]-times[3],2.,times)
+                audit=director.source_progression(trial,context,rendered=True)
+                self.assertEqual(audit["status"] if audit else None,status,audit)
+                align=director.story_alignment(trial,context,rendered=True)
+                self.assertTrue(all(r["retained"] for r in align))
+                qc=e.qc_render(out,trial,[],5.)
+                measured=competition.inspect_render(dict(path=str(out),fps=15,duration=5.,timeline=trial,qc=qc,
+                        intentional_silence=True,story_alignment=align,chronology=audit))
+                self.assertEqual(measured["frames"],75)
+                self.assertTrue(measured["silent"])
+                self.assertFalse(any(measured["faults_s"].values()),measured["faults_s"])
+                self.assertEqual(measured["story_lost"],int(name=="bad"))
+                results[name]=measured;audits[name]=audit
+            self.assertEqual(len({m["audio_hash"] for m in results.values()}),1)
+            self.assertLess(competition.rank(results["fixed"]),competition.rank(results["bad"]))
+            self.assertFalse(director.preserves_progression(audits["fixed"],audits["bad"]))
+            plan[3].pop("_progression_trace")
+            self.assertFalse(director.preserves_progression(audits["fixed"],director.source_progression(plan,story,True)))
+
+
+class ExactCutWindowEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def make_source(path,cut_frame):
+        """Matched 720p procedural visual; only full-frame cut timing changes."""
+        import editor_ai as e
+        import cv2
+        import subprocess
+        w,h=1280,720
+        rng=np.random.default_rng(42)
+        texture=rng.integers(-32,33,size=(h,w),dtype=np.int16)
+        y,x=np.mgrid[:h,:w]
+        base=np.clip(100+34*np.sin(x/16)+27*np.sin(y/13)+texture,30,190).astype(np.uint8)
+        alt=np.clip(185+23*np.sin(x/23)+18*np.cos(y/19)+texture,80,240).astype(np.uint8)
+        cmd=[e.FFMPEG,"-v","error","-nostdin","-y","-f","rawvideo","-pix_fmt","bgr24","-s",f"{w}x{h}",
+             "-r","30","-i","-","-an","-c:v","libx264","-preset","ultrafast","-crf","17","-pix_fmt","yuv420p",str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+            try:
+                for j in range(210):
+                    a=np.roll(base if j<cut_frame else alt,j*4,axis=1)
+                    if j<cut_frame:
+                        frame=cv2.merge((a,np.clip(a.astype(np.int16)+12,0,255).astype(np.uint8),a))
+                    else:
+                        frame=cv2.merge((np.clip(a.astype(np.int16)-25,0,255).astype(np.uint8),a,
+                                         np.clip(a.astype(np.int16)+8,0,255).astype(np.uint8)))
+                    # Marker is visible at only the requested candidate's
+                    # sampled center (not another candidate's picture).
+                    if 45<=j<=51:cv2.rectangle(frame,(600,320),(700,400),(25,25,245),-1)
+                    proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+            finally:proc.stdin.close()
+            if proc.wait()!=0:raise AssertionError("Silent visual control encode failed")
+
+    def test_exact_outside_cut_recovers_observed_event_but_actual_inside_cut_rejects(self):
+        import json
+        import random
+        import tempfile
+        from pathlib import Path
+        import editor_ai as e
+        a,b,target=1.125,2.125,1.625
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            for name,cut_frame,clean in (("after",66,True),("inside",62,False)):
+                path=root/f"{name}.mp4"
+                self.make_source(path,cut_frame)
+                info=e.media_info(path)
+                self.assertTrue(info["has_video"])
+                self.assertFalse(info["has_audio"])
+                # Only optional identity models are absent, not source
+                # pixel, sharpness, motion or exact cut observations.
+                with mock.patch.object(e,"face_detector",return_value=None), \
+                     mock.patch.object(e,"person_segmenter",return_value=None), \
+                     mock.patch.object(e,"person_size",return_value=None):
+                    analysis=e.analyze(path,info,None)
+                self.assertEqual(len(analysis["cut_times"]),1)
+                self.assertAlmostEqual(analysis["cut_times"][0],cut_frame/30,delta=.035)
+                self.assertEqual(e.shot_is_clean(analysis,a,b),clean)
+                self.assertGreater(float(np.min(analysis["qbin"][4:9])),.7)
+                self.assertGreater(float(np.min(analysis["motion"][4:9])),2.)
+                frame=e.grab_frame(path,target,w=320)
+                self.assertIsNotNone(frame)
+                red=float(((frame[:,:,2].astype(float)-frame[:,:,1])>110).mean())
+                self.assertGreater(red,.006)
+                # Independent full-window decode: only the matched negative
+                # actually includes the full-picture cut.
+                pictures=list(e.ffmpeg_frames(path,160,90,start=a,dur=1.,fps=30))
+                self.assertGreaterEqual(len(pictures),29)
+                delta=abs(float(pictures[-1].mean())-float(pictures[0].mean()))
+                if clean:
+                    self.assertLess(delta,15.)
+                    self.assertIn(8,analysis["exact_only_cut_bins"])
+                    self.assertEqual(e.window_penalty(analysis,a,b,False),0.)
+                else:
+                    self.assertGreater(delta,30.)
+                    self.assertGreaterEqual(e.window_penalty(analysis,a,b,False),1.5)
+                measured=e.collect_cands([analysis],1.,np.random.default_rng(919),False)
+                chosen=[c for c in measured if c["t"] in (.625,1.625,3.625,5.625)]
+                self.assertEqual(len(chosen),4)
+                story={};cards=[]
+                def ask(prompt,images):
+                    self.assertEqual(len(images),1)
+                    cards.extend(json.loads(prompt.split("Data: ",1)[1])["cards"])
+                    ids={c["at"]:c["n"] for c in cards}
+                    if all(t in ids for t in (.625,target,5.625)):
+                        return dict(hook=ids[.625],payoff=ids[target],resolution=ids[5.625],
+                                    intent="Keep the observed red marker.")
+                    return None
+                with mock.patch.object(e,"shot_desc",return_value=None), \
+                     mock.patch.object(e,"vision_describe",return_value=None), \
+                     mock.patch.object(e,"aesthetic_scores",return_value=None):
+                    order=e.plan_by_roles([analysis],chosen,[0.,1.,2.,3.],[1.]*3,None,3.,"hype",None,1.,[],
+                                          random.Random(1),[str(path)],story=story,
+                                          story_context={"brief":"Observed marker payoff"},ask_story=ask)
+                self.assertEqual(any(c["at"]==target for c in cards),clean,cards)
+                if clean:
+                    self.assertEqual(story["status"],"directed")
+                    self.assertEqual(story["anchors"]["payoff"]["at"],target)
+                    self.assertEqual(order[story["slots"]["payoff"]][1:],(0,target))
+                else:self.assertNotEqual(story["status"],"directed")
+
+                if clean:
+                    # Do not bypass unverified or independent coarse evidence,
+                    # uncertainty near the boundary, or any other exclusion.
+                    stale=dict(analysis);stale.pop("exact_only_cut_bins")
+                    self.assertGreaterEqual(e.window_penalty(stale,a,b,False),1.5)
+                    other=dict(analysis,scene=np.array(analysis["scene"],copy=True))
+                    other["scene"][6]=1.
+                    self.assertGreaterEqual(e.window_penalty(other,a,b,False),1.5)
+                    uncertain=dict(analysis,cut_times=[b+.01])
+                    self.assertGreaterEqual(e.window_penalty(uncertain,a,b,False),1.5)
+                    interior=dict(analysis,cut_times=[1.8,2.2])
+                    self.assertGreaterEqual(e.window_penalty(interior,a,b,False),1.5)
+                    rejected=dict(analysis,bad_windows=[(1.4,1.8)])
+                    self.assertGreaterEqual(e.window_penalty(rejected,a,b,False),4.)
+                    static=dict(analysis,motion=np.zeros_like(analysis["motion"]))
+                    self.assertGreaterEqual(e.window_penalty(static,a,b,False),3.)
+                    wrong=dict(analysis,person_mode=True,id_ref=True,needs_id=True,
+                               main=np.zeros_like(analysis["motion"]),other=np.ones_like(analysis["motion"]))
+                    self.assertFalse(e.shot_is_them(wrong,a,b)[0])
+                    self.assertGreaterEqual(e.window_penalty(wrong,a,b,False),5.)
+
+
+class DirectedInsertBudgetTests(unittest.TestCase):
+    def test_decoded_subject_filler_respects_existing_symbolic_insert_budget(self):
+        """Real silent source analysis, real role assignment and decoded output.
+
+        Explicit red-marker identity is checked from pixels, not guessed by a
+        mock vision model. The checked numbered-card reply isolates selection
+        from unavailable model inference; it is not an AI quality score.
+        """
+        import copy
+        import json
+        import os
+        import random
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        def marker(image):
+            signed = image.astype(np.int16)
+            delta = signed[:, :, 2] - signed[:, :, 0]
+            return float((delta > 110).mean()), float((delta < -110).mean())
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"EDITOR_RIFE":"off", "EDITOR_SCENES":"off"}), \
+             mock.patch.multiple(e, W=320, H=192, FPS=15, _ENC="libx264"), \
+             mock.patch.object(e, "face_detector", return_value=None), \
+             mock.patch.object(e, "person_segmenter", return_value=None), \
+             mock.patch.object(e, "person_size", return_value=None), \
+             mock.patch.object(e, "vision_describe", return_value=None), \
+             mock.patch.object(e, "aesthetic_scores", return_value=None), \
+             mock.patch.object(e, "master_audio", return_value="audio_master.m4a"):
+            wd=Path(tmp); paths=[]; infos=[]; ans=[]
+            y,x=np.mgrid[:384,:640]
+            for si in range(4):
+                path=wd/f"marker-{si}.mp4"
+                vw=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(640,384))
+                self.assertTrue(vw.isOpened())
+                rng=np.random.default_rng(10+si)
+                base=np.clip(100+34*np.sin(x/16)+27*np.sin(y/13)+rng.integers(-32,33,size=(384,640)),
+                             30,190).astype(np.uint8)
+                base=cv2.cvtColor(base,cv2.COLOR_GRAY2BGR)
+                for j in range(120):
+                    frame=np.roll(base,j*(2 if si<3 else 4)+int((0 if si<3 else 24)*np.sin(j*.2)),axis=1)
+                    x1=110+int(70*np.sin(j*(.14 if si<3 else .46)+si))
+                    cv2.rectangle(frame,(x1,60+si*26),(x1+100,140+si*26),
+                                  (18,25,240) if si<3 else (240,25,18),-1)
+                    x2=250+int(130*np.sin(j*(.10 if si<3 else .60)+si))
+                    cv2.circle(frame,(x2,250),36+si*8,(225,210,180),-1)
+                    vw.write(frame)
+                vw.release(); paths.append(str(path))
+                info=e.media_info(path); infos.append(info)
+                self.assertFalse(info["has_audio"])
+                an=e.analyze(path,info,None)
+                # Four-per-second independent decoded marker observations,
+                # actual analyzed motion/quality/cut arrays remain unchanged.
+                obs=[marker(f) for f in e.ffmpeg_frames(path,320,192,fps=4)]
+                self.assertGreaterEqual(len(obs),an["n"])
+                self.assertTrue(all((r>.02 and b<.01) if si<3 else (b>.02 and r<.01) for r,b in obs))
+                an.update(broll=(si==3),group=str(si),vis_ok=False)
+                if si<3:
+                    an.update(person_mode=True,id_ref=True,needs_id=True,
+                              main=np.array([r>.02 for r,_ in obs[:an["n"]]],float),other=np.zeros(an["n"]))
+                ans.append(an)
+            self.assertGreaterEqual(sum(e.shot_is_them(ans[si],t,t+1.)[0]
+                                       and e.shot_is_clean(ans[si],t,t+1.)
+                                       and e.window_penalty(ans[si],t,t+1.,False)<1.5
+                                       for si in range(3) for t in range(1,6)),12)
+            def direct(prompt,images=None,**kwargs):
+                self.assertEqual(len(images),1)
+                cards=json.loads(prompt.split("Data: ",1)[1])["cards"]
+                # Known red source identity and requested distinct phases.
+                return dict(intent="Grounded subject-marker arc",**{
+                    phase:next(c["n"] for c in cards if phase in c["fits"] and c["source"]==si)
+                    for si,phase in enumerate(director.STORY_PHASES)})
+            def planned(fraction):
+                st=e.make_style("montage","normal",None,rng=random.Random(1))
+                st.update(_srcs=paths,_story_context={"brief":"Nonlinear red subject montage with limited symbolic inserts."},
+                          _category="cinematic",intent="cinematic",broll=fraction,repeat=0,cards=0,end_card=False,
+                          dialogue=False,breaks=0,slowmo=False,ramps=0,flash=0,shake=0,hits=0,zoom=0,trans=0,
+                          grain=0,glow=0,looks=False,contrast=1.,sat=1.,loop=False,flicker=False,fade_in=0.,
+                          doodle=0,no_flash=True,no_glow=True)
+                # A fixed output cut grid isolates selection; no fake visual
+                # features, candidate scores or motion estimates.
+                with mock.patch.dict(e.AI,{"ok":True}),mock.patch.object(e,"ai_json",side_effect=direct), \
+                     mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(8,dtype=float)),[.5]*8)):
+                    plan,_=e.plan_montage(ans,st,7.,None,random.Random(1))
+                self.assertEqual(st["_story"]["status"],"directed")
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,st["_story"])))
+                return plan,st["_story"]
+            unconstrained,story=planned(.5)
+            self.assertGreaterEqual(sum(ans[p["src"]]["broll"] for p in unconstrained),2)
+            for requested,allowed in ((0.,0),(.1,1)):
+                plan,directed=planned(requested)
+                report=directed["insert_budget"]
+                self.assertEqual(report["allowed"],allowed)
+                self.assertEqual(report["remaining"],allowed)
+                self.assertEqual(directed["anchors"],story["anchors"])
+                self.assertEqual([(p["t0"],p["dur"]) for p in plan],[(p["t0"],p["dur"]) for p in unconstrained])
+                for replacement in report["replaced"]:
+                    p=plan[replacement["shot"]]; a=ans[p["src"]]
+                    self.assertTrue(e.shot_is_them(a,p["s"],p["s"]+p["span"])[0])
+                    self.assertTrue(e.shot_is_clean(a,p["s"],p["s"]+p["span"]))
+                    self.assertLess(e.window_penalty(a,p["s"],p["s"]+p["span"],False),1.5)
+                    self.assertFalse(any(q is not p and q["src"]==p["src"] and q["s"]<p["s"]+p["span"]
+                                         and q["s"]+q["span"]>p["s"] for q in plan))
+                e.enforce_identity(plan,ans)
+                e.review_edit(plan,ans,paths,None,None)
+                e.validate_confirmed_plan(plan,ans)
+                # Neutral rendering exposes actual shot identity instead of
+                # color-grading or effects altering the synthetic labels.
+                for p in plan:
+                    p.update(zoom="static",base=1.,zi=0.,no_track=True,hits=[],flash=False,rgb=False,
+                             tin=None,tout=None,look="film")
+                if not (wd/"audio_master.m4a").exists():
+                    subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i",
+                                    "anullsrc=r=48000:cl=stereo","-t","7","-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+                style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                           vignette=False,sharpen=0.)
+                out=wd/f"allowed-{allowed}.mp4"
+                e.render(plan,paths,infos,wd,"silent.wav",None,out,style,"crop",None,None)
+                cap=cv2.VideoCapture(str(out)); decoded=[]
+                try:
+                    self.assertEqual(round(cap.get(cv2.CAP_PROP_FRAME_COUNT)),105)
+                    for p in plan:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES,round((p["t0"]+p["dur"]/2)*15))
+                        ok,img=cap.read();self.assertTrue(ok)
+                        r,b=marker(img);self.assertGreater(max(r,b),.02)
+                        decoded.append(b>r)
+                finally:cap.release()
+                self.assertEqual(decoded,[bool(ans[p["src"]]["broll"]) for p in plan])
+                self.assertEqual(sum(decoded),allowed)
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,directed,rendered=True)))
+                self.assertEqual(e.qc_render(out,plan,[],7.)["notes"],[])
+            # With no independently confirmed or clean unused subject window,
+            # retain the explicitly labelled insert and report the shortage.
+            for blocked in (False,True):
+                negative=copy.deepcopy(ans); plan=copy.deepcopy(unconstrained)
+                for a in negative[:3]:
+                    if blocked:a["bad_windows"]=[(0.,a["dur"])]
+                    else:a["needs_id"]=False
+                old=copy.deepcopy(plan)
+                report=e.limit_directed_inserts(plan,negative,0)
+                self.assertEqual(plan,old)
+                self.assertEqual(report["replaced"],[])
+                self.assertEqual(report["remaining"],report["before"])
+            self.assertEqual(len(ans),4)  # no source is discarded
+
+
+class DirectedVisualLoopTests(unittest.TestCase):
+    def test_conflicting_loop_does_not_partially_relocate_hook(self):
+        import copy
+        import editor_ai as e
+        plan=[e.shot(si,start,1.,look="film",t0=float(j)) for j,(si,start) in enumerate(
+            ((0,.1),(1,3.),(1,1.),(0,4.),(1,4.),(1,5.)))]
+        anchors={phase:dict(source=plan[j]["src"],at=plan[j]["s"]+.4)
+                 for phase,j in zip(director.STORY_PHASES,(0,2,5))}
+        story=dict(status="directed",anchors=anchors)
+        for phase,j in zip(director.STORY_PHASES,(0,2,5)):
+            plan[j].update(story_phase=phase,story_target=anchors[phase])
+        ans=[dict(dur=8.),dict(dur=8.)]
+        baseline=copy.deepcopy(plan)
+        self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,story)))
+        self.assertFalse(e.try_visual_loop(plan,ans,story))
+        self.assertEqual(plan,baseline)  # both hook AND ending unchanged
+        self.assertEqual(story["visual_loop"]["status"],"withheld")
+        # The same optional replay remains available when no grounded story
+        # constrains it: no arbitrary ban on a nonlinear visual motif.
+        self.assertTrue(e.try_visual_loop(plan,ans,None))
+        self.assertAlmostEqual(plan[0]["s"],1.1)
+        self.assertEqual(plan[-1]["src"],plan[0]["src"])
+        self.assertAlmostEqual(plan[-1]["s"]+plan[-1]["span"],plan[0]["s"])
+        self.assertTrue(plan[-1]["loop_tail"])
+
+    def test_long_directed_loop_retains_exact_decoded_resolution(self):
+        """The longer output must keep the same physically observed ending.
+
+        Pixels establish marker identity and source-frame matching. A fixed
+        output grid and known-card reply isolate selection, not fake model
+        perception or an artificial subjective-quality score.
+        """
+        import json
+        import os
+        import random
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        from studio import competition
+        def identify(img):
+            signed=img.astype(np.int16)
+            red=signed[:,:,2]-signed[:,:,0]>110
+            blue=signed[:,:,0]-signed[:,:,2]>110
+            if blue.mean()>red.mean():return 3,float(blue.mean())
+            yy=np.nonzero(red)[0]
+            cy=float(np.mean(yy))*192/img.shape[0] if len(yy) else -1.
+            return int(np.argmin([abs(cy-(49.5+si*13)) for si in range(3)])),float(red.mean())
+        def signature(image):
+            g=cv2.cvtColor(cv2.resize(image,(160,96),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY)
+            v=g.astype(np.float32).reshape(-1);v-=v.mean()
+            return v/(np.linalg.norm(v)+1e-8)
+        def decode(path):
+            cap=cv2.VideoCapture(str(path)); result=[]
+            try:
+                while True:
+                    ok,fr=cap.read()
+                    if not ok:break
+                    result.append(fr)
+            finally:cap.release()
+            return result
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ,{"EDITOR_SCENES":"off","EDITOR_RIFE":"off"}), \
+             mock.patch.multiple(e,W=320,H=192,FPS=15,_ENC="libx264"), \
+             mock.patch.object(e,"face_detector",return_value=None), \
+             mock.patch.object(e,"person_segmenter",return_value=None), \
+             mock.patch.object(e,"person_size",return_value=None), \
+             mock.patch.object(e,"vision_describe",return_value=None), \
+             mock.patch.object(e,"aesthetic_scores",return_value=None):
+            wd=Path(tmp);paths=[];infos=[];ans=[]
+            y,x=np.mgrid[:384,:640]
+            for si in range(4):
+                path=wd/f"marker-{si}.mp4"
+                vw=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(640,384))
+                self.assertTrue(vw.isOpened())
+                rng=np.random.default_rng(10+si)
+                base=np.clip(100+34*np.sin(x/16)+27*np.sin(y/13)+rng.integers(-32,33,size=(384,640)),
+                             30,190).astype(np.uint8)
+                base=cv2.cvtColor(base,cv2.COLOR_GRAY2BGR)
+                for j in range(120):
+                    frame=np.roll(base,j*(2 if si<3 else 4)+int((0 if si<3 else 24)*np.sin(j*.2)),axis=1)
+                    x1=110+int(70*np.sin(j*(.14 if si<3 else .46)+si))
+                    cv2.rectangle(frame,(x1,60+si*26),(x1+100,140+si*26),
+                                  (18,25,240) if si<3 else (240,25,18),-1)
+                    x2=250+int(130*np.sin(j*(.10 if si<3 else .60)+si))
+                    cv2.circle(frame,(x2,250),36+si*8,(225,210,180),-1)
+                    vw.write(frame)
+                vw.release();paths.append(str(path))
+                info=e.media_info(path);infos.append(info)
+                self.assertFalse(info["has_audio"])
+                an=e.analyze(path,info,None)
+                obs=[identify(f) for f in e.ffmpeg_frames(path,320,192,fps=4)]
+                self.assertGreaterEqual(len(obs),an["n"])
+                self.assertTrue(all(i==si and share>.02 for i,share in obs))
+                an.update(group=str(si),vis_ok=False,broll=si==3)
+                if si<3:
+                    an.update(person_mode=True,id_ref=True,needs_id=True,
+                              main=np.array([i==si and share>.02 for i,share in obs[:an["n"]]],float),
+                              other=np.zeros(an["n"]))
+                ans.append(an)
+            self.assertGreaterEqual(sum(e.shot_is_them(ans[si],t,t+1.)[0]
+                                       and e.shot_is_clean(ans[si],t,t+1.)
+                                       and e.window_penalty(ans[si],t,t+1.,False)<1.5
+                                       for si in range(3) for t in range(1,6)),12)
+            reference=np.array([signature(f) for f in decode(paths[2])])
+            self.assertEqual(len(reference),120)
+            def direct(prompt,images=None,**kwargs):
+                self.assertEqual(len(images),1)
+                cards=json.loads(prompt.split("Data: ",1)[1])["cards"]
+                return dict(intent="Grounded subject-marker arc",**{
+                    phase:next(c["n"] for c in cards if phase in c["fits"] and c["source"]==si)
+                    for si,phase in enumerate(director.STORY_PHASES)})
+            def planned(n,loop,directed=True):
+                st=e.make_style("montage","normal",None,rng=random.Random(1))
+                st.update(_srcs=paths,_story_context={"brief":"Nonlinear montage: open on marker 0, payoff 1, finish 2."},
+                          _category="cinematic",intent="cinematic",broll=.1,repeat=0,cards=0,end_card=False,
+                          dialogue=False,breaks=0,slowmo=False,ramps=0,flash=0,shake=0,hits=0,zoom=0,trans=0,
+                          grain=0,glow=0,looks=False,contrast=1.,sat=1.,loop=loop,flicker=False,fade_in=0.,
+                          doodle=0,no_flash=True,no_glow=True)
+                with mock.patch.dict(e.AI,{"ok":directed}),mock.patch.object(e,"ai_json",side_effect=direct), \
+                     mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(n+1,dtype=float)),[.5]*(n+1))):
+                    plan,_=e.plan_montage(ans,st,float(n),None,random.Random(1))
+                self.assertEqual(st["loop"],loop)  # do not change audio/no-fade style
+                return plan,st["_story"]
+            def rendered(plan,story,n,label):
+                for p in plan:
+                    p.update(zoom="static",base=1.,zi=0.,no_track=True,hits=[],flash=False,rgb=False,
+                             tin=None,tout=None,look="film")
+                audio=wd/f"silent-{n}.m4a"
+                if not audio.exists():
+                    subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i",
+                                    "anullsrc=r=48000:cl=stereo","-t",str(n),"-c:a","aac",str(audio)],check=True)
+                style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                           vignette=False,sharpen=0.)
+                out=wd/f"{label}.mp4"
+                with mock.patch.object(e,"master_audio",return_value=audio.name):
+                    e.render(plan,paths,infos,wd,"silent.wav",None,out,style,"crop",None,None)
+                pictures=decode(out)
+                self.assertEqual(len(pictures),n*15)
+                qc=e.qc_render(out,plan,[],float(n))
+                self.assertEqual(qc["notes"],[])
+                aligned=director.story_alignment(plan,story,rendered=True)
+                measure=competition.inspect_render(dict(path=str(out),fps=15,duration=float(n),timeline=plan,qc=qc,
+                                                       intentional_silence=True,story_alignment=aligned))
+                self.assertEqual(measure["story_lost"],0)
+                return pictures,aligned
+            controls=[]
+            for n,loop in ((5,True),(7,False),(7,True)):
+                plan,story=planned(n,loop)
+                self.assertEqual(story["status"],"directed")
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,story)))
+                self.assertEqual(story.get("visual_loop",{}).get("status"),"withheld" if n==7 and loop else None)
+                self.assertFalse(any(p.get("loop_tail") for p in plan))
+                e.enforce_identity(plan,ans)
+                e.review_edit(plan,ans,paths,None,None)
+                self.assertEqual(len(plan),n)
+                pics,aligned=rendered(plan,story,n,f"{n}-{loop}")
+                self.assertTrue(all(r["retained"] for r in aligned))
+                target=story["anchors"]["resolution"]["at"]
+                resolution=next(r for r in aligned if r["phase"]=="resolution")
+                self.assertGreaterEqual(resolution["output_frame"],(n-1)*15)
+                self.assertEqual(identify(pics[resolution["output_frame"]])[0],2)
+                # Independent full-picture fingerprint matching of the final
+                # 15 frames locates the actual source frame, not just its ID.
+                similarities=np.array([signature(f) for f in pics[-15:]])@reference.T
+                self.assertGreater(float(similarities.max(1).min()),.90)
+                matched=similarities.argmax(1)
+                nearest=int(matched[resolution["output_frame"]-(n-1)*15])
+                self.assertLessEqual(abs(nearest-round(target*15)),1)
+                self.assertTrue(any(abs(int(t)-round(target*15))<=1 for t in matched))
+                controls.append((story["anchors"],tuple(matched),[(p["src"],p["s"],p["t0"],p["dur"]) for p in plan]))
+            self.assertEqual(controls[0][0],controls[1][0])
+            self.assertEqual(controls[1],controls[2])  # exact matched 7s non-loop / guarded-loop outputs
+            fallback,story=planned(7,True,False)
+            self.assertTrue(fallback[-1].get("loop_tail"))
+            self.assertEqual(fallback[0]["src"],fallback[-1]["src"])
+            self.assertAlmostEqual(fallback[-1]["s"]+fallback[-1]["span"],fallback[0]["s"])
+            pics,aligned=rendered(fallback,story,7,"fallback-loop")
+            self.assertIsNone(aligned)
+            self.assertEqual(identify(pics[7])[0],identify(pics[-8])[0])

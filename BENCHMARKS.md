@@ -1599,3 +1599,625 @@ These verify actual target components and native controls, not the
 complete Telegram delivery workflow, 1080×1920/60 fps performance,
 authorized soundtrack listening, or comparative human creative taste.
 No existing installation, private data, or model weights were modified.
+
+### Sole-source timestamp continuity: decoded before/after and nonlinear control
+
+The recent hosted family pilot [run 51727945560](https://github.com/awadaad/lplplwok/actions/runs/51727945560/job/159909940351) rendered both trials cleanly. The selected source sequence was [1,2,0,0,0]; the selected final source windows started at 0, 2.75 and 7.8861358 seconds in the same late excerpt. All three named anchors were sampled, including the newborn at source 8.619469 seconds, output frame 338. Those observations support the existing three-source check, not an independent viewer preference result or proof that every model call succeeded.
+
+A remaining objective defect appears when the entire edit uses one source: even three valid increasing model anchor timestamps cause the three-distinct-source admission check to abstain. A clean filler rewind and a forward-order control both received the same unverified chronology penalty. A procedural 12-second silent visual contains an independently decoded moving timestamp marker. Both original five-shot controls had 75 output frames, identical silence, all three original anchor samples (output frames 7, 37, 67), and no black, frozen, flashcut, soft or repeat flags.
+
+| Actual decoded shot midpoint marker seconds | Chronology | Story penalty |
+|---|---|---:|
+| Original rewind: 1.429, 3.429, 5.429, 2.476, 10.476 | unverified | 1 |
+| Original forward control: 1.429, 3.429, 5.429, 7.429, 10.476 | unverified | 1 |
+| Bounded corrected edit: 1.429, 3.429, 5.429, 7.048, 10.476 | consistent | 0 |
+| Explicit nonlinear control: 1.429, 3.429, 5.429, 2.476, 10.476 | not requested | 0 |
+
+The new sole-source case requires three actual observed cards with strictly increasing timestamps in the only input and the existing explicit sequential, untimed silent brief gate. It keeps all anchors, shot clocks and fixed windows, and selects eligible nonoverlapping filler using the existing bounded global path. The corrected render again had 75 frames, identical silence, the same sampled anchors and no technical flags. The already ordered control remains unchanged, and the nonlinear control deliberately retains the rewind. Missing, duplicate, non-increasing, unobserved, extra-source and overlapping fixed-anchor inputs fail closed rather than invent chronology. The final gate verifies compact actual source-reader evidence, not just planned intervals. Reproduce in `tests/test_director.py`. No new Qwen inference, real media download, or expert preference claims accompany this test.
+
+### Prevent false exclusion from a coarse scene-bin boundary
+
+Matched 720p silent procedural sources contain the same visible red event
+at 1.625 seconds, in the intended [1.125, 2.125] source window. They differ
+only in hard full-picture cut timing. The actual dense decoder measures
+2.200 seconds for the cut wholly after the window and 2.067 for the cut
+inside the matched negative. Both candidate locations have per-step
+quality .944 and strong measured movement; the red event occupies about
+0.9% of the decoded observation frame. A separate complete decoded
+window confirms the large picture change occurs inside only the negative.
+
+| Source window | Actual cut time | Exact clean check | Prior penalty / storyboard | Corrected penalty / storyboard |
+|---|---:|---|---|---|
+| Cut wholly after window | 2.200 s | clean | 1.5 / excluded | 0 / observed, eligible |
+| Actual cut inside window | 2.067 s | not clean | 1.5 / excluded | 1.5 / excluded |
+
+Both exact timestamps were quantized into analysis bin 8. Previously the
+merged coarse-bin penalty contradicted the exact clean-window decision
+and hid the valid picture from all three grounded story phases. The
+corrected path records bins added solely by exact detections, and ignores
+only a marked final partial bin whose entire exact cut evidence is outside
+the queried window by at least 40 ms. Independently observed coarse flags,
+unverified provenance, near and interior cuts, bad windows, stillness and
+person identity exclusions remain conservative. The same actual card
+images and candidate set reach the story adapter; a bounded fixture reply
+can now choose the correct marker payoff, while the actual-cut control
+cannot. No new model inference, soundtrack, final creative preference,
+or population-level semantic accuracy is claimed.
+
+### Anchor source-time proof versus known renderer erasure
+
+A matched 90-frame silent procedural export contains a distinct observed
+payoff marker at source 1.5 s, output frame 45; the actual source marker
+contrast is 186.92. A bounded strobe replaces the full picture with
+black or white over the seven frames carrying that marker. Prior
+source-reader-only evidence still declared the payoff retained with exact
+source time and story penalty zero, despite decoded marker contrast of
+zero. This is separate from chronology, which may remain correct.
+
+| Actual decoded control | Marker contrast at reveal | Reader proof | Corrected retained / story penalty |
+|---|---:|---|---|
+| Visible marker | 187.95 | exact | true / 0 |
+| Full-picture replacement over marker | 0 in all seven marker frames | exact | false / 1 |
+| Strobe away from marker | 187.95 | exact | true / 0 |
+| One-frame strobe at exact anchor | zero at exact erased frame; visible adjacent in-tolerance frame | exact | true / 0 |
+
+All controls keep the same shot clocks, source windows, 90 decoded frames
+and identical intentional silence. The long strobe also independently
+flagged a flashcut; it is not claimed to be a technically clean render.
+The corrected audit retains the nearest raw source-reader sample and
+separately considers nearest non-erased and explicitly erased samples
+after the renderer's full-picture strobe branch. A payoff-erasing effect
+stays permitted but is no longer credited as source-picture retention;
+a visible in-tolerance adjacent sample can still pass. The measured
+impulse evidence has the same distinction. The existing candidate rank
+now charges the erased story phase and the repair guard rejects losing
+an already retained visible phase. The code only detects the known
+full-picture replacement, not arbitrary semantic occlusion, grading,
+caption or crop correctness. No model or real media was downloaded;
+this is a decoded pipeline regression, not expert creative preference.
+
+### Directed subject filler: symbolic insert allowance
+
+On exact baseline `5263a74`, a seven-second silent, non-looping marker montage
+with three independently decoded red subject sources and one clean blue
+symbolic-insert source had 15 confirmed clean one-second subject windows.
+The grounded hook/payoff/resolution selections survived identity enforcement,
+montage review and rendering, but two unanchored shots still used blue inserts
+despite an explicit zero insert allowance. The decoded output sequence was
+`[subject, insert, subject, subject, insert, subject, subject]`: technical
+QC notes were empty. The later role planner had bypassed the original
+quota-aware candidate selection.
+
+Restore that existing allowance on the realized source windows of directed
+subject edits, before intentional callbacks, A/B flicker and looping effects.
+Replace only excess explicitly labelled inserts, and only with independently
+confirmed non-b-roll footage passing full-window identity, cut, quality and
+non-overlap checks. Preserve the actual output durations, story targets, and
+allowed symbolic inserts. Leave any shortage visible in `story.insert_budget`
+without choosing unconfirmed, rejected or reused footage to fill it. This
+is not a generalized semantic relevance or motif detector; it does not claim
+a hard quota after subsequent deliberate motifs or independent repairs.
+
+The matched corrected seven-shot output decoded all red subject markers at
+zero allowance, and retained exactly one blue insert at allowance one. Each
+105-frame output retained all three rendered anchor observations (baseline
+and zero-allowance control: output frames 7, 52 and 97); QC notes were empty.
+Unknown identity and deliberately rejected windows correctly retained the
+existing inserts instead of inventing a substitute. Sources are retained,
+not removed from the candidate pool. The fixed cut grid and bounded known-card
+reply isolate selection from rhythm and unavailable vision inference; all
+motion, quality, source cuts, and red/blue marker identity come from actual
+decoded procedural visuals. No protected media, model downloads, or music
+were used, and this is not a human preference proof.
+
+### Longer directed edits: optional replay versus grounded resolution
+
+Exact baseline `5263a74` had a six-shot threshold in the optional seamless
+visual loop: it rewrote the last shot to precede the opening source window,
+possibly moving the opening too, without checking directed anchor evidence.
+The same decoded silent procedural inputs and grounded numbered-card choices
+(source 0 at 2.125 s, source 1 at 5.875 s, source 2 at 5.125 s) retained the
+three phases in a five-second loop-styled edit and a seven-second non-loop
+control. At seven seconds with the loop style, the optional splice erased the
+resolution. The subsequent ordinary identity/quality review merged the end
+into a two-second replacement and did not recover the selected event.
+Technical QC remained clean but actual `story_lost` was one.
+
+Independent full-picture texture fingerprint matching of the final 15 decoded
+output frames confirmed the failed long version displayed source 2 frames
+57–70, rather than the intended ending window frames 70–84 at 15 fps. The
+actual target frame 77 appeared earlier, at output frame 36, not in the
+resolution. The shorter control instead retained the selected resolution at
+output frame 67, and the longer non-loop control at frame 97.
+
+The visual loop now proposes both endpoint changes without mutating the plan,
+then applies the existing retained-story guard. A conflicting proposal is
+withheld and recorded in `story.visual_loop`; both grounded endpoints remain
+unchanged. Audio/no-fade loop styling, output duration, nonlinear shot choices
+and nondirected visual loops are unaffected. A transactional test confirms a
+would-be relocated hook is not partially changed on rejection. No restriction
+is added to the same loop in an ungrounded treatment.
+
+The corrected seven-second loop-styled render retained the exact non-loop
+control's timeline, decoded 105 frames and all three rendered anchor samples.
+Its last 15 decoded frames independently matched source frames 70–84 with
+minimum normalized texture correlation above 0.99; the selected resolution
+was observed at output frame 97, `story_lost=0`, QC notes empty. A nondirected
+control still rendered the source-continuity loop. Fixed cut slots and the
+bounded known-card reply isolate the allocation bug from model inference;
+source identity, visual motion, cut/quality features and source-frame matching
+are measured from actual decoded procedural pictures. No protected media,
+model downloads or music were used. This is a story-evidence regression test,
+not a claim of human preference.
+
+### Combined story integration on corrected 61-work snapshot
+
+The five prior source-window, chronology, rendered-anchor, insert-budget and
+visual-loop review patches were applied together on the exact corrected
+61-work base `0041a113d552b94002e07ca0e2fff8e7d3279577`. All original 61 seed
+records and all existing reference, contact-sheet, color, typography,
+transport and timing changes were preserved. Runtime hunks applied without
+conflicts; the independent appended test and documentation sections were
+combined, and the previous chronology scope paragraph was updated exactly.
+No protected media, model downloads or music were used.
+
+The combined local suite ran 487 eligible checks, with 485 passed and two
+optional-package checks skipped (Librosa and ModernGL). Seven historical
+non-silent audio-generating fixtures were excluded as in the earlier runs.
+The actual decoded controls all passed together: sole-input timestamp rewind,
+exact-cut boundary eligibility, strobe-replaced anchors, allowed versus
+excess symbolic inserts, and short/long optional replay source-time matching.
+The longer optional replay control retained one allowed insert in both
+matched treatments while preserving the exact resolution. This checks
+integration regressions, not elite human preference, model performance,
+Windows runtime readiness or live Telegram success.
+
+### Independent whip direction at successive joins (visual-only)
+
+The audited `5263a74` planner stored one mutable `tdir` on both sides of
+adjacent shots. A second join could overwrite the middle shot's incoming
+camera direction, even when it was only a flash. Keep separate incoming and
+outgoing directions; older plans with only `tdir` retain their camera behavior.
+Normal reference-vote and heuristic planners, the forced drop route, and the
+template planner now agree on the per-join assignment. This does not change
+the chosen transition type, strength, length, source or cut timing.
+
+Paired Linux renders used three constructed silent 320×180, 60fps sources with
+a bright vertical landmark moving vertically. The actual frame writer, reader,
+long shutter blur and libx264 encoder ran; the test replaced the audio
+master/mux boundary with video-only output. Both versions decoded 144 frames
+with identical source-time traces (48 per shot, relative 0–0.78333s). Measured
+landmark displacement over the last four frame intervals before and first
+four after each join, in decoded pixels:
+
+| Intended first whip | Legacy outgoing / incoming | Corrected outgoing / incoming |
+|---|---:|---:|
+| Left | -47.47 / +60.60 | -47.51 / -60.45 |
+| Right | +46.53 / -60.48 | +46.48 / +60.60 |
+
+The unintended reversal disappeared in both mirrored cases. The following
+opposite-direction join's measurements were unchanged; same-direction whip
+and hard/flash-only controls were decoded byte-identical across the entire
+master. This is a bounded continuity regression, not evidence that a selected
+whip suits unfamiliar footage or that the edits beat human work. Three
+focused tests passed. Reproduce with `python -m unittest discover -s tests -p test_transition_direction.py -v` on an isolated silent test installation.
+
+### Fast retime shutter at a source cut (visual-only)
+
+The `5263a74` stream reader averaged trailing native frames for fast playback
+without the decoded-scene guard already used by DIS and RIFE. It could mix a
+previous scene into the first frame of the new one. The fast shutter now stops
+at the first adjacent frame pair with an unsupported scene-continuity check;
+this leaves timing, other interpolation, and intentional edit effects alone.
+
+Paired Linux renders used constructed silent 192×108, 60fps sources with a
+moving landmark, an eight-bit native frame code and a known source hard cut.
+The real frame writer, reader, DIS fallback and libx264 encode ran. Only the
+audio master/mux boundary was substituted with video-only output; optional
+RIFE inference was disabled for this test. Source background decoded luma
+was 62 before and 181 after the cut. In the first new-scene output frame:
+
+| Treatment | Native/output frame | Legacy luma | Corrected luma |
+|---|---:|---:|---:|
+| Constant 3.2× | 96 / 30 | 99 | 179 |
+| Integrated variable-speed ramp | 54 / 81 | 120 | 179 |
+
+Both corrected frames decoded the exact native time-code index. The old/new
+reader traces were identical (60 and 108 output frames respectively), and
+background luma outside the two-frame cut window was unchanged. Continuous
+fast-motion masters were decoded byte-identical with and without deliberate
+stutter/rewind, including repeated and backward source samples. An A-B-A
+control also rejects blending across the latest boundary despite a similar
+earlier picture. Three focused tests passed. Reproduce with
+`python -m unittest discover -s tests -p test_fast_shutter.py -v`.
+
+The existing visual continuity heuristic is conservative, not a complete cut
+classifier; abrupt within-scene motion can also shorten the trailing shutter.
+These controls verify a specific unwanted dissolve, not all scene detection,
+actual RIFE/NVIDIA performance, or improved creative preference.
+
+### Kinetic subtitle viewport (decoded silent controls)
+
+The `5263a74` kinetic ASS generator positions a block at x=.27/.73 on
+landscape and center on portrait, regardless of its glyph width. Long words
+could be cut off. Width estimates from a different installed typeface are
+unsafe: on this Linux runtime the default Impact request fell back in libass
+to OpenAI Sans, while the separate Pillow font finder returned Bebas Neue.
+The viewport fit therefore measures potentially oversized blocks with the
+actual local libass provider, using silent quarter-resolution overscan and
+explicit line breaks at full animation scale. Batches contain at most 24
+frames; safe estimated blocks bypass the subprocess, and unavailable probes
+use conservative local estimates. Translate first; only reduce the whole
+block proportionally if it physically cannot fit. Keep text, per-word font
+sizes, reveal times, red emphasis, and already-safe animation unchanged.
+
+Paired Linux libass/libx264 visual controls used authored placeholder words
+"Uncharacteristically Electroencephalographically", an Arial Black request
+(the local provider selected its fallback), and the actual supported output
+rasters. Ink retention compares each word's decoded mask area against an
+unclipped wide overscan reference rendered at that variant's font scale;
+proportional shrink is therefore not misreported as missing letters.
+
+| Output | Emphasized word legacy retention | Corrected retention | Final scale |
+|---|---:|---:|---:|
+| 1920×1080, subject left | 82.13% | 99.46% | 100% |
+| 1920×1080, subject right | 80.82% | 99.47% | 100% |
+| 1080×1920 | 63.47% | 101.33% | 57% |
+
+Small values over 100% reflect chroma/codec mask threshold differences.
+All corrected words stayed inside the picture at early/late reveals, the red
+word did not appear before its authored start, and short controls produced
+byte-identical ASS and decoded frames without probing. Classic captions are
+unchanged. A forced unavailable-probe control retained both words without
+clipping, but used a more conservative smaller size. The measured one-block
+layout overhead was 65–74ms on this Linux host. Three focused checks passed;
+run `python -m unittest discover -s tests -p test_kinetic_viewport.py -v`.
+No claim is made about arbitrary fonts/scripts, extremely oversized words,
+subject occlusion after repositioning, Windows font rendering, or human
+preference. No user media or soundtrack was accessed.
+
+### Absolute visual layer clock (decoded silent controls)
+
+The `5263a74` renderer sampled global overlays at the unquantized planned
+shot start plus local frame time, even when cumulative frame allocation put
+the actual cut slightly earlier or later. Global visual effects now use the
+written output frame index divided by FPS. Shot-local camera, retime and
+transition clocks, selected source windows, and frame allocation are unchanged.
+
+Paired Linux renders used a constructed 320×180, 60fps silent moving marker
+source, the actual TypeLayer typography compositor, frame writer, libx264
+encoder, and independent ffprobe presentation timestamps. The authored fully
+opaque visual layer had an explicit end timestamp, separate from the
+fractional first-shot duration. At output frame 42 (actual PTS 0.700 s):
+
+| Planned first shot / layer end | Legacy layer clock | Legacy bright ink pixels | Corrected ink pixels |
+|---|---:|---:|---:|
+| 0.479 / 0.700 s | 0.695667 | 1083 (unwanted) | 0 |
+| 0.488 / 0.701 s | 0.704667 | 0 (missing) | 1083 |
+
+Both joins are allocated at output frame 29 (0.483333 s); the corrected
+layer clock is exactly 0.700 s at frame 42. Each pair preserves all 72
+encoded frames, independently decoded PTS, and actual source reader traces.
+The final visible frame changes from 42 to 41 in the first case, and from 41
+to 42 in the mirrored case. A frame-aligned 0.500 s join produced a
+byte-identical decoded master. The test only substitutes a video-only mux
+for the audio master boundary and reconstructs the legacy global-clock input
+at the unchanged layer compositor. No soundtrack or model is involved.
+One focused regression passed; run `python -m unittest discover -s tests -p test_effect_clock.py -v`. This verifies global effect timing, not creative
+choice, arbitrary subtitle timing, or human preference.
+
+### Combined post-61-work visual review
+
+The five independent corrections above (source-to-active-picture tracking in
+`evaluation/README.md`, per-join camera direction, cut-safe fast shutter,
+kinetic ASS viewport, and global visual frame clock) were reapplied together
+to the corrected 61-work checkpoint `0041a113`. No reference profiles,
+creative-selection policies, TypeLayer vertical bounds, alpha compositing,
+or full-picture critic-sheet implementation were replaced. All five paired
+visual regressions and the neighboring existing typography, critic-sheet,
+alpha and RIFE safeguards ran together: 26 focused tests passed on Linux.
+The source-time/crop coordinate conversion remains separate from the global
+output-time conversion. This remains a review checkpoint, not a release or
+an independent human-preference validation.
+
+### Fixed technical window and multi-candidate visual comparison
+
+A deterministic mock judge exercised the actual `compete`, `review_pair`, and
+`compare_sheets` path, using valid disposable color-marker PNG sheets and
+measured-rank fixtures. The existing swapped-order gate correctly mapped
+images and evidence, but pair-local eligibility allowed cost drift: with
+A=.10, B=.14, C=.18 and identical hard ranks, both orientations confirmed
+B>A then C>B. The old tournament chose C, .08 worse than the technical
+leader and outside the intended .05 margin. With a deterministic cyclic
+judge A>B, B>C, C>A, the old tournament chose C/A/B for orders ABC/BCA/CAB,
+even though every individual pair passed swapped-order confirmation.
+
+The fixed window is always anchored to the best completed technical rank.
+The ratchet control now selects B=.14; C is excluded without a model query.
+All six permutations of the cyclic control select the technical leader A
+(.10); both images and numeric evidence are checked against the mapped trial
+identity in every simulated request. A nontechnical provisional winner
+must have swapped-order confirmed wins over every other eligible completed
+candidate, using cached pairs (including failed/abstained comparisons),
+stopping at the first missing confirmation or loss and selecting the technical
+leader instead. No extra inference when the technical leader already wins.
+The four-way transitive control retains true mocked champion D using at
+most five pairs/ten visual requests (three initial, two confirmations); the
+usual two-candidate comparison still takes at most two requests. No new
+models are loaded; retain only the provisional and technical leaders as full
+render results, with lightweight evidence for other completed candidates.
+
+Explicit null-winner uncertainty and optional reviewer exceptions fall back,
+while cancellation propagates. The hard story/QC controls permit zero
+reviewer calls and reject attempts to override technical gates directly.
+Six focused regression tests passed through this interface. The tests use
+mocked judges and numeric controls, not actual Qwen inference, new media or
+soundtrack generation. This does not measure real positional bias, taste,
+creative superiority, or human preference.
+
+### Decoded black-frame scope and repair regression
+
+Five new visual-only regression tests encode moving 120-frame, 30 fps
+control masters, independently decode every frame, and verify exact black
+frame counts with the existing pixel criterion (mean <5 and standard
+deviation <3). All controls have no audio stream. The prior QC exempted an
+entire dark run by its midpoint, or any blackout in a shot containing one
+planned black hit. A planned six-frame hit plus an unrelated 12-frame
+blackout later in the same shot gave no black, freeze or flashcut flag.
+The corrected QC masks only the planned hit and flags the actual later
+2.10–2.50 s defect. Planned hit alone remains clean. A .9 s black opening
+previously escaped its midpoint exemption; the legacy .5 s allowance now
+leaves a measured .4 s residual. Production passes actual opening/closing
+fade timing (and real end-card interval) from the renderer; loops do not
+invent fades. Breaks and card/reference-dark spans preserve their declared
+scope. Low-light moving detail remains distinct from true black. A six-frame
+unplanned run split across a cut flags both three-frame intersections; a
+five-frame run stays below the existing .2 s threshold. Fractional shot
+boundaries use the same cumulative frame allocation as the renderer.
+
+The matched repair control independently decodes .3 s black on each of two
+shots, then removes the first while worsening the second to 1.1 s. The exact
+prior `qc_render` and `accept_shot_repair` accepted the changed render, because
+only one defective shot remained. The corrected per-shot duration guard
+rejects this regression, and accepts removal of the first defect when the
+second remains .3 s. Existing freeze, flashcut, story and other hard gates
+are unchanged. No model inference, media acquisition or audio generation;
+these are direct rendered-picture and repair-gate controls, not evidence
+of subjective quality or human preference.
+
+### Decoded repeated-shot false-positive control
+
+The old repeat gate compared only one normalized grayscale midpoint. On
+actual silent decoded 45-frame shots, a fixed textured background and
+moving square traversing left-to-right versus right-to-left produced a
+midpoint correlation of .9998. The previous QC reported `(0,2)` as a
+repeat and the existing director targeted the genuinely distinct later
+shot for repair, despite no other faults. The identical A/B/A sequence was
+also (correctly) detected. A second, smaller six-pixel subject control
+produced whole-frame correlations .9785–.9998 at all five temporal samples,
+yet the signed motion residual correlations were only 0.000–.327. Thus
+checking additional stills alone would not distinguish that action.
+
+The corrected gate retains the .96 midpoint prefilter, then checks five
+bounded actual decoded samples using renderer frame allocation. All five
+picture comparisons must agree, and at least two meaningful signed motion
+residuals must match; static or short evidence abstains instead of silently
+ordering source replacement. The 16-pixel opposite-motion control has no
+other faults or repair target, the smaller control also abstains (all
+picture similarities exceed .96), and both true duplicate controls remain
+detected. A mildly regraded exact duplicate is also retained as a positive
+control. This is measured motion evidence only, not inferred actions or
+identity. No additional frame decode or model request.
+
+The existing planner's deliberate 3–4-shot musical callback now records
+its original anchor and actual source-window coordinates. A repeat is
+exempted only for that exact, still-valid pair; stale or duplicate markers
+do not authorize blanket exceptions. Actual decoded intentional callback,
+reassigned source window, duplicated provenance, and a corrupt callback
+with an unrelated true-black fault verify the intended distinction. Hard
+QC and story repair gates remain independent. Four visual-only regression
+tests passed. No source media, model inference, soundtrack generation,
+subjective editing-quality or human-preference claim.
+
+### Matched intended-picture detail versus cross-scene texture
+
+The prior soft-shot QC used a single midpoint's Laplacian variance relative
+to the unrelated edit-wide median. On a clean seven-shot visual-only control,
+the intended moving smooth portrait-like geometric subject had Laplacian
+variance 340.501 and its decoded master 348.444 (no measurable raw detail
+loss). The unrelated textured-shot median was 4456; the old detector flagged
+shot 3 as soft and the director targeted it for replacement, with zero other
+faults. The corrected decoder preserves the shot instead of treating its
+legitimate texture as blur.
+
+The actual renderer records one numeric detail/contrast sample for each
+eligible interior shot after its intended camera, motion blur, glow and
+other in-picture effects, immediately before encoding. It uses the same
+160×90 raster as the existing QC. Compare the exact decoded frame against
+that sample only with verified output frame/geometry and matching source
+window. Contrast-normalised detail distinguishes deliberate contrast changes
+from severe information loss. No source frames are retained, and unresolved
+seeks, stale references, later ASS overlays and existing exclusions keep the
+legacy path. The matched gate vetoes relative softness only when detail is
+preserved, and reports a hard fault for independently demonstrated severe loss.
+
+Paired silent visual controls:
+
+| Intended picture | Raw detail before → after | Contrast-normalized retention | Corrected soft QC |
+| --- | ---: | ---: | --- |
+| Clean low-texture portrait | 340.501 → 348.444 | 1.0216 | preserved |
+| Deliberately softened picture | 41.744 → 53.747 | 1.3001 | preserved |
+| Post-filter contrast scale, no blur | 340.501 → 68.205 | 0.9980 | preserved |
+| Severe injected blur | 4496.468 → 6.153 | 0.0231 | detected |
+
+The severe-loss test has only three shots, hence no legacy five-interior-shot
+median; it still triggers the existing soft-shot repair target. Four decoded
+visual-only tests passed (including invalid frame/source/geometry controls),
+and the existing silent story-render control confirms the actual renderer
+records its correct global midpoint index, while preserving the original
+first/last-shot exemptions. This measures a pixel-level engineering gate,
+not whether a source is inherently well focused, actual model inference, or
+human creative preference.
+
+### Combined rendered-QC and visual-selection review
+
+Integrated the four reviewed changes above onto the 61 measured visual work
+checkpoint `0041a113d552b94002e07ca0e2fff8e7d3279577`, preserving the existing
+full-picture contact-sheet layout, reference observation, creative story gates,
+source chronology, beat and delivery changes. The two merge conflicts were
+adjacent repeated-picture/matched-sharpness code and the independent color
+midpoint/detail helpers; both measured pathways and the full-picture review
+remain intact. Earlier individual benchmark observations remain local engineering
+evidence, not a held-out human preference result.
+
+### Whole-recording tail bound for scored song windows
+
+A numeric 12 s analyzer fixture with an 8 s requested excerpt has a
+last legal start of 4.0 s, a median beat interval of 0.55 s and a
+measured drop at source 6.1 s. The valid 3.9 s pre-drop estimate snapped
+forward to 4.2 s on runtime 5263a74. The invalid window ranked highest
+using truncated features, emitted an empty-slice warning, and a named
+best-part request reported 4.2 s before silently clamping to 4.0 s
+(200 ms / 9,600 samples). Automatic audition discarded that invalid
+window and chose source 2.3 s. The corrected scorer retains the valid
+3.9 s estimate, scores the full window at its actual sample-grid offset,
+and both named best-part and automatic selection use 3.9 s; the
+edit-clock drop is 2.2 s. A 7.5 s request still uses the valid 4.2 s
+downbeat, and an explicit timestamp at the exact 4.0 s limit stays fixed.
+An additional fractional-sample tail control verifies offsets are rounded
+into the legal source interval rather than beyond the end. Four focused
+numeric tests exercise these boundaries and matching relative strength and
+beat metadata. No waveform, recording, music generation, external media
+or audio decode was used; this does not evaluate musical taste or accuracy
+of the underlying beat/drop detector.
+
+### Exact soundtrack mix window and gain-reference regression
+
+The 5263a74 mixer used a 200 ms processing tail as extra source samples
+when measuring the soundtrack peak, although those samples were discarded
+before delivery. A silent spy recording showed that the mixer requested
+9,600 more source samples than `score.excerpt` recorded in the provenance.
+A separate mocked **peak-feature** control gives the wanted excerpt a
+numeric peak of 0.10 and the unrelated discarded tail a peak of 0.80.
+The old normalization queried the 0.80 peak (nominal gain 1.125);
+the corrected mixer queries only the selected interval (nominal gain
+9.0), removing a possible 18.06 dB pre-master soundtrack gain error.
+This does not predict final decoded loudness. The actual controls remain
+all-zero PCM, not generated musical/audio content. The mixer now reads
+exactly the same rounded sample count as excerpt provenance and uses
+zero padding for its existing processing buffer. It preserves exact
+endpoints in both montage and talk modes, plus silence when the recording
+is shorter, without changing ducking, fades, or mastering filters.
+Three focused regressions failed before the correction and pass after it;
+the existing no-music silent-source check also passes. No recording was
+opened, music generated, or non-silent audio encoded; musical quality
+and real decoded loudness remain untested here.
+
+### Retimed speech-caption source-clock boundaries
+
+A numeric dialogue shot occupies edit time 0.40–1.90 s and resamples one
+second of source time into 1.5 s. On 5263a74, a word wholly removed by the
+source trim was captioned, the tolerated partial first word began before
+the shot, and the 80 ms word-display floor plus caption holds could cross
+its end. Actual generated ASS metadata recorded cinematic caption
+0.38–2.47 s and classic final caption 1.84–2.17 s, including unrelated
+montage frames; the cinematic text included the removed word. Another
+control showed a classic caption group containing a word from the next
+source shot before that shot began. The corrected word mapping intersects
+its linear audio-resample interval with the audible shot, retains the
+three actually accepted words and leaves input text unchanged. Both
+caption styles now end by 1.90 s and start no earlier than 0.40 s; groups
+never carry different-shot words. ASS centisecond boundaries round
+inward (0.4049–0.9059 s becomes 0.41–0.90 s), and an accepted short
+boundary-limited tail cue remains scheduled without requiring another
+shot; its animation is bounded accordingly. Four focused authored-text
+and numeric-timestamp tests failed before and pass after. No recording,
+protected lyric, speech model, audio generation or visual render was
+used in these controls; these checks establish emitted caption timing,
+not ASR accuracy, perceived legibility or aesthetic preference.
+
+### Explicit source-only soundtrack precedence
+
+On 5263a74, `original`, `nomusic` and `ownsound` set the source-sound
+option but the Telegram worker still supplied an earlier uploaded song
+path to the renderer. The ordinary phrasing `no music` or `without music`
+also failed to set that option. Queuing a source-only edit could append
+and consume a pending song or exact timestamp, and a visual template
+could introduce its own recording despite the explicit source-only brief.
+Five mocked entry-point regressions exposed these paths. The correction
+suppresses the saved uploaded path only for the explicit source-only
+job, preserves the saved preference for later eligible jobs, and leaves
+one-off pending music choices/timestamps intact through single-job and
+durable album admission. `no music` uses the existing source-only policy
+without reinterpreting a quoted hook or explicit song title. An explicit
+named song still overrides a saved upload. The visual template retains its
+8 s duration in the source-only control but its soundtrack is not loaded;
+ordinary template-sound use is unchanged. Source-only means retaining the
+source's available audio, not muting it. All five focused tests pass after
+the correction, with fake file metadata, mock render calls and numeric
+analysis data only. No recording, protected track or lyric, model,
+non-silent audio generation or media retrieval was used. This is request
+precedence verification, not audible/rendered quality evidence.
+
+### Final Telegram preview preserves the selected master audio and clock
+
+The 5263a74 competition verified the selected HQ master, then accepted the
+Telegram preview without independently checking its audio or timeline. A
+silent/black 1.03 s control encoded 31 picture frames and decoded 50,176
+stereo samples from both files. The old preview's second AAC encode
+changed its declared audio duration from 1.030 to 1.045 s (15 ms), even
+though decoded all-zero PCM bytes coincidentally matched. Explicit first
+video/audio stream mapping and AAC stream copy preserve the original
+clock, 31 frames and exact decoded sample hash and count. The preview
+reserves the already-mastered audio bitrate rather than cheaply
+re-encoding it. Before delivery, an independent decoder and container
+clock check now compare the actual preview with the selected HQ: decoded
+audio hash (including sample length), picture frame count, relative
+audio-video start and both declared durations. Clock tolerance is one
+48 kHz sample. Mock negative controls for missing/short audio, truncated
+picture, a 50 ms audio start shift and 15 ms duration drift previously
+inherited successful master status; none can be delivered now. A failed
+preview retains the selected HQ before the optional encode. If it is
+within a conservative 45 MiB delivery budget and independently passes the
+same checks, send that unchanged HQ; otherwise report that the HQ remains
+saved without delivering unchecked preview bytes. Intentional silence is
+accepted when present on both verified streams, not when the stream is
+missing. Four focused cases and the existing winner-only preview test
+pass. The only actual encoded control is silence and black picture; no
+non-silent audio, song, recording, protected media or model was used.
+This establishes transport integrity, not real song alignment accuracy or
+creative/human preference superiority.
+
+### Explicit sound-effect opt-out takes precedence
+
+On 5263a74, `original 8s no sfx`, `without whoosh` and `sfx off` each set
+`sfx=True` and triggered the hit, whoosh, riser and sub-effect functions in
+a controlled mix. The leftover negative word could even alter a subject
+(`Driver edit without whoosh` became `Driver without`). The corrected
+parser isolates explicit exclusions after song names and quoted hooks,
+sets the existing single SFX gate to false, and prevents a contradictory
+positive effect token from re-enabling it. Ten negative phrases and four
+conflicting-token controls now invoke zero effect functions with or without
+selected music. The three ordinary opt-in controls retain their existing
+mock effect calls. Quoted and literal song text, source-only options and
+subject identity remain unchanged. The effect mocks output only zeros and
+all mix controls remain silent; no actual effect generation, non-silent
+audio, recording or model was used. Three focused regressions (15 failing
+base subcases) and the existing silent-source SFX-disabled test pass.
+This verifies user intent and invocation boundaries, not perceived mix
+quality or creative superiority.
+
+### Combined sound lane on the 61-reference checkpoint
+
+The six independent tail-bound, mix-window, speech-caption, original-sound,
+preview-clock and SFX fixes were integrated onto 0041a113 without replacing
+its already verified beat corroboration or source-excerpt selection. The
+admission snapshot's existing worker precedence and fingerprint validation
+remain authoritative: a source-only queued edit bypasses the admitted
+recording without consuming its pending timestamp, a subsequent music job
+uses its original admitted file and exact timestamp despite later preference
+changes, and a new job uses the newly selected file. The combined regression
+asserts these boundaries using dummy file metadata and real admission/worker
+methods. Existing 61-reference and typography tests are retained. Individual
+numeric, silent and mock controls remain separate from any real musical or
+human preference evidence.

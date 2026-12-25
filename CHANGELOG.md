@@ -403,3 +403,28 @@ For explicitly chronological silent requests, use the three grounded model ancho
 - Admit ten additional creator-reviewed, genuinely video-only works with observed internal cuts from a 14-source successful numeric-only run; hold four zero-cut sample records outside the edit library.
 - Preserve 49 previous records, use the Mahema Productions cohort, and enforce bounded pace eligibility without synthetic audio or model descriptions.
 - Verify exact title retrieval, unchanged negative controls, cohort counts and the frozen original22 semantic lexical control.
+
+## v10 development checkpoint: strict chronology within a sole source
+
+- Admit the explicitly chronological, untimed silent one-input case only when three grounded source timestamps strictly increase.
+- Reuse the bounded nonoverlapping source-window planner and actual reader audit; preserve immutable anchors, shot clocks and nonlinear treatments.
+- Measure the decoded source marker in correct, reversed, fixed and intentional nonlinear controls, with identical silence and clean mechanical QC.
+
+## v10 development checkpoint: avoid false source-window exclusions
+
+- Preserve provenance distinguishing coarse observations from bins added
+  solely by exact cut timestamps.
+- Correct a trailing partial-bin penalty only when its verified exact cut
+  lies wholly outside the queried time window; keep all other exclusions.
+- Verify matched actual decoded silent sources and observed grounded
+  storyboard cards, including the legitimate interior-cut control.
+
+## v10 development checkpoint: distinguish sampled anchors from erased output
+
+- Record nearest raw source sample independently of a known renderer
+  full-picture strobe replacement.
+- Do not credit an anchor or measured impulse if its only in-tolerance
+  samples were erased; keep intentional effects and visible neighboring
+  samples eligible.
+- Validate on matched actual decoded marker controls and protect visible
+  story evidence through rank and repair acceptance.

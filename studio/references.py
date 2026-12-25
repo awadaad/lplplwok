@@ -52,6 +52,52 @@ def still_advice_profile(profile):
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
 BUNDLED_REFERENCE_SHA256 = "a2130830b79f84e297cf661315b9f1ff936736e9853b0844f6f7b1e79c3a3c24"  # pragma: allowlist secret
+# Exact model already independently verified on the hosted content-only pilot.
+# A future model pin needs its own reviewed migration; never trust a tag alone.
+SEED_CONTENT_MODEL = "qwen3-vl:4b-instruct"
+SEED_CONTENT_MODEL_SHA256 = "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318"  # pragma: allowlist secret
+
+
+def _content_sample_scope(times, windows):
+    """The current curated observation takes nine actual quarter-second stills.
+
+    Long works contribute three stills per recorded window; the whole short
+    single-window case contributes nine. No sample may lie in an unsampled
+    gap, or at a made-up fractional position between the captured frames.
+    Attribution/identity and continuous motion are not established by this.
+    """
+    times=valid_sample_times(times)
+    if times is None or len(times)!=9 or len(windows) not in (1,3):
+        return False
+    count=[0]*len(windows)
+    for t in times:
+        owners=[i for i,(a,b) in enumerate(windows) if a-.001<=t<=b+.001]
+        if len(owners)!=1:
+            return False
+        i=owners[0]; a=windows[i][0]
+        offset=(t-a)*4
+        if abs(offset-round(offset))>.008:  # independently rounded source seconds
+            return False
+        count[i]+=1
+    return all(n==9//len(windows) for n in count)
+
+
+def _pinned_content_observation(origin, profile, windows):
+    ai=profile.get("ai")
+    return (origin.get("model")==SEED_CONTENT_MODEL
+            and origin.get("observation_model_sha256")==SEED_CONTENT_MODEL_SHA256
+            and type(origin.get("observation_run")) is int and origin["observation_run"]>0
+            and bool(re.fullmatch(r"[a-f0-9]{40}",origin.get("observation_commit") or ""))
+            and "title-blind" in origin.get("scope", "").casefold()
+            and "still" in origin.get("scope", "").casefold()
+            and isinstance(ai,dict) and set(ai)=={"content","sample_times"}
+            and isinstance(ai["content"],str) and ai["content"].strip().casefold() not in ("","unknown")
+            and _content_sample_scope(ai["sample_times"],windows))
+
+
+def _same_json(left,right):
+    """Compare normalized payload/profile values, including numeric types."""
+    return json.dumps(left,sort_keys=True,separators=(",",":"),allow_nan=False)==json.dumps(right,sort_keys=True,separators=(",",":"),allow_nan=False)
 
 
 def valid_source_group(value):
@@ -302,13 +348,55 @@ class Index:
             self._index_terms(key,data,compact)
         return True
 
-    def bootstrap_seed(self):
-        """Install the reviewed bundled visual evidence once, without fetching media.
+    def _enrich_existing_seed(self,key,row,data,compact):
+        """Fill only a still-identical, previously bundled numeric-only row.
 
-        Existing user records are authoritative. Seed metadata is data only and
-        contains no audio measurements, media bytes, or quality certification.
+        Owner/custom/preferred rows, old semantic observations, altered
+        measurement/attribution, and ambiguous provenance remain untouched.
+        Called only in the same seed transaction as index-term updates.
+        """
+        try:
+            if row["mode"]!="curated-visual-only" or row["creator"]!=data["credit"] or not row["profile"]:
+                return False
+            previous=json.loads(row["payload"]); old_style=json.loads(row["profile"])
+            if not isinstance(previous,dict) or not isinstance(old_style,dict) or "ai" in old_style:
+                return False
+            old_origin=previous.get("seed_provenance"); new_origin=data["seed_provenance"]
+            old_base={k:v for k,v in previous.items() if k!="seed_provenance"}
+            new_base={k:v for k,v in data.items() if k!="seed_provenance"}
+            if "preferred" in old_base or "preferred" in new_base or not _same_json(old_base,new_base):
+                return False
+            required={"measured_on","model","validation_run","source_commit","scope","observation_run","observation_commit"}
+            if not isinstance(old_origin,dict) or set(old_origin)!=required:
+                return False
+            if any(old_origin[k] is not None for k in ("model","observation_run","observation_commit")):
+                return False
+            if not isinstance(old_origin["scope"],str) or "numeric" not in old_origin["scope"].casefold() or "no model" not in old_origin["scope"].casefold():
+                return False
+            if any(not _same_json(old_origin[k],new_origin[k]) for k in ("measured_on","validation_run","source_commit")):
+                return False
+            if not _same_json(old_style,{k:v for k,v in compact.items() if k!="ai"}):
+                return False
+            if not _pinned_content_observation(new_origin,compact,data["sample_windows"]):
+                return False
+        except (ValueError,TypeError,KeyError):
+            return False
+        # Preserve numeric values, source group, attribution, creator, and
+        # original update ordering. Add actual observed content only.
+        payload=dict(previous,seed_provenance=new_origin)
+        profile=dict(old_style,ai=compact["ai"])
+        self.db.execute("UPDATE refs SET payload=?,profile=? WHERE key=?",(json.dumps(payload,ensure_ascii=True),json.dumps(profile),key))
+        self._index_terms(key,payload,profile)
+        return True
+
+    def bootstrap_seed(self):
+        """Install reviewed bundled visual evidence; safely fill missing content.
+
+        Existing user records are authoritative. Only identical former bundled
+        numeric-only records can gain the new explicitly pinned observation.
         Validate the complete file before beginning the database transaction.
         """
+        self.seed_enriched=0
         seed=Path(__file__).with_name("reference_seed.json")
         raw=seed.read_bytes()
         digest=hashlib.sha256(raw).hexdigest()
@@ -326,6 +414,8 @@ class Index:
             origin={k:declared[k] for k in ("measured_on","model","validation_run","source_commit","scope")}
             if any(k in declared for k in ("observation_run","observation_commit")):
                 origin.update(observation_run=declared["observation_run"],observation_commit=declared["observation_commit"])
+            if "observation_model_sha256" in declared:
+                origin["observation_model_sha256"]=declared["observation_model_sha256"]
             if not (type(origin["validation_run"]) is int and origin["validation_run"]>0
                     and re.fullmatch(r"[a-f0-9]{40}",origin["source_commit"])
                     and isinstance(origin["scope"],str) and origin["scope"]):
@@ -363,6 +453,12 @@ class Index:
             if (not valid_scope or not compact or compact!=style or
                     abs(compact["dur"]-sum(b-a for a,b in measured))>.25 or not valid_observation):
                 raise ValueError("Invalid bundled source measurement")
+            # Legacy evidence without coordinates remains as it was. New
+            # coordinate-bearing records must never claim unmeasured gaps.
+            if "sample_times" in ai and any(not any(a-.001<=t<=b+.001 for a,b in measured) for t in ai["sample_times"]):
+                raise ValueError("Bundled observation outside measured windows")
+            if "observation_model_sha256" in origin and not _pinned_content_observation(origin,compact,measured):
+                raise ValueError("Invalid pinned bundled content observation")
             # A contact sheet is diagnostic, not layout in the reference video.
             # Keep the raw model evidence in the bundle, but omit any purported
             # grid structure from the advice sent to the creative director.
@@ -372,22 +468,29 @@ class Index:
             data=dict(data,seed_provenance=origin)
             validated.append((key,data,compact))
         marker="reference-seed:"+digest
-        inserted=0
+        inserted=enriched=0
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if self.db.execute("SELECT 1 FROM state WHERE name=?",(marker,)).fetchone():
                 return 0
+            was_seeded=bool(self.db.execute("SELECT 1 FROM state WHERE name LIKE 'reference-seed:%' LIMIT 1").fetchone())
             for key,data,compact in validated:
-                if self.db.execute("SELECT 1 FROM refs WHERE key IN (?,?)",("local:"+key,"curated:"+key)).fetchone():
-                    continue
+                if self.db.execute("SELECT 1 FROM refs WHERE key=?",("local:"+key,)).fetchone():
+                    continue  # owner-local content is authoritative even when hashes agree
                 key="curated:"+key
+                existing=self.db.execute("SELECT * FROM refs WHERE key=?",(key,)).fetchone()
+                if existing:
+                    if was_seeded and self._enrich_existing_seed(key,existing,data,compact):
+                        enriched+=1
+                    continue
                 self._put(key,data,data["credit"],time.time(),True)
                 self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
                                 (json.dumps(compact),"curated-visual-only",key))
                 self._index_terms(key,data,compact)
                 inserted+=1
             self.db.execute("INSERT INTO state VALUES(?,1)",(marker,))
-        return inserted
+        self.seed_enriched=enriched
+        return inserted  # enriched works were already counted; never inflate library size
 
     def _remember_local(self,key,title):
         old=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()

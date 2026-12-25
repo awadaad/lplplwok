@@ -619,3 +619,62 @@ native Windows and true visual-semantic holdouts remain open.
 ## Additional numeric-only edited reference evidence
 
 A successful reviewed video-only batch measured 14 source editions. Ten with observed cuts in sampled windows enter the seed; four remain held out, not classified as unedited whole works. The current inventory is 59 distinct measured works, 39 prior verified model content descriptions, 10 adequately bounded pacing profiles, two declared cohorts over six works, and 55 potential style votes including 53 ungrouped works. New numeric-only profiles contain no model inference, audio timing, dialogue or popularity claims. The original 49 records and frozen original22 semantic benchmark are preserved.
+
+## Sole-source observed timestamp progression
+
+The narrow chronology pass now also handles a single input with three strictly increasing, observed model anchors. It does not infer factual event order inside an authored film, alter an anchor or impose progression on nonlinear briefs or mixed repeated-source timelines. The independent decoded time-marker control reproduces and fixes a three-second backwards filler move while preserving all anchor samples and timings and a clean technical render.
+
+## Boundary-aware source window eligibility
+
+An actual measured clean candidate was hidden by a coarse final scene bin
+marked solely for an exact cut after the window. The narrow fix preserves
+exact marker provenance and recovers that observed picture for the
+creative director; a matched actual interior-cut source, unknown evidence,
+bad windows, stillness and wrong identity remain excluded.
+
+## Known renderer-erased story anchors
+
+Directed source-time evidence now distinguishes an actual reader sample
+from the same sample replaced by a renderer strobe. The matched decoded
+marker test proves that previously retained payoff evidence can disappear
+entirely, and the corrected rank and repair guard no longer credit it.
+The original source clock remains recorded. Effects outside intentionally
+grounded moments are not suppressed, and visible in-tolerance neighbors
+can support the anchor. Arbitrary semantic visibility remains unverified.
+
+## Independent transition direction
+
+Camera transitions now preserve direction separately at each end of a shot;
+a downstream cut cannot overwrite the incoming half of an earlier whip.
+Paired decoded silent masters verified both screen directions and unchanged
+source times, with exact same-direction and hard/flash controls. Existing
+single-direction plans remain compatible. See BENCHMARKS.md for measured
+results and limits.
+
+## Cut-safe fast retime shutter
+
+Fast native-frame averaging stops at the latest unsupported temporal scene
+boundary rather than dissolving unrelated source pictures. Actual decoded
+constant-speed and ramp controls preserve their frame counts and native source
+times, and remove the cross-cut mixture. Continuous motion and deliberate
+rewind/stutter controls are unchanged; the existing DIS/RIFE interpolation
+routes are not modified. See BENCHMARKS.md for evidence and limitations.
+
+## Kinetic subtitle viewport
+
+Potentially oversized positioned kinetic ASS captions are now measured with
+the actual local font renderer and kept within the output canvas by minimal
+translation or proportionate reduction. Explicit words, timing, emphasis and
+safe positions remain intact. Conservative layout is retained if a bounded
+probe is unavailable. Actual silent portrait/landscape encoded controls
+recovered missing emphasized glyphs; classic caption generation is unchanged.
+See BENCHMARKS.md for measured evidence and scope.
+
+## Global visual effect clock
+
+Global layers use the actual sequential output frame clock instead of
+unquantized per-shot planned starts. Paired decoded silent masters verified
+both lingering and prematurely removed one-frame overlay errors at fractional
+joins, unchanged timed source samples and a byte-identical frame-aligned
+control. Shot-local effects and retime decisions remain unchanged. See
+BENCHMARKS.md for evidence and scope.

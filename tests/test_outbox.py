@@ -1,12 +1,17 @@
 """Offline checks for persistence and retries after a failed Telegram upload."""
 from contextlib import closing
+import hashlib
+import json
+import subprocess
+import sys
 import tempfile
+import threading
 import sqlite3
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from studio.outbox import PreviewOutbox
+from studio.outbox import PreviewOutbox, build_review
 
 
 class OutboxTests(unittest.TestCase):
@@ -127,6 +132,229 @@ class BotOutboxTests(unittest.TestCase):
             bot.retry_deliveries(now=future+31)
             self.assertEqual(bot.outbox.count(), 1)
             self.assertEqual(bot.outbox.due(now=future+31), [])
+
+
+class VerifiedReviewTests(unittest.TestCase):
+    """Fake transport and non-media byte markers; real private SQLite/restart boundaries."""
+
+    def setUp(self):
+        import editor_ai as editor
+        self.editor = editor
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.bot=self.new_bot()
+
+    def new_bot(self):
+        bot=self.editor.Bot.__new__(self.editor.Bot)
+        bot.bot_key="123456"
+        bot.cfg={"owner":1,"owner_chat":1,"chats":{}}
+        bot.allowed={"1","2"}
+        bot.outbox=PreviewOutbox(self.root)
+        bot.send=mock.Mock(return_value=None)
+        bot.call=mock.Mock(return_value=None)
+        bot.is_allowed=lambda *a: a[0]==a[1] and str(a[0]) in bot.allowed
+        return bot
+
+    def result(self, ident, root=None):
+        root=self.root if root is None else root
+        root.mkdir(parents=True,exist_ok=True)
+        source=root/(ident+".preview.mp4");source.write_bytes(("preview-"+ident).encode())
+        master=root/(ident+".master.mp4");master.write_bytes(("master-"+ident).encode())
+        return dict(path=str(master),preview=str(source),title="should-not-echo-title",hashtags=[],mode="montage",
+                    duration=6,shots=3,music=False,sound=None,degraded=False,
+                    research=dict(found=123,read=7,watched=3,summary="should-not-echo-reference-text"),
+                    competition=dict(job=ident*32,winner=2,trials=2,failed_trials=[{}],revision=dict(accepted=True,time_s=2.5),
+                      metrics=dict(frames=180,silent=True,intentional_silence=True,soundtrack=dict(verified=False),
+                      av_length_gap_s=.002,story_lost=1,over_full_scale=0,
+                      faults_s=dict(black=[],frozen=[2.5],flashcut=[],soft=[],repeat=[]))))
+
+    def evidence(self,res,job,chat=1):
+        return build_review(self.bot.bot_key,chat,job,res,(self.root,))
+
+    @staticmethod
+    def ack(message,chat=1):
+        return dict(message_id=message,chat=dict(id=chat),date=12345678,video=dict(file_id="should-not-save-video-id"))
+
+    def send(self,res,review,chat=1):
+        return self.bot.send_preview(chat,res["preview"],"private caption",540,960,6,{},res["path"],review=review)
+
+    def report(self,chat=1):
+        self.bot.command(chat,{},"/review")
+        return self.bot.send.call_args.args[1]
+
+    def test_exact_verified_receipt_persists_across_process_while_live_history_is_wrong(self):
+        res=self.result("a");review=self.evidence(res,"b"*32)
+        self.bot.call.return_value=self.ack(41)
+        self.assertTrue(self.send(res,review))
+        self.assertEqual(self.bot.outbox.count(),0)
+        # Read from a separate interpreter against the actual committed database;
+        # production transport is never contacted and no media is decoded.
+        proc=subprocess.run([sys.executable,"-c","import json,sys; from studio.outbox import PreviewOutbox; "
+                             "print(json.dumps(PreviewOutbox(sys.argv[1]).latest_receipt(1,'123456')))",str(self.root)],
+                             check=True,capture_output=True,text=True,timeout=10)
+        receipt=json.loads(proc.stdout)
+        self.assertEqual(receipt,dict(message=41,accepted=12345678,review=review))
+        self.assertEqual(review["master_sha"],hashlib.sha256(Path(res["path"]).read_bytes()).hexdigest())
+        self.assertEqual(review["preview_sha"],hashlib.sha256(Path(res["preview"]).read_bytes()).hexdigest())
+        self.assertNotIn("should-not",proc.stdout);self.assertNotIn(str(self.root),proc.stdout)
+        self.bot=self.new_bot()
+        self.bot.cfg.update(last={"1":dict(path="different-edit")},outputs={"wrong":dict(chat=1,path="different-master")})
+        text=self.report()
+        for fragment in ("Message #41","b"*32,"slot 3; 2 completed, 1 failed", "frozen 1", "3 measured matches", "not proof it was watched"):
+            self.assertIn(fragment,text)
+        for fragment in ("different-edit","different-master","should-not",str(self.root)):
+            self.assertNotIn(fragment,text)
+        self.assertIn("verified owner",self.report(2))
+        self.bot.bot_key="999"
+        self.assertIn("not available",self.report())
+        self.bot.call.assert_not_called()
+
+    def test_failed_or_mismatched_response_stays_pending_and_old_retry_becomes_latest_only_after_accepted(self):
+        old=self.result("a");old_review=self.evidence(old,"b"*32)
+        self.bot.call.return_value=self.ack(10,chat=2)  # wrong recipient, despite truthy API result
+        self.assertFalse(self.send(old,old_review));self.assertEqual(self.bot.outbox.count(),1)
+        self.assertIn("not proof of delivery",self.report())
+        Path(old["preview"]).unlink()
+        self.bot=self.new_bot()
+        self.bot.call.return_value={"message_id":10}  # incomplete acknowledgement
+        self.bot.retry_deliveries(now=10**9*2)
+        self.assertEqual(self.bot.outbox.count(),1);self.assertIn("not available",self.report())
+        newer=self.result("c");newer_review=self.evidence(newer,"d"*32)
+        self.bot.call.return_value=self.ack(12)
+        self.assertTrue(self.send(newer,newer_review));self.assertIn("Message #12",self.report())
+        def upload(method, files, **kwargs):
+            self.assertEqual(method,"sendVideo");self.assertEqual(kwargs["chat_id"],1)
+            self.assertEqual(files["video"][1].read(),b"preview-a")
+            return self.ack(13)
+        self.bot.call.side_effect=upload
+        self.bot.retry_deliveries(now=10**9*2+31)
+        self.assertEqual(self.bot.outbox.count(),0)
+        latest=self.bot.outbox.latest_receipt(1,self.bot.bot_key)
+        self.assertEqual(latest["review"],old_review);self.assertEqual(latest["message"],13)
+        self.assertIn("b"*32,self.report())
+        # A delayed local commit for a lower Telegram message ID cannot silently
+        # displace the most recently acknowledged message in this chat.
+        self.bot.outbox.record_delivery(1,newer_review,self.ack(11))
+        self.assertIn("Message #13",self.report())
+
+    def test_retry_atomic_rollback_and_success_only_after_commit(self):
+        res=self.result("a");review=self.evidence(res,"b"*32)
+        self.assertFalse(self.send(res,review))
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("CREATE TRIGGER fail_dequeue BEFORE DELETE ON previews BEGIN SELECT RAISE(ABORT,'test fault'); END")
+        self.bot.call.return_value=self.ack(10)
+        self.bot.retry_deliveries(now=2*10**9)
+        self.bot=self.new_bot()
+        self.assertEqual(self.bot.outbox.count(),1)
+        self.assertIsNone(self.bot.outbox.latest_receipt(1,self.bot.bot_key))
+        self.assertIn("not available",self.report())
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("DROP TRIGGER fail_dequeue")
+        self.bot.call.return_value=self.ack(11)
+        self.bot.retry_deliveries(now=2*10**9+31)
+        self.assertEqual(self.bot.outbox.count(),0)
+        self.assertEqual(self.bot.outbox.latest_receipt(1,self.bot.bot_key)["message"],11)
+
+    def test_changed_bytes_chat_and_rotated_bot_never_fake_delivery(self):
+        res=self.result("a");review=self.evidence(res,"b"*32)
+        self.assertFalse(self.send(res,review))
+        item,=self.bot.outbox.due(now=2*10**9)
+        payload=item["payload"]
+        changed=dict(payload,chat=2)
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("UPDATE previews SET payload=?",(json.dumps(changed),))
+        self.bot.call.reset_mock();self.bot.call.return_value=self.ack(10,chat=2)
+        self.bot.retry_deliveries(now=2*10**9)
+        self.bot.call.assert_not_called();self.assertIsNone(self.bot.outbox.latest_receipt(2,self.bot.bot_key))
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("UPDATE previews SET payload=?,next_time=0",(json.dumps(payload),))
+        self.bot.bot_key="999";self.bot.retry_deliveries(now=2*10**9)
+        self.bot.call.assert_not_called();self.bot.bot_key="123456"
+        self.bot.outbox.path(item["id"]).write_bytes(b"corrupt-preview")
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("UPDATE previews SET next_time=0")
+        self.bot.retry_deliveries(now=2*10**9)
+        self.bot.call.assert_not_called();self.assertIn("not available",self.report())
+        self.assertEqual(self.bot.outbox.count(),1)
+
+    def test_direct_ack_with_failed_local_receipt_is_not_represented_as_verified_or_retried(self):
+        res=self.result("a");review=self.evidence(res,"b"*32)
+        with closing(sqlite3.connect(self.bot.outbox.db)) as db,db:
+            db.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON deliveries BEGIN SELECT RAISE(ABORT,'test fault'); END")
+        self.bot.call.return_value=self.ack(10)
+        self.assertTrue(self.send(res,review))  # Telegram accepted, local evidence unavailable
+        self.assertEqual(self.bot.outbox.count(),0)
+        self.assertIn("not available",self.report())
+
+    def test_legacy_untracked_preview_cannot_infer_review_from_ack_or_history(self):
+        res=self.result("a")
+        self.assertFalse(self.send(res,None))
+        self.bot.call.return_value=self.ack(10)
+        self.bot.retry_deliveries(now=2*10**9)
+        self.assertEqual(self.bot.outbox.count(),0)
+        self.bot.cfg['last']={'1':dict(path=res['path'])}
+        self.assertIn("not proof of delivery",self.report())
+
+    def test_run_job_queued_handoff_is_not_a_review_until_real_retry_acknowledgement(self):
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        bot=self.bot;bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+        bot.journal=JobJournal(self.root/"jobs.sqlite3")
+        job=bot.journal.add(dict(chat=1,text="6s",items=[dict(kind="local",path=str(inbox/"source.mp4"))],seed=2))
+        (inbox/"source.mp4").write_bytes(b"not-media")
+        def render(paths,*a,**kw):
+            res=self.result("a",work/("job_"+job["_queue_id"]))
+            master=out/"master.mp4";Path(res["path"]).rename(master);res["path"]=str(master)
+            return res
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,LIBRARY_DIR=self.root/"library",AI_MODE="off"), \
+             mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            bot.run_job(job)
+        make.assert_called_once()
+        self.assertEqual(bot.outbox.count(),1)
+        self.assertIn("not proof of delivery",self.report())
+        self.assertFalse((work/("job_"+job["_queue_id"])).exists())
+        self.bot=self.new_bot()
+        self.bot.call.return_value=self.ack(31)
+        self.bot.retry_deliveries(now=2*10**9)
+        self.assertEqual(self.bot.outbox.count(),0)
+        latest=self.bot.outbox.latest_receipt(1,self.bot.bot_key)
+        self.assertEqual(latest["review"]["job"],job["_queue_id"])
+        self.assertEqual(latest["review"]["trial"],"a"*32)
+        self.assertEqual(latest["review"]["preview_sha"],hashlib.sha256(b"preview-a").hexdigest())
+        self.assertIn("Message #31",self.report())
+
+    def test_already_acknowledged_render_resume_does_not_send_duplicate_before_handoff_checkpoint(self):
+        from studio import checkpoints
+        from studio.jobs import JobJournal
+        e=self.editor
+        work=self.root/"work";out=self.root/"edits";inbox=self.root/"input";last=self.root/"last"
+        for path in (work,out,inbox,last): path.mkdir()
+        bot=self.bot;bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+        bot.journal=JobJournal(self.root/"jobs.sqlite3")
+        job=bot.journal.add(dict(chat=1,text="6s",items=[],seed=2))
+        wd=work/("job_"+job["_queue_id"])
+        res=self.result("a",wd)
+        master=out/"master.mp4";Path(res["path"]).rename(master);res["path"]=str(master)
+        res["competition"]["metrics"]["silent"]=True
+        manifest=e.HERE/"SHA256SUMS"
+        engine=e.VERSION+":"+hashlib.sha256((manifest if manifest.is_file() else Path(e.__file__)).read_bytes()).hexdigest()
+        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
+        cp.save("rendered",checkpoints.request_key(job),dict(title="Test",result=res),[master,res["preview"]],roots=(out,wd))
+        bot.call.return_value=self.ack(42)
+        # Real immediate upload path commits before its caller can write the
+        # preexisting handoff marker. Simulate restart at exactly that boundary.
+        self.assertTrue(self.send(res,self.evidence(res,job["_queue_id"])))
+        self.assertIsNone(cp.load("delivered",checkpoints.request_key(job)))
+        bot=self.new_bot();bot.hq=None;bot.cancel_flag=threading.Event();bot.mark_running=mock.Mock()
+        bot.journal=JobJournal(self.root/"jobs.sqlite3");bot.send_preview=mock.Mock(side_effect=AssertionError("duplicate upload"))
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,LIBRARY_DIR=self.root/"library"), \
+             mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")),mock.patch.object(e,"save_cfg"):
+            bot.run_job(job)
+        bot.send_preview.assert_not_called();bot.call.assert_not_called()
+        self.assertTrue(master.exists());self.assertEqual(bot.outbox.latest_receipt(1,bot.bot_key)["message"],42)
 
 
 if __name__ == "__main__":

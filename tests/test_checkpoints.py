@@ -146,8 +146,9 @@ class CheckpointTests(unittest.TestCase):
         bot.cancel_flag=threading.Event()
         bot.send=mock.Mock(return_value=None);bot.call=mock.Mock();bot.mark_running=mock.Mock()
         bot.hq=None;bot.is_allowed=lambda *a:True;bot.outbox=mock.Mock();bot.outbox.contains_master.return_value=False
-        def delivery(chat, source, *args):
+        def delivery(chat, source, *args, review=None):
             self.assertTrue(preview.samefile(source))
+            self.assertIsNone(review)  # Legacy fixture has no verified bot identity.
             return True
         bot.send_preview=mock.Mock(side_effect=delivery)
         bot.journal=durable

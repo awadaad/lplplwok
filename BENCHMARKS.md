@@ -4551,3 +4551,105 @@ decoder-close exception. The large-control peak is intentionally unchanged:
 useful active work still has full resources. This verifies redundant retention
 only, not Windows system RAM or human creative preference. No actual or generated
 non-silent audio, external media, optional model downloads, or owner PC access.
+
+
+## Reference-use flow: keep the measured visual brief separate from discovery
+
+Exact historical baseline `9190f08d7b27ac806c1f15548f5f76baef436262`, tree
+`bb385dc3db1cccd5702a91ec5e1b6ef9bafe6e48`, frozen 68-source seed unchanged.
+The paired protocol and acceptable source indices (4 calibration and 20
+fresh held-out cases) were committed to local bytes before either run or
+runtime changes; archived `evaluation/reference_use_holdout.json` (exact bytes
+embedded in `tests/test_references.py` for package compatibility) SHA256
+`592cc4f4a36f2fae0dd97ed1bf13b5a009f6e6054edbff943255e2ac50d2c209`.
+Synthetic unrelated song labels and speculative discovery queries are text
+inputs only. All network/model/media reads are forbidden or mocked. The
+actual SQLite retrieval, measured aggregate, reference style, make_style,
+choose_edit_style, bounded preset pacing, title/story/effect prompt builders
+and candidate evidence are evaluated. Mock model answers abstain; these are
+routing/creative-input controls, not rendered preference comparisons.
+
+The historical direct candidate ranking incorrectly included soundtrack and
+speculative search terms before scene admission. E.g. unrelated gym/source
+terms displaced lowrider (49) from first rank; travel suppressed the real
+football practice source (66); wildlife instead of visible drumming (63);
+Kendrick Lamar incorrectly received a fantasy-game prior (64). This happened
+even though discovery-only metadata itself was never a measured profile.
+Also unrelated cross-style `general_profiles` were supplied with numeric
+fields to automatic story/effect/candidate prompts, and broad discovery titles
+to the title model. Simply labeling these advisory was insufficient to keep
+unrelated evidence out of these actual model inputs.
+
+Narrow correction: the direct measured candidate query and scene gate use
+only topic + requested visual query. Discovery keeps its separate broader
+lookup; the reference audit still displays labeled cross-style and withheld
+scene context. Existing measured-only mode and positive direct-brief match are
+required at automatic prompt projection. No unrelated or scoped-only source
+or discovery title may appear as an applicable measured technique. The direct
+numeric pace/palette route and explicit preset/pace user choices are unchanged;
+no new semantic thresholds, model, prior strength or identity claim. General
+cross-genre craft analogies are not inherently bad; they remain available for
+explicit review, not an automatic quantitative/style target. Independently
+validated scene-applicable advisory utility could be added separately.
+
+| Frozen result | Baseline clean → perturbed | Correction clean → perturbed |
+|---|---:|---:|
+| Relevant first (13 positive) | 13 → 5 | 13 → 13 |
+| Relevant top3 (13 positive) | 13 → 10 | 13 → 13 |
+| Direct false admits (7 absent) | 0 → 3 | 0 → 0 |
+| Unmatched direct votes (all cases) | 2 → 17 | 2 → 2 |
+| Non-direct rows in story/effect/critic prompts | 182 → 171 | 0 → 0 |
+| Non-direct reference titles in title prompts | 75 → 149 | 0 → 0 |
+
+In the 20 held-out pairs, baseline same direct vote list 5/20, same aggregate
+5/20, same make_style fields 10/20, same selected preset 17/20 and same
+bounded preset pace 18/20. Correction **20/20 for all**, and 20/20 for all four
+reference prompt-data routes. Calibration direct invariance 1/4 → 4/4. The
+clean direct vote lists were identical before and after the correction.
+Two residual direct lexical animation votes remain unmatched by the declared
+acceptable labels on the clean and corrected animal-nightclub case; no ranking
+tuning or claim of perfect semantic retrieval. No new corpus count.
+
+Case-by-case direct measured reference indices (exact frozen seed order):
+
+| Held-out case | Baseline clean | Baseline perturbed | Corrected clean & perturbed |
+|---|---|---|---|
+| classic-street-car | [49] | [50, 49] | [49] |
+| car-specific-drift | [] | [] | [] |
+| exact-new-car-model | [] | [49] | [] |
+| gridiron-rehearsal | [66] | [] | [66] |
+| soccer-penalty | [] | [] | [] |
+| basketball-fans | [67] | [67] | [67] |
+| basketball-slam-dunk | [] | [] | [] |
+| board-motion | [55] | [0, 55] | [55] |
+| resistance-demo | [50] | [50, 48] | [50] |
+| clothing-presentation | [52] | [20, 52] | [52] |
+| geometric-motion | [25] | [25, 21] | [25] |
+| apple-process | [58] | [60, 58] | [58] |
+| visible-drum-performance | [63] | [19] | [63] |
+| animal-nightclub-animation | [59, 33, 65] | [16] | [59, 33, 65] |
+| mobile-game-promo | [60] | [60, 2] | [60] |
+| cycling-adventure | [24, 17] | [67, 17, 24] | [24, 17] |
+| country-river-sheep | [4] | [4, 59, 9, 65] | [4] |
+| new-artist-name | [] | [64] | [] |
+| rap-scene-missing | [] | [] | [] |
+| unseen-underwater-scene | [] | [37, 11] | [] |
+
+Raw JSON receipt SHA256 (generated by the evaluator; full receipts can be
+regenerated from exact revision using the script and frozen cases):
+* Baseline `71a7757c312ea39c49fef29cd767c11cb97c17180644c2a4ecb3783df3d3b6fb`.
+* Proposed `06e9aeccf8fae7a72801dd0157adaf61b3e720f11d55de6f80c522776204ff90`.
+
+Reproduction: the standalone evaluator and frozen label file remain preserved
+on exact review commit `7d6d1f4079376f07b754dc08c26d8deb4b1ac0aa`. Copy those
+files to a separate historical checkout to rerun baseline with
+`PYTHONPATH=. python evaluation/reference_use_flow.py --out /tmp/reference-use.json`.
+For this compatible packaged version, `tests/test_references.py` embeds the
+identical label bytes and the same evaluator with only the source-reader/name
+adapted: `python -m unittest discover -s tests -p test_references.py` exercises
+all 24 frozen controls, or import `evaluate_reference_use_flow` from that test
+module to obtain the complete receipt. No new release file is required.
+The existing actual authorized silent planning control also verifies different
+valid nature vs luxury cadence priors reach the timeline, and explicit preset/
+pace suppress automatic cadence. Model perceptual acceptance and expert human
+preference are still unproven, as is a broad corpus across missing genres.

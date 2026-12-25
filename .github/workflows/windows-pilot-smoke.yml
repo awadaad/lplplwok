@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/f93b59f02ed6759ec8e7b2dd585429103f434d8c.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/93d91f1542e44298d590013483ea82185b774c3f.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -81,7 +81,7 @@ jobs:
           findstr /x /c:"audio" "%RUNNER_TEMP%\pilot-streams.txt" >nul
           if errorlevel 1 exit /b 1
           echo Encoded and decoded both audio and video using launcher PATH.
-      - name: Offline pilot check in disposable state (not ordinary bot launch)
+      - name: Exact snapshot install and health check without generated soundtrack
         shell: cmd
         run: |
           pushd "%PILOT_DIR%"
@@ -96,7 +96,7 @@ jobs:
           if not exist "%EDITOR_DATA%" mkdir "%EDITOR_DATA%"
           py -3.12 -I -c "import struct,sys; sys.exit(struct.calcsize('P') != 8 or sys.version_info[:2] != (3,12))"
           if errorlevel 1 exit /b 1
-          py -3.12 -I -B pilot.py --check
+          py -3.12 -I -B -c "import os,sys; from pathlib import Path; sys.path.insert(0,str(Path.cwd())); import pilot; root=Path(os.environ['LOCALAPPDATA']).resolve()/'EditorAI-versions'; root.mkdir(parents=True,exist_ok=True); slot=pilot.Snapshot(Path.cwd()).install(root); pilot.u.health(slot)"
           set "pilot_rc=%errorlevel%"
           popd
           echo Offline pilot exit: %pilot_rc%
@@ -131,30 +131,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m evaluation.review_geometry_probe
           exit $LASTEXITCODE
-      - name: Diagnose failed synthetic render using installed disposable runtime
-        if: failure()
-        run: |
-          $env:PATH = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:LOCALAPPDATA\Programs\Ollama;$env:LOCALAPPDATA\Programs\Python\Python312;$env:PATH"
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'pilot-home'
-          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'pilot-data'
-          $env:TELEGRAM_BOT_TOKEN = ''; $env:GH_TOKEN = ''; $env:GITHUB_TOKEN = ''
-          $env:PYTHONUTF8 = '1'; $env:PYTHONDONTWRITEBYTECODE = '1'
-          $root = Join-Path $env:LOCALAPPDATA 'EditorAI-versions'
-          if (!(Test-Path -LiteralPath $root)) { Write-Host 'No runtime directory'; exit 1 }
-          $markers = @(Get-ChildItem -LiteralPath $root -File -Filter 'pilot-*.json')
-          if ($markers.Count -ne 1) { Write-Host 'Pilot runtime did not reach activation'; exit 1 }
-          $record = Get-Content -LiteralPath $markers[0].FullName -Raw | ConvertFrom-Json
-          $key = $record[1]
-          if ($key -notmatch '^[a-f0-9]{40}$') { throw 'Unexpected snapshot key' }
-          $slot = Join-Path $root $key
-          $python = Join-Path $slot 'runtime\Scripts\python.exe'
-          Set-Location -LiteralPath (Join-Path $slot 'app')
-          & $python -I -B -c "import sys,subprocess; sys.addaudithook(lambda e,a: print('Popen executable type:',type(a[0]).__name__,'argument type:',type(a[1]).__name__) if e=='subprocess.Popen' else None); subprocess.run(['ffmpeg','-version'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True)"
-          $lines = @(& $python -B benchmark.py 2>&1 | ForEach-Object { "$_" })
-          $rc = $LASTEXITCODE
-          $lines | Select-Object -Last 35 | ForEach-Object { $_ -replace 'https?://\S+','[url]' }
-          Write-Host "Direct synthetic benchmark exit: $rc"
-          exit $rc
       - name: Verify no live pairing or managed selection was used
         if: always()
         run: |

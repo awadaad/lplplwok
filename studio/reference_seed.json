@@ -1419,6 +1419,419 @@
         "source_sha1": "794aa29c0691f17bf1a9eaca798362c87102ab32", "source_sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "source_hash_note": "public source digests; pragma: allowlist secret",
         "assessment": "authored food/travel compilation"
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:NACHO_STOP_MOTION.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "NACHO STOP MOTION",
+        "credit": "Jesse Nakano",
+        "license": "CC BY 3.0; Author Vimeo source; Commons automated reviewer confirmed 2021-06-07; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 5.881,
+        "sample_windows": [
+          [
+            0,
+            5.881
+          ]
+        ],
+        "tags": [
+          "food",
+          "product",
+          "advertising",
+          "stop motion",
+          "short form"
+        ],
+        "sha256": "235b382d5168cf44e9d76cbae8b4a5ee3f22c730f3ff632847e707b2487ad8b3", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 5.9,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0,
+        "lum": 146.0046,
+        "sat": 133.49077,
+        "hue": 16.46122,
+        "aspect": 1,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 5.9,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "vertical",
+        "ai": {
+          "content": "nacho chips with various toppings"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d8/NACHO_STOP_MOTION.webm",
+        "source_sha1": "caf60861387c34af906f3c8f8f14560ba3d768e6", "source_sha256": "235b382d5168cf44e9d76cbae8b4a5ee3f22c730f3ff632847e707b2487ad8b3", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Rapid product motion/form transformation; verify multi-pose movement instead of counting stills"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Harir%2C_a_modern_Arabic_typeface.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Harir, a modern Arabic typeface",
+        "credit": "Typotheque; typeface Bahman Eslami",
+        "license": "CC BY 3.0; Creator/publisher Vimeo source; review 2019-12-10; sound composition referenced in description but exact Commons file lacks any audio stream; never fetch audiovisual original.; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 70,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            29,
+            41
+          ],
+          [
+            58,
+            70
+          ]
+        ],
+        "tags": [
+          "typography",
+          "motion design",
+          "product",
+          "arabic",
+          "animation"
+        ],
+        "sha256": "8643927bc30028089fe0a3f61a488eb2b96587733113a1dd75056f49ee274f1f", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.1,
+        "lum": 166.48666,
+        "sat": 134.48639,
+        "hue": 13.45632,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Arabic typeface samples, logo, text"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/6/67/Harir%2C_a_modern_Arabic_typeface.webm",
+        "source_sha1": "972eb9baff00c8681ac6de29536e2ff7cf39c7ff", "source_sha256": "8643927bc30028089fe0a3f61a488eb2b96587733113a1dd75056f49ee274f1f", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Professional animated typeface presentation: calligraphic reveal, layout, visual hierarchy"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "The Most Beautiful Drone Footage From Our Cross Country Bicycle Tour",
+        "credit": "Ryan Van Duzer",
+        "license": "CC BY 3.0; Commons review 17 July 2024; original video-only edition, 360p VP9 visual-only transcode",
+        "site": "curated",
+        "source_duration": 950.533,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            469.267,
+            481.267
+          ],
+          [
+            938.533,
+            950.533
+          ]
+        ],
+        "tags": [
+          "cross country bicycle tour",
+          "cycling",
+          "sports adventure",
+          "travel montage"
+        ],
+        "sha256": "af40dc8e0ed31d7b9d08d839d5d6addb9c2a0ef460d46ada7718b93b6d8968fa", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.6,
+        "lum": 130.80239,
+        "sat": 29.94948,
+        "hue": 33.68511,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.31667,
+        "observed_hold_max": 12,
+        "cut_density": 0.16667,
+        "palette": "mono",
+        "format": "landscape",
+        "ai": {
+          "content": "beach, field, forest, cycling scenes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/transcoded/3/36/The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm/The_Most_Beautiful_Drone_Footage_From_Our_Cross_Country_Bicycle_Tour.webm.360p.vp9.webm",
+        "source_sha1": "5903ccbd51cf80bc55733b3cb5027e23e09b0a48", "source_sha256": "af40dc8e0ed31d7b9d08d839d5d6addb9c2a0ef460d46ada7718b93b6d8968fa", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Authored cycling travel montage; sample transcode, original publisher SHA1 65c80a80b79116ceb2a74aa541e8e1785033db31"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Abstract_Motion_graphics.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Abstract Motion graphics",
+        "credit": "I-Cheng Lee",
+        "license": "CC BY 3.0; Creator Vimeo license independently reviewed by Commons 2021-08-06; original description mentions music but exact Commons file has video stream only. Never fetch original audiovisual version.; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 31.031,
+        "sample_windows": [
+          [
+            0,
+            31
+          ]
+        ],
+        "tags": [
+          "motion graphics",
+          "abstract",
+          "geometry",
+          "experimental",
+          "effects"
+        ],
+        "sha256": "b8da62bfc3b586c5e2da910cbf172bc09e72887f8114ae28d2babf70000505c1", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 31,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.48065,
+        "lum": 186.90278,
+        "sat": 50.22935,
+        "hue": 143.52578,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.34516,
+        "observed_hold_max": 17.8,
+        "cut_density": 0.09677,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "abstract geometric shapes and patterns"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Abstract_Motion_graphics.webm",
+        "source_sha1": "5ce1f3c18ae6c8d4bdfd1d8a5049046c41419929", "source_sha256": "b8da62bfc3b586c5e2da910cbf172bc09e72887f8114ae28d2babf70000505c1", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Modern kinetic transitions and spatial combination grammar"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:LONCO_LECHE.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "LONCO LECHE",
+        "credit": "Maureen Mc Donald",
+        "license": "CC BY 3.0; Creator Vimeo; Commons reviewer confirmed 2021-06-04; analyze without reproduction of product branding; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 9.25,
+        "sample_windows": [
+          [
+            0,
+            9.2
+          ]
+        ],
+        "tags": [
+          "stop motion",
+          "product",
+          "advertising",
+          "short form"
+        ],
+        "sha256": "bd3b0a2cc4d5bce90d1a8f2c93e56beb2cbd24e61f49516156a5adb96d70181e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 9.2,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0.05435,
+        "lum": 84.81717,
+        "sat": 41.84241,
+        "hue": 23.68796,
+        "aspect": 1.5,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 9.2,
+        "cut_density": 0,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "hand mixing yogurt, adding nuts"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/a/aa/LONCO_LECHE.webm",
+        "source_sha1": "28617e011ff510b5c2c75a2b628157048b499a57", "source_sha256": "bd3b0a2cc4d5bce90d1a8f2c93e56beb2cbd24e61f49516156a5adb96d70181e", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Compact product motion design"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:-stopmotion.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/2.0/",
+        "title": "-stopmotion",
+        "credit": "Andreas Kopp",
+        "license": "CC BY 2.0; Creator Flickr source; Commons reviewed license; described as created for client trade fair; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 14.447,
+        "sample_windows": [
+          [
+            0,
+            14.4
+          ]
+        ],
+        "tags": [
+          "product",
+          "advertising",
+          "stop motion",
+          "presentation"
+        ],
+        "sha256": "c9ea96821fd633bf17f69edf10d370ababfde7631f6232baeab34efafc2bb4bd", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 14.4,
+        "hits": 0,
+        "cuts": 0,
+        "bw": 0,
+        "lum": 119.15748,
+        "sat": 59.30993,
+        "hue": 31.11612,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 14.4,
+        "cut_density": 0,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "people placing sticky notes on portrait"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/dd/-stopmotion.webm",
+        "source_sha1": "91b1e6c2f0804324c6031bd643524d034783e77c", "source_sha256": "c9ea96821fd633bf17f69edf10d370ababfde7631f6232baeab34efafc2bb4bd", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Short promotional animation; retain attribution and avoid trademark/brand copying"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Yumna_Taqiyyah_-_Hangudeg_(2020)_(without_audio_variant).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0",
+        "title": "Yumna Taqiyyah - Hangudeg (2020) (without audio variant)",
+        "credit": "Yumna Taqiyyah (taqibun); silent edition Jayvee Enaguas (The Harvett Vault)",
+        "license": "CC BY 3.0; Creator-published source; Commons reviewed license 2022-05-02 and archived metadata 2023-10-24; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 227.6,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            107.8,
+            119.8
+          ],
+          [
+            215.6,
+            227.6
+          ]
+        ],
+        "tags": [
+          "animation",
+          "food",
+          "cultural heritage",
+          "family",
+          "emotional storytelling"
+        ],
+        "sha256": "f003948eac6457cc567f087d0137c351f5bed937888191a09f3b48354e52a93a", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 3,
+        "bw": 0.08333,
+        "lum": 85.25768,
+        "sat": 133.99182,
+        "hue": 14.25823,
+        "aspect": 1.77778,
+        "pace_shots": 2,
+        "pace_coverage": 0.29444,
+        "observed_hold_max": 12,
+        "cut_density": 0.08333,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "food prep, characters, shop exterior"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51722658103,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51722658103,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Yumna_Taqiyyah_-_Hangudeg_%282020%29_%28without_audio_variant%29.webm",
+        "source_sha1": "8f31ece1999c7edaed0df441833a8e8fe75bca92", "source_sha256": "f003948eac6457cc567f087d0137c351f5bed937888191a09f3b48354e52a93a", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Intergenerational culture/history story with an ambition and obstacle"
+      }
     }
   ]
 }

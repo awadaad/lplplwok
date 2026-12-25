@@ -396,10 +396,10 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:117f02b301e6e90e6a07dc1785f0a737e8d118062ade8a6f1393ca1cb4510c71",))  # pragma: allowlist secret
                 old_rows=[tuple(row) for row in index.db.execute("SELECT * FROM refs ORDER BY key")]
-            for expected in (18,0):
+            for expected in (25,0):
                 with references.Index(root/"reference_index.sqlite3") as index:
                     self.assertEqual(index.bootstrap_seed(),expected)
-                    self.assertEqual(index.stats(),dict(indexed=22,measured=22))
+                    self.assertEqual(index.stats(),dict(indexed=29,measured=29))
                     matched=index.retrieve("planetary Mars Jupiter",measured=True)
                     self.assertEqual(len(matched),1)
                     self.assertNotIn("shot",matched[0]["profile"])
@@ -444,12 +444,12 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),22)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),29)
                 self.assertEqual(editor.bootstrap_reference_knowledge(),0)
                 for topic in ("planetary Mars Jupiter","Guadeloupe fortress architecture"):
                     found=editor.find_inspiration(topic,root,None,topic=topic,deep=0)
                     self.assertEqual(found["watched"],1)
-                    self.assertEqual(found["measured_library"],22)
+                    self.assertEqual(found["measured_library"],29)
                     matched=found["reference_profiles"][0]
                     self.assertEqual(matched["mode"],"curated-visual-only")
                     self.assertEqual(matched["provenance"]["seed_provenance"]["validation_run"],51641779304)
@@ -509,12 +509,12 @@ class CuratedReferencesTests(unittest.TestCase):
                     index._put(key,data,data["credit"],0.)
                     index.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
                                      (json.dumps(style),"curated-visual-only",key))
-                self.assertEqual(index.bootstrap_seed(),21)
+                self.assertEqual(index.bootstrap_seed(),28)
                 self.assertEqual(index.bootstrap_seed(),0)
                 saved=index.db.execute("SELECT payload,profile FROM refs WHERE key=?",(key,)).fetchone()
                 self.assertEqual(json.loads(saved["payload"]),data)
                 self.assertEqual(json.loads(saved["profile"]),style)
-                self.assertEqual(index.stats(),dict(indexed=22,measured=22))
+                self.assertEqual(index.stats(),dict(indexed=29,measured=29))
 
 
     def test_seed_upgrade_from_eight_preserves_all_existing_rows(self):
@@ -535,9 +535,9 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:1c2dac6bb0d017c46f1097b4d056b43f2b1cc81c6a5d952554ec1e09f63c1b83",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),14)
+                self.assertEqual(index.bootstrap_seed(),21)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=22,measured=22))
+                self.assertEqual(index.stats(),dict(indexed=29,measured=29))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
 
@@ -549,7 +549,7 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),22)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),29)
                 prior=dict(shot=2.,palette="mono",hits=.4)
                 for topic, title in (
                     ("DreamDuo Films 2 Weeks in Italy", "2 Weeks In Italy"),
@@ -594,8 +594,29 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:118d6c41a46709d55ca4792016174d697d7838cfe7ea7b19302fbdb603fd4048",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),7)
+                self.assertEqual(index.bootstrap_seed(),14)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=22,measured=22))
+                self.assertEqual(index.stats(),dict(indexed=29,measured=29))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
+
+
+    def test_product_and_motion_measured_references(self):
+        import json
+        from studio import references
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        self.assertEqual(len(manifest["records"]),29)
+        with tempfile.TemporaryDirectory() as td:
+            with references.Index(Path(td)/"index.sqlite3") as index:
+                self.assertEqual(index.bootstrap_seed(),29)
+                self.assertEqual(index.bootstrap_seed(),0)
+                for record in manifest["records"][22:29]:
+                    data,profile=record["payload"],record["profile"]
+                    matches=index.retrieve(data["title"]+" "+data["credit"],measured=True)
+                    self.assertTrue(matches,data["title"])
+                    self.assertEqual(matches[0]["title"],data["title"])
+                    self.assertEqual(record["origin"]["validation_run"],51722658103)
+                    self.assertEqual(set(profile["ai"]),{"content"})
+                    self.assertNotIn("bpm",profile)
+                    self.assertNotIn("shot",profile)
+                self.assertEqual(index.retrieve("football penalty",measured=True),[])

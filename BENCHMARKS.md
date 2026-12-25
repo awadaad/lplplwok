@@ -1032,3 +1032,15 @@ separate requirements; the reference catalog has no effect on measured style
 priors. See SOFTWARE_STACK.md for the original component checklist.
 
 Hosted Windows run 51722397157 executed all 377 eligible tests; two test-fixture portability defects prevented a pass: an unrelated SQLite fixture retained its connection past temporary-directory cleanup, and a remake assertion compared short Windows path text with the same canonical source file. Explicit connection close and same-file identity checks retain the original test assertions without changing production code. Re-run the exact corrected snapshot before promotion.
+
+### Additional measured product, motion design and travel references
+
+Hosted run 51722658103 measured seven independently attributed, exact
+video-only editions and produced seven actual Qwen 4B content descriptions.
+The reviewed seed expands from 22 to 29 works (20 model-described). Four
+short product/animation pieces had no detected hard cuts; the other three
+had too little eligible bounded-shot coverage to contribute a pacing
+prior. None supplies evidence of music, popularity, perfect editing, or
+human preference. Only genuine content descriptions and bounded numerical
+visual features are bundled; unverified grid layouts/effects are excluded.
+Original 22 records are unchanged. No source footage is retained.

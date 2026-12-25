@@ -1745,10 +1745,10 @@ class IndependentThumbnailIdentityTests(unittest.TestCase):
         import requests
         import editor_ai as e
         a,b=np.eye(2,128,dtype=np.float32)
-        def evaluate(packets,owner=False):
+        def evaluate(packets,owner=False,bound=True):
             with tempfile.TemporaryDirectory() as temp:
                 root=Path(temp)
-                photos={f'video{i}':np.full((12,12,3),v,np.uint8) for i,(v,_) in enumerate(packets)}
+                photos={f'video{i:06d}':np.full((12,12,3),v,np.uint8) for i,(v,_) in enumerate(packets)}
                 vectors={v:vec for v,vec in packets}
                 if owner:
                     d=root/e._norm('Same Name');d.mkdir()
@@ -1762,16 +1762,20 @@ class IndependentThumbnailIdentityTests(unittest.TestCase):
                      mock.patch('requests.get',side_effect=requests.RequestException('offline control')), \
                      mock.patch.object(e,'_get_image',side_effect=image), \
                      mock.patch.object(e,'face_embeds',side_effect=fingerprint):
-                    return e.reference_identity('Same Name',meta)
+                    bindings=[dict(video_id=p,subject='Same Name',provenance='reviewed source binding',
+                                   pixels=e._observation_pixels(img)) for p,img in photos.items()] if bound else []
+                    return e.reference_identity('Same Name',meta,trusted_thumbnail_bindings=bindings)
         # Prior implementation incorrectly called all three ambiguous or
         # non-independent cases verified, choosing vector A arbitrarily.
         self.assertIsNone(evaluate([(10,[a,a]),(20,[a])]))
         self.assertIsNone(evaluate([(10,[a]),(10,[a]),(10,[a])]))
         self.assertIsNone(evaluate([(10,[a,b]),(20,[a,b]),(30,[a,b])]))
         self.assertIsNone(evaluate([(10,[a,b]),(20,[a,b]),(30,[a,b]),(40,[a])]))
+        self.assertIsNone(evaluate([(10,[a]),(20,[a]),(30,[a])],bound=False))
         valid=evaluate([(10,[a]),(20,[a]),(30,[a])])
         self.assertEqual(valid['n'],3)
-        self.assertEqual(valid['sources'],['official video'])
+        self.assertEqual(valid['sources'],['verified reference thumbnail'])
+        self.assertFalse(valid['entity_bound'])  # repeat face cluster does not prove a name
         self.assertEqual(len(valid['gallery']),3)
         np.testing.assert_allclose(valid['emb'],a)
         # One rival face seen once is not another supported reference. An
@@ -1783,6 +1787,7 @@ class IndependentThumbnailIdentityTests(unittest.TestCase):
         # if a different recurring thumbnail face is more frequent.
         trusted=evaluate([(10,[a]),(20,[a]),(30,[a])],owner=True)
         self.assertEqual(trusted['sources'],['your photo'])
+        self.assertTrue(trusted['entity_bound'])
         np.testing.assert_allclose(trusted['emb'],b)
 
     def test_uncertain_reference_does_not_discard_or_authenticate_unknown_windows(self):

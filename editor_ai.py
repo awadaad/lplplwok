@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence, creative_status
+from studio import checkpoints, telegram_evidence, creative_status, acquisition
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -736,9 +736,9 @@ def save_reference_face(name, img):
     return True
 
 
-def reference_identity(name, meta, progress=None):
+def reference_identity(name, meta, progress=None, *, trusted_thumbnail_bindings=(), expected_entity_id=None):
     """Who does the person look like? Reference faces from: photos you sent (strongest), their Wikipedia photo,
-    thumbnails of their official videos. The faces that agree with each other form the identity."""
+    separately reviewed exact reference thumbnails. Discovery ownership guesses never establish identity."""
     items = []                                         # (embedding, weight, source, image)
     d = FACES_DIR / _norm(name)
     rec_ = face_recognizer()
@@ -756,48 +756,67 @@ def reference_identity(name, meta, progress=None):
             items.append((e_, 3.0, "your photo", img_))
         except Exception:
             pass
+    # Bind public reference pictures to the exact resolved subject entity.
+    # A search-result QID or a disambiguation page does not establish a name.
+    qid=None
     try:
         import requests
         r = requests.get("https://en.wikipedia.org/api/rest_v1/page/summary/" +
                          requests.utils.quote(name.replace(" ", "_")), headers={"User-Agent": "editor-bot/1.0"},
                          timeout=15).json()
-        src = (r.get("originalimage") or r.get("thumbnail") or {}).get("source")
-        img = _get_image(src) if src else None
-        for e_ in face_embeds(img, 1):
-            items.append((e_, 2.0, "Wikipedia photo", img))
-    except Exception:
-        pass
-    try:                                               # Wikidata P18 image (Wikimedia Commons), often a 2nd photo
-        import requests
-        q = requests.get("https://www.wikidata.org/w/api.php", params={"action": "wbsearchentities", "search": name,
-                         "language": "en", "format": "json", "limit": 1}, headers={"User-Agent": "editor-bot/1.0"},
-                         timeout=15).json()
-        qid = (q.get("search") or [{}])[0].get("id")
-        if qid:
-            cl = requests.get("https://www.wikidata.org/w/api.php", params={"action": "wbgetclaims", "entity": qid,
-                              "property": "P18", "format": "json"}, headers={"User-Agent": "editor-bot/1.0"},
-                              timeout=15).json()
-            for c_ in (cl.get("claims") or {}).get("P18", [])[:3]:
-                fn = c_["mainsnak"]["datavalue"]["value"].replace(" ", "_")
-                img = _get_image("https://commons.wikimedia.org/wiki/Special:FilePath/" + requests.utils.quote(fn)
-                                 + "?width=800")
-                for e_ in face_embeds(img, 1):
-                    items.append((e_, 2.0, "Wikimedia Commons photo", img))
-    except Exception:
-        pass
+        if (isinstance(r,dict) and r.get("type")=="standard" and
+                isinstance(r.get("title"),str) and r["title"].strip() and
+                re.fullmatch(r"Q[0-9]+",str(r.get("wikibase_item") or "")) and
+                (expected_entity_id is None or expected_entity_id==r.get("wikibase_item"))):
+            qid=r["wikibase_item"]
+            src=(r.get("originalimage") or r.get("thumbnail") or {}).get("source")
+            img=_get_image(src) if src else None
+            faces=face_embeds(img,2)
+            if len(faces)==1:items.append((faces[0],2.0,"Wikipedia photo",img))
+    except Cancelled:raise
+    except Exception:pass
+    if qid:
+        try:  # Same resolved QID, never the first free-text search hit.
+            import requests
+            cl=requests.get("https://www.wikidata.org/w/api.php",params={"action":"wbgetclaims","entity":qid,
+                             "property":"P18","format":"json"},headers={"User-Agent":"editor-bot/1.0"},timeout=15).json()
+            for c_ in (cl.get("claims") or {}).get("P18",[])[:3]:
+                fn=c_["mainsnak"]["datavalue"]["value"].replace(" ","_")
+                img=_get_image("https://commons.wikimedia.org/wiki/Special:FilePath/"+requests.utils.quote(fn)+"?width=800")
+                faces=face_embeds(img,2)
+                if len(faces)==1:items.append((faces[0],2.0,"Wikimedia Commons photo",img))
+        except Cancelled:raise
+        except Exception:pass
+    # Discovery flags such as a guessed @handle or a matching channel name
+    # are not source-bound ownership or identity evidence. Only a separate
+    # explicitly trusted internal caller may provide reviewed exact thumbnail
+    # bindings. Normal automatic acquisition never supplies these.
+    bound={}
+    for binding in trusted_thumbnail_bindings or ():
+        if not isinstance(binding,dict) or binding.get("provenance") not in ("owner-authorized exact reference","reviewed source binding"):
+            continue
+        vid=binding.get("video_id")
+        if (not isinstance(vid,str) or not acquisition.ID_RE.fullmatch(vid) or
+                acquisition.normalized(binding.get("subject"))!=acquisition.normalized(name)):
+            continue
+        pixels=binding.get("pixels")
+        if (isinstance(pixels,tuple) and len(pixels)==3 and isinstance(pixels[2],str)
+                and acquisition.HEX_RE.fullmatch(pixels[2])):
+            bound[vid]=pixels
     seen = set()
     thumbnail_packets = {}  # face index -> (video ID, exact decoded thumbnail pixels)
-    for m in (meta or {}).values():                    # thumbnails of their own (official) videos
+    for m in (meta or {}).values():
         vid = (m or {}).get("vid")
-        if not vid or vid in seen or not m.get("official") or str(vid).startswith("broll"):
+        if not vid or vid in seen or vid not in bound or str(vid).startswith("broll"):
             continue
         seen.add(vid)
         img = _get_image(f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg")
-        packet = (str(vid), _observation_pixels(img)) if img is not None else None
+        if img is None or _observation_pixels(img)!=bound[vid]:
+            continue  # the independently supplied picture binding changed
+        packet = (str(vid), _observation_pixels(img))
         for e_ in face_embeds(img, 2):
-            if packet is not None:
-                thumbnail_packets[len(items)] = packet
-            items.append((e_, 1.0, "official video", img))
+            thumbnail_packets[len(items)] = packet
+            items.append((e_, 1.0, "verified reference thumbnail", img))
         if len(seen) >= 5:
             break
     if not items:
@@ -846,8 +865,10 @@ def reference_identity(name, meta, progress=None):
     img = next((items[i][3] for i in sorted(agree, key=lambda i: -items[i][1]) if items[i][3] is not None), None)
     log(f"identity of {name}: {len(agree)} reference faces ({', '.join(srcs_)})")
     if progress:
-        progress(f"🪪 I know what {name} looks like ({', '.join(srcs_)}): checking every clip against that…")
+        if trusted:progress(f"🪪 Named reference for {name} ({', '.join(srcs_)}): reviewing actual clip evidence…")
+        else:progress("Agreeing thumbnail faces are advisory only; requested identity is unverified.")
     return {"emb": ref, "n": len(agree), "sources": srcs_, "img": img,
+            "entity_bound":bool(trusted), "entity_id":qid if any(items[i][2] in ("Wikipedia photo","Wikimedia Commons photo") for i in agree) else None,
             "gallery": [E[i] for i in agree]}          # every agreeing reference face (angles, looks), not one average
 
 
@@ -14678,7 +14699,22 @@ def direct_plan_effects(plan, ans, srcs, infos, style, opts, progress):
     return dict(status="directed",adjustments=adjustments,reveal=preferred)
 
 
-def make_edit(srcs,opts,progress,wd,seed=0,meta_title="",music_path=None,out_path=None,resume=None):
+def source_analysis_config(inf):
+    assets=[]
+    for path in sorted(CACHE.glob("*")):
+        if path.suffix.lower() not in (".onnx",".tflite",".pth",".pt",".task"):
+            continue
+        try:
+            st=path.stat()
+            assets.append((path.name,st.st_size,st.st_mtime_ns))
+        except OSError:
+            continue
+    return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video")),
+            tuple(assets),AI_MODE,bool(AI.get("ok")),
+            tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
+
+
+def make_edit(srcs,opts,progress,wd,seed=0,meta_title="",music_path=None,out_path=None,resume=None,acquisition_memo=None):
     store=None
     if resume:
         cp,request=resume
@@ -14704,7 +14740,7 @@ def make_edit(srcs,opts,progress,wd,seed=0,meta_title="",music_path=None,out_pat
         return make_preview(path,work/"selected-preview.mp4",result["duration"],size=(result["w"],result["h"]))
     return competition.compete(render_candidate,ai_json,CACHE,OUT_DIR,srcs,opts,progress,wd,seed=seed,
         meta_title=meta_title,music_path=music_path,out_path=out_path,candidate_store=store,
-        reference_loader=reference_loader,preview_factory=preview_factory)
+        reference_loader=reference_loader,preview_factory=preview_factory,analysis_memo=acquisition_memo)
 
 
 def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path=None, out_path=None):
@@ -14762,19 +14798,6 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     admitted_sources={}
     # Only reusable raw observations: no identity decisions or candidate
     # scores. Model asset availability changes invalidate a prior observation.
-    def analysis_config(inf):
-        assets=[]
-        for path in sorted(CACHE.glob("*")):
-            if path.suffix.lower() not in (".onnx",".tflite",".pth",".pt",".task"):
-                continue
-            try:
-                st=path.stat()
-                assets.append((path.name,st.st_size,st.st_mtime_ns))
-            except OSError:
-                continue
-        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","native_w","native_h","duration","fps","has_audio","has_video")),
-                tuple(assets),AI_MODE,bool(AI.get("ok")),
-                tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
         sig=None
         if memo is not None:
@@ -14794,7 +14817,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
             return analyze(p, inf, progress)
         if sig is not None:
-            raw,reused=memo.get(sig,"raw",analysis_config(inf),examine)
+            raw,reused=memo.get(sig,"raw",source_analysis_config(inf),examine)
         else:
             raw,reused=examine(),False
         if reused:
@@ -14847,11 +14870,18 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         ident = None
         if human is not False:
             try:
-                ident = reference_identity(o["name"], o.get("src_meta") or {}, progress)
+                candidates_=(o.get("src_meta") or {}).values()
+                entity_ids={m.get("acquisition_entity_id") for m in candidates_ if isinstance(m,dict)
+                            and re.fullmatch(r"Q[0-9]+",str(m.get("acquisition_entity_id") or ""))}
+                expected_entity=(next(iter(entity_ids)) if len(entity_ids)==1 else "conflicting" if entity_ids else None)
+                ident = reference_identity(o["name"], o.get("src_meta") or {}, progress,expected_entity_id=expected_entity)
             except Cancelled:
                 raise
             except Exception as e:
                 log("identity:", e)
+        if ident is not None and not ident.get("entity_bound",False):
+            progress("Reference faces are advisory; the requested identity is not independently bound.")
+            ident=None
         for an in ans:
             an["person_mode"] = bool(own_footage or human is True or ident is not None)
             an["own_footage"] = own_footage
@@ -18104,6 +18134,7 @@ class Bot:
         completed=cp.load("rendered",request,roots=(OUT_DIR,wd)) if cp else None
         title = ""
         local_subject = False
+        acquisition_memo=None  # private job-local raw observations, never a checkpoint
         reporter.start()
         try:
             if completed:
@@ -18164,17 +18195,23 @@ class Bot:
                             progress(f"📚 {len(lib_)} verified clip(s) of {it['name']} from earlier edits "
                                      f"({len(lib_vids)} videos) — reusing them and searching for new footage too.")
                         progress(f"🔎 Finding footage of {it['name']}…")
+                        source_opts=parse_opts(job["text"])
+                        if acquisition_memo is None:acquisition_memo=AnalysisMemo()
+                        library_sources=[(x["path"], {"vid":x.get("vid"),"title":x.get("title",""),"channel":x.get("channel",""),
+                                                     "official":False,"library":True,"legacy_channel_hint":bool(x.get("official"))})
+                                         for x in lib_]
                         try:
                             got = gather_footage(it["name"], wd / "src", progress,
-                                                 n_videos=max(4, 8-min(4,len(lib_vids))), exclude=lib_vids)
+                                n_videos=max(4, 8-min(4,len(lib_vids))), exclude=lib_vids,
+                                brief=it.get("brief") or job.get("text") or it["name"],
+                                target_length=source_opts.get("length",prefs.get("length",DEFAULTS["length"])),
+                                pace=source_opts.get("pace",prefs.get("pace","auto")),existing=library_sources,analysis_memo=acquisition_memo)
                         except UserError:
                             if not lib_:
                                 raise
                             progress("No new footage available. Using the verified local collection.")
                             got = []
-                        got = [(x["path"], {"vid": x.get("vid"), "title": x.get("title", ""), "channel": x.get("channel", ""),
-                                            "official": x.get("official", False), "library": True})
-                               for x in lib_] + got
+                        got = library_sources + got
                         if got and not YT_BLOCK["bot"] and not re.search(r"(?i)\bnobroll\b", job["text"] or ""):
                             cat_ = subject_category({"name": it["name"], "topic": job.get("text")},
                                                     [g[1].get("title", "") for g in got if isinstance(g[1], dict)])
@@ -18255,7 +18292,11 @@ class Bot:
                         music=str(CACHE/upload)
                     except (OSError,ValueError,TypeError):
                         raise UserError("The recording saved for this queued edit is unavailable or changed. Re-upload it or send a new request with an authorized song.") from None
-            opts["src_meta"] = job.get("src_meta") or {}
+            automatic_meta=job.get("src_meta") or {}
+            for m_ in automatic_meta.values():
+                if isinstance(m_,dict) and m_.get("official"):
+                    m_["legacy_channel_hint"]=True;m_["official"]=False
+            opts["src_meta"] = automatic_meta
             if not isinstance(c.get("last_style"), str):
                 c.pop("last_style", None)                 # an old version saved the wrong thing here
             opts.setdefault("avoid_style", c.get("last_style"))
@@ -18268,7 +18309,7 @@ class Bot:
                 res=completed["result"]
             else:
                 res = make_edit(paths, opts, progress, wd, seed=job["seed"], meta_title=title, music_path=music,
-                                resume=(cp,request) if cp else None)
+                                resume=(cp,request) if cp else None,acquisition_memo=acquisition_memo)
                 if cp:
                     try:
                         cp.save("rendered",request,dict(title=title,result=checkpoints.result_summary(res)),
@@ -18504,6 +18545,7 @@ class Bot:
                 except OSError:
                     pass
         finally:
+            if acquisition_memo is not None:acquisition_memo.clear()
             stop.set()
             # The worker owns durable workspace disposal after journal.finish.
             # A local/non-journal replay still owns its temporary workspace.
@@ -18622,31 +18664,55 @@ def person_locale(name):
     return res
 
 
+def acquisition_subject_context(name):
+    """Use one public subject-summary request, not the short title-card role.
+    A resolved label/occupation is a query hint, not actual identity proof.
+    No unverified external alias is invented."""
+    out={"facts":[],"aliases":[]}
+    try:
+        import requests
+        r=requests.get("https://en.wikipedia.org/api/rest_v1/page/summary/"+
+                       requests.utils.quote(name.replace(" ","_")),
+                       headers={"User-Agent":"editor-bot/1.0"},timeout=15).json()
+        if (not isinstance(r,dict) or r.get("type")!="standard" or
+                not re.fullmatch(r"Q[0-9]+",str(r.get("wikibase_item") or ""))):
+            return out
+        out["entity_id"]=r["wikibase_item"]
+        description=r.get("description")
+        if isinstance(description,str) and description.strip():
+            out["facts"]=[("WORK",description[:180])]
+        # Official resolved summary label, not a guessed alias from search text.
+        canonical=r.get("title") or (r.get("titles") or {}).get("normalized")
+        if isinstance(canonical,str) and canonical.strip() and acquisition.normalized(canonical)!=acquisition.normalized(name):
+            out["aliases"]=[canonical[:100]]
+    except Cancelled:
+        raise
+    except Exception as ex:
+        log("acquisition subject summary:",ex)
+    return out
+
+
 def footage_relevance(e, name):
-    """Is this video really ABOUT the person (not a compilation of someone else that uses their song)?"""
-    t = e.get("title") or ""
-    nn = _norm(name)
-    toks = [x for x in re.findall(r"\w+", _norm_spaced(name)) if len(x) > 1]
-    ch = _norm(e.get("channel"))
-    official = bool(nn) and (nn in ch or (toks and all(x in ch for x in toks)) or ch in (nn + "vevo", nn + "topic"))
-    score = 4.0 if official else 0.0
-    if nn not in _norm(t) and not official:
-        return -9.0, official
-    # "Bellingham ● Skills & Goals | EsDeeKid": the name only comes after a separator -> it is just the music
-    first = re.split(r"\s[|●•×✦/~]\s|\s[-–—]\s|[|●•]|\(|\[|\bft\.?|\bfeat\.?", t, maxsplit=1)[0]
-    if nn in _norm(first):
-        score += 2.0
-    elif not official:
-        score -= 6.0
-    if re.search(r"(?i)\b(edit|edits|amv|compilation|tribute|mashup|fan ?made|reaction|reacts?|tiktok)\b", t):
-        score -= 4.0
-    if re.search(r"(?i)\b(song|music|audio|lyrics?|sped ?up|slowed|nightcore)\b", t) and nn not in _norm(first):
-        score -= 3.0
+    """Metadata subject-name and channel hints. Never imply official ownership."""
+    title=str(e.get("title") or "")
+    hint=acquisition.channel_hint(name,e.get("channel"))
+    matched=acquisition.name_in_text(name,title)
+    if not matched and not hint:return -9.,False
+    score=.75 if hint else 0.
+    # A name only after a separator often names the soundtrack, not the image.
+    first=re.split(r"\s[|●•×✦/~]\s|\s[-–—]\s|[|●•]|\(|\[|\bft\.?|\bfeat\.?",title,maxsplit=1)[0]
+    if acquisition.name_in_text(name,first):score+=2.
+    elif matched:score-=6.
+    if re.search(r"(?i)\b(edit|edits|amv|compilation|tribute|mashup|fan ?made|reaction|reacts?|tiktok)\b",title):
+        score-=4.
+    if re.search(r"(?i)\b(song|music|audio|lyrics?|sped ?up|slowed|nightcore)\b",title) and not acquisition.name_in_text(name,first):
+        score-=3.
     if re.search(r"(?i)\b(official (music )?video|music video|live|performance|interview|freestyle|documentary|"
-                 r"behind the scenes|vlog|highlights|best moments|full fight|press conference|scene|trailer)\b", t):
-        score += 1.0
-    score += 0.3 * math.log10((e.get("views") or 0) + 10)
-    return score, official
+                 r"behind the scenes|vlog|highlights|best moments|full fight|press conference|scene|trailer)\b",title):
+        score+=1.
+    # No popularity-derived identity/quality ranking. Prescreen actual visible
+    # evidence instead. A matching name/label never proves channel ownership.
+    return score,False
 
 
 BROLL_BY_CATEGORY = {   # symbolic inserts that fit the subject's world (never other people)
@@ -18953,19 +19019,28 @@ def prescreen(cands, name, ref, progress=None, limit=16):
         elif _RX_FAN.search(ch):
             R += 0.05
             why.append("fan channel")
-        # metadata
+        if e.get("channel_hint"):
+            R += .1
+            why.append("channel name hint (ownership unverified)")
+        aliases=[name]
+        for alias in e.get("subject_aliases") or []:
+            if isinstance(alias,str) and acquisition.normalized(alias) not in {acquisition.normalized(x) for x in aliases}:
+                aliases.append(alias)
+            if len(aliases)>=3:break
+        # metadata: source-resolved aliases only; exact token-boundary match,
+        # each field contributes once, never an identity/ownership proof.
         first = re.split(r"\s[|●•×/~]\s|\s[-–—]\s|[|●•]|\(|\[|\bft\.?|\bfeat\.?", title, maxsplit=1)[0]
-        if nn and nn in _norm(first):
+        if any(acquisition.name_in_text(alias,first) for alias in aliases):
             R += 0.3
             why.append("name in title")
-        elif nn and nn in _norm(title):
+        elif any(acquisition.name_in_text(alias,title) for alias in aliases):
             R += 0.15
             why.append("name later in title")
         if m.get("channel_is_verified"):
             R += 0.1
             why.append("verified channel")
-        tags_desc = _norm(" ".join(m.get("tags") or []) + " " + (m.get("description") or "")[:1500])
-        if nn and nn in tags_desc:
+        tags_desc = " ".join(str(t) for t in (m.get("tags") or [])) + " " + (m.get("description") or "")[:1500]
+        if any(acquisition.name_in_text(alias,tags_desc) for alias in aliases):
             R += 0.15
             why.append("name in tags/description")
         # visual (only possible with reference faces)
@@ -19096,224 +19171,342 @@ LYRIC_UPLOAD = re.compile(r"(?i)\(\s*lyrics?\s*\)|\[\s*lyrics?\s*\]|\blyrics?\b|
                           r"\breverb\b|\bnightcore\b|\b8d\b|\bkaraoke\b|\bvisuali[sz]er\b")
 
 
-def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_len=8.0, exclude=()):
-    """Find footage of the person by itself. Only videos that are really about that person: their own channel first,
-    the name must be the subject of the title (not the soundtrack), no edits/compilations of others.
-    Only the most-replayed moments are downloaded, not whole videos. Returns [(path, meta)]."""
-    dest_dir = Path(dest_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    DL_ERRORS.clear()
-    YT_BLOCK.update(bot=False, login=False)                            # new job: try YouTube again
-    if progress:
-        progress(f"Checking public subject information for {name}…",stage=True)
-    # search strategies per kind of subject (an artist is not searched like a footballer or a car)
-    try:
-        facts_ = fetch_facts(name)                      # Wikidata occupation: "rapper", "association football player"
-    except Exception:
-        facts_ = []
-    cat_ = subject_category({"name": name, "topic": name, "facts": facts_})
-    log(f"footage search for {name}: category {cat_}")
-    if cat_ in ("rap", "drill", "performance"):
-        queries = [f"{name}", f"{name} official music video", f"{name} live performance", f"{name} live concert 4k",
-                   f"{name} interview", f"{name} studio session", f"{name} behind the scenes", f"{name} documentary",
-                   f"{name} performing live crowd"]
-    elif cat_ == "football":
-        queries = [f"{name}", f"{name} goals", f"{name} skills 4k", f"{name} celebration", f"{name} highlights 4k",
-                   f"{name} tunnel entrance", f"{name} reaction", f"{name} best moments"]
-    elif cat_ == "basketball":
-        queries = [f"{name}", f"{name} dunks", f"{name} crossovers", f"{name} blocks", f"{name} highlights 4k",
-                   f"{name} celebration", f"{name} best plays"]
-    elif cat_ == "car":
-        queries = [f"{name} rolling shots 4k", f"{name} cinematic", f"{name} pov drive 4k", f"{name} night drive",
-                   f"{name} walkaround details", f"{name}"]
-    elif cat_ == "gym":
-        queries = [f"{name} training 4k", f"{name} workout", f"{name} physique", f"{name} gym", f"{name}"]
-    else:
-        queries = [f"{name}", f"{name} official video", f"{name} live performance", f"{name} interview",
-                   f"{name} highlights", f"{name} best moments"]
-    pool, seen = [], set(exclude or ())                 # videos already in the verified library: not again
-    aliases = [name]
-    rejected = []                                    # failed the TEXT check: the thumbnail check gets a look at them
+def _unverified_acquisition_receipt(meta, reason):
+    return {"vid":str(meta.get("vid") or ""), "sha256":meta.get("sha256"), "duration":meta.get("duration"),
+            "identity":"unavailable","quality":"unavailable","relevance":"unavailable",
+            "windows":[],"proof_scope":str(reason)[:160]}
 
-    # 1. the person's own YouTube channel, looked up directly by handle (@name): everything there is them
-    for handle in dict.fromkeys([re.sub(r"[^\w.\-]", "", name), re.sub(r"[^\w.\-]", "", name).lower()]):
-        if not handle:
-            continue
-        got_any = False
-        for tab in ("videos", "shorts"):
-            if progress:
-                progress(f"Checking channel @{handle} · {tab}…")
+
+def review_acquired_footage(rows, name, ref, human, name_only, progress=None, deadline=None, memo=None):
+    """Actual source-local preflight, never a title/thumbnail-derived receipt.
+    Retain every acquired candidate for later planner/window review. Unknown
+    proof cannot count toward early stopping. No audio-bearing remote material
+    is decoded at this stage."""
+    reviews=[]
+    receipt_fn=globals().get("acquisition_receipt")
+    identity_required=human is not False
+    if ref is not None and not ref.get("entity_bound",False):ref=None
+    for i,(path,meta) in enumerate(rows):
+        if not isinstance(meta,dict):continue
+        reason=None
+        if deadline is not None and time.monotonic()>=deadline:
+            reason="Acquisition deadline reached before source review"
+        elif not callable(receipt_fn):
+            reason="Verified window receipt helper unavailable"
+        elif identity_required and ref is None:
+            reason="No independently established identity reference"
+        if reason:
+            r=_unverified_acquisition_receipt(meta,reason)
+            meta["acquisition_review"]=r;reviews.append(r);continue
+        if progress:progress(f"Reviewing actual source footage ({i+1}/{len(rows)}) · identity, clean usable windows")
+        try:
+            source=Path(path).resolve(strict=True)
+            before=stat_signature(source)
+            if memo is not None:
+                sig=memo.source(source);digest=sig[2]
+                if sig[1]!=before:raise ValueError("Source changed before review")
+            else:
+                with source.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
+            claimed=meta.get("sha256")
+            # Automatic acquisition must carry its transport-bound file
+            # digest. Existing authorized library files can be freshly bound
+            # even if a legacy record predates transport receipts.
+            if (claimed is not None and claimed!=digest) or (claimed is None and not meta.get("library")):
+                raise ValueError("Source receipt digest absent or mismatched")
+            if stat_signature(source)!=before:raise ValueError("Source changed during fingerprinting")
+            info=media_info(source)
+            if (not info.get("has_video") or info.get("has_audio") or
+                    not 0.4<float(info.get("duration") or 0)<=MAX_SOURCE_MIN*60):
+                r=_unverified_acquisition_receipt(meta,"Not an admitted silent decoded video source")
+            else:
+                if memo is not None:
+                    raw,reused=memo.get(sig,"raw",source_analysis_config(info),lambda:analyze(source,info,progress or (lambda *a,**k:None)))
+                else:
+                    raw=analyze(source,info,progress or (lambda *a,**k:None))
+                raw["person_mode"]=identity_required
+                raw["own_footage"]=False
+                raw["needs_id"]=identity_required
+                raw["strict_q"]=True
+                reference_verified=bool(ref is not None and ref.get("entity_bound") and identity_required)
+                if reference_verified:find_main_person([raw],ref)
+                raw["acquisition_identity_reference_verified"]=reference_verified
+                # Rebind after all actual analysis/track review, even on a
+                # cache hit. Neither a stale transport receipt nor changed
+                # source bytes can qualify a verified window.
+                with source.open("rb") as f:after=hashlib.file_digest(f,"sha256").hexdigest()
+                if after!=digest or stat_signature(source)!=before or Path(path).resolve(strict=True)!=source:
+                    raise ValueError("Source changed during review")
+                admitted_meta=dict(meta,sha256=digest,person_name_only=bool(name_only and raw["acquisition_identity_reference_verified"]))
+                r=receipt_fn(raw,info,admitted_meta,identity_required=identity_required)
+                if (not isinstance(r,dict) or r.get("sha256")!=digest or r.get("vid")!=admitted_meta.get("vid")
+                        or type(r.get("duration")) not in (int,float) or
+                        not math.isfinite(r["duration"]) or abs(r["duration"]-float(info["duration"]))>.05):
+                    r=_unverified_acquisition_receipt(admitted_meta,"Window receipt does not bind to exact acquired source")
+                # Current transport proves decoded local duration/requested
+                # ranges, not first-frame/source-clock PTS correspondence.
+                # Never turn caller metadata or preview timing into that proof.
+                r.pop("section_start",None);r.pop("section_end",None);r["section_clock_verified"]=False
+        except Cancelled:
+            raise
+        except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError) as ex:
+            log("acquisition source review unavailable:",type(ex).__name__)
+            r=_unverified_acquisition_receipt(meta,"Actual source review unavailable")
+        meta["acquisition_review"]=r;reviews.append(r)
+    return reviews
+
+
+def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_len=8.0, exclude=(),
+                   *, brief="",target_length=30.,pace=None,existing=(),analysis_memo=None):
+    """Adaptive acquisition of subject footage. Stop only on verified usable
+    coverage, actual no-improvement/exhaustion, restricted source, or explicit
+    work/time ceiling. Metadata and preview hints never prove identity.
+    Every acquired candidate remains available for final source review."""
+    dest_dir=Path(dest_dir);dest_dir.mkdir(parents=True,exist_ok=True)
+    DL_ERRORS.clear();YT_BLOCK.update(bot=False,login=False)
+    deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
+    notify=progress or (lambda *a,**k:None)
+    notify(f"Checking public subject information for {name}…",stage=True)
+    subject=acquisition_subject_context(name)
+    aliases=[name,*subject.get("aliases",[])]
+    cat_,basis=subject_evidence({"name":name,"topic":name,"facts":subject.get("facts",[])})
+    if cat_=="other":
+        # Explicit visual brief can prioritize a lane, not invent occupation.
+        visual_brief=acquisition.AUDIO_TAIL.split(str(brief or ""),maxsplit=1)[0]
+        cat2,_=subject_evidence({"name":name,"topic":visual_brief})
+        if cat2!="other":cat_,basis=cat2,"brief scene"
+    log(f"footage search for {name}: category {cat_} ({basis})")
+    name_only=acquisition.person_name_only(name,brief)
+    plan=acquisition.query_plan(name,cat_,brief,aliases=aliases)
+    pool={};deferred={};excluded=set(exclude or ())
+    searched=set();query_count=0;preview_count=0;screened=set();attempted=set();done_ids=set()
+    out=[];receipts=[];loc=None;widened=False;format_retry=False
+    stop_reason="no improving eligible search results"
+    coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+    budget=acquisition.work_budget(coverage,0,n_videos,clip_len)
+
+    def alive():return time.monotonic()<deadline and not YT_BLOCK["bot"]
+
+    def add_candidate(e,query,handle=False):
+        if not isinstance(e,dict):return
+        vid=e.get("id")
+        if not isinstance(vid,str) or not acquisition.ID_RE.fullmatch(vid) or vid in excluded:return
+        try:d=float(e.get("duration") or 0)
+        except (TypeError,ValueError):return
+        if not math.isfinite(d) or not 10<=d<=3600:return
+        title=str(e.get("title") or "")
+        if re.search(r"(?i)live stream|1 hour|full album",title) or LYRIC_UPLOAD.search(title):return
+        short=bool(re.search(r"(?i)#shorts",title)) or d<30
+        if short and not query.get("allow_shorts"):
+            deferred.setdefault(vid,dict(e))  # later allowed-short sightings can still qualify
+            return
+        deferred.pop(vid,None)
+        score=max((footage_relevance(e,a)[0] for a in aliases),default=-9.)
+        hint=handle or any(acquisition.channel_hint(a,e.get("channel")) for a in aliases)
+        if handle and score<=0:score=.5  # guessed handle discovery clue only
+        if score<=0 and not e.get("channel") and acquisition.normalized(query.get("query")) in {acquisition.normalized(a) for a in aliases} and not re.search(
+                r"(?i)\b(edit|edits|amv|compilation|tribute|reaction|reacts?|lyrics?|audio)\b",title):
+            score=.5
+        row=dict(e,id=vid,title=title,duration=d,q=query.get("query") or name,q_purpose=query.get("purpose") or "unknown",
+                 rel=max(0.,score),official=False,channel_hint=bool(hint),text_rejected=score<=0,
+                 subject_aliases=list(aliases[:3]),url=f"https://www.youtube.com/watch?v={vid}")
+        old=pool.get(vid)
+        if old is not None:
+            purposes=list(dict.fromkeys([*(old.get("query_purposes") or [old.get("q_purpose")]),row["q_purpose"]]))
+            old["query_purposes"]=purposes
+            if vid not in screened and row["rel"]>old["rel"]:
+                row["query_purposes"]=purposes;pool[vid]=row
+            return
+        row["query_purposes"]=[row["q_purpose"]]
+        pool[vid]=row
+
+    def search_set(queries,limit=None):
+        nonlocal query_count
+        added=0
+        for query in queries:
+            if not alive() or query_count>=budget["queries"] or (limit is not None and added>=limit):break
+            key=(acquisition.normalized(query.get("query")),bool(query.get("allow_shorts")))
+            if not key[0] or key in searched:continue
+            searched.add(key);query_count+=1;added+=1
+            notify(f"Discovery query {query_count}/{budget['queries']} · {query['query']}")
+            for e in _search(query["query"],int(query.get("n_res") or 12),"yt"):
+                add_candidate(e,query)
+        return added
+
+    def handle_hints():
+        nonlocal query_count
+        handle=re.sub(r"[^\w.\-]","",name)
+        if not handle:return
+        # A guessed handle can be a fan/impersonator. Do not rank as official or
+        # seed the identity gallery; treat as one discovery lane.
+        for tab in ("videos","shorts"):
+            if not alive() or query_count>=budget["queries"]:break
+            query_count+=1;notify(f"Checking channel-name hint @{handle} · {tab}…")
             try:
-                p_ = sh(_ytdlp() + ["--flat-playlist", "-J", "--playlist-end", "25",
-                                    f"https://www.youtube.com/@{handle}/{tab}"], timeout=35)
-                j_ = json.loads(p_.stdout.decode("utf-8", "replace") or "{}")
-            except Exception:
-                continue
-            if not isinstance(j_, dict):                 # no such channel: yt-dlp prints null
-                continue
-            ch_name = j_.get("channel") or j_.get("uploader") or handle
+                p_=sh(_ytdlp()+["--flat-playlist","-J","--playlist-end","12",f"https://www.youtube.com/@{handle}/{tab}"],timeout=35)
+                j_=json.loads(p_.stdout.decode("utf-8","replace") or "{}")
+            except Cancelled:raise
+            except Exception:continue
+            if not isinstance(j_,dict):continue
+            ch_name=j_.get("channel") or j_.get("uploader") or handle
             for e in j_.get("entries") or []:
-                if not e or not e.get("id") or e["id"] in seen:
-                    continue
-                d = float(e.get("duration") or 0)
-                if not (10 if tab == "shorts" else 30) <= d <= 3600:
-                    continue
-                seen.add(e["id"])
-                got_any = True
-                pool.append({"id": e["id"], "title": e.get("title") or "", "views": e.get("view_count") or 0,
-                             "channel": ch_name, "duration": d, "site": "yt", "q": f"@{handle}",
-                             "rel": 6.0 + 0.3 * math.log10((e.get("view_count") or 0) + 10), "official": True,
-                             "url": f"https://www.youtube.com/watch?v={e['id']}"})
-        if got_any:
-            log(f"own channel @{handle}: {sum(1 for x in pool if x.get('official'))} videos")
-            break
+                if isinstance(e,dict):
+                    add_candidate(dict(e,channel=ch_name,site="yt"),dict(query=f"@{handle}",purpose="handle_hint",allow_shorts=tab=="shorts"),handle=True)
 
-    def search_set(qs, allow_shorts=False, n_res=12):
-        for index,q in enumerate(qs,1):
-            if progress:
-                progress(f"Looking for footage ({index}/{len(qs)}) · {q}")
-            for e in _search(q, n_res, "yt"):
-                if e["id"] in seen:
-                    continue
-                seen.add(e["id"])
-                d = e["duration"] or 0
-                short = re.search(r"(?i)#shorts", e["title"]) or d < 30
-                if not (10 if allow_shorts else 30) <= d <= 3600 or (short and not allow_shorts) or \
-                        re.search(r"(?i)live stream|1 hour|full album", e["title"]) or LYRIC_UPLOAD.search(e["title"]):
-                    continue                     # lyric videos: subtitles burned into the picture
-                best = max((footage_relevance(e, a_) for a_ in aliases), key=lambda x: x[0])
-                sc, off = best
-                if sc <= 0 and not e.get("channel") and _norm(q) == _norm(name) and not re.search(
-                        r"(?i)\b(edit|edits|amv|compilation|tribute|reaction|reacts?|lyrics?|audio)\b", e["title"]):
-                    # searched for exactly this name, channel unknown (YouTube left it out), title gives no clue:
-                    # probably their own video. Not thrown away on text alone: downloaded as a low-priority
-                    # candidate, and the FACE check later removes it if it shows someone else.
-                    sc = 0.5
-                    e["unverified"] = True
-                    log(f"   maybe {name} (channel unknown, the face check decides): {e['title'][:70]}")
-                if sc <= 0:
-                    if not re.search(r"(?i)\b(edit|edits|amv|compilation|tribute|reaction|reacts?|lyrics?)\b",
-                                     e["title"]):
-                        e.update(q=q, url=f"https://www.youtube.com/watch?v={e['id']}", rel=0.0, official=False,
-                                 text_rejected=True)
-                        rejected.append(e)       # maybe still them: stage A (channel, frames) decides below
-                    else:
-                        log(f"   skipped (not about {name}): {e['title'][:70]} [{e.get('channel', '')}]")
-                    continue
-                e.update(q=q, rel=sc, official=off, url=f"https://www.youtube.com/watch?v={e['id']}")
-                pool.append(e)
+    def widen():
+        nonlocal loc,widened
+        if widened or not alive():return 0
+        widened=True;loc=person_locale(name)
+        for label in (loc or {}).get("names",[]):
+            if isinstance(label,str) and acquisition.normalized(label) not in {acquisition.normalized(a) for a in aliases}:
+                aliases.append(label)
+        # Re-evaluate untouched candidates with actual native-language labels;
+        # never permanently reject a candidate for an earlier title spelling.
+        for e in list(pool.values()):
+            if e["id"] not in screened:
+                score=max((footage_relevance(e,a)[0] for a in aliases),default=-9.)
+                e["subject_aliases"]=list(aliases[:3])
+                if score>e["rel"]:
+                    e.update(rel=score,text_rejected=False)
+        local=[]
+        for lang in (loc or {}).get("langs",[])[:2]:
+            for alias in aliases[-3:]:
+                for term in LOCAL_TERMS.get(lang,[])[:4]:
+                    local.append(dict(query=f"{alias} {term}",purpose="locale",allow_shorts=False,n_res=12))
+        if local:notify(f"Verified usable coverage is incomplete; checking source-label and local-language variants ({', '.join((loc or {}).get('langs',[]))}).")
+        used=search_set(acquisition.unique_queries(local),limit=6)
+        for e in list(deferred.values()):
+            add_candidate(e,dict(query=name,purpose="short_reserve",allow_shorts=True,n_res=20))
+        # Search same exact name with shorts enabled; earlier duration rejection
+        # cannot poison the canonical video ID.
+        shorts=[dict(query=a,purpose="short_reserve",allow_shorts=True,n_res=20) for a in aliases[:3]]
+        shorts+=[dict(query=f"{name} moments",purpose="short_reserve",allow_shorts=True,n_res=20)]
+        used+=search_set(shorts,limit=4)
+        return used
 
-    search_set(queries)
-    loc = None
-    if len(pool) < 10:                    # little English footage: search where they're from, in their language
-        loc = person_locale(name)
-        aliases += loc["names"]
-        local_q = []
-        for l_ in loc["langs"]:
-            terms = LOCAL_TERMS.get(l_, [])
-            for nm in [name] + loc["names"]:
-                local_q += [f"{nm} {t_}" for t_ in terms[:4]]
-            local_q += [f"{nm}" for nm in loc["names"]]
-        if local_q:
-            if progress:
-                progress(f"🌍 Not much in English: also searching in {', '.join(loc['langs'])}"
-                         + (f" ({loc['country']})" if loc["country"] else "") + "…")
-            search_set(local_q[:10])
-    if len(pool) < 6:                     # still thin: short clips (shorts) of the person count too
-        search_set([f"{name}", f"{name} moments"] + [f"{nm}" for nm in (loc or {}).get("names", [])],
-                   allow_shorts=True, n_res=20)
-    if not pool and not rejected:
-        raise UserError(f"No usable search results for {name}. Check the subject and internet connection. "
-                        "Search sources may be unavailable.")
-    if progress:
-        progress(f"Checking identity against {len(pool)+len(rejected)} results…")
-    # 2. STAGE A: look before downloading. Reference faces (your photos, Wikipedia, their own channel), then every
-    #    candidate: metadata + real preview frames -> relevance class and quality prior. The face decides, not the
-    #    title. Rejected-on-text videos get the same look (their channel/frames may prove they are about them).
+    # Start with a useful spread of subject-specific purposes rather than
+    # every generic result. Additional lanes are searched only as needed.
+    search_set(plan,limit=5)
+    handle_hints()
+    if not pool and not deferred:
+        widen();search_set(plan,limit=5)
+    if not pool and not deferred:
+        raise UserError(f"No usable search results for {name}. Check the subject and internet connection. Search sources may be unavailable.")
     try:
-        ref = reference_identity(name, {e["id"]: {"vid": e["id"], "official": e.get("official")} for e in pool})
+        human=wikidata_is_human(name)
+        ref=reference_identity(name,{},expected_entity_id=subject.get("entity_id")) if human is not False and alive() else None
+        if ref is not None and not ref.get("entity_bound",False):ref=None
+    except Cancelled:raise
     except Exception as ex:
-        log("reference faces failed:", ex)
-        ref = None
-    if progress:
-        progress(f"🔬 Checking {min(16, len(pool) + len(rejected))} candidate videos before downloading "
-                 f"(channel, metadata{', preview frames vs his/her face' if ref is not None else ''})…")
-    done = prescreen(pool + rejected, name, ref, progress, limit=10)
-    if done and not YT_BLOCK["bot"] and all(not (yt_meta(e) or {}).get("max_h") for e in done[:6]):
-        # YouTube returned no video formats for any candidate: yt-dlp is outdated or has no JS runtime
-        log("no video formats for any candidate: updating yt-dlp / checking the JS runtime and retrying")
+        log("reference identity unavailable:",type(ex).__name__);human=None;ref=None
+    # Existing verified library clips are still authoritative inputs, but
+    # count only fresh exact window receipts, not an old raw duration label.
+    if existing:
+        receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo)
+        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+    initial_verified_seconds=coverage["seconds"]
+    no_gain=0
+    for round_index in range(acquisition.MAX_ROUNDS):
+        budget=acquisition.work_budget(coverage,len(attempted),n_videos,clip_len,initial_verified_seconds)
+        if YT_BLOCK["bot"]:stop_reason="source restricted access";break
+        if time.monotonic()>=deadline:stop_reason="acquisition time safety ceiling";break
+        if coverage["met"] and out:stop_reason="verified usable coverage target reached";break
+        remaining=budget["sources"]-len(attempted)
+        if remaining<=0:stop_reason="adaptive source safety budget exhausted";break
+        want=acquisition.next_batch_budget(coverage,remaining,clip_len)
+        candidates=[e for e in pool.values() if e["id"] in screened and e["id"] not in attempted and "cls" in e]
+        picks=choose_candidates(candidates,want,ref is not None)
+        if len(picks)<want:
+            # Keep all untouched pool entries, including text-rejected and
+            # lower-ranked lanes. Underfilled batches expand reviewed reserve.
+            available=budget["previews"]-preview_count
+            chosen=acquisition.preview_batch([e for e in pool.values() if e["id"] not in attempted],screened,
+                                             min(available,max(2,2*want)))
+            if not chosen and alive():
+                search_set(plan,limit=4)
+                if not widened:widen()
+                chosen=acquisition.preview_batch([e for e in pool.values() if e["id"] not in attempted],screened,
+                                                 min(budget["previews"]-preview_count,max(2,2*want)))
+            if chosen:
+                preview_count+=len(chosen);screened.update(e["id"] for e in chosen)
+                notify(f"Reviewing {len(chosen)} diverse candidates before download ({preview_count}/{budget['previews']} reviewed)…")
+                done=prescreen(chosen,name,ref,notify,limit=len(chosen))
+                for e in done:pool[e["id"]]=e
+                # Preserve the existing single setup-recovery path, but do
+                # not silently retry indefinitely or exceed preview budget.
+                if (not format_retry and len(done)>=2 and not YT_BLOCK["bot"] and alive()
+                        and all(not (e.get("meta") or {}).get("max_h") for e in done)
+                        and preview_count+len(chosen)<=budget["previews"]):
+                    format_retry=True
+                    notify("No video formats on reviewed candidates: checking downloader setup once…")
+                    setup_ytdlp(force=True)
+                    for e in chosen:
+                        f=(CACHE/"meta"/f"{e['id']}.json")
+                        try:
+                            if f.is_file() and not json.loads(f.read_text("utf-8")).get("max_h"):f.unlink()
+                        except (OSError,ValueError):pass
+                    preview_count+=len(chosen)
+                    for e in prescreen(chosen,name,ref,notify,limit=len(chosen)):pool[e["id"]]=e
+                candidates=[e for e in pool.values() if e["id"] in screened and e["id"] not in attempted and "cls" in e]
+                picks=choose_candidates(candidates,want,ref is not None)
+        if not picks:
+            if not widened:
+                widen();continue
+            if (preview_count<budget["previews"] and any(e["id"] not in screened and e["id"] not in attempted for e in pool.values())):
+                continue
+            if search_set(plan,limit=4)>0:continue
+            # Preserve a bounded metadata-anchored uncertainty reserve if the
+            # owner has not explicitly disabled uncertain candidates. Never
+            # label it verified or use it to skip actual review.
+            reserve=[e for e in candidates if e.get("rel",0)>0 and e.get("Q",0)>=.5 and e["id"] not in attempted]
+            if UNCERTAIN_MODE!="skip" and reserve:
+                picks=[max(reserve,key=lambda e:(e.get("R",0),e.get("Q",0),e.get("rel",0)))]
+                picks[0]["acquisition_uncertain"]=True
+            else:
+                stop_reason="no remaining prescreen-supported candidates";break
+        if not alive():stop_reason="source restricted access" if YT_BLOCK["bot"] else "acquisition time safety ceiling";break
         if progress:
-            progress("🔧 YouTube gave no video formats: updating the downloader and retrying…")
-        setup_ytdlp(force=True)
-        for f_ in (CACHE / "meta").glob("*.json"):
-            try:
-                if not json.loads(f_.read_text("utf-8")).get("max_h"):
-                    f_.unlink()
-            except Exception:
-                pass
-        done = prescreen(pool + rejected, name, ref, progress, limit=10)
-    picks = choose_candidates(done, n_videos, ref is not None)
-    log_prescreen(done, picks, name)
-    for e in done:
-        if e in rejected and e in picks:
-            log(f"   metadata false negative caught: “{e['title'][:60]}” [{e.get('channel', '')}] "
-                f"— {', '.join(e['why'])}")
-    pool = [e for e in done if e["cls"] != "irrelevant" and e["Q"] >= 0.5] or pool
-    if not picks:
-        picks = sorted(pool, key=lambda e: -(e.get("rel") or 0))[:max(2, n_videos // 2)]
-        log("stage A found no clearly relevant + good videos: trying the best few, the face check decides")
-    if not pool:
-        raise UserError(f"I couldn't find videos that are really about {name}. Check the spelling, "
-                        "or send videos/links of them.")
-    if progress:
-        progress(f"🎞 Using {len(picks)} videos about {name}: " + "; ".join(f"“{e['title'][:35]}”" for e in picks))
-    out = []
-    done_ids = set()
-    for attempt in range(2):
-        if attempt == 1:
-            have = sum(media_info(f)["duration"] for f, _ in out) if out else 0.0
-            if len(out) >= 12 and have >= 70:
+            notify(f"Acquiring {len(picks)} candidate source(s) · verified {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s from {coverage['sources']}/{coverage['target_sources']} source IDs")
+        log_prescreen(candidates,picks,name)
+        attempted.update(e["id"] for e in picks)
+        downloaded=_download_moments(picks,dest_dir,name,per_video,clip_len,notify,done_ids)
+        out+=downloaded
+        if subject.get("entity_id"):
+            for _,m_ in downloaded:
+                if isinstance(m_,dict):m_["acquisition_entity_id"]=subject["entity_id"]
+        before=coverage
+        receipts+=review_acquired_footage(downloaded,name,ref,human,name_only,notify,deadline,analysis_memo)
+        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+        gained=coverage["seconds"]>before["seconds"]+.01 or coverage["sources"]>before["sources"]
+        no_gain=0 if gained else no_gain+1
+        notify(f"Reviewed {len(out)} acquired candidate clips; verified usable {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s from {coverage['sources']}/{coverage['target_sources']} source IDs")
+        if coverage["met"]:stop_reason="verified usable coverage target reached";break
+        if not gained and not widened:
+            widen()
+            search_set(plan,limit=3)
+        elif no_gain>=2 and widened:
+            pending=any(e["id"] not in attempted and (e["id"] not in screened or e.get("cls") in ("highly relevant","probably relevant","uncertain")) for e in pool.values())
+            extra=search_set(plan,limit=3)
+            semantic_unavailable=bool(receipts) and (human is False or not name_only) and all(
+                r.get("relevance")=="unavailable" for r in receipts if isinstance(r,dict))
+            unavailable=(human is not False and ref is None) or semantic_unavailable or not callable(globals().get("acquisition_receipt"))
+            if unavailable or (not pending and not extra):
+                stop_reason="verification unavailable after wider searches" if unavailable else "no additional verified coverage after wider searches"
                 break
-            more = choose_candidates([e for e in pool if e["id"] not in done_ids and "cls" in e], 6, ref is not None)
-            if len(more) < 3:                    # nothing left: search wider (own language, then short clips)
-                if loc is None:
-                    loc = person_locale(name)
-                    aliases += loc["names"]
-                    lq = [f"{nm} {t_}" for l_ in loc["langs"] for nm in [name] + loc["names"]
-                          for t_ in LOCAL_TERMS.get(l_, [])[:4]] + list(loc["names"])
-                    if lq:
-                        if progress:
-                            progress(f"🌍 Searching in {', '.join(loc['langs'])} too…")
-                        search_set(lq[:10])
-                search_set([f"{name}", f"{name} moments", f"{name} clips"] + list(loc["names"]),
-                           allow_shorts=True, n_res=20)
-                search_set([f"{name} {t_}" for t_ in ("podcast", "behind the scenes", "vlog", "press conference",
-                                                       "documentary", "studio session")])
-                fresh = [e for e in pool if e["id"] not in done_ids and "cls" not in e]
-                if fresh:
-                    more_done = prescreen(fresh, name, ref, progress, limit=10)
-                    log_prescreen(more_done, [], name)
-                more = choose_candidates([e for e in pool if e["id"] not in done_ids and "cls" in e], 6, ref is not None)
-            if not more or YT_BLOCK["bot"]:
-                break
-            if progress:
-                progress(f"➕ Only {len(out)} clips so far: getting more footage of {name}…")
-            picks = more
-            per_video += 2
-        out += _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids)
+        elif len([e for e in pool.values() if e["id"] not in attempted])<want:
+            search_set(plan,limit=3)
+    else:
+        stop_reason="adaptive review-round safety ceiling"
     if not out:
-        why = DL_ERRORS[-1] if DL_ERRORS else "no error message from yt-dlp"
-        hint = ""
-        if YT_BLOCK["bot"] or re.search(r"(?i)sign in|bot|cookies|429|too many", why):
-            hint = " This source restricts access. Browser credentials will not be used."
-        elif _YT_SETUP.get("note"):
-            hint = " " + _YT_SETUP["note"]
-        diag = f"\n(yt-dlp {_YT_SETUP.get('version') or '?'}, JS runtime: {_YT_SETUP.get('js') or 'none'})"
-        raise UserError(f"I found videos of {name} but couldn't download them.\nReason: {why}{hint}{diag}\n"
-                        f"You can also send me links or the videos themselves.")
-    log(f"footage of {name}: {len(out)} clips from {len(done_ids)} videos")
+        why=DL_ERRORS[-1] if DL_ERRORS else "no candidate completed acquisition"
+        hint=""
+        if YT_BLOCK["bot"] or re.search(r"(?i)sign in|bot|cookies|429|too many",why):
+            hint=" This source restricts access. Browser credentials will not be used."
+        elif _YT_SETUP.get("note"):hint=" "+_YT_SETUP["note"]
+        raise UserError(f"I couldn't acquire usable video sources for {name}. Reason: {why}. {stop_reason}.{hint} You can also send authorized links or videos.")
+    status="verified coverage target reached" if coverage["met"] else "verified coverage incomplete/unavailable; retaining candidates"
+    notify(f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}.",stage=True)
+    log(f"footage of {name}: {len(out)} clips from {len(done_ids)} videos; {status}; {stop_reason}")
     return out
-
 
 def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids):
     """Download the most-replayed moments of each picked video."""

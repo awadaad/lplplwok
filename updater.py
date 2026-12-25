@@ -260,7 +260,7 @@ def console_guard():
 # snapshot file, so selecting text, Pause, Ctrl+C or closing the window only affects the viewer.
 # The supervisor only updates memory. One daemon thread owns every status file operation.
 STATUS = 'launcher-status.json'
-STATES = ('starting','running','updating','stopping','stopped','failed')
+STATES = ('starting','running','updating','recovering','stopping','stopped','failed')
 FRESH = 10
 _status = None
 
@@ -372,6 +372,7 @@ def set_title(text):
 
 
 LABELS = dict(starting='Starting', running='Running', updating='Switching versions. Queued edits finish first',
+              recovering='Version recovery controls only. No editing worker is running',
               stopping='Stopping after active and queued edits finish', stopped='EditorAI stopped',
               failed='EditorAI stopped with an error')
 
@@ -422,7 +423,7 @@ def watch(path, launched=True, wait=90, grace=8, poll=1.0, linger=5, now=time.ti
                         show(text)
                 if (snap['state'], snap['summary']) != shown:
                     shown = snap['state'], snap['summary']
-                    extra = ' · ' + snap['summary'] if snap['state'] == 'running' and snap['summary'] else ''
+                    extra = ' · ' + snap['summary'] if snap['state'] in ('running','recovering') and snap['summary'] else ''
                     if snap['state'] != 'starting':
                         show(LABELS[snap['state']] + extra)
                 if snap['net'] is not None and snap['net'] != net:
@@ -854,7 +855,7 @@ def manage(action,version,source,root,data,activate=None):
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             announce('Release lookup failed. Check the connection and GitHub response. Using local builds only.')
     def show():
-        announce('Active:',state['active'] or 'none',' Selected:',state['selected'],
+        announce('Saved active:' if action=='status' else 'Active:',state['active'] or 'none',' Selected:',state['selected'],
               ' Previous:',state['previous'] or 'none')
         announce('Available:',', '.join(sorted(set(available)|set(installed),key=number,reverse=True)) or 'none',
               '' if online else '(cached list)')
@@ -1224,6 +1225,8 @@ class Control:
         self.owner=info['owner']
         self.engine=self.slot=self.challenge=None
         self.drain_target=None
+        self.recovering=False
+        self.recovery_summary=''
 
     def send(self,text):
         self.api.send(self.owner,text)
@@ -1314,9 +1317,91 @@ class Control:
                 return state
             raise
 
+    def enter_pinned_recovery(self):
+        """Owner controls only when the saved pin cannot run, not an activation."""
+        # Fixed source pilots do not manage release choices or recovery pins.
+        if type(self) is not Control or self.engine is not None:
+            return False
+        try:
+            state=json.loads(safe(self.root/'selection.json').read_text(encoding='utf8'))
+            validate_selection(state)
+            marker=safe(self.data/'editor-schema.txt')
+            check(state['data']==str(self.data) and state['schema']==1 and
+                  (not marker.exists() or marker.read_text().strip()=='1'),'Incompatible saved data.')
+            pin=state['selected'];previous=state['previous']
+            check(pin!='auto' and previous and previous!=pin,'No distinct saved rollback build.')
+            check(type(self.owner) is int and self.owner>0 and self.info.get('owner')==self.owner and
+                  type(self.api.bot) is int and self.info.get('bot')==self.api.bot,'Invalid paired owner or bot.')
+            config=safe(safe(self.data/'.editor_cache')/'config.json')
+            cfg=json.loads(config.read_text(encoding='utf8'))
+            check(type(cfg.get('owner')) is int and type(cfg.get('owner_chat')) is int and
+                  cfg['owner']==cfg['owner_chat']==self.owner,'Paired editor owner differs.')
+            # Reuse the normal verified, disposable health check; never start
+            # the previous worker or mutate selection while entering recovery.
+            record=state['installed'][previous]
+            slot=local(self.root,record)
+            with phase(6,previous,'Check saved rollback build for recovery controls'):
+                health(slot)
+                local(self.root,record)
+            me=self.api.call('getMe',request_timeout=10)
+            check(type(me.get('id')) is int and me['id']==self.api.bot,'Cannot verify paired Telegram bot.')
+        except (Failure,OSError,ValueError,TypeError,KeyError,AttributeError):
+            return False
+        self.recovering=True
+        self.challenge=None
+        self.recovery_summary='Saved pin '+pin+' unavailable; verified rollback candidate '+previous
+        publish(state='recovering',summary=self.recovery_summary,net=True)
+        announce('No editing worker. '+self.recovery_summary+'. Use Telegram /versions for owner recovery controls.')
+        self.send('No editing worker is running. Your saved pin '+pin+' could not start; it is unchanged. '+
+                  'The previous build '+previous+' passed its local checks but has not started. '+
+                  'Send /versions for confirmed /rollback, /pin or /latest choices. Saved jobs stay queued. '+
+                  'New edit requests are not accepted until an editor starts; resend them afterwards.')
+        return True
+
     def describe(self,state):
+        if self.recovering and self.engine is None:
+            return ('No editing worker running | saved pin '+state['selected']+
+                    ' | previous '+(state['previous'] or 'none'))
         return ('Active '+state['active']+' | mode '+state['selected']+
                 ' | previous '+(state['previous'] or 'none'))
+
+    def owner_recovery_update(self,update):
+        """Identify the paired owner's private message or callback, including media."""
+        msg=update.get('message') or {}
+        callback=update.get('callback_query') or {}
+        if msg:
+            sender=msg.get('from') or {};chat=msg.get('chat') or {}
+        elif callback:
+            sender=callback.get('from') or {};chat=(callback.get('message') or {}).get('chat') or {}
+        else:
+            return False
+        uid=sender.get('id');cid=chat.get('id')
+        return (type(uid) is int and type(cid) is int and uid==cid==self.owner and
+                sender.get('is_bot') is False and chat.get('type')=='private')
+
+    def recovery_notice(self,msg):
+        """Confirm owner notice before consuming an update with no editor to admit it."""
+        text=(msg.get('text') or '').strip().lower()
+        if private_sender(msg)==self.owner and text in ('/status','/help','/diagnostics'):
+            notice='No editing worker is running. Saved jobs stay queued. Send /versions to select a verified version.'
+        else:
+            notice=('No editing worker is running. Your request was not accepted or queued. '
+                    'Saved jobs stay queued; please resend this request and any attachments after activating a version with /versions.')
+        try:
+            result=self.api.call('sendMessage',request_timeout=10,chat_id=self.owner,text=notice)
+            chat=result.get('chat') or {}
+            message=result.get('message_id')
+            if (type(chat.get('id')) is int and chat['id']==self.owner and chat.get('type')=='private' and
+                    type(message) is int and 0<message<2**63):
+                return True
+        except Failure as err:
+            if not str(err).startswith('Telegram unavailable'):
+                raise
+        except (OSError,TypeError,ValueError,AttributeError):
+            pass
+        announce('Recovery notice not confirmed. The Telegram update remains unacknowledged; retrying.')
+        time.sleep(3)
+        return False
 
     def normalize_owner_command(self,msg):
         """Accept Telegram's addressed commands only for our verified bot."""
@@ -1385,15 +1470,30 @@ class Control:
             self.send('Invalid or expired request. Send /versions for a new code.')
             return
         self.challenge=None
-        self.send('Checking this request. Any queued edits will finish before switching.')
-        publish(state='updating')
+        if self.recovering and not self.engine:
+            self.send('Checking this recovery request. Saved jobs remain pending until a verified editor starts.')
+            publish(state='recovering',summary='Checking confirmed version; no editing worker yet')
+        else:
+            self.send('Checking this request. Any queued edits will finish before switching.')
+            publish(state='updating')
         try:
             result=self.switch(action,parts[1] if action=='pin' else None)
+            check(self.engine is not None,'No editor worker started.')
         except (Failure,OSError,ValueError,TypeError,KeyError) as err:
             if not self.engine:
+                if self.recovering:
+                    publish(state='recovering',summary=self.recovery_summary)
+                    self.send('Change failed. No editing worker started; the saved selection is unchanged. '
+                              'Send /versions for a new code, or /stopbot to stop recovery controls.')
+                    return
                 self.send('Activation failed. Check the launcher diagnostics before restarting.')
                 raise
-            publish(state='running')
+            was_recovering=self.recovering
+            self.recovering=False
+            if was_recovering:
+                publish(state='running',summary='Verified saved editor restored; send /versions')
+            else:
+                publish(state='running')
             # Announce only stable reason text; exception details may contain
             # local paths, private credentials or untrusted service responses.
             known=('No previous verified build','Update check failed. Selection unchanged.',
@@ -1405,6 +1505,7 @@ class Control:
             self.send('Change failed. The saved version remains active. '+reason+' Send /versions to try again.'+
                       (' New Windows installs need 9.30-dev or newer.' if os.name=='nt' else ''))
             return
+        self.recovering=False
         publish(state='running',summary=self.describe(result))
         self.send('Verified. '+self.describe(result))
 
@@ -1422,7 +1523,17 @@ class Control:
         text=msg.get('text') or msg.get('caption') or ''
         # All process/version controls belong to the supervisor. Never forward
         # addressed, malformed, non-owner or media-caption variants to an engine.
-        if re.match(r'^/(versions?|pin|rollback|latest|stopbot)(?:\s|@|$)',text.strip(),re.I|re.ASCII):
+        version_command=bool(re.match(r'^/(versions?|pin|rollback|latest|stopbot)(?:\s|@|$)',text.strip(),re.I|re.ASCII))
+        if self.recovering and not self.engine and not (version_command and private_sender(msg)==self.owner and msg.get('text')):
+            # Media captions and forwarded commands cannot activate versions.
+            # No engine exists to admit owner updates. A confirmed explicit
+            # notice is required before acknowledging any such update; never
+            # claim a job was queued or accept an unverified upload.
+            if self.owner_recovery_update(update) and not self.recovery_notice(msg):
+                return 'retry'  # do not advance or consume a later update in this batch
+            advance()
+            return
+        if version_command:
             advance()
             command=self.normalize_owner_command(msg)
             if command is None:
@@ -1436,7 +1547,8 @@ class Control:
                 if command!='/stopbot':
                     self.send('Use /stopbot without arguments to finish current and queued edits, then stop.')
                     return
-                self.send('Stopping after active and queued edits finish.')
+                self.send('Stopping recovery controls. Saved jobs remain queued.' if self.recovering and not self.engine else
+                          'Stopping after active and queued edits finish.')
                 return 'stop'
             self.controls(dict(msg,text=command))
             return
@@ -1472,7 +1584,7 @@ class Control:
             publish(net=False)
             time.sleep(5)
             updates=[]
-        if not updates:
+        if not updates and self.engine:
             self.engine.exchange({'updates':[]})
         return updates
 
@@ -1481,15 +1593,25 @@ class Control:
             if os.environ.get('EDITOR_LAUNCHER_VERSION')==LAUNCHER:
                 self.send(f'EditorAI launcher {LAUNCHER} · running in the background. Closing its status window '
                           'does not stop it. Checking updates and starting the editor…')
-            state=self.switch('run')
-            publish(state='running',summary=self.describe(state))
-            self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot · /help (also works if the menu is outdated)')
+            try:
+                state=self.switch('run')
+            except (Failure,OSError,ValueError,TypeError,KeyError):
+                if not self.enter_pinned_recovery():
+                    raise
+            else:
+                publish(state='running',summary=self.describe(state))
+                self.send(self.describe(state)+'\nOwner controls: /versions · /diagnostics · /stopbot · /help (also works if the menu is outdated)')
             while True:
                 for update in self.poll_updates():
-                    if self.dispatch(update)=='stop':
-                        publish(state='stopping')
+                    result=self.dispatch(update)
+                    if result=='retry':
+                        break
+                    if result=='stop':
+                        recovering=self.recovering and not self.engine
+                        if not recovering:publish(state='stopping')
                         self.close()
-                        self.send(f'EditorAI stopped. Double-click {self.restart} to start it again.')
+                        self.send(('EditorAI recovery controls stopped. Saved jobs remain queued. ' if recovering else 'EditorAI stopped. ')+
+                                  f'Double-click {self.restart} to start it again.')
                         return 0
         finally:
             self.close()

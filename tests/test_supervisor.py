@@ -824,6 +824,206 @@ class Bot:
         self.assertEqual(self.state(),before)
         self.assertEqual(self.bot.slot.name,before['installed']['9.28-dev'][1])
 
+    def test_failed_pin_keeps_authenticated_recovery_controls_until_explicit_rollback(self):
+        from studio.jobs import JobJournal
+        self.bot.switch('run');self.bot.switch('pin','9.27-dev');before=self.state()
+        self.bot.close();self.source.offline=True
+        cache=self.data/'.editor_cache';cache.mkdir()
+        u.save(cache/'config.json',dict(owner=7,owner_chat=7))
+        journal=JobJournal(self.data/'jobs.sqlite3')
+        saved=journal.add(dict(chat=7,text='saved fixture',items=[],seed=1))
+        self.assertTrue(journal.claim(saved['_queue_id']))
+        pinned=before['installed'][before['active']][1]
+        previous=before['installed'][before['previous']][1]
+        restored=Mock();restored.close.return_value=0
+        attempts=[];sent_notices=[]
+        def launch(slot,*a,**kw):
+            attempts.append(slot.name)
+            if slot.name==pinned:raise u.WorkerColdStartFailure('fixture pin fails cold start')
+            self.assertEqual(slot.name,previous)
+            # No previous worker may start until owner confirmation.
+            self.assertEqual(self.state(),before)
+            self.assertTrue(any('not accepted' in text for text in sent_notices))
+            return restored
+        self.engine.side_effect=launch
+        def api_call(method,**kw):
+            if method=='getMe': return {'id':self.api.bot,'username':'EditorAI_test_bot'}
+            self.assertEqual(method,'sendMessage');self.assertEqual(kw['chat_id'],7)
+            sent_notices.append(kw['text'])
+            return {'message_id':17,'chat':{'id':7,'type':'private'}}
+        self.api.inbox=[message(1,'new edit while recovering'),message(2,'/versions'),
+                        message(3,'/rollback recoverycode'),message(4,'new edit after rollback'),message(5,'/stopbot')]
+        with patch.object(self.api,'call',side_effect=api_call),patch.object(u.secrets,'token_hex',return_value='recoverycode'):
+            self.assertEqual(self.bot.run(),0)
+        self.assertEqual(self.state()['active'],before['previous'])
+        self.assertEqual(self.state()['selected'],before['previous'])
+        self.assertEqual(self.state()['previous'],before['active'])
+        self.assertEqual(attempts[-1],previous);self.assertEqual(attempts.count(previous),1)
+        self.assertIn('not accepted',sent_notices[0]);self.assertIn('resend',sent_notices[0].lower())
+        restored.exchange.assert_called_once_with({'updates':[message(4,'new edit after rollback')]})
+        self.assertEqual(self.info['offset'],6)
+        self.assertEqual([j['_queue_id'] for j in journal.pending()],[saved['_queue_id']])
+        self.assertTrue(any('No editing worker' in text for _,text in self.api.sent))
+
+    def _pinned_recovery_fixture(self):
+        self.bot.switch('run');self.bot.switch('pin','9.27-dev');before=self.state()
+        self.bot.close();self.source.offline=True
+        cache=self.data/'.editor_cache';cache.mkdir()
+        u.save(cache/'config.json',dict(owner=7,owner_chat=7))
+        return before
+
+    def test_recovery_requires_exact_previous_verified_health_and_authenticated_bot(self):
+        before=self._pinned_recovery_fixture()
+        path=self.root/'selection.json'
+        self.engine.reset_mock()
+        # Never turn a pin failure into an invisible selection change, and do
+        # not open recovery polling when the previous slot is not verified.
+        u.save(path,dict(before,previous=None))
+        with patch.object(self.api,'call') as auth:
+            self.assertFalse(self.bot.enter_pinned_recovery());auth.assert_not_called()
+        u.save(path,before)
+        config=self.data/'.editor_cache'/'config.json'
+        u.save(config,dict(owner=8,owner_chat=8))
+        with patch.object(self.api,'call') as auth:
+            self.assertFalse(self.bot.enter_pinned_recovery());auth.assert_not_called()
+        u.save(config,dict(owner=7,owner_chat=7))
+        slot=self.root/before['installed'][before['previous']][1]
+        # An actually altered source fails the exact cached package check.
+        app=slot/'app'/'editor_ai.py';old=app.read_bytes();app.write_bytes(old+b'# changed')
+        with patch.object(self.api,'call') as auth:
+            self.assertFalse(self.bot.enter_pinned_recovery());auth.assert_not_called()
+        app.write_bytes(old)
+        self.health.side_effect=u.Failure('fixture previous deps fail')
+        try:
+            with patch.object(self.api,'call') as auth:
+                self.assertFalse(self.bot.enter_pinned_recovery());auth.assert_not_called()
+        finally:self.health.side_effect=None
+        with patch.object(self.api,'call',return_value={'id':999,'username':'wrong'}) as auth:
+            self.assertFalse(self.bot.enter_pinned_recovery());auth.assert_called_once()
+        self.assertFalse(self.bot.recovering);self.assertEqual(self.state(),before);self.engine.assert_not_called()
+
+    def test_recovery_notice_must_be_confirmed_and_owner_scope_is_exact(self):
+        before=self._pinned_recovery_fixture()
+        with patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery())
+        upload={'update_id':1,'message':{'chat':{'id':7,'type':'private'},'from':{'id':7,'is_bot':False},
+                                        'video':{'file_id':'synthetic-no-fetch'},'caption':'new request'}}
+        failed=[u.Failure('Telegram unavailable. fixture'),{'message_id':3,'chat':{'id':8,'type':'private'}},
+                {'message_id':3,'chat':{'id':7,'type':'group'}},{'message_id':0,'chat':{'id':7,'type':'private'}}]
+        with patch.object(u.time,'sleep'):
+            for response in failed:
+                with self.subTest(response=response),patch.object(self.api,'call') as send:
+                    if isinstance(response,Exception):send.side_effect=response
+                    else:send.return_value=response
+                    self.assertEqual(self.bot.dispatch(upload),'retry')
+                    self.assertEqual(self.info['offset'],1)
+                    self.assertNotIn('selection',str(send.call_args.kwargs))
+            with patch.object(self.api,'call',return_value={'message_id':4,'chat':{'id':7,'type':'private'}}) as send:
+                self.assertIsNone(self.bot.dispatch(upload))
+                self.assertEqual(self.info['offset'],2)
+                self.assertIn('not accepted or queued',send.call_args.kwargs['text'])
+                self.assertIn('resend',send.call_args.kwargs['text'].lower())
+            with patch.object(self.api,'call') as send:
+                self.bot.dispatch(message(2,'other user',uid=8))
+                self.bot.dispatch(message(3,'group owner',kind='group'))
+                self.bot.dispatch(message(4,'/rollback recoverycode',uid=8))
+                send.assert_not_called()
+                self.assertEqual(self.info['offset'],5)
+        self.assertIsNone(self.bot.engine);self.assertEqual(self.state(),before)
+
+    def test_failed_recovery_choice_does_not_close_controls_or_claim_running(self):
+        before=self._pinned_recovery_fixture()
+        with patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery())
+        self.engine.side_effect=u.WorkerColdStartFailure('fixture still cannot start')
+        code=self.code(1)
+        self.bot.dispatch(message(2,'/rollback '+code))
+        self.assertTrue(self.bot.recovering);self.assertIsNone(self.bot.engine)
+        self.assertEqual(self.state(),before);self.assertIn('No editing worker started',self.api.sent[-1][1])
+        self.assertNotIn('Verified.',self.api.sent[-1][1])
+        self.assertEqual(self.bot.dispatch(message(3,'/stopbot')),'stop')
+        self.assertIn('Saved jobs remain queued',self.api.sent[-1][1])
+
+    def test_recovery_status_is_distinct_from_running_or_failed_and_ignores_fixed_pilot(self):
+        before=self._pinned_recovery_fixture()
+        slot=self.root/before['installed'][before['previous']][1]
+        class FixedPilot(u.Control):
+            restart='start_v10.bat'
+        fixed=FixedPilot(self.root,self.data,slot,self.api,self.info)
+        with patch.object(self.api,'call') as auth:
+            self.assertFalse(fixed.enter_pinned_recovery());auth.assert_not_called()
+        status=self.root/'status-fixture.json';feed=u.StatusFeed(status)
+        with patch.object(u,'_status',feed),patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery());feed.write()
+        snapshot=u.read_status(status)
+        self.assertEqual(snapshot['state'],'recovering');self.assertIn('Saved pin',snapshot['summary'])
+        self.assertIn('No editing worker',u.LABELS['recovering'])
+        self.assertIsNone(self.bot.engine);self.assertEqual(self.state(),before)
+
+    def test_unconfirmed_recovery_notification_breaks_batch_before_later_version_control(self):
+        before=self._pinned_recovery_fixture()
+        pinned=before['installed'][before['active']][1]
+        self.engine.side_effect=u.WorkerColdStartFailure('fixture pin fails cold start')
+        request=message(1,'owner pending request');later=message(2,'/versions');stop=message(3,'/stopbot')
+        offsets=[];notifications=[]
+        def poll(offset):
+            offsets.append(offset)
+            if len(offsets)<=2:return [request,later]
+            return [stop]
+        def call(method,**kw):
+            if method=='getMe':return {'id':self.api.bot,'username':'FixtureBot'}
+            notifications.append(kw['text'])
+            if len(notifications)==1:raise u.Failure('Telegram unavailable. fixture')
+            return {'message_id':9,'chat':{'id':7,'type':'private'}}
+        with patch.object(self.api,'poll',side_effect=poll),patch.object(self.api,'call',side_effect=call),patch.object(u.time,'sleep'):
+            self.assertEqual(self.bot.run(),0)
+        self.assertEqual(offsets,[1,1,3]);self.assertEqual(len(notifications),2)
+        self.assertEqual(self.info['offset'],4);self.assertEqual(self.state(),before)
+        self.assertTrue(all(call.args[0].name==pinned for call in self.engine.call_args_list[-2:]))
+        self.assertIn('Saved jobs remain queued',self.api.sent[-1][1])
+
+    def test_owner_media_caption_with_version_text_cannot_bypass_confirmed_notice(self):
+        before=self._pinned_recovery_fixture()
+        with patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery())
+        upload={'update_id':1,'message':{'chat':{'id':7,'type':'private'},'from':{'id':7,'is_bot':False},
+                                        'video':{'file_id':'synthetic-no-fetch'},'caption':'/versions'}}
+        with patch.object(u.time,'sleep'),patch.object(self.api,'call',side_effect=u.Failure('Telegram unavailable. fixture')) as notice:
+            self.assertEqual(self.bot.dispatch(upload),'retry');notice.assert_called_once()
+            self.assertEqual(self.info['offset'],1);self.assertIsNone(self.bot.challenge)
+        with patch.object(self.api,'call',return_value={'message_id':88,'chat':{'id':7,'type':'private'}}) as notice:
+            self.assertIsNone(self.bot.dispatch(upload));notice.assert_called_once()
+            self.assertIn('not accepted or queued',notice.call_args.kwargs['text'])
+        self.assertEqual(self.info['offset'],2);self.assertIsNone(self.bot.challenge);self.assertEqual(self.state(),before)
+
+    def test_recovery_explicit_latest_changes_mode_only_after_verified_worker_start(self):
+        before=self._pinned_recovery_fixture();self.source.offline=False
+        with patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery())
+        restored=Mock();restored.close.return_value=0
+        self.engine.reset_mock()
+        def activate(slot,*args):
+            self.assertEqual(self.state(),before)
+            self.assertEqual(slot.name,before['installed'][before['previous']][1])
+            return restored
+        self.engine.side_effect=activate
+        code=self.code(1);self.bot.dispatch(message(2,'/latest '+code))
+        self.assertFalse(self.bot.recovering);self.assertIs(self.bot.engine,restored)
+        self.assertEqual(self.state()['selected'],'auto');self.assertEqual(self.state()['active'],before['previous'])
+        self.assertIn('Verified.',self.api.sent[-1][1])
+
+    def test_recovery_explicit_pin_can_select_verified_previous_while_github_offline(self):
+        before=self._pinned_recovery_fixture()
+        with patch.object(self.api,'call',return_value={'id':self.api.bot,'username':'FixtureBot'}):
+            self.assertTrue(self.bot.enter_pinned_recovery())
+        restored=Mock();restored.close.return_value=0
+        self.engine.reset_mock();self.engine.side_effect=[restored]
+        code=self.code(1);self.bot.dispatch(message(2,'/pin '+before['previous']+' '+code))
+        self.assertFalse(self.bot.recovering);self.assertIs(self.bot.engine,restored)
+        self.assertEqual(self.state()['selected'],before['previous']);self.assertEqual(self.state()['active'],before['previous'])
+        self.assertEqual(self.engine.call_args.args[0].name,before['installed'][before['previous']][1])
+        self.assertIn('Verified.',self.api.sent[-1][1])
+
     def test_owner_stop_and_drain(self):
         self.api.inbox=[message(1,'/stopbot',8),message(2,'/stopbot',7,'group'),
                         message(3,'/status'),message(4,'/stopbot')]

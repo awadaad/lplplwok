@@ -1060,6 +1060,7 @@ class AutomaticPacingInfluenceTests(unittest.TestCase):
                     profile=x['style']['_story_context']['reference_profiles'][0]
                     self.assertEqual(profile['title'],title)
                     self.assertEqual(profile['mode'],'curated-visual-only')
+                    self.assertTrue(all(r['relevance']=='brief match' for r in x['style']['_story_context']['reference_profiles']))
                     self.assertEqual(x['cuts'][0],0.)
                     self.assertEqual(x['cuts'][-1],24.)
                     self.assertEqual(x['style']['rhythm'],'even')
@@ -1092,3 +1093,54 @@ class AutomaticPacingInfluenceTests(unittest.TestCase):
             self.assertEqual(e.learned_preset_pace(2.,{'shot':.2},inspiration),2.)
         self.assertEqual(e.learned_preset_pace(2.,{'shot':.01},dict(learned=True,watched=1,shot=.01)),1.5)
         self.assertEqual(e.learned_preset_pace(2.,{'shot':100.},dict(learned=True,watched=1,shot=100.)),2.5)
+
+
+class ReferenceUseFlowTests(unittest.TestCase):
+    def test_only_direct_measured_evidence_enters_automatic_prompts(self):
+        direct=dict(title="Verified measured visual source",mode="curated-visual-only",
+                    relevance="brief match",techniques={"shot":1.2,"ai":{"content":"coherent frames"}})
+        unavailable=[dict(direct,mode="discovery-only"),dict(direct,mode="scoped-visual-only"),
+                     dict(direct,mode=["curated-visual-only"]),dict(direct,mode=None),
+                     dict(direct,relevance="cross-style inspiration"),
+                     dict(direct,relevance="scene-unestablished lexical advisory"),
+                     dict(direct,scene_admission="unavailable"),dict(direct,techniques={}),None]
+        inspiration=dict(learned=True,watched=1,reference_profiles=unavailable+[direct])
+        self.assertEqual(references.prompt_profiles(inspiration),[direct])
+        self.assertEqual(inspiration['reference_profiles'],unavailable+[direct]) # audit retained
+        for bad in (None,{},dict(inspiration,learned=False),dict(inspiration,watched=0),dict(inspiration,watched=True)):
+            self.assertEqual(references.prompt_profiles(bad),[])
+        self.assertEqual(references.prompt_profiles(inspiration,limit=0),[])
+        import editor_ai as editor
+        import json
+        from studio import competition
+        with mock.patch.object(editor,"ai_json",return_value=None) as ask:
+            editor.ai_texts("subject",None,[],dict(inspiration,refs=[{"title":"unverified discovery title"}]),None)
+        data=json.loads(ask.call_args.args[0].split("Data: ",1)[1])
+        self.assertEqual(data['reference_titles'],[direct['title']])
+        actual=competition.evidence({'timeline':[{'dur':1.}], 'pace':1.,'insp':inspiration}, {'watch':{'joins':[]}})
+        self.assertEqual(actual['reference_techniques'],[direct])
+
+    def test_frozen_real68_unrelated_discovery_queries_cannot_change_style_or_prompts(self):
+        from evaluation.reference_use_flow import evaluate
+        result=evaluate()
+        self.assertEqual(result['holdout_sha256'],"592cc4f4a36f2fae0dd97ed1bf13b5a009f6e6054edbff943255e2ac50d2c209")  # pragma: allowlist secret
+        self.assertEqual(result['seed_sha256'],references.BUNDLED_REFERENCE_SHA256)
+        self.assertEqual((result['model_calls'],result['network_calls'],result['media_reads']),(0,0,0))
+        for subset,cases,positive,absent in (("calibration",4,2,2),("holdout",20,13,7)):
+            proof=result[subset]['summary'];self.assertEqual((proof['cases'],proof['positive'],proof['absent']),(cases,positive,absent))
+            self.assertEqual(proof['same_direct'],cases)
+            self.assertTrue(all(v==cases for v in proof['same'].values()))
+            for k in ('clean_grade','perturbed_grade'):
+                observed=proof['grades'][k]
+                self.assertEqual((observed['first'],observed['top3'],observed['any']),(positive,positive,positive))
+                self.assertEqual((observed['false_admit'],observed['prompt_leak'],observed['title_not_direct']),(0,0,0))
+            # Preserve the measured residual two unmatched clean animation
+            # votes rather than tune a lexical ranking on this test set.
+            self.assertEqual(proof['grades']['clean_grade']['unmatched_votes'],2 if subset=='holdout' else 0)
+        byid={r['id']:r for r in result['holdout']['results']}
+        self.assertEqual(byid['classic-street-car']['clean']['route']['direct'],[49])
+        self.assertEqual(byid['gridiron-rehearsal']['clean']['route']['direct'],[66])
+        self.assertEqual(byid['visible-drum-performance']['clean']['route']['direct'],[63])
+        self.assertEqual(byid['new-artist-name']['clean']['route']['direct'],[])
+        self.assertEqual(byid['country-river-sheep']['clean']['aggregates']['shot'],2.5)
+        self.assertNotIn('shot',byid['new-artist-name']['clean']['aggregates'])

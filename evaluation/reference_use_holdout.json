@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "base_commit": "9190f08d7b27ac806c1f15548f5f76baef436262",
+  "seed_sha256": "758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4",
+  "protocol": "Freeze before execution or runtime change. Acceptable indices refer to exact frozen measured seed order, supported source/title and observed content; not an identity claim, elite taste label or full-recall ground truth. Explicit scene absences should abstain. Same visual brief with independently unrelated synthetic soundtrack label and speculative discovery query must not change direct measured votes, style aggregates, pace/palette or direct prompt evidence. Do not tune existing or this holdout. Audit residual lexical wrong matches without broad threshold changes. Reports may retain labeled general/scene advisory, but story, title, effects and candidate critic prompts must not receive unestablished or unrelated references.",
+  "calibration": [
+    {"id":"cal-person","query":"Tupac Shakur memorial", "acceptable":[], "song":"Desert Landscape Bicycle Tour", "extra":"coastal cliffs boats ocean travel"},
+    {"id":"cal-craft","query":"Hands crafting a luxury leather armchair", "acceptable":[54,53], "song":"Planetary Nebula", "extra":"cosmic galaxies stars astronomy"},
+    {"id":"cal-vocal","query":"Close-up shots of a rapper recording vocals at the mic", "acceptable":[], "song":"Street Fashion Portrait", "extra":"classical cars lowrider city streets"},
+    {"id":"cal-landscape","query":"Boats cliffs ocean views along a coastal landscape", "acceptable":[37,11,39,18], "song":"Basketball Finals", "extra":"New York city fan basketball supporters"}
+  ],
+  "holdout": [
+    {"id":"classic-street-car","query":"Classic lowrider cars rolling through city streets", "acceptable":[49], "song":"Power Rack Strength", "extra":"gym bodybuilding resistance exercise training"},
+    {"id":"car-specific-drift","query":"Car drifting footage with tire smoke and power slides", "acceptable":[], "song":"Action City Fan", "extra":"American football practice receivers highlights"},
+    {"id":"exact-new-car-model","query":"Porsche 911 GT3 RS", "acceptable":[], "song":"Blue Luxury", "extra":"classic cars lowrider street culture"},
+    {"id":"gridiron-rehearsal","query":"American football receivers in a preseason practice montage", "acceptable":[66], "song":"Ocean Coastal Cliffs", "extra":"travel landscape cinematic drone boats"},
+    {"id":"soccer-penalty","query":"Soccer spot kick shootout and goalkeeper save footage", "acceptable":[], "song":"Football Athlete", "extra":"American football practice minicamp"},
+    {"id":"basketball-fans","query":"Basketball supporters in New York streets celebrating their team", "acceptable":[67], "song":"Scarf Fashion Contest", "extra":"Vietnam street style fashion performance"},
+    {"id":"basketball-slam-dunk","query":"Basketball slam dunk game scoring replay", "acceptable":[], "song":"Victory City", "extra":"New York Knicks basketball fans city"},
+    {"id":"board-motion","query":"Skateboarding downhill slides and fast board movement", "acceptable":[55], "song":"Space Earth Planet", "extra":"planetary Mars Jupiter solar system"},
+    {"id":"resistance-demo","query":"Power rack strength training with bodybuilding exercise", "acceptable":[50], "song":"Witch Friendship Forest", "extra":"anime animation emotional fantasy magical witch"},
+    {"id":"clothing-presentation","query":"Fashion street style contest with artist presentation", "acceptable":[52], "song":"Cinematic Voyage", "extra":"Italy travel compilation mountain landscapes architecture"},
+    {"id":"geometric-motion","query":"Abstract geometric shapes forming motion graphics", "acceptable":[25], "song":"Night Market Food", "extra":"Bangkok street food cooking night market"},
+    {"id":"apple-process","query":"Apple harvesting and preparation as a cooking process story", "acceptable":[58], "song":"Snowy Adventure", "extra":"indie game trailer gaming app store"},
+    {"id":"visible-drum-performance","query":"Drumming performance with performers in matching uniforms", "acceptable":[63], "song":"Wildlife Penguins", "extra":"yellow eyed penguins New Zealand animal documentary"},
+    {"id":"animal-nightclub-animation","query":"Animated animal characters in a futuristic nightclub", "acceptable":[59], "song":"Mount Everest Trek", "extra":"Himalayan mountain trekking time lapse nature"},
+    {"id":"mobile-game-promo","query":"Indie mobile game gameplay trailer and app release", "acceptable":[60], "song":"Cinematic Architecture", "extra":"fortress travel heritage surrounding landscape"},
+    {"id":"cycling-adventure","query":"Mountain biking and cross country bicycle adventure trail", "acceptable":[17,24], "song":"City Basketball Fan", "extra":"NBA Finals city streets basketball promotion"},
+    {"id":"country-river-sheep","query":"Green countryside sheep fields and river landscape", "acceptable":[4], "song":"Rap Battle Studio", "extra":"music video visual styling animated nightclub"},
+    {"id":"new-artist-name","query":"Kendrick Lamar", "acceptable":[], "song":"Dark Fantasy Action", "extra":"Dark Souls gaming cinematic trailer studio promo"},
+    {"id":"rap-scene-missing","query":"Portrait shots of a rapper performing on stage beside a microphone", "acceptable":[], "song":"Gym Power Strength", "extra":"bodybuilding power rack exercise gym"},
+    {"id":"unseen-underwater-scene","query":"Underwater sea turtle swimming near a coral reef", "acceptable":[], "song":"Coastal Drone", "extra":"ocean cliffs boats travel landscape montage"}
+  ]
+}

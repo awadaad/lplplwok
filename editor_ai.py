@@ -2335,11 +2335,12 @@ maar ook dan als er om te aan bij nog wat edit edits video official hd 4k full p
 
 def ai_texts(topic, name, ans, insp, lang):
     sents = title_guard.transcript_text(ans)
-    refs_ = (insp or {}).get("refs") or []
-    titles = [r.get("title") for r in refs_ if isinstance(r, dict) and isinstance(r.get("title"), str)][:10]
-    tags = (insp or {}).get("hashtags") or []
-    if not isinstance(tags, list):
-        tags = []
+    # The broad research index includes discovery-only and soundtrack-query
+    # hits. Their titles/hashtags are not grounded visual inspiration for this
+    # edit; only directly admitted measured titles may serve as examples.
+    refs_ = references.prompt_profiles(insp)
+    titles = [r.get("title") for r in refs_ if isinstance(r.get("title"), str)][:4]
+    tags = []
     subject = name or topic or "unknown"
     data = dict(subject=str(subject)[:80], language=str(lang or "unknown")[:30],
                 spoken=[str(x)[:180] for x in sents], reference_titles=[str(x)[:120] for x in titles],
@@ -2819,7 +2820,11 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
     """Grow a metadata index; selectively learn from permitted source evidence."""
     progress = progress or (lambda *a, **k: None)
     root = Path(os.getenv("EDITOR_REFERENCE_LIBRARY") or DATA / "reference-library")
-    lookup = " ".join(x for x in (topic, query, song or "", *list(extra_queries or [])[:2]) if x)
+    # Discovery may use soundtrack labels and speculative style queries to
+    # broaden the metadata index. Initial direct measured visual style votes
+    # must depend on the visual brief, not those unrelated discovery terms.
+    visual_lookup = " ".join(x for x in (topic, query) if x)
+    lookup = " ".join(x for x in (visual_lookup, song or "", *list(extra_queries or [])[:2]) if x)
     with references.Index(CACHE / "reference_index.sqlite3") as index:
         def vision_available():
             return bool(AI.get("ok")) and time.time() >= AI.get("pause_until",0)
@@ -2887,8 +2892,8 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except Cancelled: raise
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
-        measured,scene_advisory=index.route_measured_scene(lookup,limit=12,
-            scene_query=" ".join(x for x in (topic,query) if x))
+        measured,scene_advisory=index.route_measured_scene(visual_lookup,limit=12,
+            scene_query=visual_lookup)
         general=index.general_profiles(exclude=[e["key"] for e in measured+scene_advisory],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
@@ -16118,7 +16123,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
                        if isinstance((insp or {}).get(k), (str, int, float))},
-            reference_profiles=((insp or {}).get("reference_profiles") or [])[:7])
+            reference_profiles=references.prompt_profiles(insp))
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside

@@ -2,7 +2,7 @@
 import hashlib
 import json
 import math
-from . import score as soundtrack, critic, director, creative_status
+from . import score as soundtrack, critic, director, creative_status, references
 from .speech import Cancelled
 from .analysis_memo import AnalysisMemo
 import os
@@ -408,7 +408,7 @@ def evidence(result, metrics):
                 intended_anchor_retention=result.get("story_alignment"),
                 pacing=rhythm_report([0.,*np.cumsum([p.get("dur",0.) for p in result["timeline"]])],
                                      result.get("fps",30)),
-                reference_techniques=((result.get("insp") or {}).get("reference_profiles") or [])[:3],
+                reference_techniques=references.prompt_profiles(result.get("insp"),limit=3),
                 decoded_motion_windows=samples, observed_motion_audio_pairs=len(offsets),
                 median_nearby_onset_offset_ms=round(float(np.median(offsets)),2) if offsets else None)
 

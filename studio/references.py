@@ -51,6 +51,26 @@ def still_advice_profile(profile):
     return result
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
+
+
+def prompt_profiles(inspiration, limit=4):
+    """Only direct measured evidence enters automatic creative prompts.
+
+    Keep cross-style and scene-unestablished context in the reference/audit
+    report. A possible technique analogy is not an applicable style vote or
+    an objective target for a candidate judge. Scoped/discovery-only records
+    are not silently promoted, even if they carry a plausible title or label.
+    """
+    if (type(limit) is not int or limit <= 0 or not isinstance(inspiration,dict)
+            or inspiration.get("learned") is not True
+            or type(inspiration.get("watched")) is not int or inspiration["watched"]<=0):
+        return []
+    rows=inspiration.get("reference_profiles")
+    if not isinstance(rows,list):return []
+    return [p for p in rows if isinstance(p,dict) and p.get("relevance")=="brief match"
+            and isinstance(p.get("mode"),str) and p["mode"] in MEASURED_MODES and not p.get("scene_admission")
+            and isinstance(p.get("techniques"),dict) and p["techniques"]][:min(limit,inspiration["watched"])]
+
 BUNDLED_REFERENCE_SHA256 = "758bed43dfcdfc37a4cd3b470f32cbb88ae3db5e61b246bda27347e8a75381a4"  # pragma: allowlist secret
 # Exact model already independently verified on the hosted content-only pilot.
 # A future model pin needs its own reviewed migration; never trust a tag alone.

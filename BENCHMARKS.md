@@ -1,5 +1,9 @@
 # Benchmarks
 
+## Blind preference: panel stress tests (simulations only)
+
+On 12 independent case slots with three genres and three matched editor IDs, a simulated 10/12 win (one-sided exact p = 79/4096) passes the old arithmetic but ties one editor 2/4. The new panel arithmetic rejects it. A second fixture chooses A on all 72 ballots: counterbalancing yields zero strict case wins. The real media-path check uses synthetic portrait video and decoded silence; a silent track cannot satisfy a sound brief. No human editors or reviewers participated, no musical comparison was run, and these regression checks do not measure EditorAI's taste.
+
 Reproduce with README.md commands. Tests used Linux, Python 3.12.14, NumPy 2.2.6, OpenCV 4.12.0.88, FFmpeg CPU encoding and no NVIDIA device. The container memory limit was 8 GiB. No Windows, model or human trials ran.
 
 ## Synthetic pipeline
@@ -950,3 +954,79 @@ terminal section produces a 9.0 s clip which is not hard-trimmed. Closing
 observation cards remain subject to identity, clean-window and repair
 constraints. This demonstrates access to missing evidence, not that the
 model chooses it or that a rendered family narrative succeeds.
+
+### Genre discovery isolation
+
+5,000 synthetic permissioned metadata candidates across 16 query buckets
+verify capacity, identity deduplication, and scoped retrieval. Tests cover
+expiry, transactional rejection of oversized batches, unknown/invalid
+counts, exact creator diversity, per-scope freshness, and the actual
+offline import and reporting CLI. An opt-in API contract test uses a mock
+transport; it is not a live API or viral-quality benchmark. A cross-path
+test uses the actual 22-work seed and checks that an exact-subject catalog
+lead changes neither its measured retrieval count nor its style prior.
+The catalog contributes zero measured works in these tests.
+
+### Selected soundtrack excerpt and measured action timing
+
+A paired, audio-free regression at 30 fps uses a 12 s song-window offset.
+After the planner trimmed the list of beats, the old retimer replaced all
+their measured strengths with 1. It chose 0.400 s (onset strength 0.01)
+instead of 0.600 s (strength 0.9). The corrected source-clock lookup chooses
+0.600 s, and the bounded curve maps source motion at 0.520 s to exactly frame
+18 with unchanged endpoints. The old code also offered anchors on all-zero
+or wrong-offset grids; the corrected code offers none. Same-frame phrase/drop
+labels can break near ties only between supported attacks. Speech shots,
+cards, stutters and rewinds bypass the retimer. The 0.04 full-track normalized
+onset floor, -60 dBFS silence guard and structural bonuses are engineering
+heuristics, not perceptual thresholds validated on music.
+
+A separate numeric audition gives the highest section score to a recording
+whose loud passage is entirely outside the proposed excerpt. It used to win;
+now the picker checks the actual excerpt. An integrated automatic audition
+rescues a measured phrase at 6 s from the same authorized recording instead
+of its silent 0 s hook. A separate two-recording case keeps the quieter
+alternative with one interior audible bin, or returns no track if neither
+qualifies. Explicit song starts are not relocated.
+RMS is the existing 0.5 s mono measurement; it can miss sub-bin transients,
+quiet recordings or stereo material that cancels when downmixed. It is not
+evidence of artistic suitability or of verbatim source-preservation after mix.
+Focused tests: `tests/test_av.py::SoundtrackEvidenceTests` and
+`tests/test_picker.py::Picker` (numeric excerpt cases). No media was acquired
+or generated, no soundtrack was heard, and no preference claim follows.
+
+Next: use only existing owner-authorized recordings and matched footage,
+including sparse music, syncopated rap, overlapping dialogue, stereo ambience
+and intentional silence. Mark source excerpts, speech intervals and intended
+hits independently; compare baseline and challenger on offset errors,
+false accents, preserved speech, rendered peak and blind listening. Audit the
+delivered AAC against the exact excerpt and compare against a skilled editor
+using the same media and brief. The present checks do not replace that gate.
+
+## Five-shot continuity control (synthetic silent visuals)
+
+Run `python -m unittest discover -s tests -p test_director.py`. The control deliberately retains three correct anchors but inserts an early-source filler after a later one, reusing footage from the opening. It encodes two five-second cuts with the real CPU renderer and independently reads a moving marker's vertical band in each shot of the final MP4s. Both exports contain 75 frames and intentional silence; the baseline fails full-timeline continuity and the bounded rewrite passes. All three anchors remain sampled in both. Other controls shuffle source IDs, block every clean replacement, use incompatible briefs and damage a reader trace. This is a pipeline regression check, not a real-model or human preference result.
+
+### Paired replay on a real family film
+
+The two actual Qwen3-VL:4B story selections and timelines from [run 51717137084](https://github.com/awadaad/lplplwok/actions/runs/51717137084) were replayed against the checksum-verified, video-only CC BY 3.0 source by Daniel Murillo. Analyze the three source excerpts in deliberately shuffled order (parent-film offsets 25, 0, 12 seconds); lock the recorded anchors/schedules, run the chronology pass, and encode each unchanged and revised cut with the same neutral 320×180 treatment and silent master. Source reader samples mapped back to the known parent-film clock give an independent chronology control.
+
+| Prior timeline | Backward jumps before | After | Final newborn sample, unchanged |
+|---|---:|---:|---:|
+| Selected, 5 shots | 27.119 s | None | Source 8.619469 s, output frame 338 |
+| Alternative, 6 shots | 18.760 s and 9.438 s | None | Source 8.616526 s, output frame 347 |
+
+All four exports had 360 decoded frames, silence and all three rendered anchors. Each neutral replay still flagged one frozen shot and two flashcuts; those faults were unchanged, not counted as fixed. This reused prior genuine model decisions, not fresh inference, the original cosmetic render or blind viewer ratings. No source media are packaged.
+
+### Integrated six-lane and Telegram command checkpoint
+
+Reviewed and integrated separately tested genre discovery, whole-timeline
+continuity, geometry-correct temporal review, sound-evidence timing, balanced
+human-panel protocol, startup recovery and Telegram command reliability.
+The exact combined Linux test suite discovered 384 cases; 377 eligible cases
+passed with Python socket connections denied. Seven historical fixtures that
+create non-silent audio were deliberately not run; the new timing evidence
+uses numeric arrays. No protected music was fetched, no user media or live
+Telegram session was used. Hosted model/render and Windows checks remain
+separate requirements; the reference catalog has no effect on measured style
+priors. See SOFTWARE_STACK.md for the original component checklist.

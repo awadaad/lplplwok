@@ -56,7 +56,7 @@ class SourceClockTests(unittest.TestCase):
     def test_round_absolute_beat_once(self):
         from studio.timing import align
         plan = [dict(dur=.49), dict(s=3,src=0,span=1,dur=1,t0=.49,ramp=True)]
-        align(plan,['clip'],[dict(duration=5)],dict(beats=[1.01]),30,
+        align(plan,['clip'],[dict(duration=5)],dict(beats=[1.01],strength=[1.]),30,
               lambda *args,**kw:[(3.5,1)])
         self.assertEqual(plan[1]['_anchor'], (.5,.5))
         align(plan,[],[],None,30,None)
@@ -90,6 +90,65 @@ class SourceClockTests(unittest.TestCase):
         mapped,v = anchor(tau,speed,60,event,.5)
         self.assertAlmostEqual(mapped[30],event)
         self.assertTrue(np.all((v>=.55*speed)&(v<=1.65*speed)))
+
+
+class SoundtrackEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def select(m, **shot):
+        from studio.timing import align
+        p=dict(s=0.,src=0,span=1.,dur=1.,t0=0.,ramp=True)
+        p.update(shot)
+        calls=[]
+        def detect(*a, **k):
+            calls.append(1)
+            return [(.52, 1.)]
+        align([p],['fixture'],[dict(duration=1.)],m,30,detect)
+        return p,calls
+
+    def test_trimmed_nonzero_window_picks_the_measured_action_accent(self):
+        from studio.timing import choose_anchor
+        m=dict(start=12.,beats=[.4,.6],strength=[.01,.9,.4],
+               beats_abs=[.1,12.4,12.6,13.],strength_abs=[1.,.01,.9,.4])
+        p,_=self.select(m)
+        self.assertEqual(p['_anchor'],(.52,.6))
+        best=choose_anchor(np.arange(30)/30,np.ones(30),30,p['_pairs'])
+        self.assertIsNotNone(best)
+        np.testing.assert_allclose(best[2][0][[0,18,29]], [0,.52,29/30])
+
+    def test_incomplete_or_disagreeing_clocks_do_not_fabricate_an_accent(self):
+        for m in (dict(beats=[.4,.6]),dict(beats=[.4,.6],strength=[.9]),
+                  dict(start=8,beats=[.4,.6],strength=[1,1],beats_abs=[7.4,7.6],strength_abs=[1,1]),
+                  dict(start=8,beats=[.4],beats_abs=[8.6,8.4],strength_abs=[1,1]),
+                  dict(beats=[.4],strength=[1],start=float('nan'))):
+            with self.subTest(m=m):
+                p,calls=self.select(m)
+                self.assertEqual((p['anchor_status'],calls),('no measured audio accent',[]))
+                self.assertNotIn('_anchor',p)
+
+    def test_barely_measurable_grid_or_silent_excerpt_cannot_force_a_ramp(self):
+        for m in (dict(beats=[.4,.6],strength=[0,.01],phrases=[.4],drop=.6),
+                  dict(beats=[.4,.6],strength=[float('nan'),float('inf')],drop=.6),
+                  dict(start=1.,beats=[.4,.6],strength=[1.,1.],rms=[-8,-10,-99,-100],drop=.6)):
+            with self.subTest(m=m):
+                p,calls=self.select(m)
+                self.assertEqual((p['anchor_status'],calls),('no measured audio accent',[]))
+
+    def test_phrases_and_drop_only_break_ties_on_supported_frames(self):
+        base=dict(beats=[.4,.6],strength=[.86,.8])
+        for structure in ({'drop':.6},{'phrases':[.6]}):
+            p,_=self.select(dict(base,**structure))
+            self.assertEqual(p['_anchor'],(.52,.6))
+        p,_=self.select(dict(base,drop=.55))   # unaligned structural label
+        self.assertEqual(p['_anchor'],(.52,.4))
+        p,_=self.select(dict(base,strength=[.86,.01],drop=.6))
+        self.assertEqual(p['_anchor'],(.52,.4))
+
+    def test_dialogue_cards_and_deliberate_motion_hold_keep_their_clock(self):
+        for special in (dict(dialogue=True),dict(card=True),dict(hits=[(.4,'stutter')]),
+                        dict(hits=[(.4,'rewind')]),dict(ramp=False)):
+            p,calls=self.select(dict(beats=[.4],strength=[1.],drop=.4),**special)
+            self.assertEqual(calls,[])
+            self.assertNotIn('_anchor',p)
 
 
 class ReframeTests(unittest.TestCase):
@@ -191,7 +250,7 @@ class ActionClockTests(unittest.TestCase):
     def test_measured_source_cut_cannot_be_used_as_ramp_anchor(self):
         from studio.timing import align
         p=dict(s=3.,src=0,span=1.,dur=1.,t0=0.,ramp=True)
-        align([p],["clip"],[dict(duration=5.,cut_times=[3.5])],dict(beats=[.5]),30,
+        align([p],["clip"],[dict(duration=5.,cut_times=[3.5])],dict(beats=[.5],strength=[1.]),30,
               lambda *a,**k:[(3.5,1.),(3.8,.7)])
         self.assertAlmostEqual(p["_anchor"][0],.8)
         self.assertAlmostEqual(p["_anchor"][1],.5)

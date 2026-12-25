@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import threading
@@ -35,7 +37,7 @@ class FakeTelegram:
 
     def call(self,method):
         assert method=='getMe'
-        return {'id':self.bot}
+        return {'id':self.bot,'username':'EditorAI_test_bot'}
 
     def poll(self,offset):
         if not self.inbox:
@@ -186,6 +188,169 @@ class Supervisor(unittest.TestCase):
         self.bot.close()
         self.assertEqual(self.bot.switch('run')['active'],'9.28-dev')
 
+    def test_wedged_cold_process_is_reaped_and_saved_version_restored(self):
+        self.bot.switch('run')
+        before=self.state()
+        saved=self.bot.engine
+        spawned=[]
+        popen=subprocess.Popen
+        def wedged(cmd,**kwargs):
+            child=popen([sys.executable,'-I','-c','import time; time.sleep(120)'],**kwargs)
+            spawned.append(child)
+            return child
+        def engine(slot,data,token,owner):
+            if slot.name==before['installed'][before['active']][1]:
+                return saved
+            return real_engine(slot,data,token,owner)
+        self.engine.side_effect=engine
+        with patch.object(u.subprocess,'Popen',side_effect=wedged), \
+             patch.object(real_engine,'COLD_START_SECONDS',0.15):
+            with self.assertRaisesRegex(u.Failure,'cold start timed out'):
+                self.bot.switch('pin','9.27-dev')
+        self.assertEqual(self.state(),before)
+        self.assertIs(self.bot.engine,saved)
+        self.assertEqual(len(spawned),1)
+        self.assertIsNotNone(spawned[0].poll())
+        self.assertTrue(spawned[0].stdout.closed and spawned[0].stdin.closed)
+
+    def test_real_private_bridge_accepts_then_processes_ordinary_updates(self):
+        slot=self.root/'engine-fixture'
+        app=slot/'app'
+        app.mkdir(parents=True)
+        (app/'editor_ai.py').write_text("""
+import threading
+from pathlib import Path
+class Bot:
+    def __init__(self, token):
+        self.cfg={'owner':7,'owner_chat':7}
+        self.rq=type('Session',(),{'close':lambda _:None})()
+    def worker(self):
+        while True:
+            self.jobs.get()
+    def run(self):
+        self.call('getMe')
+        threading.Thread(target=self.worker,daemon=True).start()
+        while True:
+            for update in self.call('getUpdates'):
+                Path('seen').write_text(str(update['update_id']))
+    def flush_albums(self,force):
+        pass
+""")
+        with patch.object(u,'python',return_value=Path(sys.executable)):
+            worker=real_engine(slot,self.data,'dummy',7)
+        try:
+            self.assertFalse((app/'seen').exists())
+            worker.exchange({'updates':[{'update_id':12}]})
+            self.assertEqual((app/'seen').read_text(),'12')
+        finally:
+            self.assertEqual(worker.close(),0)
+
+    def test_cold_start_rejects_bad_protocol_and_never_acks_it(self):
+        proc=Mock()
+        proc.stdout.readline.return_value=b'wrong\n'
+        with patch.object(u.subprocess,'Popen',return_value=proc), \
+             self.assertRaisesRegex(u.Failure,'initialization failed'):
+            real_engine(self.root/'slot',self.data,'fake',7)
+        self.assertEqual(proc.stdin.write.call_count,1)
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once()
+        proc.stdout.close.assert_called_once()
+
+    def test_bridge_requires_private_start_before_recovery_or_delivery(self):
+        reached=[]
+        class Bot:
+            def __init__(self,token):
+                self.cfg={'owner':7,'owner_chat':7}
+                self.rq=Mock()
+            def run(self):
+                self.call('getMe')
+                reached.append('recovery')
+                self.delivery_worker()
+                self.call('getUpdates')
+            def delivery_worker(self):
+                reached.append('delivery')
+            def flush_albums(self,force):
+                self.jobs.drained.set()
+        for data,expected,code in [(b'',[],1),(b'{"start":false}\n',[],1),
+                                   (b'{"start":true}\n',['recovery','delivery'],0)]:
+            with self.subTest(data=data):
+                reached.clear()
+                reply=io.BytesIO()
+                with self.assertRaises(SystemExit) as exc:
+                    engine_bridge.run(Mock(Bot=Bot),dict(token='fake',owner=7,cold_start=1),
+                                      io.BytesIO(data),reply)
+                self.assertEqual(exc.exception.code,code)
+                self.assertEqual(reached,expected)
+                self.assertEqual(reply.getvalue(),b'initialized\n'+(b'ready\n' if expected else b''))
+
+    def test_native_addressed_and_case_normalized_owner_controls(self):
+        self.bot.switch('run')
+        self.engine.return_value.exchange.reset_mock()
+        with patch.object(self.api,'call',wraps=self.api.call) as api_call:
+            for update in (message(1,'/versions@EditorAI_test_bot',8),
+                           message(2,'/stopbot@EditorAI_test_bot',7,'group'),
+                           message(3,'/stopbot@EditorAI_test_bot',forward_origin={}),
+                           message(4,'/pin@EditorAI_test_bot',document={})):
+                self.assertIsNone(self.bot.dispatch(update))
+            api_call.assert_not_called()
+            self.assertIsNone(self.bot.challenge)
+            self.bot.dispatch(message(5,'/versions@DifferentBot'))
+            self.assertIsNone(self.bot.challenge)
+            self.bot.dispatch(message(6,' /VERSION@EditorAI_TEST_BOT  '))
+            code=self.bot.challenge[0]
+            self.bot.dispatch(message(7,'/PIN@editorai_test_bot\t9.27-dev   '+code))
+            self.assertEqual(self.state()['selected'],'9.27-dev')
+            self.assertIsNone(self.bot.challenge)
+            self.assertIsNone(self.bot.dispatch(message(8,'/stopbot@DifferentBot')))
+            self.assertEqual(self.bot.dispatch(message(9,'/StopBot@EditorAI_test_bot')),'stop')
+            api_call.assert_called_once_with('getMe')
+        self.engine.return_value.exchange.assert_not_called()
+        self.assertTrue(all(recipient==7 for recipient,_ in self.api.sent))
+
+    def test_failed_version_inspection_does_not_destroy_running_worker(self):
+        self.bot.switch('run')
+        self.code(1)
+        path=self.root/'selection.json'
+        saved=path.read_bytes()
+        path.write_text('{broken')
+        self.bot.dispatch(message(2,'/versions'))
+        self.assertIsNone(self.bot.challenge)
+        self.assertIn('Version information unavailable',self.api.sent[-1][1])
+        self.assertIsNotNone(self.bot.engine)
+        self.engine.return_value.close.assert_not_called()
+        self.bot.dispatch(message(3,'/status'))
+        self.engine.return_value.exchange.assert_called_once_with({'updates':[message(3,'/status')]})
+        self.assertEqual(self.info['offset'],4)
+        path.write_bytes(saved)
+        self.code(4)
+
+    def test_no_previous_version_explains_safe_rollback_failure(self):
+        self.bot.switch('run')
+        before=self.state()
+        code=self.code(1)
+        self.bot.dispatch(message(2,'/rollback '+code))
+        self.assertEqual(self.state(),before)
+        self.assertIn('No previous verified build',self.api.sent[-1][1])
+        self.assertIsNone(self.bot.challenge)
+        self.engine.return_value.close.assert_not_called()
+
+    def test_version_commands_stay_visible_for_large_release_catalog(self):
+        self.bot.switch('run')
+        self.source.releases=lambda:{f'9.{v}-dev':'a'*40 for v in range(1,1001)}
+        code=self.code(1)
+        message=self.api.sent[-1][1]
+        self.assertIn('/pin VERSION '+code,message)
+        self.assertIn('latest 30 of 1000',message)
+        self.assertIn('any exact published version',message)
+        self.assertLess(len(message),4000)
+
+    def test_addressed_command_identity_failure_does_not_stop_bot(self):
+        self.bot.switch('run')
+        with patch.object(self.api,'call',return_value={'id':8,'username':'EditorAI_test_bot'}):
+            self.assertIsNone(self.bot.dispatch(message(1,'/stopbot@EditorAI_test_bot')))
+            self.assertIn('identity unavailable',self.api.sent[-1][1])
+        self.assertEqual(self.bot.dispatch(message(2,'/stopbot')),'stop')
+
     def test_bad_version_and_failed_worker(self):
         self.bot.switch('run')
         before=self.state()
@@ -281,7 +446,7 @@ class Supervisor(unittest.TestCase):
                         message(3,'/status'),message(4,'/stopbot')]
         self.assertEqual(self.bot.run(),0)
         self.assertEqual(self.info['offset'],5)
-        self.assertEqual(self.engine.return_value.exchange.call_count,3)
+        self.assertEqual(self.engine.return_value.exchange.call_count,1)
         self.engine.return_value.close.assert_called_once()
         self.assertIn('stopped',self.api.sent[-1][1])
 
@@ -294,7 +459,7 @@ class Supervisor(unittest.TestCase):
     def test_worker_secret_isolation_and_lock(self):
         with patch.dict(os.environ,GH_TOKEN='dummy',GITHUB_TEST='dummy',GIT_ASKPASS='dummy'), \
              patch.object(u.subprocess,'Popen') as proc:
-            proc.return_value.stdout.readline.return_value=b'ready\n'
+            proc.return_value.stdout.readline.side_effect=[b'initialized\n',b'ready\n']
             real_engine(self.root/'slot',self.data,'fake-telegram-value',7)
             self.assertNotIn('fake-telegram-value',str(proc.call_args.args))
             env=proc.call_args.kwargs['env']

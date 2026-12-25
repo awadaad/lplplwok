@@ -21,8 +21,14 @@ class DrainQueue(queue.Queue):
 
 
 def run(editor,boot,channel,reply):
+    cold=boot.get('cold_start')==1
+    accepted=threading.Event()
+    if not cold:
+        accepted.set()  # Original boot protocol from an older stable launcher.
+
     class Managed(editor.Bot):
         def worker(self):
+            accepted.wait()
             try:
                 super().worker()
             finally:
@@ -30,11 +36,24 @@ def run(editor,boot,channel,reply):
                     self.worker_failed=True
                     self.jobs.drained.set()
 
+        def delivery_worker(self):
+            accepted.wait()
+            return super().delivery_worker()
+
         def exit_with(self,chat,code,text):
             self.send(chat,'Process control is disabled during managed operation.')
 
         def call(self,method,*args,**kwargs):
             if method=='getMe':
+                if not accepted.is_set():
+                    # In supported engines getMe is the local checkpoint after
+                    # native imports and before recovery, worker threads or edits.
+                    reply.write(b'initialized\n')
+                    reply.flush()
+                    line=channel.readline(64)
+                    if not line or json.loads(line)!={'start':True}:
+                        raise SystemExit(1)
+                    accepted.set()
                 return {'username':'managed'}
             if method=='setMyCommands':
                 return True

@@ -52,3 +52,17 @@ three tracker frames per proposed reveal. It never requests a model
 download. A missing detector, multiple faces or weak confidence preserve
 the ordinary camera on shots with a face prior. Detector responses were
 simulated in unit tests. The generated replays use contrast regions only.
+
+## Soundtrack evaluation candidates (not installed by this change)
+
+The timing and audibility checks use the existing numerical measurements.
+Test an optional local Librosa beat/onset challenger against the existing
+detector on the same held-out annotated recordings. Test Demucs only on
+existing authorized recordings, comparing dialogue intelligibility and
+separation artifacts against unseparated ducking; retain the unmodified
+recording if separation loses. Evaluate the existing Faster-Whisper Small
+speech path for actual speech boundaries and robustness to singing, not
+just successful import. No candidate becomes a mandatory dependency on this
+evidence. Measure peak host RAM/VRAM, runtime, model provenance and native
+Windows compatibility separately. Missing audio, stems or model availability
+must never trigger invented music or claims of listening.

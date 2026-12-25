@@ -42,6 +42,8 @@ Telegram reports the background launch and active version. A startup error dialo
 
 Console diagnostics remain available through the status and doctor commands while the bot is stopped. Each package command has a one-hour timeout. A failure identifies the stage. A verified local fallback keeps the previous selection available. A worker drain waits for existing edits without a forced deadline.
 
+In the development launcher, the new worker has three minutes to load its native runtime and reach the private startup checkpoint. If it hangs there, the supervisor ends that unstarted process. With a saved verified version it can restart that version; on a first install it reports a startup failure instead of waiting indefinitely. This timer does not interrupt journal recovery, active edits, queued work or delivery. It is not a timeout for downloads or a fix for a hung render. Existing extracted launchers do not acquire this change simply by installing an engine.
+
 ## Windows version compatibility
 
 Use the extracted 9.30 launcher for protocol 3. Older launchers cannot provision the new speech runtime and will skip this build. A fresh Windows install of 9.26 through 9.29 requires a missing onnxruntime-gpu 1.20.1 wheel. The launcher checks historical manifests intact and refuses those fresh installs before downloading CUDA packages. Already installed verified versions may still be selected if they pass health checks. Select 9.32-dev for the repaired Windows package plan. If an older working version is pinned, use /latest with a fresh code to move forward.
@@ -57,6 +59,8 @@ Send `/versions` or `/version` to see the running build, mode, previous activati
 | `/pin 9.28-dev CODE` | Select that exact version after verification and keep it across launches. Substitute another listed version as needed. |
 | `/rollback CODE` | Check and pin the previous local installation. |
 | `/latest CODE` | Follow the latest compatible build now and on later launches. |
+
+The development supervisor also accepts a command addressed to its verified Telegram username (for example `/versions@YourBot`), uppercase command names and ordinary whitespace. It checks the bot's real identity before accepting addressed controls; if identity verification is unavailable, the plain command in your paired private chat still works. If the version-state lookup fails, it revokes old codes and reports the error without stopping ongoing edits. For long version catalogs the reply shows the latest 30 candidates and always keeps the confirmation commands visible; an exact older published version can still be requested. These supervisor fixes require the new extracted launcher.
 
 Only direct text from the paired private owner can request these changes. Edit permissions do not grant version access. The supervisor handles the same commands with older engines, including previously installed healthy 9.27 and 9.28 versions. It accepts no custom sources, file-based updates or callback buttons for releases. Wait for the verified activation message. A request can pause message processing while downloading, checking and waiting for running edits, queued jobs and pending media albums to finish. Telegram buffers new messages during that time. A stalled job can delay switching indefinitely. Process restart and shutdown commands are disabled in managed sessions.
 
@@ -90,3 +94,23 @@ Follow Ollama's active manifests-v2/ollama.com path before legacy names. A compa
 ## 9.40 status window
 
 Replace an older extracted launcher once. Send /stopbot in your private Telegram chat and wait until it reports that EditorAI stopped. Download the ZIP of builds/9.40-dev, extract it into a new folder and double-click its start_editor_bot.bat. Configuration, pairing, pins and installed versions carry over. A /latest or /pin change in Telegram switches the engine only. It never replaces the launcher or adds the window. A launcher before 9.40 that is still running in the background cannot publish status. The new window explains this and asks you to stop it first.
+
+## Development pilot command routing
+
+Use /help directly rather than rely on an older Telegram command menu (the
+managed worker does not register that menu). Send one editing brief, or use
+/person, /edit or /make. A rating must begin with a distinct 1–5 token; 2Pac
+is a subject, not a rating. Upload captions `ref` and `template NAME`
+explicitly teach references; ordinary style captions request an edit.
+/length accepts 5–180 whole seconds. Unsupported document types are rejected.
+Previous uploaded recordings remain available if a replacement fails; a
+successful replacement saves a new verified audio-file preference without
+deleting a recording that an active job may still be using. Older uploads
+remain local; a safe quota/cleanup policy is still needed.
+
+The Another version button is bound to the latest output and its saved
+sources, rather than silently remaking an unrelated edit from older buttons.
+If the button's sources can no longer be verified, resend them; /again
+always refers to the latest saved edit. HQ file transfer and deletion buttons
+also check the originating chat. This does not add replay history, durable
+album ingestion or cancellation of queued individual jobs.

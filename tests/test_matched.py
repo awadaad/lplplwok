@@ -38,6 +38,17 @@ class MatchedStudyTests(unittest.TestCase):
         m.write_new(self.study / "protocol.json", plan)
         return plan
 
+    def crossed(self, mode=m.REHEARSAL):
+        # A reproducible fixture design, NOT an experiment with real people.
+        plan = self.prepare(12, 6)
+        plan["study_mode"] = mode
+        for i, c in enumerate(plan["cases"]):
+            g, within = divmod(i, 4)
+            c["genre"] = f"genre{g}"
+            c["human_editor"] = f"editor{(g + within//2) % 3}"
+        (self.study / "protocol.json").write_text(json.dumps(plan), encoding="utf-8")
+        return plan
+
     def masters(self, frozen, *, real=False):
         for c in frozen["protocol"]["cases"]:
             folder = self.study / "cases" / c["id"]
@@ -71,7 +82,8 @@ class MatchedStudyTests(unittest.TestCase):
         for code, a in key["assignments"].items():
             if code == skip:
                 continue
-            choice = "tie" if mode == "tie" else next(k for k, v in a["order"].items() if v == mode)
+            author = mode(a["case"]) if callable(mode) else mode
+            choice = author if author in ("A", "B", "tie") else next(k for k, v in a["order"].items() if v == author)
             c = next(c for c in key["frozen"]["protocol"]["cases"] if c["id"] == a["case"])
             data = {field: choice for field in m.FIELDS if field != "sync" or c["audio"] == "sound"}
             data["independent"] = "yes"
@@ -122,7 +134,7 @@ class MatchedStudyTests(unittest.TestCase):
         self.assertFalse(report["preference_threshold_passed"])
 
     def test_preregistered_threshold_and_missing_ballots(self):
-        self.prepare(12, 6)
+        self.crossed()
         token, frozen = self.frozen()
         self.masters(frozen)
         key_digest = self.simulated_pack(token)
@@ -130,7 +142,11 @@ class MatchedStudyTests(unittest.TestCase):
         report = m.tally(self.out / "private.json", self.ballots, key_digest)
         self.assertEqual(report["case_wins"], 12)
         self.assertEqual(report["one_sided_case_sign_test_p"], 1/4096)
-        self.assertTrue(report["preference_threshold_passed"])
+        self.assertEqual(report["audio_condition_case_wins"], {"silent": [12, 12]})
+        self.assertTrue(report["panel_numerical_threshold"])
+        self.assertFalse(report["human_panel_preference_threshold_passed"])
+        self.assertFalse(report["preference_threshold_passed"])
+        self.assertEqual(report["study_mode"], m.REHEARSAL)
         first = next(iter(key["assignments"]))
         (self.ballots / (first + ".json")).unlink()
         report = m.tally(self.out / "private.json", self.ballots, key_digest)
@@ -150,6 +166,81 @@ class MatchedStudyTests(unittest.TestCase):
         self.assertEqual(report["case_wins"], 0)
         self.assertEqual(report["one_sided_case_sign_test_p"], 1)
         self.assertFalse(report["preference_threshold_passed"])
+
+    def test_preflight_rejects_dominant_comparator_and_genre_confound(self):
+        plan = self.prepare(12, 6)
+        plan["study_mode"] = m.PANEL
+        # Ten comparisons against one editor and a single comparison each
+        # against two others meet the historical size rule.
+        for i, c in enumerate(plan["cases"]):
+            c["human_editor"] = "editor0" if i < 10 else f"editor{i}"
+        self.assertFalse(m.panel_design(plan["cases"])["eligible"])
+        (self.study / "protocol.json").write_text(json.dumps(plan), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unbalanced preregistered human panel"):
+            self.frozen()
+        self.assertFalse((self.study / "frozen-study.json").exists())
+        # Equal *total* editor counts aren't enough when each genre has just
+        # one editor: editor skill and genre difficulty are confounded.
+        for i, c in enumerate(plan["cases"]):
+            c["human_editor"] = f"editor{i % 3}"
+        self.assertTrue(any("two editors" in reason for reason in m.panel_design(plan["cases"])["issues"]))
+
+    def test_crossed_rehearsal_exposes_weaker_editor_slice(self):
+        self.crossed()
+        token, frozen = self.frozen()
+        self.masters(frozen)
+        kd = self.simulated_pack(token)
+        self.vote(lambda case: "human" if case in {"case6", "case8"} else "ai")
+        r = m.tally(self.out / "private.json", self.ballots, kd)
+        self.assertTrue(r["case_mix_numerical_threshold"])  # 10 of 12, every genre majority
+        self.assertEqual(r["one_sided_case_sign_test_p"], 79/4096)
+        self.assertEqual(r["human_editor_case_wins"]["editor2"], [2, 4])
+        self.assertTrue(r["panel_design"]["eligible"])
+        self.assertFalse(r["panel_numerical_threshold"])  # no strict majority for editor2
+        self.assertFalse(r["human_panel_preference_threshold_passed"])
+        self.assertFalse(r["preference_threshold_passed"])
+
+    def test_blind_side_preference_and_agreement_diagnostics(self):
+        self.crossed()
+        token, frozen = self.frozen()
+        self.masters(frozen)
+        kd = self.simulated_pack(token)
+        self.vote("A")
+        r = m.tally(self.out / "private.json", self.ballots, kd)
+        self.assertEqual(r["presentation_choice_counts"], {"A": 72, "B": 0, "tie": 0})
+        self.assertEqual(r["case_wins"], 0)
+        self.assertEqual(r["cases"]["case0"]["overall_agreement"],
+                         {"agreeing_pairs": 6, "pairs": 15, "fraction": .4})
+        self.assertEqual(m.agreement({"ai": 0, "human": 1, "tie": 0})["fraction"], None)
+
+    def test_new_studies_default_to_rehearsal_legacy_keys_preserve_old_gate(self):
+        self.prepare(12, 6)
+        _, frozen = self.frozen()
+        self.assertEqual(frozen["protocol"]["study_mode"], m.REHEARSAL)
+        # Reconstruct the historical, unversioned schema only as a regression
+        # fixture. No historical key or actual human ballot is altered.
+        del frozen["protocol"]["study_mode"]
+        (self.study / "frozen-study.json").write_text(json.dumps(frozen), encoding="utf-8")
+        self.masters(frozen)
+        kd = self.simulated_pack(m.digest(frozen))
+        self.vote()
+        r = m.tally(self.out / "private.json", self.ballots, kd)
+        self.assertEqual(r["study_mode"], m.LEGACY)
+        self.assertTrue(r["preference_threshold_passed"])
+        self.assertFalse(r["human_panel_preference_threshold_passed"])
+
+    def test_panel_mode_must_be_sealed_before_editing(self):
+        plan = self.crossed(m.PANEL)
+        token, frozen = self.frozen()
+        self.assertTrue(m.panel_design(plan["cases"])["eligible"])
+        self.assertEqual(frozen["protocol"]["study_mode"], m.PANEL)
+        self.masters(frozen)
+        self.assertEqual(m.digest(frozen), token)
+        # A change in the registered claim isn't a harmless display preference.
+        frozen["protocol"]["study_mode"] = m.REHEARSAL
+        (self.study / "frozen-study.json").write_text(json.dumps(frozen), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "externally recorded"):
+            self.simulated_pack(token)
 
     def test_real_portrait_60fps_silent_pack(self):
         if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
@@ -171,6 +262,8 @@ class MatchedStudyTests(unittest.TestCase):
         _, frozen = self.frozen()
         self.masters(frozen, real=True)
         path = self.study / "cases" / "case0" / "ai.mp4"
+        with self.assertRaisesRegex(ValueError, "non-silent decoded audio"):
+            m.media_check(path, dict(frozen["protocol"]["cases"][0], audio="sound"))
         c = dict(frozen["protocol"]["cases"][0], fps=30)
         with self.assertRaisesRegex(ValueError, "cadence"):
             m.media_check(path, c)

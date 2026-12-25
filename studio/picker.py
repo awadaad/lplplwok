@@ -113,16 +113,40 @@ def exact_named(root, name):
     return next(iter(found.values()),None)
 
 
+def audible_excerpt(mus, start, seconds):
+    """Require measured audible energy *inside* the automatic audition.
+
+    A whole-track peak may be outside the chosen excerpt. Use only 0.5 s
+    RMS bins fully inside it so an adjacent loud intro cannot leak across
+    a boundary. A single measured audible bin suffices: retain quiet builds,
+    breathers and deliberate silence. This is not a musical-quality score.
+    """
+    dur = float(mus['dur'])
+    start = float(start)
+    end = start + seconds
+    if not (math.isfinite(dur) and 0 <= start < end <= dur + 1e-6):
+        return False
+    rms = np.asarray(mus['rms'], dtype=float)
+    if rms.ndim != 1:
+        return False
+    window = rms[math.ceil(2*start-1e-7):math.floor(2*end+1e-7)]
+    return bool(np.any(np.isfinite(window) & (window >= -55)))
+
+
 def audition(items,profile,trends,seconds,avoid,prepare,fit,style):
     best=None
     report=[]
+    style=dict(style or {}, require_audible_excerpt=True)
     for path,item in items:
         try:
             mus=prepare(path,seconds)
-            if not mus or mus['dur']<seconds or np.max(mus['rms']) < -55:
+            if not mus or mus['dur']<seconds:
                 report.append(dict(title=item['title'],id=item['id'],status="rejected: short, silent or unreadable"))
                 continue
             quality,section=fit(mus,seconds,profile['energy'],style)
+            if not audible_excerpt(mus, section['start'], seconds):
+                report.append(dict(title=item['title'],id=item['id'],status='rejected: no audible excerpt evidence'))
+                continue
             bpm=float(mus['bpm'])
             delta=min(abs(bpm*k-profile['bpm']) for k in (.5,1,2))
             context=' '.join(str(item.get(k,'')) for k in ('title','tags','artist')).lower()

@@ -312,3 +312,7 @@ visual occlusion by effects and creative preference remain unverified.
   addressed; the model's story reply and actual rendered outcome still need
   independent validation. A held photographic image can also need explicit
   creative evaluation distinct from accidental frozen video.
+
+## Explicit chronology is a bounded continuity check
+
+The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.

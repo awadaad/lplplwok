@@ -43,13 +43,64 @@ def choose_anchor(tau, speed, fps, options):
     return best
 
 
+def _axis(values):
+    """Only numeric one-dimensional analyzer output can support a timing choice."""
+    try:
+        x = np.asarray(values, dtype=float)
+    except (TypeError, ValueError, OverflowError):
+        return np.empty(0)
+    return x if x.ndim == 1 else np.empty(0)
+
+
+def _beat_evidence(music, fps):
+    """Match edit-clock beats to source-clock measurements, without filling gaps."""
+    beats = _axis(music.get('beats'))
+    try:
+        start = float(music.get('start', 0))
+    except (TypeError, ValueError, OverflowError):
+        start = np.nan
+    track_t = beats + start
+    weight = np.zeros(len(beats))
+    valid = np.isfinite(beats) & (beats >= 0) & np.isfinite(track_t) & (start >= 0)
+    if 'beats_abs' in music or 'strength_abs' in music:
+        # The planner may trim or filter relative beats after set_music_window.
+        # Absolute pairs are authoritative; never zip stale window vectors.
+        source = _axis(music.get('beats_abs'))
+        strength = _axis(music.get('strength_abs'))
+        if (len(source) and source.shape == strength.shape and np.isfinite(source).all()
+                and np.all(np.diff(source) > 0)):
+            i = np.searchsorted(source, track_t).clip(0, len(source)-1)
+            prev = (i-1).clip(0)
+            i = np.where(abs(source[prev]-track_t) < abs(source[i]-track_t), prev, i)
+            matched = valid & (abs(source[i]-track_t) <= 1e-5)
+            weight[matched] = strength[i[matched]]
+    else:
+        strength = _axis(music.get('strength'))
+        if strength.shape == beats.shape:
+            weight[valid] = strength[valid]
+
+    # track_beats returns onset strength normalized across the recording.
+    # Do not promote the strongest point in a quiet excerpt to a full hit.
+    weight = np.where(np.isfinite(weight), np.clip(weight, 0, 1), 0)
+    rms = _axis(music.get('rms'))  # full recording, dBFS per 0.5 s
+    if len(rms):
+        known = valid & (track_t >= 0) & (track_t < .5*len(rms))
+        db = rms[np.floor(track_t[known]*2).astype(int)]
+        weight[known] *= np.isfinite(db) & (db >= -60)
+    # A phrase or drop can break a near-tie between real attacks. A label
+    # cannot create an accent. Only the same rendered frame gets the bonus.
+    frames = np.rint(beats*fps)
+    phrase = _axis(music.get('phrases'))
+    drop = _axis([music.get('drop')])
+    cue = np.zeros(len(beats))
+    for times, bonus in ((phrase, .045), (drop, .09)):
+        on_structure = np.isin(frames, np.rint(times[np.isfinite(times)]*fps))
+        cue = np.maximum(cue, np.where(on_structure & (weight >= .2), bonus, 0))
+    return frames, weight, cue
+
+
 def align(plan, paths, infos, music, fps, detect):
-    beats = np.asarray((music or {}).get('beats', []))
-    strengths = np.asarray((music or {}).get('strength', []))
-    if strengths.shape != beats.shape:
-        strengths = np.ones_like(beats)
-    strengths = np.clip(np.nan_to_num(strengths), 0, None)
-    strengths = strengths / max(float(strengths.max(initial=0)), 1e-8)
+    frames, strengths, structure = _beat_evidence(music or {}, fps)
     if not plan:
         return
     counts = frame_counts([p["dur"] for p in plan], fps)
@@ -64,10 +115,14 @@ def align(plan, paths, infos, music, fps, detect):
             continue
         # Round the absolute timestamp once. Rounding relative to the
         # unquantized cut can put the event on the neighboring frame.
-        offsets = np.rint(beats * fps) - first
+        offsets = frames - first
         valid = np.flatnonzero((offsets > .15*count) & (offsets < .85*count))
         if not len(valid):
             p['anchor_status'] = 'no interior beat'
+            continue
+        valid = valid[strengths[valid] >= .04]
+        if not len(valid):
+            p['anchor_status'] = 'no measured audio accent'
             continue
         start, i = p['s'], p['src']
         end = min(start + p['span'], infos[i]['duration'])
@@ -76,11 +131,11 @@ def align(plan, paths, infos, music, fps, detect):
                                   infos[i].get('cut_times'), source_fps)
         pairs = []
         for t, strength in impulses:
-            if not start < t < end or not np.isfinite(strength):
+            if not start < t < end or not np.isfinite(strength) or strength <= 0:
                 continue
             for j in valid:
                 distance = abs(offsets[j]/count - p.get('ramp_peak', .45))
-                weight = .65 * strength + .25 * strengths[j] - .1 * distance
+                weight = .65 * strength + .25 * strengths[j] + structure[j] - .1 * distance
                 pairs.append((float(t-start), float(offsets[j]/fps), float(weight)))
         p['anchor_status'] = 'pending' if pairs else 'no motion event'
         if pairs:

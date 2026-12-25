@@ -138,25 +138,36 @@ def motion_evidence(change, detail, attack, scale, fps, timeline):
     return rows
 
 
-def temporal_sheet(frames,fps,timeline,path,max_rows=12):
-    """Sparse visual time sequence from frames already decoded for QC."""
+def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
+    """Four time samples per shot, with the encoded master's display geometry.
+
+    The QC signal deliberately uses a fixed low-resolution raster. Do not
+    present that analysis shape to a vision critic as the actual framing.
+    This restores aspect only; high-frequency detail lost in QC is not recovered.
+    """
     from PIL import Image,ImageDraw
     bounds=list(shot_bounds(timeline,fps,len(frames)))
     if not bounds:
         return None
     if len(bounds)>max_rows:
         bounds=[bounds[k] for k in np.unique(np.linspace(0,len(bounds)-1,max_rows,dtype=int))]
-    w,h=144,81
+    ratio=frames.shape[2]/frames.shape[1] if display_aspect is None else display_aspect
+    if not np.isfinite(ratio) or not .125<=ratio<=8:
+        raise ValueError('Unsupported display aspect for review')
+    # Same per-tile area budget as legacy 144x81; never stretch to fill a cell.
+    w=max(1,min(144,round((144*81*ratio)**.5),round(144*ratio)))
+    h=max(1,min(144,round(w/ratio)))
     gap,label=5,17
-    canvas=Image.new("RGB",(4*w+5*gap,len(bounds)*(h+label+gap)+gap),(18,18,18))
+    cell=max(96,w)  # space for the timestamp even on very narrow masters
+    canvas=Image.new("RGB",(4*cell+5*gap,len(bounds)*(h+label+gap)+gap),(18,18,18))
     draw=ImageDraw.Draw(canvas)
     for row,(i,shot,a,b) in enumerate(bounds):
         top=gap+row*(h+label+gap)
         for col,fraction in enumerate((.1,.35,.65,.9)):
             k=a+min(b-a-1,round((b-a-1)*fraction))
-            left=gap+col*(w+gap)
+            left=gap+col*(cell+gap)
             tile=Image.fromarray(frames[k]).convert("RGB").resize((w,h),Image.Resampling.BILINEAR)
-            canvas.paste(tile,(left,top+label))
+            canvas.paste(tile,(left+(cell-w)//2,top+label))
             draw.text((left+1,top),f"{i} @ {k/fps:.2f}s",fill=(255,255,255))
     canvas.save(path,format="JPEG",quality=82)
     return str(path)

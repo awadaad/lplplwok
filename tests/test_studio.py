@@ -34,7 +34,7 @@ class Tests(unittest.TestCase):
 
     def test_detector_integration(self):
         shot = dict(s=3,src=0,span=1,dur=1,t0=2,ramp=True)
-        args = ([shot],['test'],[dict(duration=5,fps=30)],dict(beats=[2.5]),30,
+        args = ([shot],['test'],[dict(duration=5,fps=30)],dict(beats=[2.5],strength=[1.]),30,
                 lambda *args,**kw:[(3.5,1)])
         align(*args)
         self.assertEqual(shot['_anchor'],(.5,.5))

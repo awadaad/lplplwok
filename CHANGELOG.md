@@ -1,5 +1,9 @@
 # Changelog
 
+## v10 development checkpoint: matched human panel
+
+Preregister distinct rehearsal and human-panel modes. Reject confounded genre/editor allocations before rendering, report per-editor wins, reviewer agreement and side preference, and reject silent tracks in sound cases. No human preference result is implied.
+
 ## v10 development checkpoint — verify actual sampled narrative anchors
 
 - Record nearest logical source samples during rendering rather than crediting nominal source ranges alone.
@@ -365,3 +369,11 @@ Added start_v10.bat for running the extracted development source without GitHub 
   story director without forcing a selection. The real family-story pilot
   exposed accidental removal of a visible newborn reveal. Invalidate raw
   analysis memo configurations from before this change.
+
+- V10 development: added a standalone, genre-specific public metadata
+  discovery CLI. Offline permissioned records and temporary official
+  API searches never enter measured-reference or music/style priors.
+
+## v10 development checkpoint: keep connective shots in intended order
+
+For explicitly chronological silent requests, use the three grounded model anchor sources to constrain the entire edit, not just its three named moments. The editor keeps the cut schedule and anchors, moves only eligible filler, and leaves nonlinear briefs alone. Render verification records compact source-reader measurements for every shot. Unknown evidence is not a pass.

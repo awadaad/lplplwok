@@ -515,3 +515,153 @@ class StaticTailRepairTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WholeTimelineChronologyTests(unittest.TestCase):
+    @staticmethod
+    def fixture(ids=(1,2,0)):
+        import editor_ai as e
+        early,middle,late=ids
+        anchors={phase:dict(source=si,at=at) for phase,si,at in
+                 zip(director.STORY_PHASES,ids,(1.5,1.5,7.5))}
+        story=dict(status="directed",anchors=anchors,observed_cards=[(si,at) for si in ids for at in (1.5,4.,7.5)])
+        ans=[dict(dur=10.,score=np.full(40,2+i*.2),motion=np.full(40,2.),
+                  faces=[[]]*40,mx=np.full(40,.5),scene=np.zeros(40)) for i in range(3)]
+        plan=[e.shot(si,at,1.,t0=float(i),no_track=True,zi=0.)
+              for i,(si,at) in enumerate(((early,1.),(middle,1.),(late,3.),(early,1.2),(late,7.)))]
+        for i,phase in zip((0,1,4),director.STORY_PHASES):
+            plan[i].update(story_phase=phase,story_target=anchors[phase])
+        return plan,ans,story
+
+    def test_explicit_intent_only(self):
+        for brief in ("Preserve natural chronology.","Show the car rebuild in chronological order.","Tell it chronologically."):
+            self.assertTrue(director.explicit_chronology(brief),brief)
+        for brief in ("An emotional family story", "Cut out of order", "A rap montage",
+                      "Don't preserve chronology.", "In chronological order, except use a flashback.",
+                      "Keep a non-linear story", "Use reverse chronology",
+                      "Follow chronology in the opening, then intercut the two timelines",
+                      "Preserve chronology except for one flash-forward"):
+            self.assertFalse(director.explicit_chronology(brief),brief)
+
+    def test_global_path_respects_fixed_future_anchor_and_unknowns(self):
+        seq=(2,0,1)
+        rows=[[(2,0.,1.,0.)],[(0,1.,3.,100.),(0,0.,1.,1.),(1,0.,1.,99.)],
+              [(0,1.2,2.,0.)],[(1,0.,1.,0.)]]
+        self.assertEqual(director.ordered_windows(rows,seq)[1],(0,0.,1.,1.))
+        rows[1]=[(0,1.,3.,100.),(9,0.,.2,99.)]
+        self.assertIsNone(director.ordered_windows(rows,seq))
+
+    def test_repair_filler_for_shuffled_inputs_preserves_anchors_and_output_slots(self):
+        import editor_ai as e
+        for ids in ((1,2,0),(2,0,1)):
+            plan,ans,story=self.fixture(ids)
+            original=[(p["t0"],p["dur"],p["span"],p["speed"],p["zoom"]) for p in plan]
+            anchors=[(p["src"],p["s"],p["story_target"]) for p in plan if p.get("story_target")]
+            self.assertTrue(e.plan_source_progression(plan,ans,story))
+            audit=director.source_progression(plan,story)
+            self.assertEqual(audit["status"],"consistent",audit)
+            self.assertEqual(original,[(p["t0"],p["dur"],p["span"],p["speed"],p["zoom"]) for p in plan])
+            self.assertEqual(anchors,[(p["src"],p["s"],p["story_target"]) for p in plan if p.get("story_target")])
+            self.assertEqual(sorted(set(audit["sequence"])),[0,1,2])
+            self.assertEqual(sorted(set(audit["sequence"]),key=ids.index),list(ids))
+            self.assertTrue(all(x["retained"] for x in director.story_alignment(plan,story)))
+            self.assertEqual(director.source_progression(plan,story,rendered=True)["status"],"unverified")
+
+    def test_untouched_timed_unknown_or_unobserved_inputs(self):
+        import copy
+        import editor_ai as e
+        for mode in ("fourth unknown source","dialogue","no evidence","missing anchor marker","no directed model"):
+            plan,ans,story=self.fixture()
+            if mode=="fourth unknown source":ans.append(ans[0])
+            elif mode=="dialogue":plan[3]["dialogue"]=True
+            elif mode=="no evidence":story["observed_cards"]=[]
+            elif mode=="missing anchor marker":plan[1].pop("story_target")
+            else:story["status"]="fallback"
+            original=copy.deepcopy(plan)
+            self.assertFalse(e.plan_source_progression(plan,ans,story))
+            self.assertEqual(original,plan)
+            self.assertEqual(director.source_progression(plan,story)["status"],"unverified")
+        self.assertIsNone(director.source_progression(plan,{}))
+
+    def test_infeasible_clean_window_abstains_rather_than_skip_or_invent(self):
+        import editor_ai as e
+        plan,ans,story=self.fixture()
+        for a in ans:a["bad_windows"]=[(0.,10.)]
+        before=[(p["src"],p["s"]) for p in plan]
+        self.assertFalse(e.plan_source_progression(plan,ans,story))
+        self.assertEqual(before,[(p["src"],p["s"]) for p in plan])
+        audit=director.source_progression(plan,story)
+        self.assertEqual(audit["status"],"violation")
+        self.assertIn((3,"earlier anchor source"),audit["violations"])
+        self.assertIn((3,"source time reused or reversed"),audit["violations"])
+
+    def test_reader_all_shots_and_repair_guard_fail_closed(self):
+        import editor_ai as e
+        plan,ans,story=self.fixture()
+        self.assertTrue(e.plan_source_progression(plan,ans,story))
+        for p in plan:
+            for i in range(3):director.observe_progression(p,p["s"]+.1*i,3,30)
+        passed=director.source_progression(plan,story,True)
+        self.assertEqual(passed["status"],"consistent")
+        plan[2].pop("_progression_trace")
+        self.assertFalse(director.preserves_progression(passed,director.source_progression(plan,story,True)))
+        for t in (0.,.7,.3):director.observe_progression(plan[2],plan[2]["s"]+t,3,30)
+        broken=director.source_progression(plan,story,True)
+        self.assertIn((2,"reader rewind"),broken["violations"])
+        self.assertFalse(director.preserves_progression(passed,broken))
+        self.assertFalse(director.preserves_progression(passed,None))
+
+    def test_decoded_frames_agree_with_realized_five_shot_order(self):
+        """Rendered silent moving labels; verifies chronology, not viewer taste."""
+        import copy
+        import os
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        import cv2
+        import editor_ai as e
+        from studio import competition
+        plan,ans,story=self.fixture()
+        baseline=copy.deepcopy(plan)
+        self.assertTrue(e.plan_source_progression(plan,ans,story))
+        for p in baseline:p["_audit_progression"]=True
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ,{"EDITOR_RIFE":"off"}), \
+             mock.patch.multiple(e,W=160,H=96,FPS=15,_ENC="libx264"), \
+             mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+            wd=Path(tmp);srcs=[]
+            for si in range(3):
+                path=wd/f"input-{si}.mp4"
+                vid=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(160,96))
+                self.assertTrue(vid.isOpened())
+                for j in range(150):
+                    frame=np.full((96,160,3),45,np.uint8)
+                    x=12+(j*2)%90;y=9+si*32
+                    cv2.rectangle(frame,(x,y),(x+40,y+14),(235,235,235),-1)
+                    vid.write(frame)
+                vid.release();srcs.append(str(path))
+            infos=[e.media_info(p) for p in srcs]
+            self.assertTrue(all(not info["has_audio"] for info in infos))
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
+                            "-t","5","-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            for label,trial,status in (("bad",baseline,"violation"),("ordered",plan,"consistent")):
+                out=wd/f"{label}.mp4"
+                e.render(trial,srcs,infos,wd,"silent.wav",None,out,dict(style),"crop",None,None)
+                actual=director.source_progression(trial,story,rendered=True)
+                self.assertEqual(actual["status"],status,actual)
+                cap=cv2.VideoCapture(str(out));ids=[]
+                for i in range(len(trial)):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,i*15+7)
+                    ok,image=cap.read();self.assertTrue(ok)
+                    ids.append(int(np.argmax([image[k*32:(k+1)*32].mean() for k in range(3)])))
+                cap.release()
+                self.assertEqual(ids,actual["sequence"])
+                alignment=director.story_alignment(trial,story,rendered=True)
+                self.assertTrue(all(x["retained"] for x in alignment))
+                qc=e.qc_render(out,trial,[],5.)
+                measured=competition.inspect_render(dict(path=str(out),fps=15,duration=5.,timeline=trial,qc=qc,
+                        intentional_silence=True,story_alignment=alignment,chronology=actual))
+                self.assertEqual(measured["frames"],75)
+                self.assertTrue(measured["silent"])
+                self.assertEqual(measured["story_lost"],int(label=="bad"))

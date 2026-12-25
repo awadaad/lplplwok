@@ -179,6 +179,96 @@ def story_treatment(cards, slots, context, ask, image):
         return None
 
 
+def explicit_chronology(brief):
+    """Opt in only for a clear sequential instruction, never from topic or input order."""
+    import re
+    t=str(brief or "").casefold().replace("’","'")
+    if re.search(r"flash[ -]?(?:back|forward)|non[ -]?(?:linear|sequential)|reverse chronolog|backward|out of order|"
+                 r"intercut|cross[ -]?cut|parallel (?:montage|timelines?)|non[ -]?chronolog|"
+                 r"(?:not|don't|never|avoid|without|no need to|no)\b[^.,;!?]{0,40}\bchronolog",t):
+        return False
+    return bool(re.search(
+        r"\b(?:(?:keep|follow|preserve|maintain|use|respect)\s+(?:(?:the|natural|strict|original|story)\s+)*"
+        r"chronolog(?:y|ical order)|in (?:strict )?chronological order|"
+        r"(?:tell|show|present|order|arrange|edit) (?:it|the (?:story|events|clips)) chronologically)\b",t))
+
+
+def ordered_windows(rows, sources):
+    """Maximum-value monotone path. Fixed anchor slots have singleton rows.
+    Each offer is (source, start, end, score); do not manufacture a feasible path.
+    Once a stage ends it cannot be revisited, so adjacent checks suffice.
+    """
+    ranks={k:i for i,k in enumerate(sources)}
+    prior=[]
+    for i, offers in enumerate(rows):
+        now=[]
+        for c in offers:
+            si,a,b,quality=c
+            if si not in ranks or not all(math.isfinite(x) for x in (a,b,quality)) or a<0 or b<=a:continue
+            if i==0:
+                now.append((quality,(c,)))
+                continue
+            best=None
+            for value,path in prior:
+                last=path[-1]
+                if ranks[last[0]]>ranks[si] or (last[0]==si and last[2]>a+1e-7):continue
+                if best is None or value>best[0]:best=(value,path)
+            if best is not None:now.append((best[0]+quality,best[1]+(c,)))
+        if not now:return None
+        prior=now
+    return list(max(prior,key=lambda v:v[0])[1]) if prior else None
+
+
+def source_progression(plan, story, rendered=False):
+    """Verify all source windows against the creative anchor order, not factual chronology."""
+    policy=(story or {}).get("progression_policy")
+    if policy is None:return None
+    sources=policy.get("sources") or []
+    if len(sources)!=3 or len(set(sources))!=3 or not plan:
+        return dict(status="unverified",reason=policy.get("reason","insufficient distinct anchors"))
+    rank={si:i for i,si in enumerate(sources)}
+    regions=policy.get("regions",())
+    sequence=[]; errors=[];unknown=[];last_rank=-1;ends={}
+    for i,p in enumerate(plan):
+        si=p["src"];sequence.append(si)
+        if p.get("card") or si not in rank:
+            unknown.append(i);continue
+        if rendered:
+            tr=p.get("_progression_trace") or {}
+            if tr.get("src")!=si or not tr.get("count") or tr["count"]!=tr.get("expected"):
+                unknown.append(i);continue
+            a,b=tr["min"],tr["max"]
+            if tr.get("rewound"):errors.append((i,"reader rewind"))
+        else:a=p["s"];b=a+p["span"]
+        tol=.04 if rendered else 1e-6
+        if not any(k==si and lo-tol<=a and b<=hi+tol for k,lo,hi in regions):
+            unknown.append(i)
+        if rank[si]<last_rank:errors.append((i,"earlier anchor source"))
+        if a<ends.get(si,-1)-tol:errors.append((i,"source time reused or reversed"))
+        ends[si]=max(ends.get(si,-1),b);last_rank=max(last_rank,rank[si])
+    return dict(status="violation" if errors else "unverified" if unknown else "consistent",
+                evidence="source reader" if rendered else "planned windows",
+                scope="model anchor-source order; not independent event semantics",
+                sequence=sequence,violations=errors,unverified_shots=unknown)
+
+
+def preserves_progression(before, after):
+    return not before or before.get("status")!="consistent" or bool(after and after.get("status")=="consistent")
+
+
+def observe_progression(p, sample, expected, source_fps):
+    """Compact realized source-time evidence, never keep pixels or a frame-by-frame log."""
+    if sample is None or not math.isfinite(sample):return
+    tr=p.get("_progression_trace")
+    if tr is None:
+        p["_progression_trace"]=dict(src=p["src"],min=sample,max=sample,last=sample,
+                                    count=1,expected=expected,rewound=False)
+        return
+    tr["rewound"] |= sample<tr["last"]-.5/max(source_fps,1.)
+    tr["min"]=min(tr["min"],sample);tr["max"]=max(tr["max"],sample)
+    tr["last"]=sample;tr["count"]+=1
+
+
 def observe_rendered_anchor(shot, source_time, frame, fps, source_fps):
     """Record the nearest actually retrieved source-time sample, not the plan.
 

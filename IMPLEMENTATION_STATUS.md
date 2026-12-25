@@ -1,5 +1,9 @@
 # Implementation status
 
+## Matched acceptance gate
+
+New human-panel studies require a preregistered crossed genre/editor design; rehearsals cannot establish human preference. Compare actual held-out exports from the same authorized sources, budget and brief, not internal critic scores or view counts. See evaluation/README.md. No real panel ballots or expert preference wins are established.
+
 **Development build 9.40.0-dev.** See README.md for background startup and owner controls. The offline synthetic montage path is verified on Linux. No professional creative quality claim is supported yet.
 
 | Area | Current evidence |
@@ -579,3 +583,16 @@ valid musical timing evidence, and matched independent viewing tests.
   visible newborn moment (previous 7.75 s cutoff, observed black at 9.75 s).
   The creative director can inspect it without overriding clean-shot or
   identity gates. Semantic chronology and outcome selection remain unproven.
+
+### Genre metadata discovery (standalone)
+
+The separate discovery CLI supports 16 query buckets and an optional
+official YouTube metadata-only search. It has no default credential,
+stores no data from the online search, and imports only independently
+permissioned non-API metadata into its own bounded local index. No new
+measured profiles, media access, automatic director inputs, or creative
+claims. See DISCOVERY.md for operation and limits.
+
+## Whole-timeline anchor-source progression
+
+After the grounded model plan and first edit review, the silent-montage path can choose an ordered set of nonoverlapping source windows near observed story-sheet pictures. The original source presentation order is irrelevant. Story anchors and output timings are immutable. Reader evidence from the actual render is checked after later repairs, and the trial report distinguishes a complete consistent sequence from a violation or missing evidence. No model or dependency changed.

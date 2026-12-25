@@ -997,7 +997,48 @@ class Engine:
         bridge=Path(__file__).resolve().with_name('engine_bridge.py')
         self.p=subprocess.Popen([str(python(slot)),'-I','-B',str(bridge)],cwd=slot/'app',
             env=env,creationflags=NO_CONSOLE,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-        self.exchange({'token':token,'owner':owner})
+        self.cold_start(token,owner)
+
+    # Long enough for cold native imports. Never apply this to recovery, queued
+    # renders, message processing or graceful drain of an already accepted child.
+    COLD_START_SECONDS=180
+
+    def cold_start(self,token,owner):
+        seen=threading.Event()
+        reply=[]
+        reader=None
+        def read_checkpoint():
+            try:
+                reply.append(self.p.stdout.readline(32))
+            except (OSError,ValueError):
+                pass
+            finally:
+                seen.set()
+        try:
+            self.p.stdin.write(json.dumps({'token':token,'owner':owner,'cold_start':1}).encode()+b'\n')
+            self.p.stdin.flush()
+            # Windows anonymous pipes do not support select(). Kill before
+            # closing a pipe the reader is using, then join the single reader.
+            reader=threading.Thread(target=read_checkpoint,daemon=True)
+            reader.start()
+            if not seen.wait(self.COLD_START_SECONDS):
+                raise Failure('Editor worker cold start timed out before recovery. Check the native runtime and retry.')
+            check(reply==[b'initialized\n'],'Editor worker initialization failed. Check dependencies and pairing.')
+        except (OSError,Failure,KeyboardInterrupt):
+            # The bridge is parked before job recovery and cannot run a job or
+            # delivery until the supervisor grants the private start message.
+            self.p.kill()
+            self.p.wait()
+            with contextlib.suppress(OSError):
+                self.p.stdin.close()
+            if reader is not None and reader.ident is not None:
+                reader.join()
+            self.p.stdout.close()
+            raise
+        reader.join()
+        # This second acknowledgement is normal operational readiness; restored
+        # jobs may now exist, so the cold-start deadline no longer applies.
+        self.exchange({'start':True})
 
     def exchange(self,request):
         try:
@@ -1073,20 +1114,60 @@ class Control:
         return ('Active '+state['active']+' | mode '+state['selected']+
                 ' | previous '+(state['previous'] or 'none'))
 
+    def normalize_owner_command(self,msg):
+        """Accept Telegram's addressed commands only for our verified bot."""
+        if private_sender(msg)!=self.owner or not msg.get('text'):
+            return None
+        parts=msg['text'].split()
+        if not parts:
+            return None
+        command,separator,name=parts[0].lower().partition('@')
+        if separator:
+            if not re.fullmatch(r'[a-z0-9_]{5,32}',name):
+                self.send('Invalid bot name in command. Send '+command+' without @.')
+                return None
+            if not getattr(self,'username',None):
+                try:
+                    me=self.api.call('getMe')
+                    check(me.get('id')==self.api.bot and
+                          re.fullmatch(r'[A-Za-z0-9_]{5,32}',me.get('username') or ''),
+                          'Unable to verify addressed bot identity.')
+                    self.username=me['username'].lower()
+                except (Failure,OSError,TypeError,KeyError,AttributeError):
+                    self.send('Bot identity unavailable. Send '+command+' without @.')
+                    return None
+            if self.username!=name:
+                self.send('That command names a different bot. Send '+command+' here without @.')
+                return None
+        return ' '.join([command,*parts[1:]])
+
     def controls(self,msg):
         if private_sender(msg)!=self.owner:
             return
         text=msg['text']
         if text in ('/versions','/version'):
-            state,remote=manage('status',None,self.source,self.root,self.data)
-            installed=state['installed']
-            versions=sorted(set(remote)|set(installed),key=number,reverse=True)
+            self.challenge=None
+            try:
+                state,remote=manage('status',None,self.source,self.root,self.data)
+                installed=sorted(state['installed'],key=number,reverse=True)
+                versions=sorted(set(remote)|set(installed),key=number,reverse=True)
+                summary=self.describe(state)
+            except (Failure,OSError,TypeError,ValueError,KeyError,AttributeError):
+                self.send('Version information unavailable. Current edits remain active. '
+                          'Check the launcher storage and status, then retry /versions.')
+                return
             code=secrets.token_hex(4)
             self.challenge=(code,time.monotonic()+300)
-            self.send(self.describe(state)+'\nInstalled: '+', '.join(installed)+
-                      '\nCandidates checked on selection: '+', '.join(versions)+
-                      '\nUse one command within five minutes. Replace VERSION with an exact name.'+
-                      '\n/pin VERSION '+code+'\n/rollback '+code+'\n/latest '+code)
+            # Keep actionable commands above potentially long release lists
+            # (Telegram messages are truncated to 4000 characters).
+            self.send(summary+'\nUse one command within five minutes. Replace VERSION with an exact name.'+
+                      '\n/pin VERSION '+code+'\n/rollback '+code+'\n/latest '+code+
+                      '\nInstalled: '+(', '.join(installed[:30]) or 'none')+
+                      (f' (latest 30 of {len(installed)})' if len(installed)>30 else '')+
+                      '\nCandidates checked on selection: '+(', '.join(versions[:30]) or 'none')+
+                      (f' (latest 30 of {len(versions)}; any exact published version may be requested)'
+                       if len(versions)>30 else '')+
+                      ('' if remote else '\nNo remote versions listed; use verified local builds.'))
             return
         parts=text.split(' ')
         action={'/pin':'pin','/rollback':'rollback','/latest':'auto'}.get(parts[0])
@@ -1101,12 +1182,18 @@ class Control:
         publish(state='updating')
         try:
             result=self.switch(action,parts[1] if action=='pin' else None)
-        except (Failure,OSError,ValueError,TypeError,KeyError):
+        except (Failure,OSError,ValueError,TypeError,KeyError) as err:
             if not self.engine:
                 self.send('Activation failed. Check the launcher diagnostics before restarting.')
                 raise
             publish(state='running')
-            self.send('Change failed. The saved version remains active. Check availability and send /versions.'+
+            # Announce only stable reason text; exception details may contain
+            # local paths, private credentials or untrusted service responses.
+            known=('No previous verified build','Update check failed. Selection unchanged.',
+                   'Pinned version unavailable. Selection unchanged.')
+            reason=str(err) if isinstance(err,Failure) and str(err) in known else (
+                file_issue(err) if isinstance(err,OSError) else 'Check the launcher status for the failed stage.')
+            self.send('Change failed. The saved version remains active. '+reason+' Send /versions to try again.'+
                       (' New Windows installs need 9.30-dev or newer.' if os.name=='nt' else ''))
             return
         publish(state='running',summary=self.describe(result))
@@ -1123,15 +1210,21 @@ class Control:
             self.info['offset']=uid+1
 
         msg=update.get('message') or {}
-        if msg.get('text')=='/stopbot' and private_sender(msg)==self.owner:
-            advance()
-            self.send('Stopping after active and queued edits finish.')
-            return 'stop'
         text=msg.get('text') or msg.get('caption') or ''
-        if re.match(r'^/(versions?|pin|rollback|latest)(?:\s|@|$)',text):
+        # All process/version controls belong to the supervisor. Never forward
+        # addressed, malformed, non-owner or media-caption variants to an engine.
+        if re.match(r'^/(versions?|pin|rollback|latest|stopbot)(?:\s|@|$)',text.strip(),re.I|re.ASCII):
             advance()
-            if msg.get('text'):
-                self.controls(msg)
+            command=self.normalize_owner_command(msg)
+            if command is None:
+                return
+            if command.split()[0]=='/stopbot':
+                if command!='/stopbot':
+                    self.send('Use /stopbot without arguments to finish current and queued edits, then stop.')
+                    return
+                self.send('Stopping after active and queued edits finish.')
+                return 'stop'
+            self.controls(dict(msg,text=command))
             return
         if msg or update.get('callback_query'):
             self.engine.exchange({'updates':[update]})

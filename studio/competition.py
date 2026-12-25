@@ -45,6 +45,47 @@ def decode_video(path):
                 raise
 
 
+def review_display_aspect(path):
+    """Display aspect of the same stream FFmpeg auto-rotates for QC.
+
+    This is container/header metadata, not another frame decode. Omit the
+    optional temporal sheet if the declared transform cannot be represented.
+    """
+    probe=subprocess.run(['ffprobe','-v','error','-select_streams','v:0',
+        '-show_entries','stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate',
+        '-of','json',str(path)],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=10)
+    payload=json.loads(probe.stdout)
+    streams=payload.get('streams') if isinstance(payload,dict) else None
+    if not isinstance(streams,list) or len(streams)!=1 or not isinstance(streams[0],dict):
+        raise ValueError('Missing review stream geometry')
+    stream=streams[0]
+    w,h=stream.get('width'),stream.get('height')
+    if type(w) is not int or type(h) is not int or min(w,h)<1:
+        raise ValueError('Missing review dimensions')
+    sar=stream.get('sample_aspect_ratio')
+    if sar in (None,'N/A','0:1'):
+        a,b=1,1  # unspecified sample aspect: FFmpeg's square-pixel default
+    else:
+        if not isinstance(sar,str) or len(sar)>32:
+            raise ValueError('Invalid review sample aspect')
+        a,b=map(int,sar.split(':'))
+        if a<=0 or b<=0:
+            raise ValueError('Invalid review sample aspect')
+    sides,tags=stream.get('side_data_list',[]),stream.get('tags',{})
+    if not isinstance(sides,list) or not all(isinstance(item,dict) for item in sides) or not isinstance(tags,dict):
+        raise ValueError('Invalid review rotation metadata')
+    angles=[float(item['rotation']) for item in sides if 'rotation' in item]
+    if not angles and 'rotate' in tags:
+        angles=[float(tags['rotate'])]
+    if any(not np.isfinite(v) or abs(v-90*round(v/90))>.01 for v in angles):
+        raise ValueError('Unsupported review rotation')
+    parity={round(v/90)%2 for v in angles}
+    if len(parity)>1:
+        raise ValueError('Ambiguous review rotation')
+    ratio=(w*a)/(h*b)
+    return 1/ratio if parity=={1} else ratio
+
+
 def inspect_render(result):
     path = str(Path(result['path']).resolve())
     data = decode_video(path)
@@ -67,8 +108,9 @@ def inspect_render(result):
         # Reuse already decoded QC frames, not a second media decode.
         try:
             sheet=Path(path).with_suffix(".motion.jpg")
-            result["_motion_sheet"]=critic.temporal_sheet(frames,fps,result["timeline"],sheet)
-        except (OSError,ValueError,TypeError):
+            aspect=review_display_aspect(path)
+            result["_motion_sheet"]=critic.temporal_sheet(frames,fps,result["timeline"],sheet,display_aspect=aspect)
+        except (OSError,ValueError,TypeError,subprocess.SubprocessError):
             result["_motion_sheet"]=None
     faults = {key:[result['timeline'][i]['t0'] for i in qc.get(key, [])]
               for key in ('black','frozen','flashcut','soft','repeat')}
@@ -82,7 +124,8 @@ def inspect_render(result):
                 silent=bool(abs(samples).max()<1e-5), intentional_silence=bool(result.get("intentional_silence")),
                 freeze_duration=round(sum(critic.freeze_lengths(qc).values()),2),
                 story_lost=sum(not r.get("retained") or r.get("measured_impulse_retained") is False
-                               for r in (result.get("story_alignment") or [])),
+                               for r in (result.get("story_alignment") or []))
+                    + int(bool(result.get("chronology")) and result["chronology"]["status"]!="consistent"),
                 lufs=qc.get('lufs'), true_peak=qc.get('tp'))
 
 
@@ -256,7 +299,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             score = (int(result['degraded']),)+rank(metrics)+(metrics['watch']['mean_cost'],)
             record = dict(excerpt=result['excerpt'],degraded=result['degraded'],seed=seed+i, proposal=proposal, metrics=metrics, rank=score,
                           timeline=result['timeline'], source_review=result.get('source_review', []),
-                          story=result.get('story'), story_alignment=result.get('story_alignment'),
+                          story=result.get('story'), story_alignment=result.get('story_alignment'), chronology=result.get('chronology'),
                           story_before_repair=result.get('story_before_repair'), shot_repairs=result.get('shot_repairs'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
             critique = None
             if best:
@@ -304,9 +347,10 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 revised=[dict(p) for p in best["timeline"]]
                 revised[index].update(tin=None,tr_in=None)
                 revised_result=dict(best,path=path,qc=checked,timeline=revised,sheet=None,_motion_sheet=None,
+                    chronology=checked.get("chronology",best.get("chronology")),
                     story_alignment=checked.get("story_alignment",best.get("story_alignment")))
                 new=inspect_render(revised_result)
-                accepted=critic.accept(old,new,index) and director.preserves_story(
+                accepted=critic.accept(old,new,index) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
                     best.get("story_alignment"),revised_result.get("story_alignment"))
                 record.update(accepted=accepted,before=old,after=new)
             except Cancelled:
@@ -318,13 +362,13 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             if record["accepted"]:
                 accepted_indices.append(index)
                 best.update(path=str(path),qc=checked,timeline=revised,sheet=None,_motion_sheet=revised_result.get('_motion_sheet'),
-                            story_alignment=revised_result.get("story_alignment"))
+                            chronology=revised_result.get("chronology"), story_alignment=revised_result.get("story_alignment"))
                 if weak['kind'] in best['transitions']:
                     best['transitions'][weak['kind']]-=1
                 info.setdefault("original_timeline",info["timeline"])
                 info.setdefault("original_rank",info["rank"])
                 info.update(metrics=new,timeline=revised,rank=(0,)+rank(new)+(new["watch"]["mean_cost"],),
-                            story_alignment=revised_result.get("story_alignment"))
+                            chronology=revised_result.get("chronology"), story_alignment=revised_result.get("story_alignment"))
                 old=new
             repairs.append(record)
             info["repairs"]=repairs

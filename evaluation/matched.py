@@ -63,8 +63,58 @@ def valid_id(value):
     return isinstance(value, str) and ID.fullmatch(value) is not None
 
 
+PANEL = "human_panel_v1"
+REHEARSAL = "rehearsal_v1"
+LEGACY = "legacy_case_mix"
+
+
+def panel_design(cases):
+    """Preregister who is compared within each genre; IDs and counts only."""
+    coverage, editors = {}, {}
+    for c in cases:
+        genre = coverage.setdefault(c["genre"], {})
+        editor = c["human_editor"]
+        genre[editor] = genre.get(editor, 0) + 1
+        editors[editor] = editors.get(editor, 0) + 1
+    n = len(cases)
+    errors = []
+    if n < 12 or len(coverage) < 3 or len(editors) < 3:
+        errors.append("Need at least 12 cases, 3 genres and 3 independent human editors.")
+    if any(len(c["reviewers"]) < 6 for c in cases):
+        errors.append("Need at least six independent assigned reviewers for every case.")
+    for genre, cells in sorted(coverage.items()):
+        total = sum(cells.values())
+        if len(cells) < 2 or min(cells.values()) < 2:
+            errors.append(f"{genre}: use at least two editors and two cases per represented editor.")
+        if 2*max(cells.values()) > total:
+            errors.append(f"{genre}: one editor supplies more than half of the cases.")
+        if 2*total > n:
+            errors.append(f"{genre}: one genre supplies more than half of the full panel.")
+    for editor, count in sorted(editors.items()):
+        if count < 3:
+            errors.append(f"{editor}: use at least three independent source groups.")
+    return {"eligible": not errors, "issues": errors, "genre_editor_cases": coverage}
+
+
+def enforce_panel(plan):
+    if plan.get("study_mode") == PANEL:
+        require((design := panel_design(plan["cases"]))["eligible"],
+                "Unbalanced preregistered human panel: " + "; ".join(design["issues"]))
+
+
+def agreement(counts):
+    """Descriptive agreement only; reviewer pairs are not independent trials."""
+    n = sum(counts.values())
+    pairs = n*(n-1)//2
+    agree = sum(k*(k-1)//2 for k in counts.values())
+    return {"agreeing_pairs": agree, "pairs": pairs, "fraction": agree/pairs if pairs else None}
+
+
 def validate(plan):
-    require(isinstance(plan, dict) and set(plan) == {"build", "cases"}, "Invalid protocol fields")
+    require(isinstance(plan, dict) and set(plan) in ({"build", "cases"}, {"build", "cases", "study_mode"}),
+            "Invalid protocol fields")
+    if "study_mode" in plan:
+        require(plan["study_mode"] in (PANEL, REHEARSAL), "Unknown study mode")
     require(isinstance(plan["build"], str) and COMMIT.fullmatch(plan["build"]),
             "Freeze an exact AI build commit")
     require(isinstance(plan["cases"], list) and plan["cases"], "At least one case required")
@@ -115,6 +165,10 @@ def inputs(root, case):
 
 def freeze(root, tuning):
     plan = validate(read(root / "protocol.json"))
+    # New studies must explicitly declare real human-panel intent before edits;
+    # previously frozen, externally recorded keys retain their original policy.
+    plan = dict(plan, study_mode=plan.get("study_mode", REHEARSAL))
+    enforce_panel(plan)
     used = {filehash(p) for p in local_dir(tuning).rglob("*") if p.is_file()}
     require(used, "Supply the actual tuning corpus for exact duplicate checks")
     manifests = {}
@@ -163,11 +217,19 @@ def media_check(path, case):
     require(len(timestamps) == case["frames"] and
             all(abs(t - timestamps[0] - i / case["fps"]) <= .001
                 for i, t in enumerate(timestamps)), "Nonuniform decoded frame cadence")
-    # Silent briefs retain silence; never add a soundtrack.
+    # Probe the decoded stream, not just the presence of an AAC track.
+    # This is only digital signal presence, never music provenance or quality.
+    from subprocess import PIPE, Popen
+    with Popen(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
+                "-f", "s16le", "-acodec", "pcm_s16le", "-"], stdout=PIPE) as decoder:
+        signal = False
+        for block in iter(lambda: decoder.stdout.read(65536), b""):
+            signal = signal or any(block)
+        require(decoder.wait() == 0, "Audio decode failed")
     if case["audio"] == "silent":
-        raw = check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
-                            "-f", "s16le", "-acodec", "pcm_s16le", "-"])
-        require(not any(raw), "Silent protocol requires silent audio")
+        require(not signal, "Silent protocol requires silent audio")
+    else:
+        require(signal, "Sound protocol requires non-silent decoded audio")
 
 
 def attestations(folder, frozen, case):
@@ -223,6 +285,7 @@ def pack(root, output, preregistered):
     frozen = read(root / "frozen-study.json")
     require(digest(frozen) == preregistered, "Frozen protocol differs from externally recorded digest")
     plan = validate(frozen["protocol"])
+    enforce_panel(plan)
     require(not output.exists(), "Use a fresh output directory")
     # Validate all inputs and submissions before any viewer files are created.
     masters = {}
@@ -281,6 +344,7 @@ def tally(keypath, ballots, recorded_key):
     frozen = key["frozen"]
     require(digest(frozen) == key["preregistered"], "Frozen protocol digest mismatch")
     plan = validate(frozen["protocol"])
+    enforce_panel(plan)
     cases = {c["id"]: c for c in plan["cases"]}
     assignments = key["assignments"]
     require(all(re.fullmatch(r"[a-f0-9]{32}", code) for code in assignments),
@@ -299,6 +363,7 @@ def tally(keypath, ballots, recorded_key):
                   for f in FIELDS if f != "sync" or c["audio"] == "sound"}
         per_case[c["id"]] = {"genre": c["genre"], "assigned": len(roster),
                              "received": 0, "preferences": counts}
+    display_choices = {"A": 0, "B": 0, "tie": 0}
     for code, a in assignments.items():
         require(a["case"] in cases, "Unknown case assignment")
         if code not in supplied:
@@ -310,11 +375,12 @@ def tally(keypath, ballots, recorded_key):
         for f, counts in row["preferences"].items():
             require(vote[f] in ("A", "B", "tie"), "Invalid ballot choice")
             counts["tie" if vote[f] == "tie" else a["order"][vote[f]]] += 1
+        display_choices[vote["overall"]] += 1
         row["received"] += 1
     wins = 0
-    genre_wins = {}
+    genre_wins, editor_wins, audio_wins = {}, {}, {}
     complete = True
-    for row in per_case.values():
+    for case_id, row in per_case.items():
         votes = row["preferences"]["overall"]
         closed = row["received"] == row["assigned"]
         complete &= closed
@@ -322,9 +388,15 @@ def tally(keypath, ballots, recorded_key):
         won = closed and votes["ai"] > row["assigned"] / 2
         row["ai_strict_majority"] = won
         wins += int(won)
-        genre_wins.setdefault(row["genre"], [0, 0])
-        genre_wins[row["genre"]][0] += int(won)
-        genre_wins[row["genre"]][1] += 1
+        # Compare *decoded author votes* within each case, not A/B letters:
+        # order is intentionally balanced so the same preference appears both ways.
+        row["overall_agreement"] = agreement(votes)
+        editor = cases[case_id]["human_editor"]
+        for table, tag in ((editor_wins, editor), (genre_wins, row["genre"]),
+                           (audio_wins, cases[case_id]["audio"])):
+            subgroup = table.setdefault(tag, [0, 0])
+            subgroup[0] += int(won)
+            subgroup[1] += 1
     n = len(cases)
     p = binomial_tail(wins, n)
     sufficient = (n >= 12 and len(genre_wins) >= 3 and
@@ -333,10 +405,23 @@ def tally(keypath, ballots, recorded_key):
                   all(len(c["reviewers"]) >= 6 for c in cases.values()))
     gate = (complete and sufficient and p <= .05 and
             all(w > total / 2 for w, total in genre_wins.values()))
-    return {"build": plan["build"], "cases": per_case, "case_wins": wins,
+    design = panel_design(plan["cases"])
+    mode = plan.get("study_mode", LEGACY)
+    panel_numeric = bool(gate and design["eligible"] and
+                         all(w > total/2 for w, total in editor_wins.values()))
+    panel_passed = mode == PANEL and panel_numeric
+    # Keep historical frozen keys reproducible, but never upgrade them to panel
+    # evidence. Rehearsals disclose the arithmetic and cannot pass a human gate.
+    return {"build": plan["build"], "study_mode": mode, "cases": per_case, "case_wins": wins,
+            "human_editor_case_wins": editor_wins, "audio_condition_case_wins": audio_wins,
+            "panel_design": design,
+            "presentation_choice_counts": display_choices,
+            "case_mix_numerical_threshold": bool(gate),
+            "panel_numerical_threshold": panel_numeric,
+            "human_panel_preference_threshold_passed": panel_passed,
             "case_count": n, "genre_wins": genre_wins, "complete": complete,
             "study_size_gate": sufficient, "one_sided_case_sign_test_p": p if complete else None,
-            "preference_threshold_passed": bool(gate),
+            "preference_threshold_passed": bool(gate) if mode == LEGACY else panel_passed,
             "limitation": "Conditional on organizer-verified independence, expertise, authorization, "
                           "representativeness and matched source use. Not universal human superiority."}
 
@@ -344,14 +429,18 @@ def tally(keypath, ballots, recorded_key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="mode", required=True)
-    for mode, fields in (("freeze", ("root", "tuning")), ("token", ("root", "case")),
+    for mode, fields in (("audit-plan", ("root",)), ("freeze", ("root", "tuning")), ("token", ("root", "case")),
                          ("pack", ("root", "output", "digest")),
                          ("tally", ("key", "ballots", "digest"))):
         sub = subs.add_parser(mode)
         for f in fields:
             sub.add_argument(f, type=Path if f in ("root", "tuning", "output", "key", "ballots") else str)
     a = parser.parse_args()
-    if a.mode == "freeze":
+    if a.mode == "audit-plan":
+        plan = validate(read(a.root / "protocol.json"))
+        print(json.dumps({"study_mode": plan.get("study_mode", REHEARSAL),
+                          "panel_design": panel_design(plan["cases"])}, indent=2))
+    elif a.mode == "freeze":
         print(freeze(a.root, a.tuning))
     elif a.mode == "token":
         frozen = read(a.root / "frozen-study.json")

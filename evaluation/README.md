@@ -196,14 +196,28 @@ reviewers, or invents votes.
    materials in the brief, including whether sound is permitted. Give both
    editors the same brief and media, not one another's work.
 2. Create a private directory outside the repository. Add protocol.json with
-   an exact 40-character AI commit and one case object per brief. Example
-   shape (two reviewers is **pilot only**, not a superiority study):
+   an exact 40-character AI commit and one case object per brief. Set
+   `"study_mode":"rehearsal_v1"` for software checks, pilot ballots, or simulated
+   data. This is the default for newly frozen studies. Only set
+   `"study_mode":"human_panel_v1"` for a real independent panel booked *before*
+   either side edits; modes cannot be changed after freezing. Example rehearsal:
 
-       {"build":"<exact AI commit>","cases":[
+       {"build":"<exact AI commit>","study_mode":"rehearsal_v1","cases":[
          {"id":"case01","genre":"sport","source_group":"session01",
           "width":1080,"height":1920,"fps":60,"frames":1800,
-          "human_editor":"editor01","reviewers":["r01","r02"],"audio":"sound"}
+          "human_editor":"editor01","reviewers":["r01","r02"],"audio":"silent"}
        ]}
+
+   Preflight a real panel with `python -m evaluation.matched audit-plan PRIVATE_STUDY`.
+   Inspect `eligible` and every listed issue; `freeze` enforces eligibility for
+   human panels. A minimum crossed allocation uses three genres and three skilled
+   editors A/B/C: four independent source groups per genre; in genre 1 assign two
+   cases each to A/B, in genre 2 two each to B/C, in genre 3 two each to C/A.
+   Use six *different* reviewers per case (72 in this design); do not reuse a viewer.
+   With larger designs use at least two cases per represented genre/editor cell,
+   at least two editors per genre and at least three cases per editor. No editor
+   can account for more than half of any genre, and no genre for more than half
+   the panel. Record who made the cuts, not different aliases for one editor.
 
    Under cases/case01/ place brief.txt and assets/ containing the authorized
    original footage and, for musical briefs, the supplied permitted recordings.
@@ -232,7 +246,8 @@ reviewers, or invents votes.
        python -m evaluation.matched pack PRIVATE_STUDY PRIVATE_PACKETS FROZEN_DIGEST
 
    Every master must have the exact registered dimensions, decoded frame count
-   and cadence, duration and matched audio format presence. Do not repair
+   and cadence, duration and a decoded audio track: silence for silent briefs, non-silent PCM for sound
+   briefs. Nonzero samples do not establish provenance, audibility or musical fit. Do not repair
    masters for evaluation. The tool strips metadata and creates identically
    encoded playback copies, with hashes preserved in the private assignment
    key. Record the printed key digest before sending packets. Give each
@@ -247,15 +262,49 @@ reviewers, or invents votes.
    The primary outcome is strict AI replay/share majority across all assigned
    viewers of a case. Ties count against the AI threshold; missing ballots
    block the gate. The one-sided exact binomial case sign test requires p<=.05.
-   The predeclared gate also requires at least 12 distinct cases, >=3 genres
-   with >=3 cases per genre, >=3 independent human editors, >=6 unique reviewers
-   per case, and strict majority of cases won in every genre. These are minimum
-   safeguards, not a power calculation for every possible effect size.
-   Secondary dimensions report hook, story, clip selection, flow, audio fit
-   (sound cases only), effects and impact, without multiple significance claims.
-   Report every enrolled case and all ties/missing votes. The key digest seals
-   data mapping, not voter honesty; confidence is conditional on independently
-   verified expertise, genuine blindness, source use, and representative
-   independent cases. Even a passing result is evidence for this tested
-   population, not proof of universal superiority. No real ballots have yet
-   been collected by this implementation.
+   Human-panel evidence additionally requires an eligible preregistered design
+   and a strict majority of cases won in **each genre and against each represented
+   editor**. These subgroup checks prevent a pooled win from masking an editor
+   matchup; they are not per-subgroup tests of significance or a power calculation.
+   The report distinguishes the historical case-mix threshold, numerical panel
+   threshold, and the actual human-panel threshold. A rehearsal never counts as
+   human evidence. Keys frozen before these modes retain their historical result;
+   they cannot be promoted to the new human-panel threshold.
+
+   Review raw replay/share counts and individual cases. `presentation_choice_counts`
+   tracks A/B/tie choices; extreme side preference is a warning, not a way to
+   exclude reviewers after the fact. Within-case agreement counts unordered
+   pairs agreeing on AI/human/tie after undoing the random order; pairs are
+   not independent votes and are not used in the sign test. Genre, human editor
+   and sound/silent breakdowns report [case wins, enrolled cases]. Secondary
+   questions cover hook, story, clips, flow, supplied-audio fit (sound only),
+   effects and impact. Report every case and every tied/missing vote. A silent
+   study says nothing about music choice, sync, or mixed audio.
+
+   Private attestations and hashes bind exact files and declarations, not the
+   authors' identities, licenses, honest ballots or absence of near-duplicates.
+   Verify those and expert qualifications separately. The sign test is conditional
+   on independent cases and the sampled genres and editors. Do not infer universal
+   human superiority. No actual human comparisons are reported here.
+
+### Is the visual critic seeing the actual framing?
+
+From the repository root run `python -m evaluation.review_geometry_probe`.
+Five one-second silent, locally constructed masters carry the same moving disk
+through known positions, including a non-square-pixel master and an MP4 with
+90-degree display rotation. No downloaded footage, model or user PC is needed.
+The probe decodes the final master, exercises the normal review-sheet path,
+and independently measures the disk outline and trajectory on each of the
+four JPEG samples. It compares with the old fixed 16:9 layout using identical
+frames. On Linux CPU with FFmpeg 7.1.6, the median displayed width/height of a
+round subject changed from 3.154 to 1.000 on portrait and rotated masters,
+and 1.783 to 1.000 on square. Ordinary and anamorphic 16:9 JPEGs did not
+change by a byte. All 12 frames were decoded per master; all numerical QC
+reports matched; maximum coordinate error was below 0.4% of either axis.
+
+This corrects the reviewer's view, not the output master, rankings, or timing.
+The temporal sheet reuses 96×54 grayscale QC samples, so small titles, texture
+and fine details still need separate inspection. Unavailable geometry metadata
+or unsupported rotation omits only the optional temporal sheet. This does not
+test Qwen/Ollama, Windows GPU, subjective transition quality or blind viewer
+preference; those remain independent gates.

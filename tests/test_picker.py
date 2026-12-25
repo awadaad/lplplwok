@@ -35,11 +35,56 @@ class Picker(unittest.TestCase):
         items=[(bpm,dict(title=str(bpm),id=str(bpm))) for bpm in (88,141)]
         def rank(profile,recent):
             return picker.audition(items,profile,[],8,recent,
-                lambda bpm,L:dict(bpm=bpm,dur=30,rms=[-12]),
+                lambda bpm,L:dict(bpm=bpm,dur=30,rms=[-12]*60),
                 lambda *args:(1.6,dict(start=6,why='phrase')),None)[1]['id']
         self.assertEqual(rank(fast,[]),'141')
         self.assertEqual(rank(slow,[]),'88')
         self.assertEqual(rank(fast,['141']),'88')
+
+    def test_loud_intro_cannot_qualify_an_unrelated_silent_excerpt(self):
+        items=[(k, dict(title=k,id=k)) for k in ('silent', 'sparse')]
+        def measured(k, seconds):
+            # Eight seconds; selection [2.25, 5.25). Its boundary bins also
+            # include samples OUTSIDE the excerpt, so do not qualify it.
+            rms=[-12.]*5+[-98.]*5+[-10.]*6
+            if k == 'sparse':
+                rms[7] = -35.  # one genuine audible bin inside a quiet build
+            return dict(rms=rms,dur=8.,bpm=110,k=k)
+        fit=lambda m,*a: (9. if m['k']=='silent' else .5, dict(start=2.25,why='phrase'))
+        profile=dict(genres=[],energy=.3,bpm=110)
+        _,selected=picker.audition(items,profile,[],3.,[],measured,fit,None)
+        self.assertEqual(selected['id'],'sparse')
+        self.assertIn('no audible excerpt',selected['auditions'][0]['status'])
+        self.assertEqual(selected['section'],2.25)
+        self.assertEqual(picker.audition(items[:1],profile,[],3.,[],measured,fit,None),(None,None))
+
+    def test_rescue_an_audible_phrase_from_the_same_authorized_candidate(self):
+        import numpy as np
+        import editor_ai as e
+        from studio import sections
+        dur=12
+        phrase=6.
+        hits=np.arange(0,dur,.5)
+        energy=np.ones(dur*int(e.AM_HZ))
+        mus=dict(dur=dur,bpm=120,beats_abs=hits,downbeats_abs=hits[::4],
+                 phrases_abs=np.array([0.,phrase]),rms=[-99.]*12+[-28.]*4+[-99.]*8,
+                 acc=dict(energy=energy,vocal=energy*0,pause=energy*0),
+                 context=sections.evidence([(0.,'opening hook')],[0.],dur,'opening hook',lambda _:None))
+        profile=dict(genres=[],energy=.4,bpm=120)
+        # Reproduce the previous top preference; the alternate is a real
+        # candidate from song_sections, not an invented timestamp or recording.
+        _,old=e.track_fit(mus,2.,.4)
+        self.assertEqual(old['start'],0.)
+        _,result=picker.audition([('one',dict(title='local',id='one'))],profile,[],2.,[],
+                                  lambda *a:mus,e.track_fit,None)
+        self.assertEqual((result['id'],result['section']),('one',phrase))
+        self.assertIn('phrase start',result['why'])
+
+    def test_invalid_or_unmeasured_excerpt_is_not_an_audition(self):
+        for start,rms in ((4.,[-10.]*8),(-1.,[-10.]*8),(float('nan'),[-10.]*8),
+                          (1.,[float('inf')]*8),(1.,[]),(1.,[[-10.]])):
+            with self.subTest(start=start,rms=rms):
+                self.assertFalse(picker.audible_excerpt(dict(dur=4.,rms=rms),start,2.))
 
     def test_music_words_have_boundaries(self):
         from studio.picker import direction

@@ -4324,6 +4324,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
             story.update(status="directed", intent=reply["intent"], anchors=reply["anchors"], slots=slots)
+            if (story_context or {}).get("sequential") or director.explicit_chronology((story_context or {}).get("brief")):
+                story["observed_cards"]=[(c["source"],c["at"]) for c in cards]
             # Anchor choices are feasible, distinct source moments. Keep the
             # constraints during capacity and duplicate reassignment too.
             for row, col in forced.items():
@@ -8732,6 +8734,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 dw, dh = even(sw * k), even(shh * k)
             p["anchor_applied"] = False
             p.pop("_story_sample",None)
+            p.pop("_progression_trace",None)
             tau, vel = time_map(p, n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -8800,6 +8803,8 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             for i in range(n):
                 step_src = vel[i] * sfps / FPS                 # source frames per output frame
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
+                if p.get("_audit_progression") and reader.sample_time is not None:
+                    director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
                 if p.get("story_target") and reader.sample_time is not None:
                     director.observe_rendered_anchor(p, float(p["s"])+reader.sample_time, done, FPS, sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
@@ -9713,6 +9718,84 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
     if progress:
         progress("🎬 Edit review before rendering: " + "; ".join(rep) + ".")
     return rep
+
+
+def plan_source_progression(plan, ans, story):
+    """Bounded, atomic post-review pass for explicit untimed chronological montages.
+
+    Three distinct model-selected anchor sources establish intended progression,
+    not objective event dates. Only offer windows near actual story-sheet cards
+    inside the same continuous scene; preserve three exact rendered intentions,
+    cut times, speeds, ramps and identity. Unknown sources are not thrown away.
+    """
+    sources=[(story.get("anchors") or {}).get(k,{}).get("source") for k in director.STORY_PHASES]
+    policy=story["progression_policy"]=dict(reason="insufficient grounded anchors")
+    if (story.get("status")!="directed" or len(set(sources))!=3 or set(sources)!=set(range(len(ans)))
+            or len(plan)>16 or len(plan)<3 or not story.get("observed_cards")):return False
+    if any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
+           or any(p.get(k) for k in ("ref_still","censor","eyes","fx3d","loop_tail","echo","ref_dark",
+                                      "aura","doodle","pop","reveal_s","layered_treatment","hit_sync"))
+           for p in plan):
+        policy["reason"]="timed or subject-specific shot treatment";return False
+    anchored=director.story_alignment(plan,story)
+    if not anchored or len(anchored)!=3 or not all(a.get("retained") for a in anchored):
+        policy["reason"]="anchor already missing";return False
+    # Phase labels alone do not authenticate a movable filler as an anchor.
+    markers=[p for p in plan if p.get("story_target")]
+    if (len(markers)!=3 or any(p.get("story_phase")!=phase or
+            (p["story_target"].get("source"),p["story_target"].get("at"))!=
+            (story["anchors"][phase]["source"],story["anchors"][phase]["at"])
+            for p,phase in zip(markers,director.STORY_PHASES))):
+        policy["reason"]="missing or ambiguous anchor markers";return False
+    regions=[]
+    for si,at in story["observed_cards"]:
+        if si not in sources:continue
+        an=ans[si];limit=min(an["dur"],an.get("dead_from",an["dur"]))-.05
+        cuts=an.get("cut_times") or []
+        # Search near inspected pictures, not unobserved chapters of the source.
+        lo=max([0.,at-6.]+[t for t in cuts if t<=at])
+        hi=min([limit,at+6.]+[t for t in cuts if t>at])
+        if lo<=at<=hi and (si,lo,hi) not in regions:regions.append((si,lo,hi))
+    policy.update(sources=sources,regions=regions,reason="no feasible supported path")
+    for p in plan:p["_audit_progression"]=True
+    if director.source_progression(plan,story)["status"]=="consistent":
+        policy["reason"]="already consistent";return True
+    rows=[]
+    for p in plan:
+        si=p["src"];a=p["s"];d=p["span"]
+        if p.get("story_target"):
+            rows.append([(si,a,a+d,0.)] if any(k==si and lo-.04<=a and a+d<=hi+.04 for k,lo,hi in regions) else [])
+            continue
+        offers={}
+        for k,lo,hi in regions:
+            an=ans[k];last=hi-d
+            if last<lo:continue
+            starts=[lo,last]+list(np.arange(lo,last,.25))
+            if k==si and lo<=a<=last:starts.append(a)
+            for x in starts:
+                x=float(x);y=x+d;key=(k,x)
+                if key in offers or not shot_is_them(an,x,y)[0] or not shot_is_clean(an,x,y):continue
+                pen=window_penalty(an,x,y,False)
+                if pen>=1.5:continue
+                sub=slice(int(x/STEP),max(int(x/STEP)+1,int(math.ceil(y/STEP))))
+                motion=an["motion"][sub];values=an["score"][sub]
+                score=float(np.clip(np.mean(values),-3.,3.)) if len(values) else 0.
+                if len(motion):score+=.2*min(float(np.percentile(motion,25)),5.)
+                score-=pen
+                if k==si and abs(a-x)<1e-5:score+=3.
+                offers[key]=(k,x,y,score)
+        rows.append(list(offers.values()))
+    chosen=director.ordered_windows(rows,sources)
+    if chosen is None:return False
+    proposal=[dict(p) for p in plan]
+    for p,(si,a,b,_) in zip(proposal,chosen):
+        if p["src"]!=si or abs(p["s"]-a)>1e-6:
+            cx,cy,face=crop_center(ans[si],a,b)
+            p.update(src=si,s=a,cx=cx,cy=cy,face=face,hit_sync=None)
+    if director.source_progression(proposal,story)["status"]!="consistent":return False
+    plan[:]=proposal
+    policy["reason"]="ordered supported windows"
+    return True
 
 
 def propose_fit_motion_repair(plan, k, qc, ans, infos):
@@ -12405,6 +12488,12 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
                 value -= .85*abs(float(np.mean(arr))-target)
         return value
     best=max(secs,key=section_fit)
+    if (style or {}).get("require_audible_excerpt") and not picker.audible_excerpt(mus,best["start"],L):
+        # Automatic auditions can rescue another measured section of this same
+        # recording. Never relocate an explicitly requested or locked start.
+        audible=[s for s in secs if picker.audible_excerpt(mus,s["start"],L)]
+        if audible:
+            best=max(audible,key=section_fit)
     score=section_fit(best)
     if mus["dur"] < L * 0.8:
         score -= 1.0                                          # too short for this edit
@@ -13299,6 +13388,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # Reference statistics guide taste; never reuse their shots as a story.
         style["_story_context"] = dict(subject=topic[:60], intent=style["intent"],
             brief=str(o.get("_music_brief") or "")[:300], category=category,
+            sequential=director.explicit_chronology(o.get("_music_brief")),
             treatment="anticipation" if o.get("_anticipate") else "immediate",
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
                        if isinstance((insp or {}).get(k), (str, int, float))},
@@ -13311,6 +13401,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 o["_review"] = review_edit(plan, ans, srcs, music, progress, style.get("_attacks", ()))
             except Exception as e_r:
                 log("edit review failed (edit kept as planned):", e_r)
+        if director.explicit_chronology(o.get("_music_brief")):
+            story=style["_story"]=style.get("_story") or {}
+            if (not o.get("template") and not style.get("_tmpl") and not breaks and not dialogue
+                    and music is None and not o.get("sfx",True) and all(inf.get("has_audio") is False for inf in infos)):
+                plan_source_progression(plan,ans,story)
+            else:
+                story["progression_policy"]=dict(reason="template, audio or timed material: not evaluated")
+            log("Chronological brief:",story["progression_policy"]["reason"])
         if style.get("_attacks"):
             momentum.clean_joins(plan, style["_attacks"], FPS)
         ch_ = style.pop("_cut_on_hit", None)
@@ -13580,6 +13678,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             original_render_qc=copy.deepcopy(style.get("_render_qc"))
             original_render=wd/"before_shot_repair.mp4"
             prior_story=director.story_alignment(plan,style.get("_story"),rendered=True)
+            prior_order=director.source_progression(plan,style.get("_story"),rendered=True)
             freeze=k in qc.get("frozen",[])
             fit_retime=None
             if (freeze and k not in fit_retimed and music is None and not tm_ and not breaks
@@ -13662,6 +13761,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 validate_confirmed_plan(plan,ans)
                 if not director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"))):
                     raise ValueError("Narrative anchor would be lost")
+                if not director.preserves_progression(prior_order,director.source_progression(plan,style.get("_story"))):
+                    raise ValueError("Source progression would regress")
                 render(plan,srcs,infos,wd,"audio.wav","captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
@@ -13674,6 +13775,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 log("Optional shot repair failed:",repair_error)
             accepted=(repair_error is None and competition.critic.accept_shot_repair(qc,qc2)
                       and (fit_retime is None or k not in qc2.get("frozen",()))
+                      and director.preserves_progression(prior_order,director.source_progression(plan,style.get("_story"),rendered=True))
                       and director.preserves_story(prior_story,director.story_alignment(plan,style.get("_story"),rendered=True)))
             repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
@@ -13711,6 +13813,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         measured=director.story_alignment(edited,style.get("_story"),rendered=True)
         if not director.preserves_story(current,measured):
             raise ValueError("Transition repair lost a sampled narrative anchor")
+        before=director.source_progression(plan,style.get("_story"),rendered=True)
+        after=director.source_progression(edited,style.get("_story"),rendered=True)
+        if not director.preserves_progression(before,after):
+            raise ValueError("Transition repair lost source progression")
+        checked["chronology"]=after
         checked["story_alignment"]=measured
         return candidate,checked
 
@@ -13807,6 +13914,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
             "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
+            "chronology": director.source_progression(plan,style.get("_story"),rendered=True),
             "story_before_repair": story_before_repair, "shot_repairs":repair_history,
             "w": W, "h": H, "palette": style.get("palette"), "extra": sorted(extra), "style_name": style.get("name"),
             "subject_context": dict(category=style["_category"], source=category_reason),
@@ -13999,52 +14107,50 @@ def parse_opts(text):
 
 
 # ----------------------------------------------------------------------------- Telegram bot
-HELP = """🎬 *AI Short Edit bot*
+HELP = """🎬 *EditorAI*
 
-Just type *who* the edit should be about (e.g. `LeBron James` or `Lightning McQueen 20s`) and I do everything: find footage, research popular edits, pick the song, edit.
+Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names use `subject:"The Edit" smooth edit`.
+Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
+I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 
-Or send me a *video* (or several as an album) or a *link* (YouTube, TikTok, Instagram, Twitch, X…) and I make a fast-paced vertical edit on my own.
+🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` keeps source sound if available. /nomusic clears saved music; /automusic off disables automatic selection.
+📚 Send an authorized edit with caption `ref` to study its style, or `template NAME` to learn its timeline. Other ordinary video captions are edit instructions. /learn links indexes permitted metadata and, where allowed, measured visual profiles. /study maintains compact research reports.
+🪪 Send a clear face photo with the person's name as caption, or specify `focus: Name` on your own footage. Identity matching is not a guarantee.
+💾 HQ masters stay in the PC's edits folder; previews appear here. Send HQ file works only within Telegram's size limit. Private download links require explicit server configuration and are off by default. /again remakes the latest saved sources; older sources may no longer be available.
 
-Write extra wishes in the caption, for example:
-`montage 20s fast` · `talk 45s` · `fit` · `no captions` · `"wait for the end"` (hook text in quotes) · any words = topic for inspiration
+*Everyday commands*
+/status — current stage, elapsed time, queue, pending preview uploads
+/cancel — stop the active queued edit or study; it does not clear the waiting queue
+/again [options] — another version of the latest edit
+/local — list PC input files; e.g. /local 1 3 20s fast
+/person NAME (aliases /edit, /make) — submit a brief
+/settings — saved defaults
+/diagnostics — model status and last error
+/feedback — ratings and reference statistics
+/help — these commands, even if the Telegram menu is out of date
 
-🎛 I pick a preset from the subject and the song: drill, darkrap, underground, velocity (football), phonkfootball, cinematic, basketball, car, gym (plus montage, aura, lyric, esdee, facts). Force one with `preset: car` in the caption.
-🖤 Use preset:esdee for the optional dark lyric style. /learn esdee studies that style's references.
-🧠 /study drill edit 40 (or links, or a folder) saves a local study report.
-📚 /learn studies a built-in list of viral phonk/aura/velocity edits. /learn <links> or "learn <links>" studies TikTok/Insta/YouTube edits you pick (many links in one message is fine).
-🪪 Send a photo of a person with their name as caption: I use it to recognise them, so edits never use the wrong person.
-🎯 Your own videos: add "focus: Name" to the caption (or just the name of someone you sent a photo of) and I only use clips where it's really them. Without a name I focus on the person seen most.
-📚 Teach me your style: send edits you like with the caption *ref* (or an album of them). I study the cuts, colours, B&W, beat hits, format and music, and copy that. /style shows it.
-
-🔎 Before every edit I research popular edits of the same topic on YouTube Shorts and TikTok (titles, views, songs, and I watch the top ones without saving them), then pick the trending song and style.
-
-🎵 Music: I compare CC0 recordings and use original instrumentals if needed, or name one: /song Artist - Title (every edit) or add `song: Artist - Title` to a message (one edit). I research edits that use that song and cut it the way they do. Send an *audio file* to use your own instead (/nomusic to go back), write `original` in the caption to keep the video's own sound, or /automusic off.
-
-💾 Every edit is saved in full quality on the PC (edits folder). In Telegram you get a preview with buttons: ⬇️ download the HQ file straight from the PC (a private link, also outside your home), 📁 get it in Telegram (up to 50 MB), 🗑 delete it from the PC, 🔁 another version.
-
-Commands
-/settings – show your defaults
+*Defaults*
 /mode auto|talk|montage
-/length 30
+/length 30 — 5–180 whole seconds
 /pace auto|slow|normal|fast|insane
 /captions on|off
 /layout crop|fit
-/inspire on|off – look at similar edits online
-/song Artist - Title – select best section, or append from 1:05.125 to save a start. /song off clears it.
-/automusic on|off – use automatic song selection
-/format auto|landscape|vertical – auto = what popular edits of the topic use
-/watermark NAME – small name at the bottom, like creators do
-/research on|off – research popular edits first
-/ai on|off – local AI (Ollama) watches edits and footage
+/format auto|landscape|vertical
+/inspire on|off (alias /research)
+/song Artist - Title [from 1:05.125] · /song off
+/nomusic · /music · /automusic on|off
+/watermark NAME · /watermark off
+/ai on|off — local model, when available
 /style · /style reset
-/again – remake the last edit differently
-/local – edit a file from the *input* folder on the PC (for videos above 20 MB)
-/editstyle – learned editing styles (any song, edited the way a style / editor does it)
-/musicresearch <name> – which songs recent edits of someone use (evidence, dates, confidence; no edit made)
-/template – your templates (send an edit with the caption *template* to copy it shot by shot)
-/status · /version · /cancel · /diagnostics · /stopbot
+/editstyle · /editstyle NAME · /editstyle off
+/template · /template NAME · /template off
+/learn [links] · /learnrefs · /study [subject, links or folder]
+/musicresearch SUBJECT — trend evidence, not an edit
 
-Telegram bots can only download files up to 20 MB. For bigger videos send a link or put the file in the *input* folder and use /local."""
+*Versions and recovery*
+In the normal managed launcher, send /versions (alias /version) for installed releases and a temporary owner-only code for /pin, /latest or /rollback. The v10 pilot reports its snapshot but cannot switch releases. /stopbot finishes active and queued edits and exits; restart with the launcher. During a switch or stop, messages may wait. Direct engine process controls /restart and /shutdown are disabled by the supervisor. /vision reports the crash guard; /vision on clears it, and managed operation requires a restart from the launcher.
+
+Telegram bot downloads of uploaded files are limited to 20 MB in this setup. Put larger authorized files into the PC input folder and use /local."""
 
 
 # ----------------------------------------------------------------------------- HQ downloads straight from this PC
@@ -14619,12 +14725,16 @@ class Bot:
         c = self.chat_cfg(chat)
         doc = msg.get("document") or {}
         dname = (doc.get("file_name") or "").lower()
-        mr_ = re.match(r"^\s*([1-5])(?:\s*/\s*5)?\s*[.!,:-]?\s*(.*)$", text or "", re.S)
-        if mr_ and c.get("rate_edit") and not doc and len(text) < 160 and \
-                not re.search(r"(?i)\bedits?\b|\bsong\b|https?://|\bs\b|sec", mr_.group(2)) and \
-                not re.match(r"^\s*[1-5]\s*(s|sec|seconds?)\b", text, re.I):
+        # A rating number must be a complete token, not a subject such as
+        # 2Pac or a caption on an uploaded file.
+        mr_ = re.fullmatch(r"\s*([1-5])(?:\s*/\s*5)?(?:(?:\s+|\s*[.!,:-]\s+)(.*)|\s*[.!])?\s*",text or "",re.S)
+        notes=(mr_.group(2) or "").strip() if mr_ else ""
+        media=any(msg.get(k) for k in ("document","audio","voice","video","photo","animation","video_note"))
+        if mr_ and c.get("rate_edit") and not media and len(text)<160 and \
+                not re.search(r"(?i)\bedits?\b|\bsong\b|https?://|\bs\b|sec",notes) and \
+                not re.match(r"^\s*[1-5]\s*(s|sec|seconds?)\b",text,re.I):
             feedback_record({"kind": "rating", "edit": c["rate_edit"], "rating": int(mr_.group(1)),
-                             "notes": mr_.group(2).strip()[:250], "t": time.time()})
+                             "notes": notes[:250], "t": time.time()})
             c.pop("rate_edit", None)
             save_cfg(self.cfg)
             n_ = len([r for r in feedback_rows() if isinstance(r.get("rating"), (int, float))])
@@ -14651,23 +14761,38 @@ class Bot:
         if not aud and doc and (str(doc.get("mime_type", "")).startswith("audio/") or Path(dname).suffix in AUDIO_EXT):
             aud = doc
         if aud:
-            ext = Path(aud.get("file_name") or "music.mp3").suffix or ".mp3"
-            dest = CACHE / f"music_{chat}{ext}"
-            for old in CACHE.glob(f"music_{chat}.*"):
-                old.unlink(missing_ok=True)
+            ext = Path(aud.get("file_name") or "music.ogg").suffix.lower()
+            if ext not in AUDIO_EXT:
+                ext=".ogg"  # Decoder checks the actual container.
+            # A unique upload never overwrites a recording already in use.
+            # Commit the preference only after the new file exists.
+            dest=CACHE/f"music_{chat}_{secrets.token_hex(8)}{ext}"
+            before=dict(c)
             try:
-                self.download(aud["file_id"], dest)
-            except UserError as e:
-                self.send(chat, f"❌ {e}")
+                self.download(aud["file_id"],dest)
+                if not dest.is_file() or dest.stat().st_size==0:
+                    raise UserError("The audio upload was empty. Your previous music was kept.")
+                info=media_info(dest)
+                if not info.get("has_audio") or not 0<float(info.get("duration",0))<float("inf"):
+                    raise UserError("The uploaded file has no readable audio stream. Your previous music was kept.")
+                c.pop("song_at",None)
+                c["music"]=str(dest)
+                c.pop("song",None)
+                c["music_name"]=aud.get("title") or aud.get("file_name") or "your audio"
+                save_cfg(self.cfg)
+            except (UserError,OSError,ValueError,TypeError,subprocess.SubprocessError) as exc:
+                c.clear()
+                c.update(before)
+                try:
+                    dest.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                self.send(chat,f"❌ {exc}" if isinstance(exc,UserError) else
+                          "❌ Could not save the new audio. Previous music setting retained.")
                 return
-            c.pop("song_at",None)
             self.pending_opts.pop(chat,None)
             if song_at(text)[0] is not None:
-                self.pending_opts[chat] = (f"from {song_at(text)[0]:.3f}s", time.time())
-            c["music"] = str(dest)
-            c.pop("song", None)
-            c["music_name"] = aud.get("title") or aud.get("file_name") or "your audio"
-            save_cfg(self.cfg)
+                self.pending_opts[chat]=(f"from {song_at(text)[0]:.3f}s",time.time())
             section = f"Next edit from {song_at(text)[0]:.3f}s." if chat in self.pending_opts else "Automatic section selection."
             self.send(chat, f"🎵 Music set: {c['music_name']}. {section} /nomusic to remove.")
             return
@@ -14705,12 +14830,14 @@ class Bot:
         if vid:
             item = {"kind": "tg", "file_id": vid["file_id"], "name": vid.get("file_name") or "video.mp4",
                     "size": vid.get("file_size") or 0}
-            cap = (msg.get("caption") or "").lower()
-            if re.search(r"\b(template|copy this|copy|remake|recreate|exact|1:1|kopie|namaken)\b", cap):
+            cap=(msg.get("caption") or "").strip().lower()
+            # "cinematic car style" / "exact beat timing" are normal edit
+            # instructions, not requests to train a template or house style.
+            if re.match(r"^template(?:[\s:]|$)",cap) or cap in ("copy this","copy","remake","recreate","exact","1:1","kopie","namaken"):
                 threading.Thread(target=self.learn_template, args=(chat, item, msg.get("caption") or ""),
                                  daemon=True).start()
                 return
-            if re.search(r"\b(ref|refs|reference|references|style|like this|zo|zoals dit|voorbeeld)\b", cap) \
+            if re.match(r"^(?:ref|refs|reference|references)(?:[\s:]|$)",cap) or cap in ("style","like this","zo","zoals dit","voorbeeld") \
                     or (msg.get("media_group_id") in self.ref_groups):
                 if msg.get("media_group_id"):
                     self.ref_groups.add(msg["media_group_id"])
@@ -14727,6 +14854,9 @@ class Bot:
                 self.enqueue(chat, [item], msg.get("caption") or "")
             return
 
+        if doc:
+            self.send(chat,"Unsupported file type. Send an authorized video, audio recording or face-reference photo.")
+            return
         urls = re.findall(r"https?://\S+", text)
         if urls and re.match(r"(?i)\s*(learn|ref|study|teach)\b", text):
             self.learn_links(chat, urls[:40])
@@ -14768,17 +14898,18 @@ class Bot:
             self.call("answerCallbackQuery", callback_query_id=q["id"], text="This bot is private.")
             return
         action, _, oid = (q.get("data") or "").partition(":")
-        if action == "again":
-            last = self.cfg.get("last", {}).get(str(chat))
-            if not last or not all(Path(p).exists() for p in last["paths"]):
-                self.call("answerCallbackQuery", callback_query_id=q["id"], text="The source video is gone, send it again.")
-                return
-            self.call("answerCallbackQuery", callback_query_id=q["id"], text="🔁 Making another version…")
-            self.enqueue(chat, [], last.get("text") or "", paths=last["paths"], seed=random.randint(0, 10 ** 6))
+        rec=self.cfg.get("outputs",{}).get(oid)
+        if not rec or rec.get("chat")!=chat:
+            self.call("answerCallbackQuery",callback_query_id=q["id"],text="I don't know this edit anymore.")
             return
-        rec = self.cfg.get("outputs", {}).get(oid)
-        if not rec:
-            self.call("answerCallbackQuery", callback_query_id=q["id"], text="I don't know this edit anymore.")
+        if action=="again":
+            last=self.cfg.get("last",{}).get(str(chat))
+            if not last or last.get("output_id")!=oid or not last.get("paths") or not all(Path(p).is_file() for p in last["paths"]):
+                self.call("answerCallbackQuery",callback_query_id=q["id"],
+                          text="Those source files are no longer verified for this edit. Use /again for the latest edit or resend its sources.")
+                return
+            self.call("answerCallbackQuery",callback_query_id=q["id"],text="🔁 Making another version…")
+            self.enqueue(chat,[],last.get("text") or "",paths=last["paths"],seed=random.randint(0,10**6))
             return
         path = Path(rec["path"])
         if action == "link":
@@ -14821,8 +14952,7 @@ class Bot:
                       text="🗑 Deleted from the PC." if existed else "It was already gone.")
             cap = (msg.get("caption") or "") + "\n\n🗑 Deleted from the PC."
             self.call("editMessageCaption", chat_id=chat, message_id=msg.get("message_id"), caption=cap[:1000],
-                      reply_markup={"inline_keyboard": [[{"text": "🔁 Make another version",
-                                                          "callback_data": f"again:{oid}"}]]})
+                      reply_markup={"inline_keyboard": []})
         elif action == "hq":
             if not path.exists():
                 self.call("answerCallbackQuery", callback_query_id=q["id"], text="The HQ file is not on the PC anymore.")
@@ -14995,7 +15125,7 @@ class Bot:
                 self.send(chat, "Who should the edit be about? Example: /person LeBron James 30s")
             else:
                 self.send(chat, f"🎬 Making an edit of {name}…")
-                self.enqueue(chat, [{"kind": "person", "name": name}], rest)
+                self.enqueue(chat, [{"kind": "person", "name": name, "brief": " ".join(parts[1:])}], rest)
         elif cmd == "/diagnostics":
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
                       f"Model: {AI.get('issue') or (AI.get('model') if AI.get('ok') else 'inactive')}\n"
@@ -15088,13 +15218,13 @@ class Bot:
             else:
                 self.send(chat, "Built-in cinematic style. Send edits you like with the caption ref to teach me your style.")
         elif cmd == "/length":
-            m = re.search(r"\d+", arg)
-            if m:
-                c["length"] = int(clamp(int(m.group()), 5, 180))
+            m=re.fullmatch(r"(\d{1,3})(?:\s*(?:s|sec|secs|seconds?))?",arg)
+            if m and 5<=int(m[1])<=180:
+                c["length"]=int(m[1])
                 save_cfg(self.cfg)
                 self.send(chat, f"✅ length = {c['length']} s")
             else:
-                self.send(chat, "Use: /length 30")
+                self.send(chat, "Use /length 30, a whole number from 5 to 180 seconds.")
         elif cmd == "/song":
             raw = " ".join(parts[1:]).strip()
             if not raw:
@@ -15107,7 +15237,7 @@ class Bot:
                 c.pop("song_at",None)
                 self.pending_opts.pop(chat,None)
                 save_cfg(self.cfg)
-                self.send(chat, "🎵 Song removed. Automatic music compares cleared tracks and falls back to original scores.")
+                self.send(chat, "🎵 Named song cleared. Automatic selection uses available authorized recordings; no track is invented.")
             else:
                 at_, raw = song_at(raw)
                 raw = re.sub(r"\s+", " ", raw).strip(" ,-")
@@ -15131,7 +15261,7 @@ class Bot:
             save_cfg(self.cfg)
             self.send(chat, "Your saved music and timing were cleared.")
         elif cmd == "/music":
-            self.send(chat, f"🎵 Music: {c.get('music_name') or 'none'}. Send an audio file to set it.")
+            self.send(chat, f"🎵 Music: {c.get('song') or c.get('music_name') or 'none'}. Send an authorized audio file or use /song.")
         elif cmd == "/again":
             last = self.cfg.get("last", {}).get(str(chat))
             if not last or not all(Path(p).exists() for p in last["paths"]):
@@ -15220,6 +15350,8 @@ class Bot:
             self.send(chat, f"editor_ai.py v{VERSION} ({fp}), start_editor_bot.bat v{os.environ.get('EDITOR_BAT_V', '?')}.\n"
                             f"Local AI: {'off' if AI_MODE == 'off' else ('running' if _ollama_up() else ('installed' if _ollama_exe() else 'not installed'))}"
                             f", model {AI.get('model') or pick_ai_model()}.")
+        elif cmd == "/stopbot":
+            self.send(chat,"Use /stopbot through the managed launcher or v10 pilot to finish queued work and stop. Direct engine sessions do not expose that control.")
         elif cmd == "/restart":
             self.exit_with(chat, 3, "♻️ Restarting…")
         elif cmd == "/shutdown":
@@ -15718,6 +15850,14 @@ class Bot:
             outs[oid] = {"path": res["path"], "chat": chat, "time": time.time(),
                          "sound": (res.get("sound") or {}).get("id"),
                          "token": self.hq.add(res["path"]) if getattr(self, "hq", None) else None}
+            # Bind the button to the actual latest verified source job.
+            # Previous source folders may have been pruned; never substitute
+            # the latest edit when the owner taps an older preview.
+            last=self.cfg.get("last",{}).get(str(chat))
+            if last and ((durable_id and last.get("job_id")==durable_id) or
+                         (job.get("paths") and job["paths"]==last.get("paths"))):
+                last["output_id"]=oid
+                last["text"]=job["text"]
             for k in sorted(outs, key=lambda k: outs[k]["time"])[:-200]:
                 outs.pop(k, None)
             if (res.get("research") or {}).get("song") and (res.get("sound") or {}).get("source") == "online":

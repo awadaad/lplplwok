@@ -14,3 +14,7 @@ results/
 *.sqlite3
 *.onnx
 *.pth
+
+# Local metadata import examples; never distribute user catalogs.
+/local-discovery/
+/permissioned.jsonl

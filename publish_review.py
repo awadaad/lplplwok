@@ -16,12 +16,12 @@ URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
 .gitignore .env.example updater.py engine_bridge.py cuda.txt speech.txt studio/speech.py studio/runtime_smoke.py tests/test_install.py tests/test_supervisor.py compatibility.json tests/test_publication.py tests/test_updater.py UPDATES.md AGENTS.md ARCHITECTURE.md BENCHMARKS.md CHANGELOG.md
 IMPLEMENTATION_STATUS.md KNOWN_ISSUES.md MODEL_REGISTRY.md PROJECT_SPEC.md
-README.md RELEASE.md ROADMAP.md benchmark.py editor_ai.py launch.py
+README.md RELEASE.md ROADMAP.md SOFTWARE_STACK.md DISCOVERY.md studio/discovery.py tests/test_discovery.py benchmark.py editor_ai.py launch.py
 reference_benchmark.py publish_review.py pilot.py start_v10.bat tests/test_pilot.py start_editor_bot.bat setup_editor_bot.bat install_prerequisites.bat windows_prerequisites.py tests/test_prerequisites.py tests/test_candidate_recovery.py requirements.txt windows.txt
 studio/__init__.py studio/composition.py tests/test_composition.py studio/competition.py studio/critic.py studio/dashboard.py
 studio/momentum.py studio/analysis_memo.py tests/test_analysis_memo.py studio/director.py studio/references.py tests/test_references.py studio/jobs.py studio/checkpoints.py tests/test_checkpoints.py studio/outbox.py studio/titles.py studio/runtime.py studio/score.py studio/timing.py studio/picker.py studio/sections.py tests/test_picker.py
 tests/test_av.py tests/test_blind.py tests/test_bot.py tests/test_critic.py
-tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py evaluation/cloud_pilot.py evaluation/fit_motion_probe.py evaluation/story_order_probe.py evaluation/source_quality_probe.py evaluation/source_tail_probe.py evaluation/curated_corpus.py studio/curated_references.py studio/reference_seed.json
+tests/test_momentum.py tests/test_director.py tests/test_jobs.py tests/test_outbox.py tests/test_titles.py tests/test_studio.py evaluation/README.md evaluation/audit_mix.py evaluation/cloud_pilot.py evaluation/fit_motion_probe.py evaluation/story_order_probe.py evaluation/source_quality_probe.py evaluation/source_tail_probe.py evaluation/review_geometry_probe.py evaluation/curated_corpus.py studio/curated_references.py studio/reference_seed.json
 evaluation/blind.py evaluation/matched.py tests/test_matched.py evaluation/creative.py evaluation/fixture.py evaluation/frame_tail.py
 evaluation/holdout.py evaluation/measure.py evaluation/paired.py evaluation/replay.py evaluation/resources.py evaluation/framing.py evaluation/transit.py studio/tracking.py tests/test_tracking.py
 """.split())
@@ -59,6 +59,7 @@ def scan(folder):
 # Exact range endpoints bind every intervening first-parent commit. Before a
 # release, the integrator records the actual verified main checkpoint here.
 DEV_RANGES = {
+    '15c61de4be12bbf6ac877c166d0a31edaaa03874': 'c4268b399c7b77d7b4d71514137d3dc03e7c63b4',  # pragma: allowlist secret
     '31f7fba7ba7267830fa02fcfeaa47edbb4549e90': '15c61de4be12bbf6ac877c166d0a31edaaa03874',  # pragma: allowlist secret
     'db7d062673a49f2490bf58fb08f1d4e296b785ff': '31f7fba7ba7267830fa02fcfeaa47edbb4549e90',  # pragma: allowlist secret
     '0444cc50a086df05c008c605a9881012937fc3ed': 'db7d062673a49f2490bf58fb08f1d4e296b785ff',  # pragma: allowlist secret

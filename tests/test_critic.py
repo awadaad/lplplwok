@@ -107,6 +107,44 @@ class TemporalEvidenceTests(unittest.TestCase):
             with Image.open(out) as image:
                 self.assertEqual(image.size,(601,1241))
 
+    def test_encoded_motion_sheet_preserves_display_shape_and_motion(self):
+        from evaluation.review_geometry_probe import run
+        rows=run()
+        for name,row in rows.items():
+            with self.subTest(case=name):
+                self.assertEqual(row['frames'],12)
+                self.assertTrue(row['silent'])
+                self.assertTrue(row['same_numerical_qc'])
+                self.assertLess(row['corrected']['max_circle_error'],.09)
+                self.assertLess(row['corrected']['max_motion_coordinate_error'],.017)
+        for key in ('portrait','rotated'):
+            self.assertGreater(rows[key]['legacy']['circle_ratio'],2.8)
+        self.assertGreater(rows['square']['legacy']['circle_ratio'],1.6)
+        for key in ('landscape','anamorphic'):
+            self.assertTrue(rows[key]['same_sheet_bytes'])
+
+    def test_review_geometry_abstains_instead_of_guessing(self):
+        import json,subprocess
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from studio import competition
+        for stream in (None,{'width':0,'height':8},{'width':9,'height':7,'sample_aspect_ratio':'1:0'},
+                       {'width':9,'height':7,'sample_aspect_ratio':[]},
+                       {'width':9,'height':7,'tags':{'rotate':'45'}},
+                       {'width':9,'height':7,'side_data_list':[{'rotation':0},{'rotation':90}]}):
+            with self.subTest(stream=stream), patch.object(subprocess,'run',return_value=SimpleNamespace(
+                    stdout=json.dumps({'streams':[stream]}).encode())), self.assertRaises((ValueError,TypeError)):
+                competition.review_display_aspect('not-read.mp4')
+        args=dict(path='not-read.mp4',fps=12,duration=1.,qc={},intentional_silence=True,
+                  timeline=[dict(t0=0.,dur=1.)],ai=True)
+        with patch.object(competition,'decode_video',return_value=bytes(12*96*54)), \
+                patch.object(subprocess,'check_output',return_value=bytes(48000*2*4)), \
+                patch.object(competition,'review_display_aspect',side_effect=subprocess.TimeoutExpired('ffprobe',10)):
+            metrics=competition.inspect_render(args)
+        self.assertEqual(metrics['frames'],12)
+        self.assertTrue(metrics['silent'])
+        self.assertIsNone(args['_motion_sheet'])
+
     def test_repair_only_actual_eligible_decorated_join(self):
         joins=[dict(index=1,kind="zoom",cost=.3,time_s=1.),dict(index=2,kind=None,cost=.9,time_s=2.),
                dict(index=3,kind="flash",cost=.01,time_s=3.)]

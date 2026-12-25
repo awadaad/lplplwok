@@ -28,7 +28,7 @@ class GroundedNeighborMerge(unittest.TestCase):
             out=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),30,(w,h))
             if not out.isOpened():raise AssertionError("Silent visual writer unavailable")
             try:
-                for j in range((120,90,30,30)[si]):
+                for j in range(24 if si==2 and variant=="short" else (120,90,30,30)[si]):
                     if si==0:
                         if j<(24 if variant=="short" else 30):
                             im=np.roll(bright,j*9,axis=1).copy();color=(25,35,235)
@@ -51,6 +51,7 @@ class GroundedNeighborMerge(unittest.TestCase):
         cls.paths=[author(si) for si in range(4)]
         cls.short=[author(0,"short"),*cls.paths[1:]]
         cls.thin=[author(0,"thin-identity"),*cls.paths[1:]]
+        cls.both_short=[cls.short[0],cls.paths[1],author(2,"short"),cls.paths[3]]
         subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i",
                         "anullsrc=r=48000:cl=stereo","-t","2.5","-c:a","aac",str(cls.wd/"audio_master.m4a")],check=True)
 
@@ -112,7 +113,7 @@ class GroundedNeighborMerge(unittest.TestCase):
         start=.4 if paths[0]==self.short[0] else .5 # original short scene still independently confirmed
         plan=[e.shot(0,start,.5,.6,t0=0.,story_phase="hook",story_target=story["anchors"]["hook"]),
               e.shot(1,.5,1.,1.3,t0=.5),
-              e.shot(2,.5,.5,.6,t0=1.5,story_phase="payoff",story_target=story["anchors"]["payoff"]),
+              e.shot(2,.4 if paths[2]==self.both_short[2] else .5,.5,.6,t0=1.5,story_phase="payoff",story_target=story["anchors"]["payoff"]),
               e.shot(3,.5,.5,.6,t0=2.,story_phase="resolution",story_target=story["anchors"]["resolution"])]
         self.assertTrue(all(x["retained"] for x in director.story_alignment(plan,story)))
         self.assertFalse(e.shot_is_them(ans[1],.5,1.8)[0])
@@ -181,7 +182,7 @@ class GroundedNeighborMerge(unittest.TestCase):
             print("grounded neighbour actual markers old/new:",old_color.tolist(),new_color.tolist(),
                   "event",event,"closest source frame",closest,"similarity",scores[closest])
 
-    def test_impossible_same_scene_or_confirmed_identity_remains_hard_safe(self):
+    def test_local_impossibility_alternate_safe_direction_preserves_both_events(self):
         e=self.e
         with ExitStack() as stack:
             self.controls(stack)
@@ -193,14 +194,73 @@ class GroundedNeighborMerge(unittest.TestCase):
                     else:
                         self.assertEqual(np.flatnonzero(ans[0]["main"][:4]).tolist(),[2,3])
                     self.assertIsNone(e._retained_neighbor_merge_start(plan[0],plan[1],ans[0],.9,3.95,.5,[]))
-                    self.assertEqual(e.enforce_identity(plan,ans),(0,1))
-                    self.assertAlmostEqual(plan[0]["s"],3.05)
-                    for p in plan:
-                        self.assertTrue(e.shot_is_them(ans[p["src"]],p["s"],p["s"]+p["span"])[0])
+                    before=copy.deepcopy(plan);after=copy.deepcopy(plan)
+                    with mock.patch.object(e,"_prefer_following_grounded_merge",return_value=False):
+                        self.assertEqual(e.enforce_identity(before,ans),(0,1))
+                    self.assertEqual(e.enforce_identity(after,ans),(0,1))
+                    self.assertAlmostEqual(before[0]["s"],3.05)
+                    self.assertEqual(after[0],plan[0])
+                    self.assertEqual(after[2],before[2])
+                    self.assertEqual([p["src"] for p in after],[0,2,3])
+                    self.assertAlmostEqual(after[1]["s"],0.)
+                    self.assertEqual([(p["t0"],p["dur"]) for p in before],[(0.,1.5),(1.5,.5),(2.,.5)])
+                    self.assertEqual([(p["t0"],p["dur"]) for p in after],[(0.,.5),(.5,1.5),(2.,.5)])
+                    for p in after:
+                        self.assertEqual(e.shot_is_them(ans[p["src"]],p["s"],p["s"]+p["span"]),(True,1.))
                         self.assertTrue(e.shot_is_clean(ans[p["src"]],p["s"],p["s"]+p["span"]))
-                    images,evidence=self.render(label,plan,story,paths,infos)
-                    self.assertEqual(sum(r["retained"] for r in evidence),2)
-                    self.assertLess(np.mean([self.marker(f)[0] for f in images[:45]]),.001)
+                        self.assertEqual(e.window_penalty(ans[p["src"]],p["s"],p["s"]+p["span"],False),0.)
+                    old,old_ev=self.render(label+"-before",before,story,paths,infos)
+                    new,new_ev=self.render(label+"-alternate",after,story,paths,infos)
+                    self.assertEqual(sum(r["retained"] for r in old_ev),2)
+                    self.assertEqual(sum(r["retained"] for r in new_ev),3)
+                    old_red=np.mean([self.marker(f)[0] for f in old[:15]])
+                    new_red=np.mean([self.marker(f)[0] for f in new[:15]])
+                    old_gold=np.mean([self.marker(f)[1] for f in old[15:60]])
+                    new_gold=np.mean([self.marker(f)[1] for f in new[15:60]])
+                    self.assertLess(old_red,.001);self.assertGreater(new_red,.05)
+                    self.assertLess(old_gold,.035);self.assertGreater(new_gold,.05)
+                    self.assertEqual(old_ev[1]["source_sample_s"],new_ev[1]["source_sample_s"])
+                    self.assertEqual([old_ev[1]["output_frame"],new_ev[1]["output_frame"]],[51,46])
+                    self.assertEqual(old_ev[2],new_ev[2])
+                    self.assertTrue(all(r["source_error_s"]<1/30 for r in new_ev))
+                    print("actual alternate grounded merge",label,"red",old_red,new_red,"gold",old_gold,new_gold,
+                          "source receipts",new_ev)
+
+    def test_both_directions_impossible_keeps_confirmed_safe_fallback(self):
+        e=self.e
+        with ExitStack() as stack:
+            self.controls(stack)
+            plan,story,ans,infos=self.plan(self.both_short)
+            self.assertEqual(ans[0]["cut_times"],[.8,3.])
+            self.assertAlmostEqual(ans[2]["dur"],.8)
+            used=[(p["src"],p["s"],p["s"]+p["span"]) for p in plan]
+            self.assertFalse(e._prefer_following_grounded_merge(plan,1,ans,used))
+            self.assertEqual(e.enforce_identity(plan,ans),(0,1))
+            self.assertAlmostEqual(plan[0]["s"],3.05)
+            for p in plan:
+                self.assertTrue(e.shot_is_them(ans[p["src"]],p["s"],p["s"]+p["span"])[0])
+                self.assertTrue(e.shot_is_clean(ans[p["src"]],p["s"],p["s"]+p["span"]))
+            images,evidence=self.render("both-impossible",plan,story,self.both_short,infos)
+            self.assertEqual(sum(r["retained"] for r in evidence),2)
+            self.assertLess(np.mean([self.marker(f)[0] for f in images[:45]]),.001)
+
+    def test_alternate_direction_abstains_for_protected_timing_or_boundary(self):
+        e=self.e
+        with ExitStack() as stack:
+            self.controls(stack)
+            plan,_,ans,_=self.plan(self.short)
+            def choose(p):
+                used=[(q["src"],q["s"],q["s"]+q["span"]) for q in p]
+                return e._prefer_following_grounded_merge(p,1,ans,used)
+            self.assertTrue(choose(plan))
+            for i,key,value in ((0,"beats",[.1]),(1,"is_drop",True),(2,"hit_sync",0.),
+                                (2,"tin","flash"),(0,"title","Arrival"),(1,"story_phase","hook"),
+                                (2,"story_target",None),(2,"t0",1.55),(0,"ramp",True)):
+                other=copy.deepcopy(plan);other[i][key]=value
+                self.assertFalse(choose(other),(i,key,value))
+            impulse=copy.deepcopy(plan)
+            impulse[2]["story_target"]["temporal"]={"source":2,"measured_impulse":.65}
+            self.assertFalse(choose(impulse))
 
     def test_unverified_timed_or_occupied_neighbor_does_not_authorize_shift(self):
         e=self.e

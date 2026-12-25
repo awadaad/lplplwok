@@ -4591,12 +4591,60 @@ The retained opening target is 0.625 source seconds. Actual reader/display
 receipt reports 0.620 s at output frame 28 (5 ms error); independent decoded
 image matching finds source frame 19 with correlation 0.9136 versus 0.7306
 for the next-best frame. Unchanged payoff and resolution have identical
-source and output frame receipts. Two impossible actual controls shorten the
+source and output frame receipts. Two locally impossible actual controls shorten the
 first continuous scene to 0.8 seconds (required merged span 0.9), or confirm
 synthetic subject identity only in two of four local sample bins. Neither
-can authorize a merge into the original event, and both honestly use the
-existing confirmed clean late scene, with two retained story moments, no
-red opening falsely claimed, and no decoded QC notes. Additional controls
+can authorize a merge into the original preceding event. The previous
+preceding-first fallback used the confirmed clean late scene, with two
+retained story moments, no red opening falsely claimed, and no decoded QC
+notes; the subsequent paired audit below tests the other existing direction. Additional controls
 abstain for ungrounded/timed/occupied windows and anchored fillers. This is
 specific objective preservation evidence, not proof of model taste or human
 preference. No external media or non-silent generated/protected audio used.
+
+
+### Grounded neighbour merge: bounded alternate untimed cut
+
+The locally impossible cases above exposed a remaining real choice: the
+following neighbour can have a complete safe enlarged window that preserves
+its own event while leaving the preceding original event intact. For an
+unanchored filler with no safe standalone replacement, reconsider the previous
+merge direction only when **both original adjacent events are grounded and
+already safe**, their three slots form a contiguous linear untimed span, the
+preceding direction would actually select a generic safe window that loses an
+existing anchor, and the following direction has an independently eligible
+same-shot complete enlarged window containing its own anchor. The same normal
+merge path and complete-window identity/cut/occupancy checks perform the
+merge. Adjacent protected timing (beats, phrase/drop, measured visual impulse,
+nonlinear time-map, title/caption or boundary effects) makes this alternate
+choice abstain. No new cuts, arbitrary preference score or forced unsafe merge.
+The local *untimed* cut may move; the total output writer clock remains fixed.
+
+Actual decoded paired video-only source fixture results from
+`tests/test_grounded_neighbor_merge.py` (both outcomes 75 frames/2.5 seconds,
+all-zero audio, no QC notes, actual original/merged windows cut-clean and
+confirmed identity 1.0, window penalty 0.0 in the retained alternatives):
+
+| Actual rendered measure | Former preceding-first | Safe following direction |
+|---|---:|---:|
+| Story moments retained (short/identity control) | 2/3 both | 3/3 both |
+| First cut, untimed (s) | 1.5 | 0.5 |
+| Red opening first 15 frames, short | 0.0000046 | 0.0735231 |
+| Red opening first 15 frames, thin identity | 0.0000093 | 0.0737454 |
+| Gold payoff middle 45 frames, short | 0.0241806 | 0.0725008 |
+| Gold payoff middle 45 frames, thin identity | 0.0241890 | 0.0725282 |
+
+The payoff retains the same actual source sample 0.620 s (0.625 s target,
+5 ms error) and its untimed output frame moves from 51 to 46. The recovered
+red opening is actually shown from source sample 0.620 s at output frame 11
+(short) or 6 (thin identity). Resolution is unchanged at output frame 66
+with the same source clock and displayed receipt. This is a genuine
+visible tradeoff, not a claim that the anchor's old absolute output frame
+was preserved. The control with *both* adjacent original scenes too short
+(0.8 s each for a required 0.9 s span) has no eligible alternate; it retains
+the unchanged confirmed/clean previous generic fallback, 2/3 demonstrated
+story moments and no artificial red opening. Protected impulse, beat, drop,
+boundary effect, timing discontinuity and unsupported anchor controls abstain.
+All tests use procedural silent visuals and a controlled valid director reply,
+not model inference or human preference evidence. No external media or
+non-silent/protected music generated or downloaded.

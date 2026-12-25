@@ -4492,6 +4492,77 @@ def _retained_neighbor_merge_start(q, filler, an, need, limit, preferred, occupi
     return None
 
 
+def _eligible_identity_merge_window(an, source, start, span, limit, occupied):
+    """The unchanged complete-window safety predicates of the merge fallback."""
+    end=start+span
+    return (end<=limit and shot_is_them(an,start,end)[0] and shot_is_clean(an,start,end)
+            and not any(si==source and start<e0 and end>s0 for si,s0,e0 in occupied))
+
+
+def _prefer_following_grounded_merge(plan, i, ans, used):
+    """Try the other existing merge direction only before a known anchor loss.
+
+    This is restricted to three contiguous, linear, untimed slots: two
+    already-grounded neighbours and an unanchored filler that has no safe
+    standalone replacement. No timed source impulse, beat, phrase, title
+    or boundary effect can be moved by this choice. The complete original
+    edit clock and other shots are kept; the local untimed cut may move.
+    No guessed priorities when either direction is not demonstrably safe.
+    """
+    if i<=0 or i+1>=len(plan):
+        return False
+    left,filler,right=plan[i-1:i+2]
+    special=("card","dialogue","ramp","pulse","loop_tail","ref_still","ref_dark","hits","beats",
+             "tin","tout","flash","rgb","sfx","layered_treatment","_reveal","reveal_s","impact",
+             "directed_effect","is_drop","title","titles","caption","captions","lyric","lyrics","facts")
+    if (filler.get("story_target") or filler.get("story_phase") or any(
+            any(p.get(key) for key in special) or p.get("hit_sync") is not None
+            or ((p.get("story_target") or {}).get("temporal") or {}).get("measured_impulse") is not None
+            for p in (left,filler,right))):
+        return False
+    def linear(p):
+        values=tuple(p.get(k) for k in ("s","t0","dur","span","speed"))
+        return (all(isinstance(v,(int,float,np.integer,np.floating)) and not isinstance(v,(bool,np.bool_))
+                    and math.isfinite(v) for v in values) and p["dur"]>0 and p["speed"]>0
+                and abs(p["span"]-p["dur"]*p["speed"])<=1e-6)
+    if (not all(linear(p) for p in (left,filler,right))
+            or abs(left["t0"]+left["dur"]-filler["t0"])>.001
+            or abs(filler["t0"]+filler["dur"]-right["t0"])>.001):
+        return False
+    phases=director.STORY_PHASES
+    if (left.get("story_phase") not in phases or right.get("story_phase") not in phases
+            or phases.index(left["story_phase"])>=phases.index(right["story_phase"])):
+        return False
+    def bounds(p,nb):
+        if not 0<=p["src"]<len(ans):
+            return None
+        an=ans[p["src"]];points=director.retained_story_points(p)
+        if not points or not all(p["s"]<=t<p["s"]+p["span"] for t in points):
+            return None
+        if (not shot_is_them(an,p["s"],p["s"]+p["span"])[0]
+                or not shot_is_clean(an,p["s"],p["s"]+p["span"])
+                or window_penalty(an,p["s"],p["s"]+p["span"],False)>=1.5):
+            return None
+        need=(p["dur"]+filler["dur"])*p["speed"]
+        limit=min(an["dur"],an.get("dead_from",an["dur"]))-.05
+        occupied=[u for j,u in enumerate(used) if j not in (i,nb)]
+        return an,points,need,limit,occupied
+    a=bounds(left,i-1);b=bounds(right,i+1)
+    if a is None or b is None:
+        return False
+    an,points,need,limit,occupied=a
+    if _retained_neighbor_merge_start(left,filler,an,need,limit,left["s"],occupied) is not None:
+        return False # preceding merge can already preserve its own event
+    generic=next((x for x in (max(0.,left["s"]),max(0.,limit-need))
+                  if _eligible_identity_merge_window(an,left["src"],x,need,limit,occupied)),None)
+    if generic is None or all(generic<=t<generic+need for t in points):
+        return False # old direction will fail safely or preserve the anchor
+    an,_,need,limit,occupied=b
+    preferred=right["s"]-filler["dur"]*right["speed"]
+    retained=_retained_neighbor_merge_start(right,filler,an,need,limit,preferred,occupied)
+    return retained is not None and _eligible_identity_merge_window(an,right["src"],retained,need,limit,occupied)
+
+
 def enforce_identity(plan, ans, progress=None, allow_merge=True):
     """Hard final pass (v9.12): every shot of a person edit must show THEM. A shot that fails is moved to a confirmed
     stretch of the same length (another moment, any clip, never a stretch already used); if there is none, the
@@ -4555,7 +4626,10 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
             continue
         merged_here = False
         if allow_merge:
-            for nb in (i - 1, i + 1):
+            neighbors = (i - 1, i + 1)
+            if _prefer_following_grounded_merge(plan,i,ans,used):
+                neighbors = (i + 1, i - 1)
+            for nb in neighbors:
                 if not 0 <= nb < len(plan):
                     continue
                 q = plan[nb]
@@ -4569,18 +4643,13 @@ def enforce_identity(plan, ans, progress=None, allow_merge=True):
                 # When an unanchored slot has no safe replacement, do
                 # not move a grounded neighbouring event to another
                 # scene merely to make the enlarged identity window fit.
-                keep_start = _retained_neighbor_merge_start(
-                    q, p, an_q, need, limit, start,
-                    [u for j,u in enumerate(used) if j not in (i,nb)])
+                occupied = [u for j,u in enumerate(used) if j not in (i,nb)]
+                keep_start = _retained_neighbor_merge_start(q,p,an_q,need,limit,start,occupied)
                 starts = (max(0., start), max(0., limit - need))
                 if keep_start is not None:
                     starts = (keep_start,) + starts
                 for s_q in starts:
-                    if s_q + need > limit or not shot_is_them(an_q, s_q, s_q + need)[0] or \
-                            not shot_is_clean(an_q, s_q, s_q + need):
-                        continue
-                    if any(j not in (i, nb) and si == q["src"] and s_q < e0 and s_q + need > s0
-                           for j, (si, s0, e0) in enumerate(used)):
+                    if not _eligible_identity_merge_window(an_q,q["src"],s_q,need,limit,occupied):
                         continue
                     cx, cy, face = crop_center(an_q, s_q, s_q + need)
                     q.update(s=s_q, dur=duration, span=need, cx=cx, cy=cy, face=face,

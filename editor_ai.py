@@ -336,16 +336,22 @@ def media_info(path):
         if abs(rot) % 180 == 90:
             w, h = h, w
             native_w, native_h = native_h, native_w
-        fps = 30.0
+        rates=[]
         for key in ("avg_frame_rate", "r_frame_rate"):
             try:
                 n, d = (v.get(key) or "0/0").split("/")
                 if float(d) and 1 < float(n) / float(d) < 241:
-                    fps = float(n) / float(d)
-                    break
+                    rates.append(float(n) / float(d))
             except Exception:
                 pass
+        fps=rates[0] if rates else 30.
         info.update(w=w, h=h, fps=fps, native_w=native_w, native_h=native_h)
+        # Ordinary rendering retains its established fps fallback. The
+        # optional near-duplicate observer must abstain on unknown, higher
+        # or conflicting nominal source rates; this metadata hint does not
+        # prove native PTS/cadence or full-resolution image identity.
+        if len(rates)==2 and max(rates)<=30.5 and abs(rates[0]-rates[1])<=.1:
+            info["_duplicate_clock_rate"]=rates[0]
         if w <= 0 or h <= 0:
             info["has_video"] = False
     return info
@@ -357,7 +363,7 @@ def _source_probe_config(memo,refresh=False):
         tool=memo.tool_identity(shutil.which(str(FFPROBE)) or str(FFPROBE),refresh=refresh)
     except (OSError,ValueError):
         return None
-    return ("ffprobe-native-display-metadata-v1",tool,
+    return ("ffprobe-native-display-metadata-v2",tool,
             ("-v","error","-show_streams","-show_format","-of","json"),60)
 
 
@@ -19812,7 +19818,8 @@ def _unverified_acquisition_receipt(meta, reason):
             "windows":[],"proof_scope":str(reason)[:160]}
 
 
-def review_acquired_footage(rows, name, ref, human, name_only, progress=None, deadline=None, memo=None):
+def review_acquired_footage(rows, name, ref, human, name_only, progress=None, deadline=None, memo=None,
+                            *,duplicate_index=None):
     """Actual source-local preflight, never a title/thumbnail-derived receipt.
     Retain every acquired candidate for later planner/window review. Unknown
     proof cannot count toward early stopping. No audio-bearing remote material
@@ -19881,6 +19888,20 @@ def review_acquired_footage(rows, name, ref, human, name_only, progress=None, de
                 # ranges, not first-frame/source-clock PTS correspondence.
                 # Never turn caller metadata or preview timing into that proof.
                 r.pop("section_start",None);r.pop("section_end",None);r["section_clock_verified"]=False
+                if duplicate_index is not None and r.get("windows"):
+                    # Coverage-only review of the exact admitted local file.
+                    # Never use a preview/metadata group, alter its receipt,
+                    # or remove a candidate because it resembles another.
+                    try:
+                        duplicate_index.observe(source,info,r,ffmpeg_frames,deadline=deadline)
+                    except Cancelled:
+                        raise
+                    except acquisition.VisualDuplicateSourceChanged:
+                        raise  # actual bytes changed: original receipt is stale too
+                    except Exception as ex:
+                        log("optional visual duplicate observation unavailable:",type(ex).__name__)
+                    if stat_signature(source)!=before or Path(path).resolve(strict=True)!=source:
+                        raise ValueError("Source changed during visual duplicate observation")
         except Cancelled:
             raise
         except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError) as ex:
@@ -19915,8 +19936,18 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     pool={};deferred={};excluded=set(exclude or ())
     searched=set();query_count=0;preview_count=0;screened=set();attempted=set();done_ids=set()
     out=[];receipts=[];loc=None;widened=False;format_retry=False
+    # Bounded ephemeral visual evidence for this acquisition only. A
+    # missing optional observer preserves ordinary coverage/candidates.
+    try:
+        from studio.acquisition_visual import DuplicateWindowIndex
+        duplicate_index=DuplicateWindowIndex()
+    except (ImportError,RuntimeError,MemoryError):
+        duplicate_index=None
+    def measured_coverage():
+        return acquisition.verified_coverage(receipts,target_length,clip_len,pace,
+                   duplicate_edges=duplicate_index.edges if duplicate_index is not None else ())
     stop_reason="no improving eligible search results"
-    coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+    coverage=measured_coverage()
     budget=acquisition.work_budget(coverage,0,n_videos,clip_len)
 
     def alive():return time.monotonic()<deadline and not YT_BLOCK["bot"]
@@ -20036,8 +20067,9 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     # Existing verified library clips are still authoritative inputs, but
     # count only fresh exact window receipts, not an old raw duration label.
     if existing:
-        receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo)
-        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+        receipts+=review_acquired_footage(existing,name,ref,human,name_only,notify,deadline,analysis_memo,
+                                           duplicate_index=duplicate_index)
+        coverage=measured_coverage()
     initial_verified_seconds=coverage["seconds"]
     no_gain=0
     for round_index in range(acquisition.MAX_ROUNDS):
@@ -20109,8 +20141,11 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
             for _,m_ in downloaded:
                 if isinstance(m_,dict):m_["acquisition_entity_id"]=subject["entity_id"]
         before=coverage
-        receipts+=review_acquired_footage(downloaded,name,ref,human,name_only,notify,deadline,analysis_memo)
-        coverage=acquisition.verified_coverage(receipts,target_length,clip_len,pace)
+        receipts+=review_acquired_footage(downloaded,name,ref,human,name_only,notify,deadline,analysis_memo,
+                                           duplicate_index=duplicate_index)
+        coverage=measured_coverage()
+        if coverage.get("visual_duplicate_windows",0)>before.get("visual_duplicate_windows",0):
+            notify(f"Verified {coverage['visual_duplicate_windows']} directly matching visual windows; kept their candidate clips but not counted as independent footage coverage.")
         gained=coverage["seconds"]>before["seconds"]+.01 or coverage["sources"]>before["sources"]
         no_gain=0 if gained else no_gain+1
         notify(f"Reviewed {len(out)} acquired candidate clips; verified usable {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s from {coverage['sources']}/{coverage['target_sources']} source IDs")

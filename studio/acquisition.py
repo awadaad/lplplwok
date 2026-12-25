@@ -8,6 +8,7 @@ import math
 import re
 import unicodedata
 from collections import defaultdict
+from dataclasses import dataclass
 
 MAX_QUERY_CALLS=32
 MAX_PRESCREENS=40
@@ -196,9 +197,87 @@ def required_coverage(length,clip_len,pace=None):
     return dict(seconds=total,sources=distinct,per_source_cap=per_source)
 
 
-def verified_coverage(receipts,length,clip_len,pace=None):
+class VisualDuplicateSourceChanged(ValueError):
+    """The actual acquired file no longer matches a qualified receipt."""
+
+
+@dataclass(frozen=True)
+class VisualDuplicateEdge:
+    """Internal, measured direct edge between two exact local receipt windows.
+
+    Never admitted from source metadata, a preview, a semantic/model claim,
+    an arbitrary similarity group, or a transitive link. The actual dense
+    visual observer supplies these ephemeral, SHA-bound records separately.
+    """
+    first_sha:str
+    second_sha:str
+    first_duration:float
+    second_duration:float
+    first_window:tuple
+    second_window:tuple
+    proof_sha256:str
+    samples:int
+    moving_pairs:int
+    geometry:str
+
+
+def _discount_visual_windows(qualified,edges):
+    # Each node is one merged local window of a specific qualified packet.
+    # This never edits a receipt, changes eligibility, or deletes a clip.
+    packets={r["sha256"]:(r,tuple(local)) for r,local in qualified}
+    adjacency=defaultdict(set);anchor_order={}
+    if not isinstance(edges,(tuple,list)):
+        edges=()
+    for edge in edges:
+        if type(edge) is not VisualDuplicateEdge:
+            continue
+        a,b=edge.first_sha,edge.second_sha
+        if not (isinstance(a,str) and isinstance(b,str) and a!=b and a in packets and b in packets):
+            continue
+        ra,wa=packets[a];rb,wb=packets[b]
+        if ra["vid"]==rb["vid"]:
+            continue  # source-ID accounting already handles sections of one source
+        if (not _number(edge.first_duration) or not _number(edge.second_duration)
+                or abs(edge.first_duration-ra["duration"])>1e-6
+                or abs(edge.second_duration-rb["duration"])>1e-6
+                or not isinstance(edge.proof_sha256,str) or not HEX_RE.fullmatch(edge.proof_sha256)
+                or edge.geometry not in ("same-aspect","fixed-horizontal-crop")
+                or type(edge.samples) is not int or edge.samples<60
+                or type(edge.moving_pairs) is not int or not 24<=edge.moving_pairs<edge.samples):
+            continue
+        x,y=edge.first_window,edge.second_window
+        if (type(x) is not tuple or type(y) is not tuple or len(x)!=2 or len(y)!=2
+                or not all(_number(v) for v in x+y) or x not in wa or y not in wb or x!=y
+                or x[1]-x[0]<2 or abs(edge.samples-(x[1]-x[0])*30)>2):
+            continue
+        key_a,key_b=(a,*x),(b,*y)
+        # The observer's ordered first endpoints are actual retained visual
+        # anchors. Preserve that order even if a reupload's canonical ID
+        # sorts earlier; otherwise a suppressed anchor could split a star
+        # of direct matches into falsely independent samples.
+        anchor_order.setdefault(key_a,len(anchor_order))
+        adjacency[key_a].add(key_b);adjacency[key_b].add(key_a)
+    if not adjacency:
+        return qualified,0,0.
+    retained=set();remaining=defaultdict(list);count=0;seconds=0.
+    # Deterministic direct-neighbour suppression only. If A~B and B~C but
+    # A~C is not proved, B removed in favour of A cannot then remove C.
+    # Respect actual anchor discovery order, then use a stable receipt key
+    # for any unanchored windows. Receipt input order is immaterial.
+    nodes=[(r["sha256"],a,b,r["vid"]) for r,local in qualified for a,b in local]
+    nodes.sort(key=lambda node:(anchor_order.get(node[:3],len(anchor_order)),node[3],*node[:3]))
+    for sha,a,b,_ in nodes:
+        key=(sha,a,b)
+        if adjacency[key]&retained:
+            count+=1;seconds+=b-a
+        else:
+            retained.add(key);remaining[sha].append((a,b))
+    return [(r,remaining[r["sha256"]]) for r,_ in qualified if remaining[r["sha256"]]],count,seconds
+
+
+def verified_coverage(receipts,length,clip_len,pace=None,*,duplicate_edges=()):
     need=required_coverage(length,clip_len,pace);groups=defaultdict(lambda:{'known':[],'unclocked':[]})
-    digests=set();invalid=0;verified=0
+    digests=set();invalid=0;verified=0;qualified=[]
     for r in receipts:
         if not isinstance(r,dict):invalid+=1;continue
         sha=r.get('sha256');vid=r.get('vid');duration=r.get('duration')
@@ -217,7 +296,11 @@ def verified_coverage(receipts,length,clip_len,pace=None):
         if not local:invalid+=1;continue
         if sha in digests:continue
         digests.add(sha);verified+=1
-        local=_merged(local);group=groups[vid]
+        qualified.append((r,_merged(local)))
+    qualified,discounted,discounted_seconds=_discount_visual_windows(qualified,duplicate_edges)
+    for r,local in qualified:
+        vid,duration=r["vid"],r["duration"]
+        group=groups[vid]
         start,end=r.get('section_start'),r.get('section_end')
         # Clock overlap can be unioned only when source and local extents
         # are explicitly verified to agree; otherwise count one best packet.
@@ -232,9 +315,14 @@ def verified_coverage(receipts,length,clip_len,pace=None):
         total=max(union,max(g['unclocked'],default=0.))
         if total>0:by_source[vid]=min(total,need['per_source_cap'])
     seconds=sum(by_source.values());sources=len(by_source)
-    return dict(seconds=seconds,sources=sources,verified_packets=verified,unverified_packets=invalid,
+    result=dict(seconds=seconds,sources=sources,verified_packets=verified,unverified_packets=invalid,
                 by_source=by_source,target_seconds=need['seconds'],target_sources=need['sources'],
                 met=seconds+1e-6>=need['seconds'] and sources>=need['sources'])
+    if discounted:
+        # Count removed local duplicate windows, not a claim about exact
+        # change after canonical-source caps/overlap accounting.
+        result.update(visual_duplicate_windows=discounted,visual_duplicate_local_seconds=discounted_seconds)
+    return result
 
 
 def next_batch_budget(coverage,remaining,clip_len):

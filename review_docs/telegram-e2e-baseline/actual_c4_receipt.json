@@ -1,0 +1,141 @@
+{
+  "accepted_preview_count": 2,
+  "actual_owner_menu_after_restart": true,
+  "actual_source_downloads": 1,
+  "duplicate_stale_offset_rejected": true,
+  "explicit_definitive_upload_rejection_then_verified_exact_retry": true,
+  "explicit_original": {
+    "candidates": 2,
+    "declared_dimensions": [
+      1920,
+      1080
+    ],
+    "declared_dimensions_match_actual_preview": false,
+    "flags": {
+      "degraded": false,
+      "intentional_silence": true,
+      "repair_accepted": null,
+      "silent": true,
+      "soundtrack_verified": false
+    },
+    "job": "30827d8ed1c940e9be059150ae168b99",
+    "master": {
+      "audio_streams": 1,
+      "duration": 6.0,
+      "fps": "60/1",
+      "frames": 360,
+      "height": 1080,
+      "width": 1920
+    },
+    "master_sha256": "de29bb73fee343f4192b05662f22c8e41c86b7ad90462deb5cde7eb777987d2a",
+    "message": 1059,
+    "picture": {
+      "dark_frames": 6,
+      "decoded_gray_sha256": "8050312c2d46e535ba7d894a79f8823f51cb9f545fafc5cbd10760efb3515af0",
+      "different_adjacent": 359,
+      "frames": 360
+    },
+    "preview": {
+      "audio_streams": 1,
+      "duration": 6.0,
+      "fps": "60/1",
+      "frames": 360,
+      "height": 720,
+      "width": 1280
+    },
+    "preview_sha256": "c9b4b0926599c2e5c22c0d9d10f04bd4c755206124e8f77a964ea2a2f617afc6",
+    "selected_faults": {
+      "black": 0,
+      "flashcut": 0,
+      "frozen": 0,
+      "repeat": 0,
+      "soft": 0
+    },
+    "soundtrack_issue": null,
+    "soundtrack_required": false,
+    "source_review_count": 1,
+    "source_timeline_shots": 5,
+    "trial_job": "cce885b7ca664430a0cff4cfece37751"
+  },
+  "external_network_attempts": 0,
+  "full_creative_quality_proven": false,
+  "job_update_ids": [
+    30,
+    40
+  ],
+  "live_telegram": false,
+  "manifest": "925e2575228f7b5d5e6520f7a7311374912c87a3c2fbe47e20b4f21f2a3a067d",
+  "model_used": false,
+  "natural_no_song": {
+    "candidates": 2,
+    "declared_dimensions": [
+      1920,
+      1080
+    ],
+    "declared_dimensions_match_actual_preview": false,
+    "degraded_warning_visible": true,
+    "flags": {
+      "degraded": true,
+      "intentional_silence": false,
+      "repair_accepted": null,
+      "silent": true,
+      "soundtrack_verified": false
+    },
+    "job": "6e581ab365ea4a2fafbfa892e3bf3d50",
+    "master": {
+      "audio_streams": 1,
+      "duration": 6.0,
+      "fps": "60/1",
+      "frames": 360,
+      "height": 1080,
+      "width": 1920
+    },
+    "master_sha256": "931d340fa574b5d8337e3b0900ff5c9ddf551f2f3857806426264b51adf9d695",
+    "message": 1027,
+    "picture": {
+      "dark_frames": 6,
+      "decoded_gray_sha256": "3c8b34b068be7e643677ed76c7d6e60ad1fb012e96aef7456bcbdb29c25987e2",
+      "different_adjacent": 359,
+      "frames": 360
+    },
+    "preview": {
+      "audio_streams": 1,
+      "duration": 6.0,
+      "fps": "60/1",
+      "frames": 360,
+      "height": 720,
+      "width": 1280
+    },
+    "preview_sha256": "b925d6ee114b95e1d8f87b7a168bfb56c54c10373efeb295c9eb9be34ebbf99e",
+    "recovery_guidance_visible": false,
+    "selected_faults": {
+      "black": 0,
+      "flashcut": 0,
+      "frozen": 0,
+      "repeat": 0,
+      "soft": 0
+    },
+    "soundtrack_issue": "selected soundtrack is effectively silent",
+    "soundtrack_required": true,
+    "source_review_count": 1,
+    "source_timeline_shots": 3,
+    "specific_empty_catalog_cause_visible": false,
+    "trial_job": "20808bd4d890461db77b20f8f5f78e16"
+  },
+  "scope": "hermetic Telegram HTTP edge only; actual managed pipe, intake, journal, native render, outbox restart and simulated acknowledgement; NOT live Telegram/model/creative preference",
+  "source": {
+    "audio_streams": 0,
+    "duration": 12.0,
+    "fps": "60/1",
+    "frames": 720,
+    "height": 270,
+    "width": 480
+  },
+  "source_commit": "c4ecaef49afe8f97091bf7f98eb08398a86f66be",
+  "source_media_retained_after_test": false,
+  "source_sha256": "381fb74f5ade5db570af40a4d83f59f4a75c3848b566d443ebcd7adfdab27b40",
+  "source_transport_getfile_calls": 1,
+  "source_tree": "fcf8e99f681108772ad7be9e26bccad1e97a17f4",
+  "unauthorized_rejected": true,
+  "upload_attempts": 3
+}

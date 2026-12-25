@@ -757,6 +757,80 @@ time.sleep(60)
         self.assertTrue(jobs[0]['album_split'])
         self.assertFalse(bot.album_pending())
 
+    def test_failed_ordinary_admission_does_not_ack_even_if_warning_unavailable(self):
+        bot=self.bot()
+        bot.cfg['offset']=1
+        # A plain video (not an album) exercises normal enqueue/submit_job.
+        update=self.update(12,'8s fast')
+        del update['message']['media_group_id']
+        with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("CREATE TRIGGER reject_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(FAIL,'blocked'); END")
+        polls=[]
+        class StopPoll(BaseException):
+            pass
+        def transport(method,**kw):
+            if method=='getMe': return {'username':'fixture'}
+            if method=='setMyCommands': return True
+            if method=='getUpdates':
+                polls.append(kw.get('offset'))
+                if len(polls)>1: raise StopPoll()
+                return [update]
+            raise AssertionError('unexpected transport')
+        bot.call=mock.Mock(side_effect=transport)
+        bot.send=mock.Mock(return_value=None)  # Telegram warning not acknowledged.
+        cache=self.folder/'runtime';cache.mkdir()
+        with mock.patch.multiple(self.e,CACHE=cache,AI_MODE='off'), \
+                mock.patch.object(self.e,'bootstrap_reference_knowledge'),mock.patch.object(self.e,'prune_work'), \
+                mock.patch.object(bot,'recover_after_crash'), \
+                mock.patch.object(self.e,'apply_crash_guard',return_value=[]),mock.patch('threading.Thread'), \
+                mock.patch('faulthandler.enable'),mock.patch.dict(sys.modules,{'torch':None,'onnxruntime':None}), \
+                mock.patch.dict(os.environ,EDITOR_PUBLIC_HQ='0'):
+            try:
+                with self.assertRaises(self.e.JobPersistenceError):
+                    bot.run()
+            finally:
+                bot._fh.close()
+        # The old implementation polled a second time with offset=13 although
+        # the update had never entered the durable queue.
+        self.assertEqual(polls,[1])
+        self.assertEqual(bot.cfg['offset'],1)
+        self.assertEqual(bot.journal.pending(),[])
+        self.assertTrue(bot.jobs.empty())
+        self.assertTrue(any('could not save' in str(c.args[1]).lower() for c in bot.send.call_args_list))
+        with closing(sqlite3.connect(self.path)) as db,db:
+            self.assertEqual(db.execute('SELECT count(*) FROM accepted').fetchone()[0],0)
+            db.execute('DROP TRIGGER reject_job')
+        restarted=self.bot()
+        restarted.dispatch_update(update)
+        restarted.dispatch_update(update)
+        self.assertEqual(restarted.jobs.qsize(),1)
+        queued=restarted.jobs.get_nowait()
+        self.assertEqual(queued['items'][0]['file_id'],'file-12')
+        self.assertEqual(queued['text'],'8s fast')
+        self.assertEqual(restarted.journal.pending(),[queued])
+
+    def test_uncertain_ordinary_commit_restarts_exactly_once_even_if_warning_raises(self):
+        bot=self.bot()
+        update=self.update(12,'8s fast')
+        del update['message']['media_group_id']
+        commit=bot.journal.add
+        def uncertain(*args,**kwargs):
+            self.assertIsNotNone(commit(*args,**kwargs))
+            raise OSError('simulated lost commit confirmation')
+        with mock.patch.object(bot.journal,'add',side_effect=uncertain), \
+             mock.patch.object(bot,'send',side_effect=OSError('warning transport unavailable')):
+            with self.assertRaises(self.e.JobPersistenceError):
+                bot.dispatch_update(update)
+        self.assertTrue(bot.jobs.empty())
+        committed=JobJournal(self.path).pending()
+        self.assertEqual(len(committed),1)
+        restarted=self.bot()
+        restarted.restore_jobs()
+        restarted.dispatch_update(update)
+        self.assertEqual(restarted.jobs.qsize(),1)
+        self.assertEqual(restarted.jobs.get_nowait(),committed[0])
+        self.assertEqual(restarted.journal.pending(),committed)
+
     def test_failed_album_admission_stops_the_poll_before_advancing_offset(self):
         bot=self.bot()
         bot.cfg['offset']=1

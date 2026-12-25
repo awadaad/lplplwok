@@ -32,7 +32,7 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
-from studio.jobs import JobJournal,AlbumPersistenceError
+from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
@@ -15548,9 +15548,9 @@ class Bot:
                     self.cfg["offset"] = u["update_id"] + 1
                     save_cfg(self.cfg)
                     raise
-                except AlbumPersistenceError:
+                except JobPersistenceError:
                     # Do not advance the Telegram offset or send a managed
-                    # worker acknowledgement after an uncertain album write.
+                    # worker acknowledgement after any uncertain job write.
                     raise
                 except Exception:
                     log("handler error:\n" + traceback.format_exc())
@@ -15706,11 +15706,23 @@ class Bot:
 
     def submit_job(self, job):
         """Persist before admitting a job to the in-memory worker queue."""
+        event=getattr(self, "_incoming_event", None)
         try:
-            saved = self.journal.add(job, event=getattr(self, "_incoming_event", None))
-        except (OSError, sqlite3.Error, TypeError, ValueError):
+            saved = self.journal.add(job, event=event)
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            warning="⚠️ I could not save this job to the local queue. Check disk space and permissions."
+            if event is not None:
+                # Like durable album admission, fail closed even if our best
+                # effort warning cannot be sent. A managed worker must not ACK
+                # this update, and direct polling must retain the old offset.
+                try:
+                    if job.get("chat"):
+                        self.send(job["chat"],warning+" This request was not acknowledged. Restart once storage is repaired; Telegram can retry it.")
+                except Exception:
+                    log("Queue admission warning unavailable.")
+                raise JobPersistenceError("Unable to verify job admission; restart to retry Telegram handoff.") from exc
             if job.get("chat"):
-                self.send(job["chat"], "⚠️ I could not save this job to the local queue. Check disk space and permissions.")
+                self.send(job["chat"],warning)
             return None
         if saved is None:
             log("duplicate queued update ignored")

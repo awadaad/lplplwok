@@ -1247,3 +1247,43 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Longer directed edits: optional replay versus grounded resolution
+
+Exact baseline `5263a74` had a six-shot threshold in the optional seamless
+visual loop: it rewrote the last shot to precede the opening source window,
+possibly moving the opening too, without checking directed anchor evidence.
+The same decoded silent procedural inputs and grounded numbered-card choices
+(source 0 at 2.125 s, source 1 at 5.875 s, source 2 at 5.125 s) retained the
+three phases in a five-second loop-styled edit and a seven-second non-loop
+control. At seven seconds with the loop style, the optional splice erased the
+resolution. The subsequent ordinary identity/quality review merged the end
+into a two-second replacement and did not recover the selected event.
+Technical QC remained clean but actual `story_lost` was one.
+
+Independent full-picture texture fingerprint matching of the final 15 decoded
+output frames confirmed the failed long version displayed source 2 frames
+57–70, rather than the intended ending window frames 70–84 at 15 fps. The
+actual target frame 77 appeared earlier, at output frame 36, not in the
+resolution. The shorter control instead retained the selected resolution at
+output frame 67, and the longer non-loop control at frame 97.
+
+The visual loop now proposes both endpoint changes without mutating the plan,
+then applies the existing retained-story guard. A conflicting proposal is
+withheld and recorded in `story.visual_loop`; both grounded endpoints remain
+unchanged. Audio/no-fade loop styling, output duration, nonlinear shot choices
+and nondirected visual loops are unaffected. A transactional test confirms a
+would-be relocated hook is not partially changed on rejection. No restriction
+is added to the same loop in an ungrounded treatment.
+
+The corrected seven-second loop-styled render retained the exact non-loop
+control's timeline, decoded 105 frames and all three rendered anchor samples.
+Its last 15 decoded frames independently matched source frames 70–84 with
+minimum normalized texture correlation above 0.99; the selected resolution
+was observed at output frame 97, `story_lost=0`, QC notes empty. A nondirected
+control still rendered the source-continuity loop. Fixed cut slots and the
+bounded known-card reply isolate the allocation bug from model inference;
+source identity, visual motion, cut/quality features and source-frame matching
+are measured from actual decoded procedural pictures. No protected media,
+model downloads or music were used. This is a story-evidence regression test,
+not a claim of human preference.

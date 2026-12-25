@@ -5565,22 +5565,39 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
     # seamless loop: the last shot is the source moment right before the first shot, so the replay continues the
     # motion instead of jumping (looping endings raise replays)
     if st.get("loop") and len(plan) >= 6:
-        f0, la = plan[0], plan[-1]
-        if not f0.get("dialogue") and not la.get("card"):
-            sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
-            span = la["dur"] * sp
-            an0 = ans[f0["src"]]
-            room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
-            if f0["s"] - span < 0.05 and room > span + 0.05:   # first moment too close to the start: move it on
-                f0["s"] = min(room, span + 0.1)
-            if f0["s"] - span >= 0.05:
-                for key in ("src", "cx", "cy", "face", "look", "base"):
-                    la[key] = f0[key]
-                la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
-                          rgb=False, tout=None, beats=[], loop_tail=True)
-                for k_ in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
-                    la.pop(k_, None)
+        # Propose both ends transactionally. A replay motif is optional; it
+        # must not erase a grounded hook, payoff or resolution at the longer
+        # edit's six-shot threshold. Keep the loop's audio/no-fade style.
+        try_visual_loop(plan, ans, st.get("_story"))
     return plan, breaks
+
+
+def try_visual_loop(plan, ans, story=None):
+    """Apply the existing source-continuity loop only if story evidence survives."""
+    if len(plan) < 6 or plan[0].get("dialogue") or plan[-1].get("card"):
+        return False
+    f0, la = dict(plan[0]), dict(plan[-1])
+    sp = float(f0.get("speed", 1.0)) if not f0.get("ramp") else 1.0
+    span = la["dur"] * sp
+    an0 = ans[f0["src"]]
+    room = min(an0["dur"], an0.get("dead_from", an0["dur"])) - f0["span"] - 0.05
+    if f0["s"] - span < 0.05 and room > span + 0.05:
+        f0["s"] = min(room, span + 0.1)
+    if f0["s"] - span < 0.05:
+        return False
+    for key in ("src", "cx", "cy", "face", "look", "base"):
+        la[key] = f0[key]
+    la.update(s=f0["s"] - span, speed=sp, span=span, ramp=False, zoom="static", hits=[], flash=False,
+              rgb=False, tout=None, beats=[], loop_tail=True)
+    for key in ("aura", "eyes", "pop", "doodle", "pulse", "impact", "echo", "dutch", "censor", "fx3d"):
+        la.pop(key, None)
+    proposal = [f0, *plan[1:-1], la]
+    if not director.preserves_story(director.story_alignment(plan, story), director.story_alignment(proposal, story)):
+        story["visual_loop"] = {"status": "withheld", "reason": "would lose retained story evidence"}
+        log("Seamless visual loop withheld: grounded story evidence takes priority")
+        return False
+    plan[0], plan[-1] = f0, la
+    return True
 
 
 FILLER = re.compile(r"^(e+h+m*|u+h+m*|u+m+|h+m+|m{2,}|e+u+h+|e+r+m+|ö+h+m*)$")

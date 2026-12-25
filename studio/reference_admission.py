@@ -161,7 +161,7 @@ STYLE_ONLY=re.compile(r'\b(?:technique(?:s)?[- ]only|style[- ]only|technique\s+i
 # Remove explicit editing preferences, not content restrictions. Remaining
 # negatives/ exclusivity are too important to silently infer satisfaction
 # from a small sampled reference or a title.
-EDIT_OPTIONS=re.compile(r'\b(?:no|without|avoid|exclude|not)\s+(?:the\s+)?(?:flashes?|flashing|strobes?|strobing|captions?|subtitles?|lyrics?|text|sound|music|audio|glow|shakes?|watermark|effects?)\b',re.I)
+EDIT_OPTIONS=re.compile(r'\b(?:no|without|avoid|exclude|not)\s+(?:the\s+)?(?:flash(?:es)?|flashing|strobes?|strobing|captions?|subtitles?|lyrics?|text|sound|music|audio|glow|shakes?|watermark|effects?)\b',re.I)
 CONTENT_RESTRICTION=re.compile(r'\b(?:only|without|excluding|exclude|avoid|never|not|no)\b',re.I)
 IDENTITY_INTENT=re.compile(r'\b(?:biograph(?:y|ical)|life\s+story\s+of|career\s+(?:story|portrait|tribute)|(?:portrait|tribute)\s+(?:of|to)|exact\s+person|same\s+person|named\s+(?:artist|person)|(?:artist|actor|rapper|athlete|boxer|musician|performer)\s+named|artist\s+portrait)\b',re.I)
 

@@ -4033,3 +4033,108 @@ example 0/3 editor anchor checks, rather than inventing lost identities
 or claiming successful story construction. These checks do not prove
 semantic narrative quality, factual event dates, learned-model competence
 or human preference. No external media or non-silent audio was used.
+
+
+### Acquired footage: observed-shot labels and sampled usable-window receipts
+
+A deterministic, authored 640×480, 30 fps, six-second **silent** visual
+control has a title in the first second, followed by detailed moving action.
+Actual dense decode found the source cut at 1.000 s. Four real sparse
+1.5-second samples showed the title first (mean luminance 15.20), then
+action (approximately 102). The correctly annotated title had a bad-frame
+label. The former projection over its entire sampling interval gave the
+clean action window 1.125–1.625 s a +3 rejection penalty even though
+per-bin quality was 0.79, card evidence absent and actual motion present.
+The candidate midpoint 1.375 s was excluded. Same-shot label propagation
+now gives that exact window zero penalty and restores the candidate; the
+title itself remains rejected. Positive/negative identity, face scale and
+hype are not projected across exact cuts; coarse cut bins and ambiguous
+near-cut sample times remain unknown. Trusted face-track verdicts and crop
+locations are likewise scoped rather than smeared across an adjacent shot.
+No actual model inference was performed: pixel decode and controlled label
+inputs isolate propagation, not recognition accuracy.
+
+`acquisition_receipt` exposes a conservative **local** sampled lower bound
+for the discovery coverage controller. It requires the caller's exact
+canonical video ID and locally verified SHA-256, actual probe duration,
+unpadded decoded quality bins (no exception defaults) and disjoint
+minimum-half-second windows which pass the existing strict planner,
+identity and clean-cut gates. The caller must bind the analysis and
+receipt to the same immutable returned file before/after decode; these
+are not verified remote source-clock positions. Overlapping source
+sections/exact duplicates must be unioned by the caller. The quality
+evidence is only observed 4-fps screening, not dense per-frame cleanliness
+or artistic merit. The receipt never deletes a source or changes the
+ordinary later planner's access to uncertain material.
+
+On the authored control, metadata title, official-channel and preview
+evidence alone gave zero verified relevant seconds. A separately
+annotated, actual action interval [1,6] produced exactly 5.0 local
+eligible seconds rather than the raw 6.0; missing/padded/failed quality,
+low quality, an unverified/out-of-bounds scene or invalid digest gave
+zero. A deterministic confirmed-track annotation test on the same decoded
+source counted [1.75,5.0] (3.25 s) strictly between consecutive matching
+observations; probable, non-reference, unobserved, cross-cut, and sparse
+model-positive identities did not count. Only an explicit person-name-only
+request may use trusted identity as relevance. Even confirmed track
+windows cannot count without the caller's independent name/entity binding
+of the actual reference gallery; a recurring thumbnail co-star cluster
+is insufficient. A new identity attempt clears previous provenance, and
+the reference flag must be set after this actual check. Any nonhuman or
+scene/action-specific brief requires independently verified source-local
+relevance intervals; without an actual verifier the receipt abstains.
+These controls do not establish native recognition of real people,
+nonhuman semantic coverage, creative preference, or human-level editing.
+No downloads, audio, generated music, new dependencies or external model
+calls were involved.
+
+### Reuse exact admitted source metadata across candidate renders
+
+On 26d4d78, production candidate admission re-ran FFprobe for every
+source on the second candidate even when its existing per-competition
+memo reused all raw source analysis. A six-source control (real silent
+three-second clips, controlled planner stop and numeric raw analyzer
+fixture) executed six metadata subprocesses on the first candidate
+and six more on the second, while raw analysis ran six times and
+source-byte hashes ran twelve times in total.
+
+Metadata reuse now shares only complete, successful admitted probes
+inside the existing private bounded memo. The first probe precedes
+the full source hash, so newly rejected, too-short or oversized media
+do not incur that cost. For admitted sources, the probe is tied to
+the same resolved path and unchanged stat signature before the fresh
+source-byte fingerprint; the second candidate rehashes the complete
+source once again before cache reuse. The key includes the actual
+FFprobe executable's SHA-256, refreshed each candidate, its resolved
+path/stat identity and the precise metadata command/parser schema.
+Failed or incomplete probes and unverifiable tool configurations are
+not shared. The memo copies metadata before candidate-specific
+cut/box/audio fields are attached and releases all entries on job
+completion.
+
+The paired six-source controlled-planning run now executes six
+metadata subprocesses total, retaining twelve complete source hashes
+and six raw analyses. On one local control, the second planning
+stage fell from about 280 ms to 1.2 ms; this is a measured isolated
+admission-path result, not a whole-render or GPU speed estimate.
+Two actual CPU-rendered three-second silent candidates with four
+local generated visual sources retain all four source review rows,
+the identical selected source windows and timeline, identical
+90-frame decoded picture and silent audio hashes, and the same
+source quality/advisory values. Only the explicit metadata/raw
+reuse flags differ. The second render performs zero further source
+metadata subprocesses; independent output-master checking is not
+removed. All eight complete source fingerprints and four original
+raw analyses remain.
+
+Focused controls reject changed source bytes even with restored
+modification time and a source changed during its first probe;
+same source bytes with a new stat identity can be shared after a
+fresh fingerprint. Changed FFprobe executable bytes/path invalidate
+the entry. A failed parseable probe re-probes and then accepts its
+successful replacement; ineligible/oversized inputs are never
+fingerprinted just to cache metadata. Candidate mutations cannot
+poison a later copy. No external footage, soundtrack or model was
+acquired and no non-silent audio was generated. This verifies
+metadata efficiency and preserved source/output evidence, not
+identity/model accuracy or creative preference.

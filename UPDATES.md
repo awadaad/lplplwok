@@ -150,6 +150,39 @@ detection is no longer treated as one whole-image pose. Diagnostics state
 what was actually loaded or observed, not a quality guarantee.
 
 
+## Verified remote footage delivery (development)
+
+Automatic subject footage requests use video-only formats. Each attempt writes
+its own temporary staging directory and completed downloader receipts. A clip
+is admitted only when its receipt names the requested source and time range,
+points to its own newly completed staged MP4, and local checks establish a
+readable video stream, no audio stream, a plausible section duration and
+first/tail decoded frames. Requested ranges are not a guarantee of exact
+first-frame source timestamps, full-frame integrity, subject identity or artistic
+quality. Public availability and source-reported license metadata are not reuse
+permission; the source license claim is recorded as unverified. Only use media
+you have rights to use.
+
+Verified moments survive a partial or timed-out group; only missing moments are
+retried once, without alternate-client or credential workarounds. The stage shows
+verified counts, not a guessed download percentage. Authentication, private
+content, rate limits and anti-automation checks do not trigger retries; a
+service-wide block stops further requests. If no sections succeed and the
+source is short enough, one bounded temporary video-only full-source fallback
+can cut the requested moments locally. Partial success does not trigger a full
+source download just to add more clips. The downloader does not reuse stale
+files left by interrupted attempts or overwrite prior accepted clips. Internal
+request retries and each group (up to 300 seconds) or whole fallback (up to
+360 seconds) are bounded; cancellation prevents subsequent attempts, but a
+current remote subprocess can still need to reach a safe exit or timeout. This
+is not an instant downloader process-tree cancellation guarantee.
+ A separate
+strictly local silent fixture on 127.0.0.1 with installed yt-dlp 2026.12.12 and
+FFmpeg 7.1.6 produced both requested 2–6s and 7–11s after-move receipts; both
+actual video-only clips decoded to 4.133333s, within the documented section
+completion tolerance. This tests the real transport syntax and local admission,
+not external provider availability, source rights or creative quality.
+
 ## Actual render encoder capability (development)
 
 Before a normal render, test the current output size and frame rate with the

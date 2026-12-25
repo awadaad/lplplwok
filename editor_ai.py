@@ -33,7 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence
+from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -1496,7 +1496,7 @@ def ai_ready(progress=None):
         return True
     if AI.get("issue") and time.time() - AI["tried"] < 60:
         return False
-    AI.update(ok=False, issue=None, tried=time.time())
+    AI.update(ok=False, issue=None, tried=time.time(), verified_model=None, verified_digest=None)
     model = AI["model"] or pick_ai_model()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+", model) or "cloud" in model.lower():
         raise UserError("Select a local Ollama model with an explicit tag.")
@@ -1535,7 +1535,7 @@ def ai_ready(progress=None):
         for attempt in range(2):
             stage(f"Verifying local files for {model}…")
             try:
-                verify_model(model,CACHE,OLLAMA)
+                verified_digest=verify_model(model,CACHE,OLLAMA)
                 break
             except ModelError as exc:
                 if attempt or not exc.retryable:
@@ -1551,7 +1551,7 @@ def ai_ready(progress=None):
     except (OSError,ValueError,TypeError,KeyError,AttributeError,StopIteration,ArithmeticError) as exc:
         reason = f"Model setup failed at {error_site(exc)}. Check the local model store."
     else:
-        AI.update(ok=True, model=model, issue=None)
+        AI.update(ok=True, model=model, issue=None, verified_model=model, verified_digest=verified_digest)
         stage(f"Verified {model}.")
         return True
     AI.update(ok=False,issue=f"{model} · {reason}",tried=time.time())
@@ -1612,6 +1612,20 @@ def _json_from(txt):
     return None
 
 
+def _ai_payload(prompt, images, wi):
+    """Exact local request identity, shared by inference and descriptive memo."""
+    way = _AI_WAYS[wi]
+    msg = {"role": "user", "content": prompt + way.get("suffix", "")}
+    if images:
+        msg["images"] = images
+    body = {"model": AI["model"], "messages": [msg], "stream": False, "keep_alive": "15m",
+            "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": way["num_predict"]}}
+    for key in ("think", "format"):
+        if key in way:
+            body[key] = way[key]
+    return body
+
+
 def ai_json(prompt, images=None, timeout=300):
     """Ask the local AI; returns parsed JSON or None. Never raises. Tries the ways above (remembering the one that
     works); after two fully failed requests in a row the AI is paused for 10 minutes instead of costing minutes on
@@ -1622,15 +1636,7 @@ def ai_json(prompt, images=None, timeout=300):
     timeout = min(timeout, 240 if images else 150)    # 9 frames + a reference photo on an 8B vision model
     start = AI.get("way", 0)
     for wi in range(start, len(_AI_WAYS)):
-        way = _AI_WAYS[wi]
-        msg = {"role": "user", "content": prompt + way.get("suffix", "")}
-        if images:
-            msg["images"] = images
-        body = {"model": AI["model"], "messages": [msg], "stream": False, "keep_alive": "15m",
-                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": way["num_predict"]}}
-        for k in ("think", "format"):
-            if k in way:
-                body[k] = way[k]
+        body = _ai_payload(prompt, images, wi)
         try:
             r = requests.post(OLLAMA + "/api/chat", timeout=timeout, json=body, allow_redirects=False)
             if r.status_code != 200:
@@ -3421,7 +3427,85 @@ For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|cl
     return n_done > 0
 
 
-def check_same_subject(srcs, infos, ans, name, meta, progress):
+def _verified_observation_model():
+    """Do not reuse a descriptor from a stale or unverified Ollama tag.
+
+    The digest was verified against the local manifest and weights at model
+    admission. Confirm the currently exposed digest before memo operations.
+    No model is downloaded and an unavailable check merely disables reuse.
+    """
+    model, pinned = AI.get("model"), AI.get("verified_digest")
+    if (not AI.get("ok") or time.time() < AI.get("pause_until",0) or AI.get("verified_model") != model
+            or not isinstance(pinned,str) or not re.fullmatch(r"[a-f0-9]{64}",pinned)):
+        return None
+    env_pin = os.getenv("EDITOR_MODEL_SHA256")
+    if env_pin and env_pin.strip().removeprefix("sha256:").lower() != pinned:
+        return None
+    import requests
+    try:
+        response=requests.get(OLLAMA+"/api/tags",timeout=4,allow_redirects=False)
+        response.raise_for_status()
+        rows=response.json()["models"]
+        found=[r["digest"].strip().removeprefix("sha256:").lower() for r in rows if r.get("name")==model]
+        if found==[pinned]:
+            return OLLAMA,model,pinned
+    except (requests.RequestException,ValueError,TypeError,KeyError,AttributeError):
+        pass
+    return None
+
+
+def _observation_pixels(image):
+    """Hash exact decoded pixels, including their shape and dtype."""
+    image=np.asarray(image)
+    return (image.shape,str(image.dtype),hashlib.sha256(np.ascontiguousarray(image).tobytes()).hexdigest())
+
+
+def _complete_description(reply,name):
+    """Only complete, bounded appearance descriptions, not identity claims."""
+    if not isinstance(reply,dict) or set(reply)!={"main_subject","category","people"}:
+        return False
+    text=reply.get("main_subject")
+    if not isinstance(text,str):
+        return False
+    # The independent subject adjudicator must remain fresh. Treat even a
+    # seemingly definite name assertion in a description as identity-sensitive.
+    name_words={w for w in re.findall(r"\w+",str(name).casefold()) if len(w)>=2}
+    if name_words.intersection(re.findall(r"\w+",text.casefold())) or re.search(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b",text):
+        return False
+    return bool(isinstance(text,str) and 1<=len(text.strip())<=160 and 1<=len(text.split())<=12
+                and all(ord(c)>=32 for c in text)
+                and not re.search(r"(?i)\b(?:unknown|unclear|uncertain|unidentified|unrecognizable|indeterminate|"
+                                  r"possibly|maybe|cannot tell|cannot identify|not visible|appears to be|looks like|"
+                                  r"someone|something)\b",text)
+                and not re.fullmatch(r"(?i)(?:a |the )?(?:scene|person|subject|object|picture|video|image|nothing|other)",text.strip())
+                and reply.get("category") in ("music","sport","film","gaming","vlog","other")
+                and reply.get("people") in ("one person","several","none"))
+
+
+def _describe_source_packet(prompt, images, name, reference, samples, signatures, memo):
+    """Reuse a complete source description only on an identical verified request.
+
+    The group keep/identity decision, hype tiles, director and critic are not
+    routed here. No pixels, prompt text or descriptions are persisted.
+    """
+    def ask():
+        return ai_json(prompt,images,timeout=180)
+    model=_verified_observation_model() if memo is not None and signatures and all(signatures) else None
+    way=AI.get("way",0)
+    if model is None or type(way) is not int or not 0<=way<len(_AI_WAYS):
+        return ask(),False
+    body=_ai_payload(prompt,images,way)
+    payload=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+    key=("source-description-v1",model,way,180,payload,str(name),reference,tuple(samples))
+    def valid(reply):
+        return (_complete_description(reply,name) and AI.get("way",0)==way and _verified_observation_model()==model)
+    value,reused=memo.get_many(signatures,"source-description",key,ask,cacheable=valid)
+    if reused and _verified_observation_model()!=model:
+        return ask(),False  # do not deliver stale evidence after a service/model change
+    return value,reused
+
+
+def check_same_subject(srcs, infos, ans, name, meta, progress, memo=None, signatures=None, ref_img=None):
     """Drop sources that are not about the requested person: the official videos are the reference.
     Local AI compares what each video shows; without AI, face recognition decides. Returns indices to keep."""
     keep = list(range(len(srcs)))
@@ -3432,20 +3516,30 @@ def check_same_subject(srcs, infos, ans, name, meta, progress):
         vids.setdefault((meta.get(p) or {}).get("vid", p), []).append(i)
     if AI.get("ok"):
         desc = {}
+        reference=_observation_pixels(ref_img) if memo is not None and ref_img is not None else None
         for vid, idx in vids.items():
-            frames = []
+            frames, samples, packet = [], [], []
             for i in idx[:3]:
                 inf = infos[i]
                 h_ = even(320 * inf["h"] / inf["w"])
-                fr = list(ffmpeg_frames(srcs[i], 320, h_, fps=f"1/{max(1.0, ans[i]['dur'] / 3):.2f}"))[:3]
+                rate=f"1/{max(1.0, ans[i]['dur'] / 3):.2f}"
+                fr = list(ffmpeg_frames(srcs[i], 320, h_, fps=rate))[:3]
                 frames += fr
+                if memo is not None and signatures is not None and len(signatures)==len(srcs):
+                    packet.append(signatures[i])
+                    # FFmpeg's output sampling grid, not a claim about native
+                    # PTS; hash each exact decoded frame as well as the grid.
+                    samples.append((rate,320,h_,float(ans[i]["dur"]),tuple(
+                        (k,_observation_pixels(frame)) for k,frame in enumerate(fr))))
             if not frames:
                 continue
             m_ = meta.get(srcs[idx[0]]) or {}
-            j = ai_json(f"""Frames from a video titled "{m_.get('title', '')}" (channel: {m_.get('channel', '?')}).
+            prompt = f"""Frames from a video titled "{m_.get('title', '')}" (channel: {m_.get('channel', '?')}).
 Describe the MAIN person/subject shown. Return JSON: {{"main_subject": "max 12 words: who/what is shown, clothing, setting",
-"category": "music|sport|film|gaming|vlog|other", "people": "one person|several|none"}}""",
-                        [grid_jpeg(frames[:9])], timeout=180)
+"category": "music|sport|film|gaming|vlog|other", "people": "one person|several|none"}}"""
+            j,reused=_describe_source_packet(prompt,[grid_jpeg(frames[:9])],name,reference,samples,packet,memo)
+            if reused and progress:
+                progress("Reusing an identical source-description observation…",stage=True)
             if isinstance(j, dict):
                 subject_ = j.get("main_subject")
                 category_ = j.get("category")
@@ -5841,11 +5935,50 @@ def synth_sub(dur=1.3, f_hi=95.0, f_lo=38.0):
 AUDIO_EXTRAS = {"sfx": False, "bed": False}
 
 
+def _speech_duck_from_rms(frames, samples, hop):
+    """Existing foreground priority: 50 ms attack, 400 ms release, sample clock."""
+    tgt = np.clip(frames / 0.04, 0, 1)
+    sm = np.zeros(len(tgt))
+    a_up, a_dn = 1 - math.exp(-1 / 5.0), 1 - math.exp(-1 / 40.0)
+    cur = 0.0
+    for q, level in enumerate(tgt):
+        cur += (level - cur) * (a_up if level > cur else a_dn)
+        sm[q] = cur
+    return np.interp(np.arange(samples), np.arange(len(sm)) * hop + hop / 2, sm) if len(sm) else np.zeros(samples)
+
+
+def _speech_duck_curve(voice, windows=None):
+    v = np.abs(voice).mean(1)
+    if windows is not None:
+        # Original-only montages also retain non-dialogue source sound. It
+        # must not be interpreted as a known foreground speech interval.
+        keep = np.zeros(len(v), dtype=bool)
+        for lo, hi in windows:
+            keep[lo:hi] = True
+        v[~keep] = 0
+    hop = SR // 100
+    nf = len(v) // hop
+    frames = np.sqrt((v[:nf * hop].reshape(nf, hop) ** 2).mean(1)) if nf else np.zeros(0)
+    return _speech_duck_from_rms(frames, len(v), hop)
+
+
+def _add_sound_effect(mix, fx, offset, gain=1.0, speech_gain=None):
+    """Apply effect gain on the absolute edit clock, after clipping pre-roll."""
+    a0 = max(0, offset)
+    fx = fx[a0 - offset:]
+    n = min(len(fx), len(mix) - a0)
+    if n > 0:
+        if speech_gain is not None:
+            gain = gain * speech_gain[a0:a0 + n, None]
+        mix[a0:a0 + n] += fx[:n] * gain
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
+    speech_windows = [] if music is None and mode != "talk" else None
     for p in plan:
         ak_ = infos[p["src"]].get("audio_kind") or {}
         pt_ = ak_.get("parts") or {}
@@ -5876,7 +6009,18 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = min(n_out, N - o)
         if m > 0:
             voice[o:o + m] += a[:m] * gain
+            if speech_windows is not None and p.get("dialogue"):
+                speech_windows.append((o, o + m))
     mix = voice.copy()
+    has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
+    # All optional sound effects respect the same measured foreground priority
+    # as music, even for talk edits without a soundtrack. Voice is unchanged.
+    duck = (_speech_duck_curve(voice, speech_windows)
+            if has_voice and (music is not None or AUDIO_EXTRAS.get("sfx")) else None)
+    speech_gain = None
+    if duck is not None and AUDIO_EXTRAS.get("sfx"):
+        attenuation = 0.22 / 0.30 if mode == "talk" else 0.62 / 0.85
+        speech_gain = (1.0 - attenuation * duck).astype(np.float32)
     if music is not None:
         ms = round(music["start"] * SR)
         # Read exactly the excerpt that will be delivered and hashed. The
@@ -5885,23 +6029,8 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = music["audio"][ms: ms + end]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
-        has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
-        if has_voice:
-            # sidechain-style ducking: fast attack (~50 ms) so the first word is clear, slow release (~400 ms)
-            # so the music comes back smoothly between sentences
-            v = np.abs(voice).mean(1)
-            hop = SR // 100                                        # 10 ms frames
-            nf = len(v) // hop
-            fr_ = np.sqrt((v[:nf * hop].reshape(nf, hop) ** 2).mean(1)) if nf else np.zeros(0)
-            tgt = np.clip(fr_ / 0.04, 0, 1)
-            sm = np.zeros(nf)
-            a_up, a_dn = 1 - math.exp(-1 / 5.0), 1 - math.exp(-1 / 40.0)   # 50 ms attack, 400 ms release
-            cur = 0.0
-            for q in range(nf):
-                cur += (tgt[q] - cur) * (a_up if tgt[q] > cur else a_dn)
-                sm[q] = cur
-            duck = np.interp(np.arange(len(v)), np.arange(nf) * hop + hop / 2, sm) if nf else np.zeros(len(v))
-            g = (0.30 - 0.22 * duck) if mode == "talk" else (0.85 - 0.62 * duck)   # talk: song clear in gaps, low under words
+        if duck is not None:
+            g = (0.30 - 0.22 * duck) if mode == "talk" else (0.85 - 0.62 * duck)
             m = m * g.astype(np.float32)[:, None]
         fi = int(0.03 * SR)
         m[:fi] *= np.linspace(0, 1, fi)[:, None]
@@ -5943,25 +6072,18 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             if rd > 0.5:
                 r_ = synth_riser(rng, rd) * (0.55 if soft else 1.0)
                 o_ = int((gap0 - rd) * SR)
-                mm = min(len(r_), N - o_)
-                if o_ >= 0 and mm > 0:
-                    mix[o_:o_ + mm] += r_[:mm]
+                if o_ >= 0:
+                    _add_sound_effect(mix, r_, o_, speech_gain=speech_gain)
             sb = synth_sub() * (0.6 if soft else 1.0)
             o_ = int(drop_t * SR)
-            mm = min(len(sb), N - o_)
-            if mm > 0:
-                mix[o_:o_ + mm] += sb[:mm]
+            _add_sound_effect(mix, sb, o_, speech_gain=speech_gain)
     for p in plan:
         if not p.get("sfx") or not AUDIO_EXTRAS.get("sfx"):
             continue
         fx = synth_whoosh(rng) if p["sfx"] == "whoosh" else synth_hit(rng)
         gain = 0.5 if (music is not None and mode != "talk") else 1.0
         o = int((p["t0"] - (0.7 * 0.4 if p["sfx"] == "whoosh" else 0.0)) * SR)
-        a0 = max(0, o)
-        fx = fx[a0 - o:]
-        m = min(len(fx), N - a0)
-        if m > 0:
-            mix[a0:a0 + m] += fx[:m] * gain
+        _add_sound_effect(mix, fx, o, gain, speech_gain)
     mix = mix[:end]
     peak = np.abs(mix).max()
     if peak > 0.98:
@@ -13394,7 +13516,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     srcs = [p for p, _ in pairs]
     infos = [i for _, i in pairs]
 
-    if AI_MODE != "off" and o.get("ai", True):
+    creative_model_requested = AI_MODE != "off" and bool(o.get("ai", True))
+    if creative_model_requested:
         if not ai_ready(progress):
             progress("Continuing with local audio and motion analysis. Qwen unavailable.",stage=True)
             o["ai"] = False
@@ -13489,7 +13612,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         # the requested identity, so do not discard sources based on that cluster.
         keep = list(range(len(srcs)))
         if not own_footage and AI.get("ok"):
-            keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress)
+            by_index=dict(zip(source_indices,signatures))
+            keep = check_same_subject(srcs, infos, ans, o["name"], o.get("src_meta") or {}, progress,
+                                      memo=memo, signatures=[by_index.get(an["source_index"]) for an in ans],
+                                      ref_img=(ident or {}).get("img"))
         # A sparse group-level model response is not proof that every moment is
         # irrelevant. Keep sources for independent identity and shot-level review.
         for i, an in enumerate(ans):
@@ -14437,7 +14563,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if record["status"] == "candidate":
             record["status"] = "evaluated, not selected"
     reference, provenance = soundtrack.excerpt(music,total,sound)
-    return {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
+    result = {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
@@ -14472,6 +14598,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 + (["shake"] if p["zoom"] == "shake" and not p.get("_reveal") else []) + (["slow-mo"] if p["speed"] < 1 else [])
                 + (["twixtor beat pulse"] if p.get("pulse") else []) + (["impact shakes"] if p.get("impact") and not p.get("_reveal") else [])
                 + ([f"keyframed {p['reveal_review']['decision']} reveal"] if p.get("_reveal") else [])})}
+    result["creative_evidence"] = creative_status.capture(result,model_requested=creative_model_requested,
+        model_ready=AI.get("ok"),model_paused=bool(AI.get("ok")) and time.time()<AI.get("pause_until",0),
+        story_expected=creative_status.expects_story(mode,style.get("_tmpl"),len(plan),style.get("_story")),
+        title_suggestion=text_suggestion)
+    return result
 
 
 LANG_NAMES = {"nl": "Dutch", "en": "English", "fr": "French", "de": "German", "es": "Spanish", "it": "Italian",
@@ -16757,8 +16888,9 @@ class Bot:
                 repair = comparison["revision"]
                 outcome = "kept" if repair["accepted"] else "rejected"
                 lines.append(f"Clean cut at {repair['time_s']:.2f}s {outcome}.")
-            if not res.get("ai"):
-                lines.append("Local reasoning was off or unavailable.")
+            lines.append(creative_status.message(res))
+            if comparison.get("visual_review_evidence")=="no_validated_pairwise_votes":
+                lines.append("No validated visual comparison; selected by technical QC.")
             if comparison["metrics"]["silent"]:
                 lines.append("Warning: the decoded soundtrack is silent.")
             if res.get("language"):
@@ -16786,8 +16918,9 @@ class Bot:
             if res.get("videos_used"):
                 lines.append(f"🎞 {res['moments']} different moments from {res['videos_used']} video(s)"
                              + (": " + " · ".join(f[:30] for f in res["footage"]) if res.get("footage") else ""))
+            # The model tag means available, not proven creative contribution.
             if res.get("ai"):
-                lines.append(f"🧠 Local AI ({res['ai']}) helped" + (": " + res["ai_notes"][0] if res.get("ai_notes") else ""))
+                lines.append(f"Local model configured: {res['ai']}")
             if res.get("viewers"):
                 lines.append(f"💬 Viewers love: {res['viewers'][:120]}")
             lines.append(f"🎨 Look: {res.get('palette')} · {'16:9' if res.get('w', 0) > res.get('h', 1) else '9:16'}")

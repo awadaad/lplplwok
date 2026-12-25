@@ -2221,3 +2221,90 @@ asserts these boundaries using dummy file metadata and real admission/worker
 methods. Existing 61-reference and typography tests are retained. Individual
 numeric, silent and mock controls remain separate from any real musical or
 human preference evidence.
+
+### Exact descriptive source observation reuse (not creative choice reuse)
+
+On published `0041a113`, the named-subject screening pass asks Qwen to
+visually describe each sampled source group and then independently decide
+which groups appear relevant. With four actual silent procedural inputs in
+three groups, two candidate passes encoded and submitted the exact same
+three descriptive packets twice. The instrumented local-model boundary
+observed six descriptive calls plus two independent group judgments: eight
+calls total. The duplicate JPEG/prompt/timeout packet hashes matched exactly.
+
+With the bounded per-competition observation memo, the same decoded inputs
+and deterministic model-boundary fixture made three descriptive calls plus
+two still-independent group judgments (five total; three calls avoided,
+37.5% fewer in this screening path). The independent group replies were
+intentionally different: candidate advisory `[0,1]`, then `[2]`; both matched
+the uncached control. Exact actual pixel hashes, ordered content fingerprints,
+source duration/decoder-grid/sample ordinals, subject/reference pixels,
+prompt and serialized model-request settings, and admitted local-model digest
+are part of the key. Current Ollama tag digest is checked with the verified
+admission digest before reuse; stale/unavailable model checks, changed request
+modes, changed evidence, partial or failed responses, explicit name assertions
+or uncertain descriptions are not reused. Only complete descriptive packets
+qualify, never the independent group identity/relevance judgment, source tile
+hype scores, creative director, critic or repair choice. The old per-job
+bounded memory store supplies isolated copies and clears at job completion;
+no pixels or responses are stored persistently.
+
+The matched mock-boundary elapsed times were approximately 0.39 s uncached
+and 0.42 s cached, including real local decoding. This demonstrates reduced
+inference requests, **not** a GPU stopwatch improvement or subjective quality
+claim. The actual savings depend on complete unambiguous exact repetition
+in the named-subject screening path and the local model's inference latency.
+The ordinary tile-label path still asked independently and differing hype
+scores remained distinct. Own footage, no-name briefs and single-candidate
+jobs do not acquire a new source memo. Model weights were not downloaded,
+and no protected media or music were used.
+
+### Creative evidence is independent of model readiness and technical output
+
+The owner-PC silent synthetic pilot on the earlier `5263a74` checkpoint
+completed two candidates, 270 decoded frames in nine seconds, and technically
+clean output. The configured model tag was `qwen3-vl:8b` and `degraded` was
+false, but only 3 of 10 observed model calls returned valid responses; both
+creative-director calls failed, no story-anchor alignment was recorded, and
+the selection used technical QC. Model presence was not creative success.
+
+New offline controls reproduce that result shape with a configured/paused
+model, invalid grounded story replies, no validated comparison, intentional
+silence and a technically usable master. The result and both trial journal
+rows report `creative_evidence.status=fallback` while `degraded=false`.
+Validated style or alternate-pacing advice without a complete story is
+`partial`, not a directed success. A valid three-phase treatment with actual
+source-reader observations for all three selected anchors is `directed`;
+missing, only planned, reversed, or otherwise unverified observations cannot
+receive that status. Accepted repairs re-evaluate alignment on the retained
+master. This checks source-time retention, not whether the intended subject
+remains visually unobscured, storytelling quality, or human preference.
+The mocked Telegram delivery assertion confirms the fallback and technical
+selection are visible in the preview caption instead of "Local AI helped".
+No protected media, model downloads, live Telegram sends or new inference
+were performed for these controls.
+
+### Retained dialogue priority over opted-in sound effects
+
+On 0041a113 the soundtrack used a 50 ms attack / 400 ms release speech
+sidechain, but optional whoosh, hit, riser and sub effects bypassed it.
+With sustained measured foreground RMS >= .04, montage music's settled
+relative gain was .23/.85 (−11.35 dB) while the effect gain remained 1
+relative to its requested level. A .38 nominal hit peak at the existing
+.5 montage effect level implied .19 before final mastering, compared to
+.05141 at the same relative foreground attenuation now. This is arithmetic
+on existing code constants and measured-RMS controls, not audible evidence.
+The correction uses the existing speech detector's gain envelope on the
+same edit sample clock for all four effects, keeping their requested gains
+in gaps and retaining their original timing. Talk edits work even without
+music; original-sound montages sidechain only successfully retained marked
+dialogue, not unrelated source sound. Silence, no-effects preference, the
+voice signal itself and soundtrack gain law are unchanged.
+
+Five focused controls use only numerical RMS/gain arrays, silent mocked
+media and effect-call spies: attack/recovery, all four effect paths, absolute
+pre-roll/tail gain clipping, actual accepted dialogue intervals, and talk
+without music. The existing silent-source/no-effect test also passes. No
+recording was accessed, no sound generated, and no new dependency added.
+Real speech intelligibility, overlapping music/effects and device playback
+quality remain to be judged on authorized recordings, not these tests.

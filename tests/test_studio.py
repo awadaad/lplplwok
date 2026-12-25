@@ -137,6 +137,8 @@ class LocalModels(unittest.TestCase):
         self.assertTrue(self.e.ai_ready())
         pin=next(self.root.glob('verified-*'))
         original=pin.read_text()
+        self.assertEqual(self.e.AI['verified_model'],self.model)
+        self.assertEqual(self.e.AI['verified_digest'],original)
         self.e.AI['ok']=False
         self.tag['models'][0]['digest']='a'*64
         self.assertFalse(self.e.ai_ready())

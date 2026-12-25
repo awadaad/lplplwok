@@ -423,3 +423,29 @@ relative-detail path. The separate speed-ramp, dialogue, card and edge-shot
 exceptions remain. New severe-loss checks require strong matched evidence;
 not all visually unappealing sources or brief blur events are identifiable.
 No claim of human aesthetic calibration or model improvement is made.
+
+## Exact descriptive source reuse is narrow
+
+The per-competition memory cache reuses only complete source descriptions
+with identical source evidence and request settings. The existing admitted
+manifest digest and current tag are checked; this does not add a per-frame
+rehash of multi-gigabyte model weights. Decoder-grid ordinals identify
+sample configuration, not native source PTS. Name-bearing or uncertain
+observations and incomplete replies retry normally. A model's description
+is advisory visual text, not verified identity or proof of historical facts.
+All candidate-specific judgments and creative choices are independent; actual
+GPU time saved and human preference remain unmeasured.
+
+### Creative evidence versus technical QC
+
+The `ai` tag continues to identify available model configuration, and
+`degraded` continues to mean the selected soundtrack is missing or unverified.
+Neither field certifies model reasoning or artistic quality. `creative_evidence`
+records bounded validated advice, model availability/pause, applicable
+three-beat direction, and actual reader-observed anchor retention; older
+uninstrumented results abstain. A full treatment must retain all intended
+anchors and any recorded action points in order. A valid rule-based fallback,
+short, talk, template or intentionally silent edit remains deliverable.
+Per-trial evidence and saved result summaries survive checkpointing; visual
+comparison evidence is separate. This does not substitute for visual review,
+real model reliability checks, or genuine blinded human comparisons.

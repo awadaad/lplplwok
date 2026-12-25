@@ -316,13 +316,24 @@ class CommandAuditTests(unittest.TestCase):
         def render(paths,opts,progress,wd,**kw):
             master=out/'master.mp4';master.write_bytes(b'fake master')
             preview=wd/'preview.mp4';preview.write_bytes(b'fake preview')
-            return dict(path=str(master),preview=str(preview),title='test',hashtags=[],mode='montage',
-                        duration=10,shots=4,music=False,sound=None,
-                        competition=dict(winner=0,trials=1,metrics=dict(silent=True),job='trial'),degraded=True)
+            result=dict(path=str(master),preview=str(preview),title='test',hashtags=[],mode='montage',
+                        duration=10,shots=4,music=False,sound=None,ai='qwen3-vl:8b',
+                        story=dict(status='fallback: no valid grounded model treatment'),story_alignment=None,
+                        competition=dict(winner=0,trials=2,metrics=dict(silent=True),job='trial',
+                            visual_review_evidence='no_validated_pairwise_votes'),degraded=True)
+            result["creative_evidence"]=self.e.creative_status.capture(result,model_requested=True,model_ready=True,
+                model_paused=True,story_expected=True)
+            return result
         with patch.multiple(self.e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,LIBRARY_DIR=self.folder/'library',AI_MODE='off'), \
                 patch.object(self.e,'make_edit',side_effect=render),patch.object(self.e,'feedback_record'):
             self.b.run_job(job)
         self.b.send_preview.assert_called_once()
+        caption=self.b.send_preview.call_args.args[2]
+        self.assertIn("Creative direction fallback: local model paused after failed requests",caption)
+        self.assertIn("No validated visual comparison; selected by technical QC.",caption)
+        self.assertIn("Local model configured: qwen3-vl:8b",caption)
+        self.assertNotIn("Local AI (qwen3-vl:8b) helped",caption)
+        self.assertIn("Degraded: selected soundtrack missing or unverified",caption)
         record=self.b.cfg['last']['1']
         self.assertIn(record['output_id'],self.b.cfg['outputs'])
         self.assertEqual(record['job_id'],job['_queue_id'])

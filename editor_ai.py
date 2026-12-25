@@ -31,7 +31,7 @@ if hasattr(sys.stdout,"reconfigure"):
 
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
-from studio.runtime import fetch_asset
+from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
@@ -8692,86 +8692,102 @@ def find_font_file(name):
 _SEG = {}
 
 
+def person_segmentation_report():
+    """Read-only process status; never initialize a detector from diagnostics."""
+    return "Person segmentation: "+_SEG.get("status","not checked in this process")+"."
+
+
 def person_segmenter():
-    """Returns f(bgr_image) -> person mask 0..1, using MediaPipe (old 'solutions' API or the new 'tasks' API with the
-    small selfie_segmenter model, downloaded once). None when not available."""
+    """Use bundled legacy MediaPipe or exact approved local mask-model bytes.
+
+    No model fetch occurs here. The verified local PP-HumanSeg fallback is
+    optional; an unavailable mask leaves existing HOG/technical analysis
+    and the clean visual treatment instead of inventing a foreground.
+    """
     if "f" in _SEG:
         return _SEG["f"]
     _SEG["f"] = None
-    # MediaPipe only when it is ALREADY installed: installing it from inside the running bot replaces OpenCV
-    # (cv2.pyd), which Windows locks while the bot uses it -> "Access is denied", and a half-done install could
-    # break OpenCV. PP-HumanSeg (OpenCV) does the same job without installing anything.
+    _SEG["status"]="checking local segmentation availability"
+
+    def fallback(reason):
+        _SEG["f"]=_pphumanseg()
+        _SEG["status"]=reason+("; verified local PP-HumanSeg loaded (mask quality not established)"
+            if _SEG["f"] is not None else "; no verified local mask model; mask-dependent effects unavailable")
+        return _SEG["f"]
+
+    # MediaPipe only when ALREADY installed; never replace the running OpenCV.
     try:
         import importlib
-        mp = importlib.import_module("mediapipe")
+        mp=importlib.import_module("mediapipe")
     except Exception:
-        mp = None
+        mp=None
     if mp is None:
-        _SEG["f"] = _pphumanseg()
-        return _SEG["f"]
+        return fallback("MediaPipe package unavailable")
     try:
-        if hasattr(mp, "solutions"):
-            legacy = mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1)
-            _SEG["f"] = lambda bgr: legacy.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)).segmentation_mask
+        if hasattr(mp,"solutions"):
+            # Older installed distributions use their own bundled resource.
+            legacy=mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1)
+            _SEG["f"]=lambda bgr:legacy.process(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)).segmentation_mask
+            _SEG["status"]="installed legacy MediaPipe resource loaded (mask quality not established)"
             return _SEG["f"]
+        # The Tasks runtime requires an external asset. Admit only the known
+        # publisher bytes or an explicit approved local pin, then give Tasks
+        # those exact verified bytes instead of re-opening the path.
+        raw=verified_segmentation_bytes(CACHE/"selfie_segmenter.tflite","selfie_segmenter")
         from mediapipe.tasks import python as mpt
         from mediapipe.tasks.python import vision
-        model = CACHE / "selfie_segmenter.tflite"
-        if not model.exists():
-            import requests
-            r = requests.get("https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/"
-                             "float16/latest/selfie_segmenter.tflite", timeout=90)
-            if r.ok and len(r.content) > 50000:
-                model.write_bytes(r.content)
-        if not model.exists():
-            _SEG["f"] = _pphumanseg()
-            return _SEG["f"]
-        seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-            base_options=mpt.BaseOptions(model_asset_path=str(model)), output_confidence_masks=True,
+        seg=vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=mpt.BaseOptions(model_asset_buffer=raw),output_confidence_masks=True,
             running_mode=vision.RunningMode.IMAGE))
 
         def f(bgr):
-            res = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB,
-                                       data=np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))))
-            masks = res.confidence_masks or []
-            return masks[-1].numpy_view().astype(np.float32).squeeze() if masks else None
-        _SEG["f"] = f
+            try:
+                res=seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB,
+                    data=np.ascontiguousarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB))))
+                masks=res.confidence_masks or []
+                if masks:
+                    mask=masks[-1].numpy_view().astype(np.float32).squeeze()
+                    if (mask.ndim==2 and mask.size and np.isfinite(mask).all() and
+                            float(mask.min())>=0.0 and float(mask.max())<=1.0):
+                        _SEG["status"]="verified local MediaPipe model returned a confidence mask (quality not established)"
+                        return mask
+            except Exception:
+                pass
+            _SEG["status"]="verified local MediaPipe loaded but no valid confidence mask returned; mask unavailable for that frame"
+            return None
+        _SEG["f"]=f
+        _SEG["status"]="verified local MediaPipe model loaded (mask quality not established)"
+        return _SEG["f"]
     except Exception as e:
-        log("MediaPipe segmentation failed, using PP-HumanSeg:", str(e)[:150])
-        _SEG["f"] = _pphumanseg()
-    return _SEG["f"]
+        log("MediaPipe local model unavailable or failed verification:",type(e).__name__)
+        return fallback("MediaPipe local model unavailable, failed verification or failed loading")
 
 
 def _pphumanseg():
-    """Person segmentation without MediaPipe: PP-HumanSeg from the OpenCV model zoo (Apache-2.0, ~6 MB, runs on
-    OpenCV DNN like the YuNet/SFace face models). Used when MediaPipe can't be installed (e.g. newer Python)."""
-    model = CACHE / "pphumanseg.onnx"
+    """Use only verified, already provisioned PP-HumanSeg model bytes."""
+    model=CACHE/"pphumanseg.onnx"
     try:
-        if not model.exists():
-            import requests
-            r = fetch_asset("humanseg", timeout=90)
-            if r.ok and len(r.content) > 500000:
-                model.write_bytes(r.content)
-        if not model.exists():
-            return None
-        net = cv2.dnn.readNet(str(model))
-        lock = threading.Lock()
+        raw=verified_segmentation_bytes(model,"humanseg")
+        net=cv2.dnn.readNetFromONNX(np.frombuffer(raw,dtype=np.uint8))
+        lock=threading.Lock()
 
         def f(bgr):
-            h_, w_ = bgr.shape[:2]
-            x = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), (192, 192), interpolation=cv2.INTER_AREA)
-            x = (x.astype(np.float32) / 255.0 - 0.5) / 0.5
+            h_,w_=bgr.shape[:2]
+            x=cv2.resize(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB),(192,192),interpolation=cv2.INTER_AREA)
+            x=(x.astype(np.float32)/255.0-0.5)/0.5
             with lock:
                 net.setInput(cv2.dnn.blobFromImage(x))
-                out = net.forward()[0]                      # 2 x 192 x 192: background, person
-            e_ = np.exp(out - out.max(0, keepdims=True))
-            prob = (e_[1] / (e_.sum(0) + 1e-9)).astype(np.float32)
-            return cv2.resize(prob, (w_, h_), interpolation=cv2.INTER_LINEAR)
-        f(np.zeros((64, 64, 3), np.uint8))                  # fails here, not mid-edit, if the model is broken
-        log("person segmentation: PP-HumanSeg (OpenCV)")
+                out=net.forward()[0]  # 2 x 192 x 192: background, person
+            if out.ndim!=3 or out.shape[0]!=2 or not out.size or not np.isfinite(out).all():
+                raise ValueError("Invalid PP-HumanSeg mask output")
+            e_=np.exp(out-out.max(0,keepdims=True))
+            prob=(e_[1]/(e_.sum(0)+1e-9)).astype(np.float32)
+            return cv2.resize(prob,(w_,h_),interpolation=cv2.INTER_LINEAR)
+        f(np.zeros((64,64,3),np.uint8))  # Keep the existing initialization smoke.
+        log("person segmentation: verified local PP-HumanSeg (OpenCV)")
         return f
     except Exception as e:
-        log("person segmentation unavailable:", e)
+        log("PP-HumanSeg local model unavailable or failed verification/loading:",type(e).__name__)
         return None
 
 
@@ -16518,6 +16534,7 @@ class Bot:
         elif cmd == "/diagnostics":
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
                       + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
+                      + person_segmentation_report()+"\n"
                       + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":

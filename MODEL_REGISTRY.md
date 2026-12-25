@@ -8,14 +8,55 @@ These are inherited candidates. No model weights ship with this build. The offic
 | faster-whisper | Speech timing | Active Windows speech worker, using complete already provisioned local model directories or cached snapshots only. Missing models are reported; no automatic model download. Validate actual speech and CUDA runtime separately. |
 | SigLIP, CLIP and aesthetic head | Semantic and framing features | Optional. Benchmark retrieval and bias separately. |
 | YuNet, SFace, buffalo_l | Face detection and recognition | Optional controlled assets. Check identity consent, terms and commercial restrictions before deployment. |
-| MediaPipe, PP-HumanSeg, RVM | Subject masks | Optional. Verify temporal stability and redistribution terms. |
+| MediaPipe, PP-HumanSeg, RVM | Subject masks | Existing optional detector paths. MediaPipe Tasks and PP-HumanSeg development admission checks exact pre-provisioned local bytes, with bundled legacy MediaPipe accepted. RVM remains a separate approved-asset path. Validate actual temporal mask quality. |
 | OpenCV DIS and RIFE | Motion estimation and interpolation | DIS available on CPU. RIFE is default-off, requires an explicitly approved local v4 executable/model, exact-frame validation and a known-middle interpolation gate; no runtime or weights bundled. See [RIFE validation](RIFE_VALIDATION.md). |
 
 Ollama must run locally on 127.0.0.1 port 11434. The normal editor can start an installed local service, but never automatically installs Ollama or pulls model weights. Install an approved local tag explicitly using the existing prerequisite/setup workflow and Ollama's manual model installation; then send `/ai on` to retry. Set EDITOR_AI_MODEL to a local library name with an explicit tag to require that exact installed tag. An explicit or previously selected tag (and an explicit EDITOR_MODEL_SHA256 pin) never silently substitutes a different model. Without an explicit selection the editor prefers installed 30B on at least 22,000 MiB, 8B on at least 11,000 MiB or when the memory query is unavailable, and 4B on smaller measured GPUs, allowing smaller compatible installed candidates without downloading. A missing or unsuitable model is reported and the built-in technical path remains available.
 
 The editor verifies the manifest against the local API and hashes referenced blobs under OLLAMA_MODELS or the default user store. Set EDITOR_MODEL_SHA256 to an independently verified digest for stronger provenance. Otherwise the first locally reported digest is trusted and cached. The check runs on initialization, not every request. `/diagnostics` distinguishes the service's read-only tag endpoint, selected installed model, locally verified files/digest, and the last observed parseable or failed text/visual requests for the same verified model bytes. A parseable response is not proof of correct visual reasoning or an edit superior to human work. Model checks and file verification never initiate inference or a download from `/diagnostics`. Use a separate data directory for model experiments. Custom stores and Ollama versions require compatibility checks.
 
-For optional legacy downloads, EDITOR_ASSETS points to an administrator-maintained JSON object. Keys are yunet, sface, buffalo_l (ZIP), humanseg, rvm and aesthetic. Each maps to an object containing url (direct HTTPS), sha256 (lowercase hexadecimal) and license_approved (boolean true after review). No approved mirror was supplied. Existing locally installed weights are trusted. These checks do not cover every library-managed download.
+For optional legacy downloads, EDITOR_ASSETS points to an administrator-maintained JSON object. Keys are yunet, sface, buffalo_l (ZIP), humanseg, selfie_segmenter, rvm and aesthetic. Each maps to an object containing url (direct HTTPS), sha256 (lowercase hexadecimal) and license_approved (boolean true after review). No approved mirror was supplied. Existing locally installed weights are trusted. These checks do not cover every library-managed download.
+
+### Verified local segmentation assets (development)
+
+MediaPipe Tasks and PP-HumanSeg no longer download models during ordinary
+source analysis or rendering. The legacy installed MediaPipe `solutions`
+resource path remains available, without claiming an independent weight
+digest for its package-bundled resource. For external masks, the default
+admission checks the publisher metadata below and passes the exact verified
+bytes to the detector buffer (not a file reopened after hashing).
+
+| Local cache filename | Reviewed default size / SHA-256 |
+|---|---|
+| `selfie_segmenter.tflite` | 249,537 B / `191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b` |
+| `pphumanseg.onnx` | 6,163,938 B / `552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24` |
+
+The [Google LiteRT community Selfie-Square model card, pinned revision](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square/blob/051d3732aad8fd018433520029e00ade7463aaea/README.md)
+identifies Apache-2.0 and states byte identity with the original Google
+float16 `/1/` artifact (GCS generation `1683436453600523`). The existing
+[OpenCV Zoo PP-HumanSeg model metadata](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg)
+provides the previously recorded PP-HumanSeg size/digest. No model bytes
+were downloaded or independently rehashed for this code change. Use a
+separately approved provisioning action to place the exact file in the
+editor cache. An administrator may set `EDITOR_ASSETS` entries named
+`selfie_segmenter` or `humanseg` for a different reviewed compatible local
+artifact, with an HTTPS provenance URL, `license_approved: true` and
+lowercase SHA-256. A malformed entry or mismatching explicit pin is refused,
+not silently replaced with the default. Neither registry nor default entry
+triggers a render-time fetch; the existing approved `fetch_asset` helper
+remains available to separately authorized provisioning work. Self-contained
+regular local files up to 32 MiB are accepted only on digest match.
+
+If MediaPipe cannot initialize with a verified local model, its fallback is
+already verified local PP-HumanSeg; when neither can initialize, the
+mask-dependent path abstains, and ordinary HOG/technical observation remains
+available. An invalid per-frame confidence mask is an abstention, not a
+detected person or a request to download another model. A
+read-only `/diagnostics` status reports the loaded mask backend or
+unavailability without paths or inference quality claims. Actual native
+mask boundaries, off-center subjects and temporal stability still need
+held-out consented footage validation. Other explicitly approved legacy
+asset retrieval paths are unchanged.
 
 Check [Qwen model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), [Ollama API](https://docs.ollama.com/api), [OpenCV Zoo](https://github.com/opencv/opencv_zoo) and [InsightFace](https://github.com/deepinsight/insightface) before locking versions. Compare challenger models on the same held-out inputs, recording memory, latency, schema validity, action timing, identity errors and blind ratings.
 
@@ -280,6 +321,7 @@ installed or executed on the target Windows GPU.
 | Qwen/Ollama | Active local direction and visual comparison when the installed, verified tag is available; built-in path if absent. No automatic pull. |
 | FFmpeg/ffprobe, NVENC | Core probe/decode/render; a short actual hardware encode check chooses NVENC/AMF/QSV only on success, otherwise libx264. |
 | OpenCV, PySceneDetect | Core frames, tracking, masks and CPU DIS; optional AdaptiveDetector on longer clips with dense-cut fallback. Import failure does not install packages. |
+| MediaPipe and PP-HumanSeg | Active optional person-mask path; exact approved cached model bytes only (or installed legacy bundled resource), no implicit download. Clean/maskless fallback and explicit readiness reporting when unavailable. RVM's separate approved-asset path is unchanged. |
 | Faster-Whisper | Active speech attempt on audio-bearing input; the isolated Windows worker uses only existing complete local models. The import/VAD smoke does not prove speech model inference. Missing speech evidence is explicit; a requested talk edit is not silently turned into a montage when recognition failure prevented timing. |
 | CLIP/SigLIP | Existing optional production frame/aesthetic feature paths, not proven on native target. Their legacy Transformers `from_pretrained` calls still allow library-managed resolution including downloads; do not claim the entire editor is cache-only. RTMLib, if separately installed, also has a library-managed model path. These need their own approved model-admission controls before an unconditional offline guarantee. |
 | RIFE | Optional production shot path, default off; explicit verified local executable/model and actual interpolation checks, DIS fallback. |

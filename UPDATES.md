@@ -89,6 +89,23 @@ The development supervisor also accepts a command addressed to its verified Tele
 
 Only direct text from the paired private owner can request these changes. Edit permissions do not grant version access. The supervisor handles the same commands with older engines, including previously installed healthy 9.27 and 9.28 versions. It accepts no custom sources, file-based updates or callback buttons for releases. Wait for the verified activation message. The development launcher can pause message processing while downloading and checking a candidate; Telegram buffers new messages at those stages. Once the candidate is prepared, the supervisor keeps polling through the queue drain. /status and /cancel continue to reach the current worker; /jobs and job-ID cancellation also work on editors that implement those commands. New edit requests are accepted by the current worker and may delay switching. Version and stop requests received during a pending switch receive an explanation; retry them after the switch reports its result. The old worker only closes when its one consumer finishes work and the album queue is clear. If pending work cannot be inspected, the switch fails without committing the candidate. A candidate checked before a long drain is rechecked against its original selected commit and manifest fingerprint after the idle acknowledgement, before closing the current worker. It is checked again after the old process closes, immediately before starting the new one. A changed candidate (even one with a newly self-consistent checksum list) is not launched. If found before close, the existing worker remains active; if found during close, the supervisor attempts the already verified saved selection. The original post-start source verification remains in place. These checks reduce the pre-launch race; they are not a sandbox against someone who can modify the launcher or its local installation concurrently. Keep the installation private and unchanged while the editor runs. The stable supervisor and pilot launcher must be refreshed once to acquire this check; ordinary verified engine switching stays automatic. A stalled edit can still delay switching indefinitely; no edit is killed to force an upgrade. Commands can still wait for a slow synchronous handler or network availability. This does not make the download phase or /stopbot drain interactive. The bridge and launcher must be replaced together to obtain this development behavior. Process restart and shutdown commands are disabled in managed sessions.
 
+## Local person-mask model admission (development)
+
+Normal source analysis and rendering load MediaPipe Tasks and its
+PP-HumanSeg fallback only from existing verified local files, or use an
+older installed MediaPipe bundled resource. There is no automatic fetch of
+the floating `latest` task model or the fallback weights. Provision the
+reviewed cache files explicitly: `selfie_segmenter.tflite` and/or
+`pphumanseg.onnx`. Default pins and exact provenance are in MODEL_REGISTRY.
+An explicit administrator `EDITOR_ASSETS` entry with a reviewed SHA-256
+and approved license can pin a different compatible local model; a bad
+pin fails closed. If no verified mask backend loads, mask-dependent work
+abstains rather than inventing a foreground, while ordinary HOG/technical
+analysis can continue. `/diagnostics` distinguishes missing or failed masks
+from a loaded local backend. Loading is not a guarantee of correct subject
+boundaries. Restart after approved provisioning. Other existing approved
+asset setup functions remain available.
+
 ## Storage and recovery
 
 The stable launcher stays in the extracted folder. Each commit has separate app and runtime directories under %LOCALAPPDATA%\EditorAI-versions. The launcher holds a single-user lock during setup and bot operation. It atomically replaces selection.json after verification. After interruption, close previous installers and retry from this launcher. Once the incoming package passes verification, the launcher checks its exact commit directory against all saved installations. It moves only an unregistered directory to a unique unfinished-*/<commit> folder in the version store. It never uses the old runtime for installation. Only a fresh health-checked copy becomes active. If Windows blocks the move, close processes using that directory, check write access and retry. A failed cleanup may leave files for the next retry. A failed switch preserves the saved selection. Use the Telegram rollback command for a verified previous copy.

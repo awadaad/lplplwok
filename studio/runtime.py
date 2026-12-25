@@ -129,6 +129,55 @@ def diagnose(folder):
         subprocess.run([tool,'-version'],stdout=subprocess.DEVNULL,check=True)
 
 
+# Publisher-declared digests for the reviewed, complete local mask assets.
+# No model bytes are bundled or fetched by this admission check.
+_SEGMENTATION_MODELS = {
+    # Google LiteRT community Selfie-Square, revision 051d3732...; upstream /1/.
+    'selfie_segmenter': (249537, '191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b'),  # pragma: allowlist secret
+    # OpenCV Zoo PP-HumanSeg 2023mar published LFS digest.
+    'humanseg': (6163938, '552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24'),  # pragma: allowlist secret
+}
+_SEGMENTATION_LIMIT=32*1024*1024
+
+
+def verified_segmentation_bytes(path, name):
+    """Return only exact pre-provisioned mask-model bytes, without a fetch.
+
+    An explicitly approved entry in the existing deployment asset manifest
+    may pin an alternate reviewed compatible model. A malformed entry or
+    mismatching explicit pin never falls back to the default digest. Read
+    once with a bound so the bytes verified here are the bytes the detector
+    receives (no re-opening a changing file after checking the hash).
+    """
+    try:
+        size, expected=_SEGMENTATION_MODELS[name]
+        registry=os.getenv('EDITOR_ASSETS')
+        if registry:
+            entries=json.loads(Path(registry).read_text(encoding='utf-8'))
+            if not isinstance(entries,dict):
+                raise ValueError('Invalid asset manifest')
+            if name in entries:
+                record=entries[name]
+                if (not isinstance(record,dict) or record.get('license_approved') is not True or
+                        not isinstance(record.get('url'),str) or not record['url'].startswith('https://') or
+                        not isinstance(record.get('sha256'),str) or not re.fullmatch('[a-f0-9]{64}',record['sha256'])):
+                    raise ValueError('Invalid or unapproved explicit asset pin')
+                expected=record['sha256']
+                size=None  # The explicitly approved compatible artifact may differ in size.
+        path=Path(path)
+        if (path.is_symlink() or path.is_junction() or not path.is_file() or
+                not 0<path.stat().st_size<=_SEGMENTATION_LIMIT):
+            raise ValueError('Missing or invalid local mask-model file')
+        with path.open('rb') as f:
+            raw=f.read(_SEGMENTATION_LIMIT+1)
+        if (not 0<len(raw)<=_SEGMENTATION_LIMIT or (size is not None and len(raw)!=size) or
+                hashlib.sha256(raw).hexdigest()!=expected):
+            raise ValueError('Local mask model does not match approved bytes')
+        return raw
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        raise ModelError('Verified local segmentation model unavailable; provision approved files explicitly.') from None
+
+
 def fetch_asset(name, timeout):
     """Use a deployment's licensed HTTPS mirror for optional legacy weights."""
     import requests

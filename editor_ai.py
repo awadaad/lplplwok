@@ -32,6 +32,7 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
+from studio.analysis_memo import AnalysisMemo, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
@@ -6212,9 +6213,13 @@ def _source_window_key(p):
     return tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
 
 
-def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+def _complete_source_measurement(ok, decoded_samples, expected_samples, peak):
     return bool(ok and expected_samples >= 10 and decoded_samples >= expected_samples
-                and math.isfinite(peak) and 0 <= peak < 1e-5)
+                and math.isfinite(peak) and peak >= 0)
+
+
+def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+    return _complete_source_measurement(ok,decoded_samples,expected_samples,peak) and peak < 1e-5
 
 
 def _selected_source_silence(plan, infos, silent_windows):
@@ -6222,8 +6227,49 @@ def _selected_source_silence(plan, infos, silent_windows):
                               or _source_window_key(p) in silent_windows for p in plan)
 
 
+def _source_audio_attestation(plan, srcs, infos, admitted, receipts):
+    """Opaque digest of the *actually decoded* selected windows.
+
+    Keys bind source and output intervals; every selected source must retain
+    its admitted local path, SHA256 and stat signature. No source path, raw
+    PCM or recording metadata is emitted in a public metrics record.
+    """
+    if not plan or receipts is None:
+        return None
+    rows=[]
+    try:
+        for p in plan:
+            si=p["src"]
+            identity=admitted.get(si)
+            if identity is None:
+                return None
+            path,stat,sha=identity
+            if Path(srcs[si]).resolve(strict=True)!=path or stat_signature(path)!=stat:
+                return None
+            if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha):
+                return None
+            key=_source_window_key(p)
+            has_audio=infos[si].get("has_audio")
+            if has_audio is False:
+                receipt=(0,None,False)
+            elif has_audio is True:
+                receipt=receipts.get(key)
+                if (not receipt or receipt[0]!=round(p["span"]*SR) or receipt[0]<10
+                        or not isinstance(receipt[1],str) or not re.fullmatch(r"[a-f0-9]{64}",receipt[1])
+                        or type(receipt[2]) is not bool):
+                    return None
+            else:
+                return None
+            rows.append((str(path),sha,stat,key,receipt))
+        encoded=json.dumps(rows,allow_nan=False,separators=(",",":"),default=float).encode()
+        return dict(verified=True,sha256=hashlib.sha256(encoded).hexdigest(),
+                    windows=len(rows),has_signal=any(row[-1][2] for row in rows))
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        return None
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
-                *, source_silence=None):
+                *, source_silence=None, source_audio_receipts=None):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
@@ -6249,15 +6295,20 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
-        decoded = {} if source_silence is not None else None
+        decoded = {} if source_silence is not None or source_audio_receipts is not None else None
         a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
                        **({"decode_status": decoded} if decoded is not None else {}))
         if len(a) < 10:
             continue
         want_src = int(round(p["span"] * SR))
-        if decoded is not None and _silent_source_measurement(decoded.get("ok"),len(a),want_src,
-                float(np.abs(a[:want_src]).max(initial=0.))):
-            source_silence.add(_source_window_key(p))
+        if decoded is not None:
+            peak=float(np.abs(a[:want_src]).max(initial=0.))
+            if _complete_source_measurement(decoded.get("ok"),len(a),want_src,peak):
+                key=_source_window_key(p)
+                if source_silence is not None and peak < 1e-5:
+                    source_silence.add(key)
+                if source_audio_receipts is not None:
+                    source_audio_receipts[key]=(want_src,hashlib.sha256(a[:want_src].tobytes()).hexdigest(),peak>=1e-5)
         a = a[:want_src] if len(a) >= want_src else a
         a = edge_fade(resample_to(a, n_out), 0.006)
         o = int(round(p["t0"] * SR))
@@ -13792,6 +13843,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         AI["ok"] = False
     ans = []
     signatures=[]
+    # Only for a source-only visual repair, retain the admitted input
+    # fingerprint. Reuse the comparison memo in the ordinary two-candidate
+    # path; a single-candidate job verifies once before source analysis.
+    source_guard = (not o.get("sfx") and not music_path and not o.get("song")
+                    and (o.get("original") or not o.get("automusic",True))
+                    and o["mode"]!="talk" and os.getenv("EDITOR_REPAIR","1")=="1")
+    source_guard_memo=AnalysisMemo(max_bytes=0) if source_guard and memo is None else None
+    admitted_sources={}
     # Only reusable raw observations: no identity decisions or candidate
     # scores. Model asset availability changes invalidate a prior observation.
     def analysis_config(inf):
@@ -13815,6 +13874,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             except OSError:
                 pass  # hash unavailable: ordinary source analysis
         signatures.append(sig)
+        if source_guard:
+            admitted_sources[source_indices[k]]=sig
+            if source_guard_memo is not None:
+                try:
+                    admitted_sources[source_indices[k]]=source_guard_memo.source(p)
+                except (OSError,ValueError):
+                    pass  # no fingerprint: no source-audio repair proof
         def examine():
             progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
             return analyze(p, inf, progress)
@@ -14390,8 +14456,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     # windows in a container with an audio stream. Prove that at the input,
     # before mixing/mastering; never infer intent from a silent export.
     source_silence = set() if source_only and mode == "montage" and o["mode"] != "talk" else None
+    source_audio_receipts = {} if source_silence is not None and source_guard and not style.get("_tmpl") else None
+    admitted_audio_sources={si:admitted_sources.get(an["source_index"]) for si,an in enumerate(ans)}
     mix = build_audio(plan, srcs, infos, music, mode, total, nrng, breaks, drop_fx=style.get("drop_fx"),
-                      loop=bool(style.get("loop")),source_silence=source_silence)
+                      loop=bool(style.get("loop")),source_silence=source_silence,source_audio_receipts=source_audio_receipts)
     write_wav(wd / "audio.wav", mix)
     hook = (o.get("hook") or brief.get("hook") or "").strip()
     caps_on = bool(o["captions"]) and (mode == "talk" or bool(dialogue))
@@ -14749,6 +14817,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
+    source_audio_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
     def revise(index, prior=()):
         import copy
         edited = copy.deepcopy(plan)
@@ -14756,6 +14825,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             edited[k-1]["tout"] = edited[k]["tin"] = None
             edited[k]["flash"] = False
             edited[k]["rgb"] = False
+        if source_audio_proof is not None and _source_audio_attestation(
+                edited,srcs,infos,admitted_audio_sources,source_audio_receipts)!=source_audio_proof:
+            raise ValueError("Source audio identity or selected windows changed")
         # A rejected later repair may never overwrite the best accepted render.
         candidate = wd/f"revision-{len(prior)}-{index}.mp4"
         local_style = dict(style)
@@ -14773,6 +14845,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             raise ValueError("Transition repair lost source progression")
         checked["chronology"]=after
         checked["story_alignment"]=measured
+        if source_audio_proof is not None:
+            revised_proof=_source_audio_attestation(edited,srcs,infos,admitted_audio_sources,source_audio_receipts)
+            if revised_proof!=source_audio_proof:
+                raise ValueError("Source audio identity or selected windows changed during repair")
+            checked["source_audio_proof"]=revised_proof
         return candidate,checked
 
     o["_qc"] = qc
@@ -14845,6 +14922,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     reference, provenance = soundtrack.excerpt(music,total,sound)
     result = {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
+            "_source_audio_proof":source_audio_proof,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),

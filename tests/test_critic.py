@@ -158,6 +158,71 @@ class CriticTests(unittest.TestCase):
         self.assertFalse(critic.accept(old,dict(new,silent=False),1))
         self.assertFalse(critic.accept(old,dict(new,intentional_silence=False),1))
 
+    def test_verified_source_only_revision_needs_identical_window_proof_and_output_audio(self):
+        # Numeric/mocked attestations only; no non-silent audio is generated.
+        proof=dict(verified=True,sha256='a'*64,windows=2,has_signal=True)
+        old=dict(frames=120,av_length_gap_s=0,video_error_s=0,over_full_scale=0,
+                 faults_s={'soft':[]},near_static_s=[],silent=False,audio_hash='b'*64,
+                 soundtrack_required=False,soundtrack=dict(verified=False),source_audio_proof=proof,
+                 watch=dict(joins=[dict(index=1,cost=.7)],mean_cost=.7))
+        new=dict(old,watch=dict(joins=[dict(index=1,cost=.4)],mean_cost=.4))
+        self.assertTrue(critic.audio_preserved(old))
+        self.assertTrue(critic.accept(old,new,1))
+        for change in (dict(audio_hash='c'*64),dict(audio_hash=''),dict(silent=True),
+                       dict(source_audio_proof=None),dict(soundtrack_required=True),
+                       dict(source_audio_proof=dict(proof,has_signal=False)),
+                       dict(source_audio_proof=dict(proof,sha256='d'*64)),
+                       dict(source_audio_proof=dict(proof,windows=1)),
+                       dict(source_audio_proof=dict(proof,verified=False)),
+                       dict(source_audio_proof=dict(proof,sha256='invalid')),
+                       dict(soundtrack_quality_issue="missing intended audio")):
+            self.assertFalse(critic.accept(old,dict(new,**change),1))
+        self.assertFalse(critic.audio_preserved(dict(old,source_audio_proof=None)))
+        self.assertFalse(critic.audio_preserved(dict(old,soundtrack_required=True)))
+        self.assertFalse(critic.audio_preserved(dict(old,soundtrack_required=None)))
+
+    def test_source_only_competition_revision_requires_fresh_proof(self):
+        # Actual competition orchestration with mocked decoded measurements.
+        # No audio or media is generated: placeholder masters carry only labels.
+        import tempfile,os
+        from pathlib import Path
+        from unittest import mock
+        from studio import competition
+        proof=dict(verified=True,sha256='a'*64,windows=2,has_signal=True)
+        for label in ('identical','missing','changed','audio changed'):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as td:
+                root=Path(td)
+                def render(srcs,settings,progress,wd,**kw):
+                    wd.mkdir();kw['out_path'].write_bytes(b'original')
+                    def revise(index,prior=()):
+                        result=wd/'revised.mp4';result.write_bytes(b'revision')
+                        checked={} if label=='missing' else dict(source_audio_proof=
+                            dict(proof,sha256='d'*64) if label=='changed' else proof)
+                        return result,checked
+                    return dict(path=kw['out_path'],mode='montage',
+                        timeline=[dict(t0=float(i),dur=1.,tin='zoom') for i in range(2)],
+                        excerpt=None,music=False,pace=1.,_revise=revise,transitions={'zoom':1},
+                        _source_audio_proof=proof)
+                def inspect(candidate):
+                    revised=Path(candidate['path']).read_bytes()==b'revision'
+                    join=dict(index=1,cost=.1 if revised else .7,kind=None if revised else 'zoom',
+                              time_s=1.,accent=0.,detail_loss=.1)
+                    return dict(soundtrack=dict(verified=False),source_audio_proof=candidate.get('_source_audio_proof'),
+                        audio_hash='c'*64 if revised and label=='audio changed' else 'b'*64,
+                        watch=dict(joins=[join],weak=join,mean_cost=join['cost']),
+                        faults_s={k:[] for k in ('black','frozen','flashcut','soft','repeat')},
+                        frames=60,silent=False,av_length_gap_s=0,video_error_s=0,
+                        over_full_scale=0,near_static_s=[])
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='1',EDITOR_REPAIR='1',EDITOR_REPAIR_ROUNDS='1'), \
+                     mock.patch.object(competition,'inspect_render',side_effect=inspect), \
+                     mock.patch.object(competition,'refresh'):
+                    result=competition.compete(render,None,root,root,[],
+                        dict(ai=False,pace='normal',original=True,automusic=False,preview=False),None,root)
+                self.assertEqual(Path(result['path']).read_bytes(),
+                    b'revision' if label=='identical' else b'original')
+                self.assertEqual(result['competition']['revision']['accepted_indices'],
+                    [1] if label=='identical' else [])
+
     def test_visible_washout(self):
         frames=np.tile(np.array([40,200],dtype='uint8'),(90,20,16))
         frames[30]=255

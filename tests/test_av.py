@@ -88,7 +88,7 @@ class SilenceTests(unittest.TestCase):
                                  plan_montage=Mock(side_effect=planner),review_edit=Mock(return_value={}),
                                  enforce_identity=Mock(),WATERMARK=''), \
                  patch.dict(e.AI,{'ok':False}), patch.dict(e.AUDIO_EXTRAS), \
-                 patch.dict(os.environ,EDITOR_SCENES='off',EDITOR_RIFE='off'), \
+                 patch.dict(os.environ,EDITOR_SCENES='off',EDITOR_RIFE='off',EDITOR_REPAIR='1'), \
                  patch.object(e.director,'repair_targets',return_value=[]):
                 results=[]
                 for i,path in enumerate((without,with_sound)):
@@ -105,6 +105,16 @@ class SilenceTests(unittest.TestCase):
                     f"Decoded silent source was penalized: ranks {competition.rank(before[1])} vs {competition.rank(after[1])}")
                 self.assertEqual(competition.rank(before[1]),competition.rank(after[1]))
                 self.assertEqual(before[1]['audio_hash'],after[1]['audio_hash'])
+                proof=after[1]['source_audio_proof']
+                self.assertIs(proof['verified'],True)
+                self.assertIs(proof['has_signal'],False)  # real input is silent
+                self.assertEqual(proof['windows'],2)
+                revised,checked=after[0]['_revise'](1)
+                self.assertEqual(checked['source_audio_proof'],proof)
+                decoded=competition.inspect_render(dict(after[0],path=str(revised),qc=checked,
+                    _source_audio_proof=checked['source_audio_proof']))
+                self.assertEqual(decoded['audio_hash'],after[1]['audio_hash'])
+                self.assertEqual(decoded['source_audio_proof'],proof)
                 # Silent output alone is not authorization. These controls
                 # still render only zero PCM, and no effect or music model.
                 for label,options in (
@@ -123,8 +133,57 @@ class SilenceTests(unittest.TestCase):
                         self.assertTrue(metrics['silent'])
                         self.assertFalse(other['intentional_silence'])
                         self.assertEqual(competition.rank(metrics)[0],1)
+                        self.assertIsNone(metrics['source_audio_proof'])
                         if label=='automatic soundtrack':
                             self.assertIsNotNone(competition.required_soundtrack_issue(metrics))
+                # Same bytes at a changed source identity are not implicitly
+                # authorized by a previous receipt; revalidation must fail.
+                times=with_sound.stat()
+                os.utime(with_sound,ns=(times.st_atime_ns,times.st_mtime_ns+2_000_000_000))
+                with self.assertRaisesRegex(ValueError,'Source audio identity'):
+                    after[0]['_revise'](1)
+
+    def test_source_audio_attestation_binds_selected_windows_and_admitted_identity(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        import hashlib
+        sr=e.SR
+        with tempfile.TemporaryDirectory() as td:
+            a=Path(td)/'source';b=Path(td)/'copy'
+            a.write_bytes(b'fixture metadata');b.write_bytes(a.read_bytes())
+            memo=e.AnalysisMemo(max_bytes=0)
+            admitted={0:memo.source(a),1:memo.source(b)}
+            srcs=[str(a),str(b)]
+            infos=[dict(has_audio=True),dict(has_audio=True)]
+            p=dict(src=0,s=2.,span=1.,t0=0.,dur=1.)
+            data=np.zeros((sr,2),np.float32)
+            def decode(*args,decode_status):
+                decode_status['ok']=True
+                return data
+            receipts={}
+            with patch.object(e,'load_audio',side_effect=decode), \
+                 patch.dict(e.AUDIO_EXTRAS,{'sfx':False,'bed':False}):
+                mix=e.build_audio([p],srcs,infos,None,'montage',1.,
+                                  np.random.default_rng(1),source_audio_receipts=receipts)
+            self.assertFalse(np.any(mix))
+            key=e._source_window_key(p)
+            self.assertEqual(receipts[key],(sr,hashlib.sha256(data.tobytes()).hexdigest(),False))
+            proof=e._source_audio_attestation([p],srcs,infos,admitted,receipts)
+            self.assertTrue(proof['verified'])
+            self.assertFalse(proof['has_signal'])
+            for change in (dict(src=1),dict(s=2.1),dict(span=.9),dict(t0=.1),dict(dur=.9)):
+                self.assertIsNone(e._source_audio_attestation([dict(p,**change)],srcs,infos,admitted,receipts))
+            self.assertIsNone(e._source_audio_attestation([p],[str(b),str(a)],infos,admitted,receipts))
+            for bad in ((sr-1,'a'*64,False),(sr,'bad',False),(sr,'a'*64,None)):
+                self.assertIsNone(e._source_audio_attestation([p],srcs,infos,admitted,{key:bad}))
+            self.assertIsNone(e._source_audio_attestation([p],srcs,infos,admitted,{}))
+            # The digest binds a receipt even at the exact same interval.
+            # These alternate digests/signal flags are numeric/mock evidence.
+            other=e._source_audio_attestation([p],srcs,infos,admitted,{key:(sr,'b'*64,True)})
+            self.assertTrue(other['has_signal'])
+            self.assertNotEqual(proof['sha256'],other['sha256'])
+            a.write_bytes(b'changed source identity')
+            self.assertIsNone(e._source_audio_attestation([p],srcs,infos,admitted,receipts))
 
     def test_selected_source_silence_requires_complete_success_and_exact_window(self):
         import editor_ai as e

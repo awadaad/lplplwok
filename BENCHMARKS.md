@@ -2840,3 +2840,49 @@ NaN/Inf, decoder errors, short/missing windows and changed source/timing;
 all locally decoded or mocked PCM in this validation is silence. No
 non-silent audio generation, protected recordings, downloaded models or
 human-preference result is implied.
+
+### Source-only visual revision requires a fresh, identical audio attestation
+
+The 7bd93c1 critic rejected a numerically improved visual join even when
+the source-only candidate had a non-silent decoded mix, an identical
+output audio hash and no expected independent soundtrack. The guard
+required verified independent soundtrack evidence for every non-silent
+master. Simply accepting all non-silent original-sound outputs would
+not prove their source or selected interval and would weaken the guard.
+
+A source-only montage with no soundtrack, explicit effects or requested
+talk may now produce a private input-window attestation from successful,
+complete actual mixer decodes. It binds the admitted source file identity
+(resolved path, SHA256 and stat signature), selected source start/span,
+output start/duration, consumed sample count and SHA256 of the actual
+decoded PCM. The normal multiple-candidate execution reuses the admitted
+fingerprint; a single-candidate job verifies it before analysis. All
+selected streams must have complete receipts or confirmed absent audio,
+and at least one must contain measured signal for a non-silent source-only
+repair. The report exposes only an opaque digest, number of windows and
+signal status, never a path or PCM. A changed input, missing decoder
+receipt or changed post-mix selected interval cannot inherit proof.
+
+The actual visual revision rechecks the attestation against its own
+edited source windows and the admitted source identity before and after
+rendering. The competition independently decodes both masters and still
+requires bit-identical output audio hashes, equal freshly verified
+source-window attestation, no independent soundtrack requirement or
+quality issue, and the original picture/story/technical quality gates.
+A restored checkpoint has no executable revision closure and never gains
+a fresh proof by copying an old report.
+
+Numeric/mock competition evidence: clean join cost .7 to .1 was rejected
+before and is accepted only with matching fresh source attestation and
+output audio hash; absent/changed attestation or changed output hash keeps
+the original. Real all-zero AAC source-only control also runs the actual
+visual revision and verifies the same source-window attestation and
+decoded output audio hash, and changing the source identity blocks the
+revision. The same receipt cannot certify changed source, start, span,
+placement or duration; equal source bytes at another path are not the
+same admitted identity. Missing soundtrack, talk, opted-in effects and
+intentional silence retain their independent gates. This does not
+independently validate audible synchronization or prove preference on
+non-silent footage; all actual decoded PCM in the tests is silence and
+the non-silent measurements are numeric mocks only. No protected audio
+or model was acquired.

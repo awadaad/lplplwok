@@ -168,6 +168,7 @@ def inspect_render(result):
                 soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2),
                     exact=(result.get('sound') or {}).get('section_reason')=='requested timestamp'),
                 audio_hash=hashlib.sha256(audio).hexdigest(),
+                source_audio_proof=result.get("_source_audio_proof"),
                 frames=len(frames), av_length_gap_s=round(delta,5),
                 video_error_s=round(abs(duration-result['duration']),5),
                 near_static_s=holds, faults_s=faults, over_full_scale=int((abs(samples)>1).sum()),
@@ -519,6 +520,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 revised=[dict(p) for p in best["timeline"]]
                 revised[index].update(tin=None,tr_in=None)
                 revised_result=dict(best,path=path,qc=checked,timeline=revised,sheet=None,_motion_sheet=None,
+                    _source_audio_proof=checked.get("source_audio_proof"),
                     chronology=checked.get("chronology",best.get("chronology")),
                     story_alignment=checked.get("story_alignment",best.get("story_alignment")))
                 new=inspect_render(revised_result)

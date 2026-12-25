@@ -34,7 +34,7 @@ from studio import composition, sections, picker, timing, tracking, competition,
 from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence, creative_status, acquisition
+from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
 import secrets
 import sqlite3
@@ -14944,10 +14944,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             for an, label in zip(ans, cls_):
                 source_review[an["source_index"]]["identity_evidence"] = label
             log("identity per clip:", ", ".join(f"{Path(sp).name[:30]}={c}" for sp, c in zip(srcs, cls_)))
-            progress(f"🪪 {o['name']}: {cls_.count('confirmed')} clip(s) CONFIRMED ({secs_:.0f}s of footage where it is "
-                     f"really them), {cls_.count('rejected')} rejected (someone else), "
-                     f"{len(cls_) - cls_.count('confirmed') - cls_.count('rejected')} unverified. Only confirmed "
-                     "moments are used.")
+            progress(f"🪪 {o['name']}: {cls_.count('confirmed')} input clip(s) had bound-reference matches "
+                     f"({secs_:.0f}s of sampled-bin coverage), {cls_.count('rejected')} rejected, "
+                     f"{len(cls_) - cls_.count('confirmed') - cls_.count('rejected')} unverified. "
+                     "Only subject windows passing the identity check are used.")
             if secs_ < 2.0:
                 raise UserError(f"I couldn't confirm {o['name']} in any of the {len(srcs)} videos I found, so I won't make "
                                 f"an edit full of other people. Send a clear photo of {o['name']} with their name as the "
@@ -15888,16 +15888,17 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         extra.add("quotes over the beat")
     if title_words:
         extra.add("big intro words")
+    chosen_identity,identity_rows=identity_evidence.selected_checks(plan,ans,o.get("name"),o.get("_ident"),shot_is_them)
+    identity_report=dict(o.get("_identity_report") or {}) if chosen_identity is not None else o.get("_identity_report")
+    if chosen_identity is not None:
+        identity_report["selected"]=chosen_identity
+        if chosen_identity["status"]!="reference_match":identity_report["verified"]=False
     sheet_ = None
     try:                                                # contact sheet of the FINISHED video: one frame per shot
         entries=[]
         meta_s=o.get("src_meta") or {}
-        for p in [p for p in plan if not p.get("card")][:40]:
-            an_ = ans[p["src"]] if p.get("src") is not None and p["src"] < len(ans) else {}
-            idt = ""
-            if an_.get("main") is not None:
-                ok_s, sh_s = shot_is_them(an_, p["s"], p["s"] + p["span"])
-                idt = (f"CONFIRMED {sh_s:.0%}" if ok_s else f"NOT HIM/HER ({sh_s:.0%})")
+        for i,p in [(i,p) for i,p in enumerate(plan) if not p.get("card")][:40]:
+            idt=identity_evidence.sheet_label(identity_rows[i])
             src_t = (meta_s.get(srcs[p["src"]]) or {}).get("title") or Path(srcs[p["src"]]).stem
             entries.append(dict(t0=p["t0"],dur=p["dur"],status=idt,
                                 source=re.sub(r"[^\x20-\x7e]", "", src_t)[:46]))
@@ -15906,13 +15907,17 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception as e_s:
         log("contact sheet:", e_s)
     timeline = [{key: p.get(key) for key in ("t0","dur","src","s","span","speed","cx","cy","zoom","base","ramp","_anchor","anchor_applied","anchor_status","reveal_s","reveal_review","tin","tout","tr_in","tdir","tdir_in","tdir_out","story_phase","directed_effect","layered_treatment","layer_review")} for p in plan]
-    for entry, shot in zip(timeline, plan):
+    for i,(entry,shot) in enumerate(zip(timeline,plan)):
+        if chosen_identity is not None:entry["selected_identity_check"]=identity_rows[i]
         if not shot.get("card") and 0 <= shot["src"] < len(ans):
             source_index = ans[shot["src"]]["source_index"]
             entry["input"] = source_index
             record = source_review[source_index]
             record["status"] = "selected"
             record["selected_shots"] = record.get("selected_shots", 0) + 1
+            if chosen_identity is not None:
+                key="selected_identity_"+identity_rows[i]["status"]+"_shots"
+                record[key]=record.get(key,0)+1
     if music and sound and music.get("user_song"):
         sound["section_reason"] = music.get("section_why") or "song start"
     for record in source_review:
@@ -15924,7 +15929,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "_source_audio_proof":source_audio_proof,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
-            "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
+            "sheet": str(sheet_) if sheet_ else None, "identity": identity_report,
             "source_review": source_review, "story": style.get("_story"),"effect_plan":style.get("_effect_plan"),
             "rhythm_contrast":style.get("_rhythm_contrast"),
             "story_alignment": director.story_alignment(plan, style.get("_story"),rendered=True),
@@ -18365,8 +18370,7 @@ class Bot:
                                row.get("speech_evidence")=="unavailable")
             if missing_speech:
                 lines.append(f"⚠️ Speech-derived timing unverified on {missing_speech} input(s); local speech recognition unavailable or failed.")
-            if (res.get("identity") or {}).get("verified") is False:
-                lines.append("⚠️ The subject's identity or visual match could not be verified automatically.")
+            lines.extend(identity_evidence.delivery_notice(res.get("identity")))
             if res["title"]:
                 lines.append(res["title"])
             lines.append(" ".join(res["hashtags"]))
@@ -18514,12 +18518,7 @@ class Bot:
             except Exception as e_fb:
                 log("feedback:", e_fb)
             if res.get("sheet") and Path(res["sheet"]).exists():
-                idr = res.get("identity") or {}
-                cap_txt = "🧾 Every shot of the finished edit (time · source · identity)"
-                if idr:
-                    cap_txt += (f"\n🪪 clips: {idr.get('confirmed', 0)} confirmed, {idr.get('rejected', 0)} rejected, "
-                                f"{idr.get('probable_or_unverified', 0)} unverified · {idr.get('confirmed_seconds', 0)}s "
-                                "of confirmed footage")
+                cap_txt=identity_evidence.sheet_caption(res.get("identity"))
                 try:
                     with open(res["sheet"], "rb") as f:
                         self.call("sendPhoto", files={"photo": ("shots.jpg", f, "image/jpeg")}, timeout=120,

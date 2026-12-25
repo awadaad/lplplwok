@@ -470,7 +470,7 @@ def color_midpoint_sheet(video,entries,path,fallback_fps=30):
             header=np.zeros((34,384,3),np.uint8)
             status=str(row.get("status") or "")
             cv2.putText(header,f"{row['t0']:.1f}s  {status}",(4,13),0,.42,
-                        (80,255,80) if status.startswith("CONFIRMED") else (40,40,255),1,cv2.LINE_AA)
+                        (80,255,80) if status.startswith(("REF MATCH","CONFIRMED")) else (40,40,255),1,cv2.LINE_AA)
             cv2.putText(header,str(row.get("source") or "")[:46],(4,28),0,.36,(230,230,230),1,cv2.LINE_AA)
             tile=np.vstack((header,image))
             if tiles and tile.shape!=tiles[0].shape:

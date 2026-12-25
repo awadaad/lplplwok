@@ -1122,6 +1122,140 @@ class AnchorVisibilityTests(unittest.TestCase):
             self.assertTrue(director.preserves_story(reports["visible"],reports["effect-away"]))
             self.assertLess(competition.rank(metrics["visible"]),competition.rank(metrics["erased"]))
 
+    def test_decoded_whip_excludes_anchor_and_prioritized_clean_join_recovers_it(self):
+        import copy,hashlib,sqlite3,json
+        from contextlib import closing
+        from unittest import mock
+        import cv2
+        import editor_ai as e
+        from studio import director,competition,critic
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);w,h,fps,sfps=180,320,30,60
+            # Distinct authored moving regions, never an actual identity or
+            # external recording. Their source windows are unchanged by repair.
+            srcs=[]
+            for i in range(3):
+                path=root/f"source-{i}.mp4";images=[]
+                for j in range(90):
+                    fr=np.full((360,960,3),42,np.uint8)
+                    x=530+int(4*np.sin(j*.15+i));y=75+(j*4)%190
+                    if i==0:cv2.circle(fr,(x-25,y),28,(215,245,215),-1)
+                    elif i==1:cv2.rectangle(fr,(x-24,y-28),(x+24,y+28),(215,245,215),-1)
+                    else:cv2.rectangle(fr,(x-70,y-12),(x+8,y+12),(215,245,215),-1)
+                    images.append(fr)
+                subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24","-s","960x360",
+                    "-r",str(sfps),"-i","pipe:0","-an","-threads","1","-c:v","libx264","-crf","12",
+                    "-pix_fmt","yuv420p",str(path)],input=np.stack(images).tobytes(),check=True,timeout=60)
+                srcs.append(str(path))
+            infos=[e.media_info(p) for p in srcs]
+            self.assertTrue(all(not info["has_audio"] for info in infos))
+            # The normal candidate/repair path carries identical verified
+            # intentional silence; no music or non-silent audio is generated.
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
+                    "-t","3","-c:a","aac",str(root/"silence.m4a")],check=True)
+            style=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,vignette=False,grain=0.,loop=True,glow=0.)
+            anchors=dict(hook=dict(source=0,at=.5),payoff=dict(source=1,at=.2,temporal=dict(source=1,measured_impulse=.2)),resolution=dict(source=2,at=.5))
+            story=dict(status="directed",anchors=anchors)
+            originals=[e.shot(i,.2,1.,t0=i,cx=.5,cy=.5,zoom="static",base=1.,zi=0.,no_track=True,
+                          story_phase=phase,story_target=anchors[phase]) for i,phase in enumerate(director.STORY_PHASES)]
+            samples={}
+            with mock.patch.multiple(e,W=w,H=h,FPS=fps),mock.patch.object(e,"master_audio",return_value="silence.m4a"), \
+                    mock.patch.object(e,"pick_encoder",return_value="libx264"),mock.patch.dict(os.environ,EDITOR_RIFE="off"):
+                for name,kind,old,away in (("clean",None,False,False),("legacy-whip","whip",True,False),
+                            ("whip","whip",False,False),("zoom","zoom",False,False),("effect-away","whip",False,True)):
+                    plan=copy.deepcopy(originals);context=copy.deepcopy(story)
+                    if away:
+                        context["anchors"]["payoff"].update(at=.6,temporal=dict(source=1,measured_impulse=.6))
+                        plan[1]["story_target"]=context["anchors"]["payoff"]
+                    if kind:
+                        plan[0]["tout"]=plan[1]["tin"]=kind
+                        plan[0]["tdir_out"]=plan[1]["tdir_in"]=1
+                    path=root/(name+".mp4")
+                    helper=e._anchor_transition_geometry
+                    with mock.patch.object(e,"_anchor_transition_geometry",side_effect=(lambda *a:None) if old else helper):
+                        e.render(plan,srcs,infos,root,"silent.wav",None,path,dict(style),"crop",None,None)
+                    alignment=director.story_alignment(plan,context,rendered=True)
+                    qc=e.qc_render(path,plan,[],3.,srcs=srcs,ans=[dict(cut_times=[])]*3,black_policy=(0.,0.,0.))
+                    timeline=[{k:p.get(k) for k in ("t0","dur","src","s","span","speed","cx","cy","zoom","base",
+                                    "ramp","tin","tout","tr_in","story_phase")} for p in plan]
+                    candidate=dict(path=path,fps=fps,duration=3.,timeline=timeline,qc=qc,intentional_silence=True,
+                        story_alignment=alignment,story=context,mode="montage",music=False,excerpt={},pace=1.,
+                        transitions={kind:1} if kind else {},ai=None)
+                    metrics=competition.inspect_render(candidate)
+                    data=subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-an","-f","rawvideo","-pix_fmt","bgr24","pipe:1"],timeout=60)
+                    frames=np.frombuffer(data,np.uint8).reshape(-1,h,w,3)
+                    self.assertEqual(len(frames),90)
+                    frame=frames[alignment[1]["source_reader_output_frame"]]
+                    contrast=int(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY).max())-int(cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY).min())
+                    area=int(((frame[...,1]>180)&(frame[...,0]>150)&(frame[...,2]>150)).sum())
+                    samples[name]=(candidate,metrics,frames,contrast,area)
+            clean,cm,cf,contrast0,area0=samples["clean"]
+            old,om,of,contrast1,area1=samples["legacy-whip"]
+            erased,em,ef,contrast2,area2=samples["whip"]
+            self.assertGreater(contrast0,150);self.assertGreater(area0,1500)
+            self.assertLess(contrast1,3);self.assertEqual(area1,0)
+            self.assertEqual(contrast2,contrast1);self.assertEqual(area2,0)
+            np.testing.assert_array_equal(of,ef)  # detector does not change rendering
+            self.assertTrue(old["story_alignment"][1]["retained"])
+            lost=erased["story_alignment"][1]
+            self.assertTrue(lost["source_time_retained"] and lost["measured_impulse_source_time_retained"])
+            self.assertFalse(lost["retained"] or lost["measured_impulse_retained"])
+            evidence=lost["erasure_geometry"]
+            self.assertEqual(lost["erased_by"],"transition-crop")
+            self.assertEqual(lost["measured_impulse_erased_by"],"transition-crop")
+            self.assertEqual(evidence["join_index"],1)
+            self.assertGreaterEqual(evidence["clean_min"],.96)
+            self.assertEqual(evidence["effect_max"],0.)
+            self.assertGreater(evidence["samples"],1)
+            for label in ("clean","zoom","effect-away"):
+                candidate,metrics,_,contrast,area=samples[label]
+                self.assertTrue(candidate["story_alignment"][1]["retained"],candidate["story_alignment"])
+                self.assertTrue(candidate["story_alignment"][1]["measured_impulse_retained"])
+                self.assertGreater(area,1000);self.assertIsNone(competition.anchor_transition_repair(candidate,metrics))
+            proposal=competition.anchor_transition_repair(erased,em)
+            self.assertEqual(proposal["index"],1)
+            self.assertEqual({t["point"] for t in proposal["anchor_repair"]},{"anchor","impulse"})
+            self.assertIsNone(competition.anchor_transition_repair(erased,em,{1}))
+            self.assertFalse(competition.anchor_repair_recovered(proposal,erased["story_alignment"]))
+            self.assertTrue(competition.anchor_repair_recovered(proposal,clean["story_alignment"]))
+            # Contradictory or incomplete geometry cannot authorize removing
+            # an intentional decorated join, nor can a legacy retained flag
+            # count as actual recovered source evidence.
+            bad=copy.deepcopy(erased["story_alignment"])
+            for k in ("erasure_geometry","measured_impulse_erasure_geometry"):
+                bad[1][k]["effect_max"]=.3
+            self.assertIsNone(competition.anchor_transition_repair(dict(erased,story_alignment=bad),em))
+            self.assertFalse(competition.anchor_repair_recovered(proposal,[dict(phase="payoff",retained=True,
+                                measured_impulse_retained=True)]))
+            self.assertEqual((om["story_lost"],em["story_lost"],cm["story_lost"]),(0,1,0))
+            self.assertTrue(critic.accept(em,cm,1),(em,cm))
+            self.assertEqual(em["audio_hash"],cm["audio_hash"])
+            # The real competition loop freshly decodes both real masters;
+            # only the candidate provider is controlled (no model votes).
+            calls=[]
+            def revise(index,prior=()):
+                calls.append((index,prior))
+                checked=dict(clean["qc"],story_alignment=clean["story_alignment"])
+                return clean["path"],checked
+            def provider(srcs,settings,progress,work,**kw):
+                work.mkdir(parents=True,exist_ok=True)
+                import shutil
+                shutil.copyfile(erased["path"],kw["out_path"])
+                return dict(erased,path=kw["out_path"],_revise=revise,transitions={"whip":1})
+            with mock.patch.dict(os.environ,EDITOR_CANDIDATES="1",EDITOR_REPAIR="1",EDITOR_AI="off"), \
+                    mock.patch.object(competition,"refresh"):
+                chosen=competition.compete(provider,None,root,root,[],dict(ai=False,pace="normal",preview=False,
+                    original=True,automusic=False),None,root)
+            self.assertEqual(calls,[(1,())])
+            self.assertTrue(chosen["competition"]["revision"]["accepted"],chosen["competition"])
+            self.assertEqual(chosen["competition"]["metrics"]["story_lost"],0)
+            self.assertEqual(hashlib.sha256(Path(chosen["path"]).read_bytes()).hexdigest(),
+                             hashlib.sha256(Path(clean["path"]).read_bytes()).hexdigest())
+            with closing(sqlite3.connect(root/"trials.sqlite3")) as db:
+                report=json.loads(db.execute("SELECT report FROM trials WHERE chosen=1").fetchone()[0])
+            self.assertEqual(report["repair"]["proposal"]["anchor_repair"],proposal["anchor_repair"])
+            print("Measured anchor region:",evidence,"decoded area",area1,"->",area0,"contrast",contrast1,"->",contrast0)
+
     def test_legacy_reader_evidence_without_display_audit_is_not_proof(self):
         from studio import director
         anchor=dict(source=0,at=.5)

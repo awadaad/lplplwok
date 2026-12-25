@@ -3478,3 +3478,31 @@ gates. These controls use inert local placeholder bytes and numerical
 analyzer metadata only, not decoded or generated non-silent audio.
 They demonstrate candidate coverage and exact selected-section
 provenance, not preference for any real song or artist.
+
+
+### Exact anchor visibility through transition shutter geometry
+
+A real authored 960×360/60fps moving isolated-region source was rendered
+into a silent portrait180×320/30fps three-shot master. The directed payoff
+and measured impulse sampled source .20s at output frame30 (exact reader
+clock). The decorated incoming whip displaced the entire region out of the
+output in every actual camera/shutter projection: ordinary clean framing
+retained1.0, maximum of all15 effect projections0.0, every inverse viewport
+inside source (no reflected substitute). Old reader-only anchor evidence
+reported both moments retained despite decoded frame30 having zero marker
+pixels and zero contrast. The detector now records `transition-crop` and
+exact join1 with separately retained reader evidence; both anchor and
+impulse correctly fail in the decorated master. Independently decoded
+clean counterpart has2150 marker pixels and213 gray levels of contrast.
+A real zoom and actual whip away from the anchor both keep retained
+anchors; an ambiguous partially visible projection, reflected border or
+already clipped normal framing abstains. No full-scene or identity claim
+is inferred from the isolated region or a local single-face observation.
+The real competition loop prioritizes the proved join instead of guessing
+from local taste, and keeps its clean rerender only after existing audio,
+frame-count, near-static, no-new-defect, join-cost, source-progression and
+story-preservation gates, plus actual recovery of the nominated anchor and
+impulse. In the actual paired silent controls it selects the exact clean
+master with the original audio hash and story loss1→0; no simulated
+preference or model vote. Intentional effects away from the anchor are not
+changed by the detector, and no global transition intensity is reduced.

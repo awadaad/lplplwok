@@ -391,6 +391,46 @@ def same_locked_excerpt(leader, candidate):
     return chosen is not None and chosen == _excerpt_identity(candidate)
 
 
+def anchor_transition_repair(result, metrics, attempted=()):
+    """Prioritize a real, fully clipped grounded region over optional taste advice."""
+    joins={j['index']:j for j in metrics['watch']['joins']}
+    timeline=result.get('timeline') or []
+    losses={}
+    for row in result.get('story_alignment') or []:
+        targets=(("anchor",not row.get("retained") and row.get("source_time_retained"),
+                  row.get("erased_by"),row.get("erasure_geometry")),
+                 ("impulse",row.get("measured_impulse_retained") is False and row.get("measured_impulse_source_time_retained"),
+                  row.get("measured_impulse_erased_by"),row.get("measured_impulse_erasure_geometry")))
+        for point,lost,reason,geo in targets:
+            if not lost or reason!="transition-crop" or not isinstance(geo,dict):continue
+            try:
+                k=geo['join_index'];kind=geo['kind']
+                if (type(k) is not int or not 1<=k<len(timeline) or k in attempted or k not in joins
+                        or kind not in ("whip","zoom","spin") or joins[k].get('kind')!=kind
+                        or timeline[k].get('tin')!=kind or geo.get('region') not in ('face','contrast')
+                        or type(geo['samples']) is not int or not 1<=geo['samples']<=15
+                        or not .96<=float(geo['clean_min'])<=1. or not 0<=float(geo['effect_max'])<=1e-4
+                        or row.get('phase') not in director.STORY_PHASES):continue
+                losses.setdefault(k,[]).append(dict(phase=row['phase'],point=point,geometry=dict(geo)))
+            except (TypeError,ValueError,KeyError,ArithmeticError):continue
+    if not losses:return None
+    k=min(losses,key=lambda i:(-len(losses[i]),i))
+    return dict(joins[k],anchor_repair=losses[k],reason="measured transition excluded a framed narrative region")
+
+
+def anchor_repair_recovered(proposal, alignment):
+    targets=proposal.get('anchor_repair') or []
+    rows={r['phase']:r for r in alignment or []}
+    for target in targets:
+        row=rows.get(target['phase'],{})
+        if row.get('retained') is not True or row.get('source_time_retained') is not True:
+            return False
+        if target['point']=='impulse' and (row.get('measured_impulse_retained') is not True or
+                                           row.get('measured_impulse_source_time_retained') is not True):
+            return False
+    return True
+
+
 def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
             reference_loader=None, preview_factory=None):
@@ -559,8 +599,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         review_inputs.clear()
         info = report[winner]
         old = info['metrics']
-        weak = old['watch']['weak']
-        if not best['degraded'] and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai"):
+        weak = anchor_transition_repair(best,old) or old['watch']['weak']
+        if not best['degraded'] and best.get('_revise') and critic.audio_preserved(old) and os.getenv('EDITOR_REPAIR','1')=='1' and enabled and best.get("ai") and not (weak or {}).get('anchor_repair'):
             suggested=propose_repair(best,old,brief,ask)
             if suggested:
                 weak=suggested
@@ -584,6 +624,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                               else best["_revise"](index))
                 revised=[dict(p) for p in best["timeline"]]
                 revised[index].update(tin=None,tr_in=None)
+                revised[index-1].update(tout=None)
                 revised_result=dict(best,path=path,qc=checked,timeline=revised,sheet=None,_motion_sheet=None,
                     _source_audio_proof=checked.get("source_audio_proof"),
                     chronology=checked.get("chronology",best.get("chronology")),
@@ -592,7 +633,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 issue=required_soundtrack_issue(new) if old['soundtrack_required'] else None
                 new=dict(new,soundtrack_required=old['soundtrack_required'],soundtrack_quality_issue=issue)
                 accepted=not issue and critic.accept(old,new,index) and director.preserves_progression(best.get("chronology"), revised_result.get("chronology")) and director.preserves_story(
-                    best.get("story_alignment"),revised_result.get("story_alignment"))
+                    best.get("story_alignment"),revised_result.get("story_alignment")) and anchor_repair_recovered(
+                    weak,revised_result.get("story_alignment"))
                 record.update(accepted=accepted,before=old,after=new)
             except Cancelled:
                 raise
@@ -621,7 +663,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             # Try another measured weak join, retaining cumulative accepted work.
             choices=[j for j in old["watch"]["joins"] if j["index"] not in attempted and
                      j.get("kind") in ("flash","zoom","whip","blur","dip","spin") and j["cost"]>.22]
-            weak=max(choices,key=lambda j:j["cost"],default=None)
+            weak=anchor_transition_repair(best,old,attempted) or max(choices,key=lambda j:j["cost"],default=None)
         if best['degraded'] and progress:
             progress(f"Degraded result: {old['soundtrack_quality_issue']}.")
         # Save the selected HQ before the optional Telegram encode; a

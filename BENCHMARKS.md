@@ -1049,3 +1049,35 @@ The expanded 29-reference snapshot passed 378 eligible offline regression
 tests, including fresh import, preserving existing owner records, exact
 title retrieval, and no unrelated football-penalty match. The existing
 metadata-only catalog remains unable to change measured style priors.
+
+## Explicit measured reference cohorts
+
+Four numeric curated-profile fixtures represent related coverage of one event;
+one independent measured work and one discovery-only row use the same search
+terms. All five measured works retain their distinct identities, four compose
+one declared cohort, and the independent work is ungrouped. Each related work
+remains retrievable using its own subject terms. The measured prior selects
+two representatives: the related group's best-ranked 0.5-second pace and
+the independent work's 2.5-second pace. The median is 1.5 seconds (rather
+than the repeated event's 0.5 seconds). The general inspiration pass excludes
+siblings in the already represented cohort. No real videos, effects, music,
+or model calls are used by this test.
+
+A separate 2,002-row numeric database control places 2,001 related rows ahead
+of an independent match. Both measured and general retrieval still include
+the independent match, despite the old preselection cap. Invalid group syntax,
+discovery metadata pretending to supply a group, conflicting updates and
+seed bootstrap over an existing owner record are negative controls. The
+original ungrouped seed retains its behavior and source identities. These are
+reference-index and aggregate-statistics tests, not aesthetic quality results.
+
+### Related sports-highlight works
+
+Four Team Navy 2017 Warrior Games day highlights were independently measured
+on exact authorized video-only editions in run 51723095884. Three received
+valid actual Qwen descriptions; a placeholder for day five was discarded,
+and an unverified outcome assertion was removed from day seven. All four
+remain separately searchable and count as four measured works, but the
+explicit event cohort contributes one measured style vote. None has enough
+bounded-shot coverage to infer a pacing prior. The bundle now contains
+33 measured works, 23 described and 30 independent style-vote units.

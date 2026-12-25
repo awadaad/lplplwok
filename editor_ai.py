@@ -2175,14 +2175,21 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         measured=index.retrieve(lookup,limit=12,measured=True)
         general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
         counts=index.stats()
+        cohorts=index.cohort_stats()
     # Do not let metadata-only records masquerade as observed editing techniques.
     def evidence(e, relevance):
         p=dict(title=e.get("title"),mode=e.get("mode"),techniques=e["profile"],relevance=relevance)
         if e.get("mode")=="curated-visual-only":
             p["provenance"]={k:e.get(k) for k in ("url","rights_url","credit","license","source_duration","sample_windows","seed_provenance") if e.get(k) is not None}
+        group=references.measured_group(e,e.get("mode"),e.get("profile"))
+        if group:
+            p["source_group"]=group
+            p.setdefault("provenance",{})["source_group"]=group
         return p
     prof=dict(query=query,time=time.time(),found=len(found),read=len(details),
               watched=len(measured),knowledge=counts["indexed"],measured_library=counts["measured"],
+              measured_cohorts=cohorts["groups"],measured_grouped_works=cohorts["grouped_works"],
+              measured_ungrouped_works=cohorts["ungrouped_works"],measured_vote_units=cohorts["vote_units"],
               refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
               reference_profiles=[evidence(e,"brief match") for e in measured[:4]]+
                                   [evidence(e,"cross-style inspiration") for e in general])
@@ -2196,6 +2203,9 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         row["count"]+=1; row["views"]+=e["views"]
     prof["songs"]=sorted(songs.values(),key=lambda x:(-x["count"],-x["views"]))[:10]
     if measured:
+        # Index.retrieve(measured=True) returns one best-ranked profile per
+        # explicitly reviewed source cohort. Duplicated event coverage does
+        # not cast repeated votes over the learned style prior.
         profiles=[e["profile"] for e in measured]
         for k in ("shot","shot_main","shot_intro","hits","bw","lum","sat","bpm","drop","on_beat"):
             vals=[x[k] for x in profiles if type(x.get(k)) in (float,int)]
@@ -2209,6 +2219,10 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         notes=[x.get("ai",{}).get("why_good") for x in profiles]
         prof["ai_notes"]=[x for x in notes if x][:4]
         prof["summary"]=f"{len(measured)} relevant measured references from {counts['indexed']} indexed examples; {counts['measured']} measured in total."
+        if cohorts["groups"]:
+            prof["summary"]=(f"{len(measured)} relevant measured style votes from {counts['measured']} distinct measured works "
+                             f"({cohorts['grouped_works']} in {cohorts['groups']} explicit cohorts; "
+                             f"{cohorts['ungrouped_works']} ungrouped).")
     else:
         prof["summary"]=f"{counts['indexed']} metadata records; no matching measured reference profiles yet."
     progress(prof["summary"])

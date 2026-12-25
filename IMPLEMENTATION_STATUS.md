@@ -596,3 +596,12 @@ claims. See DISCOVERY.md for operation and limits.
 ## Whole-timeline anchor-source progression
 
 After the grounded model plan and first edit review, the silent-montage path can choose an ordered set of nonoverlapping source windows near observed story-sheet pictures. The original source presentation order is irrelevant. Story anchors and output timings are immutable. Reader evidence from the actual render is checked after later repairs, and the trial report distinguishes a complete consistent sequence from a violation or missing evidence. No model or dependency changed.
+
+## Explicit cohort diversity
+
+Trusted measured registrations and checksum-validated seed imports accept an
+optional stable source-group identifier. Related works remain in the measured
+library; only style selection and general inspiration diversify by explicit
+group. Existing ungrouped references remain independent potential vote units
+without any assertion of statistical independence. No group is inferred from
+titles, tags or creator resemblance, and no discovery-only data can set one.

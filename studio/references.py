@@ -20,6 +20,20 @@ PROFILE_NUMBERS = ("dur","shot","shot_main","shot_intro","hits","cuts","bw","lum
 TECHNIQUE_TEXT = ("structure","why_good","text","text_style","color","content")
 TECHNIQUE_NUMBERS = ("zoom","flash","shake","rgb","transitions_amount","speedramps","glow")
 
+MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
+BUNDLED_REFERENCE_SHA256 = "8713a1c42959bb87cdef044670ac84b3237ed598d18b3c94c0052e562c471be7"  # pragma: allowlist secret
+
+
+def valid_source_group(value):
+    """Stable operator-reviewed cohort identifier; never derive one from title or creator."""
+    return isinstance(value,str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}",value) is not None
+
+
+def measured_group(data,mode,profile):
+    group=data.get("source_group")
+    return group if mode in MEASURED_MODES and profile is not None and valid_source_group(group) else None
+
+
 def tokens(value):
     return {t for t in re.findall(r"[^\W_]+",str(value).casefold()) if len(t)>1 and t not in STOP}
 
@@ -160,18 +174,27 @@ class Index:
         self.db.execute("DELETE FROM terms WHERE key=?",(key,))
         self.db.executemany("INSERT INTO terms(token,key) VALUES(?,?)",[(t,key) for t in words])
 
-    def profile(self,key,style,mode):
+    def profile(self,key,style,mode,*,source_group=None):
         if mode not in ("local-authorized","licensed-visual-only"): raise ValueError("unapproved profile provenance")
-        row=self.db.execute("SELECT payload FROM refs WHERE key=?",(key,)).fetchone()
+        row=self.db.execute("SELECT payload,mode,profile FROM refs WHERE key=?",(key,)).fetchone()
         if not row: return False
-        if mode=="licensed-visual-only" and not visual_allowed(json.loads(row[0])): return False
+        payload=json.loads(row["payload"])
+        if mode=="licensed-visual-only" and not visual_allowed(payload): return False
         if mode=="local-authorized" and not key.startswith("local:"): return False
+        if source_group is not None:
+            prior=measured_group(payload,row["mode"],row["profile"])
+            if not valid_source_group(source_group) or (prior and source_group!=prior): return False
+            payload["source_group"]=source_group
         data=compact_profile(style,audio_allowed=mode=="local-authorized")
         if not data: return False
         with self.db:
+            # Discovery never sets this field. Only a successful explicit
+            # measured registration may add a cohort; ordinary refresh keeps it.
+            if source_group is not None:
+                self.db.execute("UPDATE refs SET payload=? WHERE key=?",(json.dumps(payload,ensure_ascii=True),key))
             self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",(json.dumps(data),mode,key))
             if mode=="local-authorized":
-                self._index_terms(key,json.loads(row[0]),data)
+                self._index_terms(key,payload,data)
         return True
 
     def register_curated_visual(self, path, source, style):
@@ -182,6 +205,8 @@ class Index:
         The source bytes are hashed, never persisted or deleted here.
         """
         if not isinstance(source, dict) or source.get("approved_visual_only") is not True:
+            return False
+        if "source_group" in source and not valid_source_group(source["source_group"]):
             return False
         for field in ("url","rights_url","credit","title","license"):
             if not isinstance(source.get(field),str) or not source[field].strip() or len(source[field])>512:
@@ -216,6 +241,8 @@ class Index:
         data.update(site="curated",source_duration=round(duration,3),sample_windows=windows,
                     tags=[x[:60] for x in source.get("tags",[])[:25] if isinstance(x,str)] if isinstance(source.get("tags"),list) else [],
                     sha256=digest)
+        if "source_group" in source:
+            data["source_group"]=source["source_group"]
         with self.db:
             # One content hash means one measured work, not one per sample.
             # Do not let a later alias replace the reviewed attribution.
@@ -224,6 +251,10 @@ class Index:
                 prior=json.loads(old[0])
                 if any(prior.get(k)!=data[k] for k in ("url","rights_url","credit","license")):
                     return False
+                group=prior.get("source_group")
+                if valid_source_group(group):
+                    if data.get("source_group",group)!=group: return False
+                    data["source_group"]=group
             self._put(key,data,data["credit"],time.time(),not old)
             self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
                             (json.dumps(compact),"curated-visual-only",key))
@@ -240,7 +271,7 @@ class Index:
         seed=Path(__file__).with_name("reference_seed.json")
         raw=seed.read_bytes()
         digest=hashlib.sha256(raw).hexdigest()
-        if digest!="50cfc4f5e489b2d36aa7155b278e760383e4252527e72adf7d240cab6ece32f9":  # pragma: allowlist secret
+        if digest!=BUNDLED_REFERENCE_SHA256:
             raise ValueError("Bundled reference evidence checksum mismatch")
         manifest=json.loads(raw)
         if manifest.get("schema")!=2 or not 1<=len(manifest.get("records",[]))<=10000:
@@ -262,6 +293,8 @@ class Index:
             if not re.fullmatch(r"[a-f0-9]{64}",key) or key in seen or data.get("site")!="curated" or data.get("url") in sources:
                 raise ValueError("Invalid bundled source identity")
             seen.add(key); sources.add(data.get("url"))
+            if "source_group" in data and not valid_source_group(data["source_group"]):
+                raise ValueError("Invalid bundled source group")
             for field in ("url","rights_url","title","credit","license"):
                 if not isinstance(data.get(field),str) or not data[field].strip() or len(data[field])>512:
                     raise ValueError("Invalid bundled source attribution")
@@ -326,13 +359,19 @@ class Index:
                 return
         self._put(key,data,key,time.time(),old is None)
 
-    def register_local(self,path,style):
-        """One explicitly supplied reference; no file copy or raw data persistence."""
+    def register_local(self,path,style,*,source_group=None):
+        """One explicitly supplied reference; an optional cohort needs explicit review."""
+        if source_group is not None and not valid_source_group(source_group): return False
         path=Path(path)
         with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
         with self.db:
+            if source_group is not None:
+                prior=self.db.execute("SELECT payload,mode,profile FROM refs WHERE key=?",(key,)).fetchone()
+                if prior:
+                    group=measured_group(json.loads(prior["payload"]),prior["mode"],prior["profile"])
+                    if group and group!=source_group: return False
             self._remember_local(key,path.stem)
-        return self.profile(key,style,"local-authorized")
+        return self.profile(key,style,"local-authorized",source_group=source_group)
 
     def ingest_local(self,root,measure,limit=4,progress=None,refresh_semantics=False):
         """Read only explicitly configured local library files; hash once, never copy.
@@ -386,14 +425,30 @@ class Index:
                 continue
         return count
 
-    def retrieve(self,query,limit=16,measured=False):
+    def _has_grouped_evidence(self):
+        return self.db.execute("""SELECT 1 FROM refs WHERE profile IS NOT NULL
+            AND mode IN ('local-authorized','licensed-visual-only','curated-visual-only')
+            AND json_type(payload,'$.source_group')='text' LIMIT 1""").fetchone() is not None
+
+    def retrieve(self,query,limit=16,measured=False,*,diverse=True):
+        """Rank individually searchable references; measured priors get one vote per reviewed cohort.
+
+        Metadata discovery retains its old creator cap only. A review caller
+        can opt out of cohort balancing for individual measured works; normal
+        style callers never do. No title/tag similarity invents provenance.
+        """
+        if limit<=0: return []
         words=sorted(tokens(query))[:24]
         if not words: return []
         marks=",".join("?" for _ in words)
         clause=" AND r.profile IS NOT NULL" if measured else ""
+        balanced=measured and diverse and self._has_grouped_evidence()
+        # A long cohort must not consume the pre-ranking candidate cap; retain
+        # the historical bound when there are no explicit measured cohorts.
+        cap="" if balanced else " LIMIT 2000"
         rows=self.db.execute(f"""SELECT r.*,count(*) matches FROM terms t JOIN refs r USING(key)
             WHERE t.token IN ({marks}) {clause} GROUP BY r.key
-            ORDER BY matches DESC,r.updated DESC LIMIT 2000""",words).fetchall()
+            ORDER BY matches DESC,r.updated DESC{cap}""",words).fetchall()
         scored=[]
         # When a measured example matches several brief terms, a lone
         # shared adjective (e.g. "bright") is not comparable evidence.
@@ -414,12 +469,18 @@ class Index:
             merit=4*matches/len(words)+.12*math.log10(1+max(0,views)/math.sqrt(age))+min(.25,likes/max(1,views))
             if r["mode"]=="local-authorized": merit+=.2
             if data.get("preferred"): merit+=.35
+            # Explicit individual review must distinguish numbered titles
+            # even when one-character date/episode tokens are ignored.
+            if measured and not diverse and " ".join(str(query).casefold().split())==" ".join(str(data.get("title","")).casefold().split()):
+                merit+=5.
             scored.append((merit,r["creator"],dict(data,key=r["key"],mode=r["mode"],
                 profile=exposed_profile(json.loads(r["profile"]),r["mode"]) if r["profile"] else None,relevance=matches)))
-        result=[]; creators={}
+        result=[]; creators={}; groups=set()
         for _,creator,data in sorted(scored,key=lambda x:(-x[0],x[2]["key"])):
-            if creators.get(creator,0)>=2: continue
+            group=measured_group(data,data.get("mode"),data.get("profile")) if balanced else None
+            if creators.get(creator,0)>=2 or (group and group in groups): continue
             result.append(data);creators[creator]=creators.get(creator,0)+1
+            if group: groups.add(group)
             if len(result)>=limit: break
         return result
 
@@ -432,15 +493,40 @@ class Index:
                 self.db.execute("UPDATE refs SET payload=? WHERE key=?",(json.dumps(data),r["key"]))
 
     def general_profiles(self,exclude=(),limit=4):
-        rows=self.db.execute("SELECT * FROM refs WHERE profile IS NOT NULL ORDER BY updated DESC LIMIT 200")
+        if limit<=0: return []
+        exclude=set(exclude)
+        groups=set()
+        balanced=self._has_grouped_evidence()
+        if balanced:
+            for key in exclude:
+                r=self.db.execute("SELECT payload,mode,profile FROM refs WHERE key=?",(key,)).fetchone()
+                if r:
+                    group=measured_group(json.loads(r["payload"]),r["mode"],r["profile"])
+                    if group: groups.add(group)
+        cap="" if balanced else " LIMIT 200"
+        rows=self.db.execute("SELECT * FROM refs WHERE profile IS NOT NULL ORDER BY updated DESC"+cap)
         result=[]; creators=set()
         for r in rows:
             if r["key"] in exclude or r["creator"] in creators: continue
             data=json.loads(r["payload"])
+            group=measured_group(data,r["mode"],r["profile"])
+            if group and group in groups: continue
             result.append(dict(data,key=r["key"],mode=r["mode"],profile=exposed_profile(json.loads(r["profile"]),r["mode"]),relevance=0))
             creators.add(r["creator"])
+            if group: groups.add(group)
             if len(result)>=limit: break
         return result
+
+    def cohort_stats(self):
+        """Work count stays distinct; only explicit groups collapse potential style votes."""
+        groups=set(); grouped=ungrouped=0
+        for r in self.db.execute("SELECT mode,json_extract(payload,'$.source_group') AS source_group FROM refs WHERE profile IS NOT NULL"):
+            group=measured_group({"source_group":r["source_group"]},r["mode"],True)
+            if group:
+                groups.add(group);grouped+=1
+            else: ungrouped+=1
+        return dict(groups=len(groups),grouped_works=grouped,ungrouped_works=ungrouped,
+                    vote_units=len(groups)+ungrouped)
 
     def stats(self):
         r=self.db.execute("SELECT count(*),sum(profile IS NOT NULL) FROM refs").fetchone()

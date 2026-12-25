@@ -1832,6 +1832,259 @@
         "source_sha1": "8f31ece1999c7edaed0df441833a8e8fe75bca92", "source_sha256": "f003948eac6457cc567f087d0137c351f5bed937888191a09f3b48354e52a93a", "source_hash_note": "public source digests; pragma: allowlist secret",
         "assessment": "Intergenerational culture/history story with an ambition and obstacle"
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 7 (July 7) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 55.188,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21.594,
+            33.594
+          ],
+          [
+            43.188,
+            55.188
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.06667,
+        "lum": 135.04296,
+        "sat": 65.74862,
+        "hue": 10.3034,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.26944,
+        "observed_hold_max": 8.1,
+        "cut_density": 0.16667,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy and sitting volleyball"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/26/Day_7_%28July_7%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "8d382cc7ead8c9d15f4c521c87ef51d76cc4cf3b", "source_sha256": "1fad273a813f960c89b68ca4a91504ce940fa406935967fc1ce0523339f30b4a", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 2 (July 1) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 67.367,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            27.684,
+            39.684
+          ],
+          [
+            55.367,
+            67.367
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "6089cf713a6dd53df2e79ef512fc11c6365531ef43b249003633f8173df00e39",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 4,
+        "bw": 0,
+        "lum": 106.33568,
+        "sat": 96.73119,
+        "hue": 5.81256,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.11111,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy athletes in various sports events"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Day_2_%28July_1%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "b244461a11d14f70c80b689b0cbec636a36476e2", "source_sha256": "6089cf713a6dd53df2e79ef512fc11c6365531ef43b249003633f8173df00e39", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 3 (July 2) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 59.726,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            23.863,
+            35.863
+          ],
+          [
+            47.726,
+            59.726
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "8e12a9167417ea3c4ca3c84860650bbde9f20baf19f13867e5d08e3b94cf7eae",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 8,
+        "bw": 0,
+        "lum": 109.23298,
+        "sat": 67.81297,
+        "hue": 88.74386,
+        "aspect": 1.77778,
+        "pace_shots": 5,
+        "pace_coverage": 0.49722,
+        "observed_hold_max": 7,
+        "cut_density": 0.22222,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "Team Navy athletes in track and field events"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51723095884,
+        "observation_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Day_3_%28July_2%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "a34f246e4effb3b6ec1aef2439ae1743ae3be598", "source_sha256": "8e12a9167417ea3c4ca3c84860650bbde9f20baf19f13867e5d08e3b94cf7eae", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Day 5 (July 5) Highlights of Team Navy at DoD Warrior Games",
+        "credit": "U.S. Navy",
+        "license": "CC BY 3.0; official released video, reviewed Commons license, video-only edition",
+        "site": "curated",
+        "source_duration": 54.087,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21.044,
+            33.044
+          ],
+          [
+            42.087,
+            54.087
+          ]
+        ],
+        "tags": [
+          "Warrior Games",
+          "athletics highlights",
+          "sports montage",
+          "Team Navy"
+        ],
+        "sha256": "eb1d0bb6964b9b415d366c6dcabd52add610329987e09bbcd6390e1b22302fdb",
+        "source_group": "warrior-games-2017-navy", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0.075,
+        "lum": 126.13809,
+        "sat": 78.36963,
+        "hue": 53.18169,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.34167,
+        "observed_hold_max": 8.1,
+        "cut_density": 0.25,
+        "palette": "film",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51723095884,
+        "source_commit": "c4268b399c7b77d7b4d71514137d3dc03e7c63b4", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": null,
+        "observation_commit": null, "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/4/45/Day_5_%28July_5%29_Highlights_of_Team_Navy_at_DoD_Warrior_Games.webm",
+        "source_sha1": "a018f0f1a0c21db4bbd6dd28a7d4359205079e0a", "source_sha256": "eb1d0bb6964b9b415d366c6dcabd52add610329987e09bbcd6390e1b22302fdb", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Sports highlights; same event cohort"
+      }
     }
   ]
 }

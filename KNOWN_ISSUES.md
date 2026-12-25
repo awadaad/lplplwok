@@ -316,3 +316,14 @@ visual occlusion by effects and creative preference remain unverified.
 ## Explicit chronology is a bounded continuity check
 
 The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
+
+## Reference cohorts are declared, not inferred
+
+The grouping field is optional reviewed provenance; related examples without
+a group still behave as before. Thus ungrouped work-count or vote-unit counts
+do not establish statistical independence. Cohort selection keeps the best
+eligible representative, rather than automatically blending contradictory
+techniques or inventing a missing measurement. Metadata search and explicit
+individual review may still expose related works. A large measured query
+with declared groups scans all matching rows rather than letting an event
+consume the pre-ranking cap; test larger corpora before index optimization.

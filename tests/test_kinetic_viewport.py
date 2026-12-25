@@ -152,5 +152,133 @@ class KineticViewportTests(unittest.TestCase):
             print('Conservative fallback bbox',m['bbox'])
 
 
+class OptionalLyricOccupancyTests(unittest.TestCase):
+    """Authored placeholder words only, no soundtrack or downloaded input."""
+
+    @staticmethod
+    def select(e, plan, busy):
+        words=e.LyrList([(.10,.43,"GLOW"),(.44,.90,"QUARTZ")])
+        words.line_starts=(.10,)
+        selected=e.select_lyric_moments(words,plan,dict(drop=None),busy,2)
+        assert list(selected)==list(words)  # sung word intervals do not overlap
+        return words,selected
+
+    def test_decoded_punch_tail_cannot_occlude_an_explicit_title(self):
+        import copy
+        from PIL import ImageFont
+        import editor_ai as e
+        w,h,fps=480,854,30
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            font=root/"fixture.ttf"
+            font.write_bytes(ImageFont.load_default(size=24).font_bytes)
+            titles=[(1.0,2.1,"ARRIVAL")]
+            plan=[e.shot(0,0.,3.,t0=0.)]
+            words,selected=self.select(e,plan,[(a,b) for a,b,_ in titles])
+            style=dict(ev_builds=0.,ev_dur=1.2,main=[255,32,32],ev_cx=.5,ev_cy=.36,
+                       ev_size=.08,glow=0.,font="condensed",spread_x=.1)
+            with patch.multiple(e,W=w,H=h,FPS=fps),patch.object(e,"face_detector",return_value=None), \
+                    patch.object(e,"_font_file",return_value=str(font)), \
+                    patch.object(e,"find_font_file",return_value=str(font)), \
+                    patch.object(e,"ensure_pkg",return_value=True):
+                with patch.object(e,"_lyric_reserved_end",side_effect=lambda words,a,b:b):
+                    old=e.lyric_punch_events(selected,style,3.)
+                new=e.lyric_punch_events(selected,style,3.)
+                self.assertEqual(len(old),len(new))
+                self.assertEqual(len(new),1)
+                self.assertEqual(new[0]["t0"],.44)
+                self.assertAlmostEqual(old[0]["t1"],1.64)
+                self.assertEqual(new[0]["t1"],1.)
+                self.assertEqual(dict(old[0],t1=1.),new[0])  # only optional dwell changed
+                def clip(label,events_):
+                    layer=e.TypeLayer(copy.deepcopy(events_),w,h)
+                    layer.prepare()
+                    title=e.TitleFX(titles,"film")
+                    self.assertTrue(title.ok)
+                    frames=[]
+                    for i in range(66):
+                        t=i/fps
+                        im=title.apply(np.full((h,w,3),24,np.uint8),t)
+                        frames.append(layer.apply(im,t))
+                    out=root/(label+".mp4")
+                    subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+                      "-s",f"{w}x{h}","-r",str(fps),"-i","pipe:0","-an","-threads","1","-c:v","libx264",
+                      "-crf","12","-pix_fmt","yuv420p",str(out)],input=np.stack(frames).tobytes(),
+                      check=True,stderr=subprocess.PIPE,timeout=60)
+                    self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a",
+                        "-show_entries","stream=index","-of","csv=p=0",str(out)]).strip())
+                    return np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(out),"-an",
+                      "-f","rawvideo","-pix_fmt","bgr24","pipe:1"],timeout=60),np.uint8).reshape(-1,h,w,3)
+                before=clip("old",old); after=clip("new",new); title_only=clip("title-only",[])
+            self.assertEqual(len(before),66)
+            self.assertEqual(len(after),66)
+            self.assertEqual(len(title_only),66)
+            # The separately rendered title's actual white glyph pixels are
+            # an independent target. Red optional words must not erase them.
+            def white(f): return f.min(axis=-1)>145
+            def red(f):
+                f=f.astype(np.int16)
+                return (f[...,2]>145)&(f[...,2]>np.max(f[...,:2],axis=-1)+55)
+            for i in (36,39,42,45,48):
+                target=white(title_only[i])
+                self.assertGreater(int(target.sum()),1000)
+                lost0=int((target&~white(before[i])).sum())
+                lost1=int((target&~white(after[i])).sum())
+                self.assertGreater(lost0/target.sum(),.15)
+                self.assertLess(lost1/target.sum(),.03)
+                self.assertGreater(int(red(before[i]).sum()),3000)
+                self.assertLess(abs(int(red(after[i]).sum())-int(red(title_only[i]).sum())),30)
+            # Preserve the selected punch word from its original reveal through
+            # the last unreserved displayed frame; no changed font or position.
+            for i in (20,27,29):
+                count0=int(red(before[i]).sum());count1=int(red(after[i]).sum())
+                self.assertGreater(count0,1000)
+                self.assertGreater(count1/count0,.96)
+                self.assertLess(count1/count0,1.04)
+            self.assertEqual(int(red(after[9]).sum()),0)
+            print("Decoded title glyph retention at 1.3s:",
+                  float((white(title_only[39])&white(before[39])).sum()/white(title_only[39]).sum()),
+                  float((white(title_only[39])&white(after[39])).sum()/white(title_only[39]).sum()))
+
+    def test_libass_optional_tail_does_not_follow_into_spoken_caption(self):
+        import editor_ai as e
+        w,h=480,854
+        with tempfile.TemporaryDirectory() as td,patch.multiple(e,W=w,H=h):
+            root=Path(td)
+            plan=[e.shot(0,0.,1.003,t0=0.),e.shot(1,0.,.997,t0=1.003,dialogue=True)]
+            ans=[dict(words=[]),dict(words=[dict(w="Arrival",s=0.,e=.8,prob=.99)])]
+            full,selected=self.select(e,plan,[(1.003,2.)])
+            old,new,clean=root/"old.ass",root/"new.ass",root/"clean.ass"
+            def build(path,words):
+                e.build_ass(path,plan,ans,"",True,2.,mode="montage",cap_style="classic",
+                            lyrics=words,lyric_mode="phrase")
+            with patch.object(e,"_lyric_reserved_end",side_effect=lambda words,a,b:b):
+                build(old,selected)
+            build(new,selected);build(clean,[])
+            # The exact mixed-layer boundary is rounded inward to ASS time.
+            old_lyrics=[s for s in events(old) if ",LyrP," in s]
+            new_lyrics=[s for s in events(new) if ",LyrP," in s]
+            self.assertEqual(old_lyrics[0],new_lyrics[0])
+            self.assertIn("0:00:01.20,LyrP",old_lyrics[-1])
+            self.assertIn("0:00:01.00,LyrP",new_lyrics[-1])
+            self.assertEqual(old_lyrics[-1].split(",",3)[3],new_lyrics[-1].split(",",3)[3])
+            self.assertEqual([x for x in events(old) if ",Cap," in x],[x for x in events(new) if ",Cap," in x])
+            a,b,c=(render(e,p,w,h,1.1) for p in (old,new,clean))
+            self.assertGreater(int((np.max(np.abs(a.astype(np.int16)-c.astype(np.int16)),axis=-1)>20).sum()),100)
+            np.testing.assert_array_equal(b,c)
+            # Full requested lyrics and an unreserved optional phrase keep
+            # their prior display schedule; no blanket shortening or removal.
+            with patch.object(e,"_lyric_reserved_end",side_effect=lambda words,a,b:b):
+                expected=e.lyric_phrase_events(full,False)
+            self.assertEqual(e.lyric_phrase_events(full,False),expected)
+            _,safe=self.select(e,plan,[(1.35,2.)])
+            self.assertEqual(e.lyric_phrase_events(safe,False),expected)
+            # Even a dwell that nominally stops just before a fractional
+            # boundary must not round outward across the next raster title.
+            _,near=self.select(e,plan,[(1.0155,2.)])
+            self.assertEqual(e._lyric_reserved_end(near,.44,1.0154),1.01)
+            self.assertEqual(e._lyric_reserved_end(full,.44,1.0154),1.0154)
+
+
 if __name__=='__main__':
     unittest.main()

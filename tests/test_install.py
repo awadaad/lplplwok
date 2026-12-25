@@ -779,3 +779,165 @@ class LocalVisionAdmission(unittest.TestCase):
         status=self.e.optional_vision_report()
         self.assertIn('feature batch failed; continuing without optional observations',status)
         self.assertNotIn('PRIVATE_FEATURE_PATH',status+str(logs.call_args_list))
+
+
+class LocalSegmentationAdmission(unittest.TestCase):
+    def setUp(self):
+        import types
+        import editor_ai as e
+        self.e=e
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(e,'CACHE',self.home))
+        self.enterContext(patch.object(e,'_SEG',{}))
+        self.enterContext(patch.dict(os.environ,EDITOR_ASSETS=''))
+        self.mp=types.ModuleType('mediapipe')
+        self.mp.Image=Mock();self.mp.ImageFormat=types.SimpleNamespace(SRGB='RGB')
+        tasks=types.ModuleType('mediapipe.tasks')
+        self.mpt=types.ModuleType('mediapipe.tasks.python')
+        self.vision=types.ModuleType('mediapipe.tasks.python.vision')
+        self.mpt.BaseOptions=Mock();self.mpt.vision=self.vision
+        self.vision.ImageSegmenter=Mock();self.vision.ImageSegmenterOptions=Mock()
+        self.vision.RunningMode=types.SimpleNamespace(IMAGE='image')
+        self.mp.tasks=tasks;tasks.python=self.mpt
+        self.enterContext(patch.dict(sys.modules,{'mediapipe':self.mp,'mediapipe.tasks':tasks,
+            'mediapipe.tasks.python':self.mpt,'mediapipe.tasks.python.vision':self.vision}))
+
+    def test_missing_tasks_model_never_attempts_unapproved_fetch(self):
+        import requests
+        fallback=Mock()
+        with patch.object(requests,'get',side_effect=AssertionError('unapproved remote model request')) as fetch, \
+             patch.object(self.e,'_pphumanseg',return_value=fallback):
+            self.assertIs(self.e.person_segmenter(),fallback)
+        fetch.assert_not_called()
+        self.vision.ImageSegmenter.create_from_options.assert_not_called()
+
+    def fixture_pin(self,name,raw):
+        import hashlib
+        from studio import runtime
+        self.enterContext(patch.dict(runtime._SEGMENTATION_MODELS,{name:(len(raw),hashlib.sha256(raw).hexdigest())}))
+
+    def test_exact_published_digest_path_loads_same_verified_tflite_bytes(self):
+        import numpy as np
+        raw=b'fixture model metadata only, not a model';self.fixture_pin('selfie_segmenter',raw)
+        path=self.home/'selfie_segmenter.tflite';path.write_bytes(raw)
+        # Even if the source changes after verification, Tasks sees only the
+        # already verified buffer (not a path that would silently reopen it).
+        def options(**kw):
+            path.write_bytes(b'changed after admission')
+            return Mock()
+        self.mpt.BaseOptions.side_effect=options
+        segmenter=self.vision.ImageSegmenter.create_from_options.return_value
+        expected=np.full((4,4),.6,dtype=np.float32)
+        mask=Mock();mask.numpy_view.return_value=expected
+        segmenter.segment.return_value=Mock(confidence_masks=[mask])
+        with patch.object(self.e,'_pphumanseg',side_effect=AssertionError('unexpected fallback')) as fallback, \
+             patch.object(self.e,'fetch_asset',side_effect=AssertionError('unexpected fetch')) as fetch:
+            func=self.e.person_segmenter()
+            self.assertIsNotNone(func)
+            self.assertIn('verified local MediaPipe model loaded',self.e.person_segmentation_report())
+            np.testing.assert_array_equal(func(np.zeros((4,4,3),np.uint8)),expected)
+        self.mpt.BaseOptions.assert_called_once_with(model_asset_buffer=raw)
+        fallback.assert_not_called();fetch.assert_not_called()
+        self.assertIn('returned a confidence mask (quality not established)',self.e.person_segmentation_report())
+        self.assertNotIn(str(path),self.e.person_segmentation_report())
+
+    def test_corrupt_default_digest_is_not_loaded_or_downloaded(self):
+        import requests
+        self.fixture_pin('selfie_segmenter',b'expected fixture')
+        (self.home/'selfie_segmenter.tflite').write_bytes(b'changed! fixture')  # same size, different bytes
+        with patch.object(requests,'get',side_effect=AssertionError('unapproved remote model request')) as fetch, \
+             patch.object(self.e,'_pphumanseg',return_value=None):
+            self.assertIsNone(self.e.person_segmenter())
+        fetch.assert_not_called();self.mpt.BaseOptions.assert_not_called()
+        self.assertIn('no verified local mask model; mask-dependent effects unavailable',self.e.person_segmentation_report())
+
+    def test_explicit_approved_pin_uses_matching_local_bytes_without_fetch(self):
+        import hashlib
+        raw=b'alternate reviewed fixture bytes';(self.home/'selfie_segmenter.tflite').write_bytes(raw)
+        registry=self.home/'registry.json';registry.write_text(json.dumps({'selfie_segmenter':dict(
+            url='https://approved.invalid/compatible.tflite',sha256=hashlib.sha256(raw).hexdigest(),license_approved=True)}))
+        with patch.dict(os.environ,EDITOR_ASSETS=str(registry)), \
+             patch.object(self.e,'fetch_asset',side_effect=AssertionError('runtime provisioning')) as fetch:
+            self.assertIsNotNone(self.e.person_segmenter())
+        fetch.assert_not_called()
+        self.mpt.BaseOptions.assert_called_once_with(model_asset_buffer=raw)
+
+    def test_explicit_bad_pin_never_falls_back_to_matching_published_digest(self):
+        import hashlib
+        raw=b'published fixture';self.fixture_pin('selfie_segmenter',raw)
+        (self.home/'selfie_segmenter.tflite').write_bytes(raw)
+        registry=self.home/'registry.json'
+        correct=hashlib.sha256(raw).hexdigest()
+        for record in (dict(url='https://approved.invalid/model',sha256='a'*64,license_approved=True),
+                       dict(url='https://approved.invalid/model',sha256=correct,license_approved=False),
+                       dict(url='https://approved.invalid/model',sha256='invalid',license_approved=True)):
+            with self.subTest(record=record):
+                self.e._SEG.clear();registry.write_text(json.dumps({'selfie_segmenter':record}))
+                with patch.dict(os.environ,EDITOR_ASSETS=str(registry)),patch.object(self.e,'_pphumanseg',return_value=None):
+                    self.assertIsNone(self.e.person_segmenter())
+        self.mpt.BaseOptions.assert_not_called()
+
+    def test_verified_local_pphumanseg_fallback_passes_exact_onnx_buffer(self):
+        import numpy as np
+        raw=b'reviewed ONNX fixture bytes';self.fixture_pin('humanseg',raw)
+        (self.home/'pphumanseg.onnx').write_bytes(raw)
+        net=Mock();net.forward.return_value=np.zeros((1,2,192,192),np.float32)
+        with patch.object(self.e.cv2.dnn,'readNetFromONNX',return_value=net) as loader, \
+             patch.object(self.e,'fetch_asset',side_effect=AssertionError('runtime fallback download')) as fetch:
+            func=self.e.person_segmenter()
+            self.assertIsNotNone(func)
+            mask=func(np.zeros((4,6,3),np.uint8))
+        fetch.assert_not_called();loader.assert_called_once()
+        self.assertEqual(loader.call_args.args[0].tobytes(),raw)
+        self.assertEqual(mask.shape,(4,6));self.assertTrue(np.allclose(mask,.5))
+        self.assertIn('verified local PP-HumanSeg loaded',self.e.person_segmentation_report())
+
+    def test_unknown_pphumanseg_does_not_load_or_trigger_approved_registry_fetch(self):
+        raw=b'unverified fallback bytes';(self.home/'pphumanseg.onnx').write_bytes(raw)
+        registry=self.home/'registry.json';registry.write_text(json.dumps({'humanseg':dict(
+            url='https://approved.invalid/model.onnx',sha256='a'*64,license_approved=True)}))
+        with patch.dict(os.environ,EDITOR_ASSETS=str(registry)), \
+             patch.object(self.e.cv2.dnn,'readNetFromONNX') as loader, \
+             patch.object(self.e,'fetch_asset',side_effect=AssertionError('runtime provisioning')) as fetch:
+            self.assertIsNone(self.e.person_segmenter())
+        loader.assert_not_called();fetch.assert_not_called()
+        self.assertIn('mask-dependent effects unavailable',self.e.person_segmentation_report())
+
+    def test_existing_bundled_legacy_resource_remains_available(self):
+        import types,numpy as np
+        expected=np.ones((4,4),np.float32)*.6
+        legacy=Mock();legacy.process.return_value=Mock(segmentation_mask=expected)
+        factory=Mock(return_value=legacy)
+        self.mp.solutions=types.SimpleNamespace(selfie_segmentation=types.SimpleNamespace(SelfieSegmentation=factory))
+        with patch.object(self.e,'verified_segmentation_bytes',side_effect=AssertionError('no external model')) as verify:
+            func=self.e.person_segmenter()
+            np.testing.assert_array_equal(func(np.zeros((4,4,3),np.uint8)),expected)
+        verify.assert_not_called();factory.assert_called_once_with(model_selection=1)
+        self.assertIn('installed legacy MediaPipe resource loaded',self.e.person_segmentation_report())
+
+    def test_invalid_confidence_mask_abstains_instead_of_fabricating_foreground(self):
+        import numpy as np
+        raw=b'reviewed TFLite fixture';self.fixture_pin('selfie_segmenter',raw)
+        (self.home/'selfie_segmenter.tflite').write_bytes(raw)
+        mask=Mock();mask.numpy_view.return_value=np.full((4,4),np.nan,dtype=np.float32)
+        self.vision.ImageSegmenter.create_from_options.return_value.segment.return_value=Mock(confidence_masks=[mask])
+        func=self.e.person_segmenter()
+        self.assertIsNone(func(np.zeros((4,4,3),np.uint8)))
+        self.assertIn('no valid confidence mask returned',self.e.person_segmentation_report())
+
+    def test_diagnostics_does_not_initialize_segmentation_or_read_model(self):
+        bot=self.e.Bot.__new__(self.e.Bot);bot.send=Mock()
+        with patch.object(self.e,'ai_status_report',return_value='local AI fixture'), \
+             patch.object(self.e,'verified_segmentation_bytes',side_effect=AssertionError('diagnostics must be read only')) as verify:
+            bot.command(1,{},'/diagnostics')
+        verify.assert_not_called()
+        self.assertIn('Person segmentation: not checked in this process',bot.send.call_args.args[1])
+
+    def test_incompatible_local_pphumanseg_output_is_not_admitted_as_a_mask(self):
+        import numpy as np
+        raw=b'reviewed-but-incompatible ONNX fixture';self.fixture_pin('humanseg',raw)
+        (self.home/'pphumanseg.onnx').write_bytes(raw)
+        net=Mock();net.forward.return_value=np.full((1,2,192,192),np.nan,dtype=np.float32)
+        with patch.object(self.e.cv2.dnn,'readNetFromONNX',return_value=net):
+            self.assertIsNone(self.e.person_segmenter())
+        self.assertIn('no verified local mask model; mask-dependent effects unavailable',self.e.person_segmentation_report())

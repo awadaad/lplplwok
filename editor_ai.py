@@ -31,7 +31,8 @@ if hasattr(sys.stdout,"reconfigure"):
 
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
-from studio.runtime import fetch_asset
+from studio.runtime import fetch_asset, verified_segmentation_bytes
+from studio.analysis_memo import AnalysisMemo, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
@@ -6369,9 +6370,13 @@ def _source_window_key(p):
     return tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
 
 
-def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+def _complete_source_measurement(ok, decoded_samples, expected_samples, peak):
     return bool(ok and expected_samples >= 10 and decoded_samples >= expected_samples
-                and math.isfinite(peak) and 0 <= peak < 1e-5)
+                and math.isfinite(peak) and peak >= 0)
+
+
+def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+    return _complete_source_measurement(ok,decoded_samples,expected_samples,peak) and peak < 1e-5
 
 
 def _selected_source_silence(plan, infos, silent_windows):
@@ -6379,8 +6384,49 @@ def _selected_source_silence(plan, infos, silent_windows):
                               or _source_window_key(p) in silent_windows for p in plan)
 
 
+def _source_audio_attestation(plan, srcs, infos, admitted, receipts):
+    """Opaque digest of the *actually decoded* selected windows.
+
+    Keys bind source and output intervals; every selected source must retain
+    its admitted local path, SHA256 and stat signature. No source path, raw
+    PCM or recording metadata is emitted in a public metrics record.
+    """
+    if not plan or receipts is None:
+        return None
+    rows=[]
+    try:
+        for p in plan:
+            si=p["src"]
+            identity=admitted.get(si)
+            if identity is None:
+                return None
+            path,stat,sha=identity
+            if Path(srcs[si]).resolve(strict=True)!=path or stat_signature(path)!=stat:
+                return None
+            if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha):
+                return None
+            key=_source_window_key(p)
+            has_audio=infos[si].get("has_audio")
+            if has_audio is False:
+                receipt=(0,None,False)
+            elif has_audio is True:
+                receipt=receipts.get(key)
+                if (not receipt or receipt[0]!=round(p["span"]*SR) or receipt[0]<10
+                        or not isinstance(receipt[1],str) or not re.fullmatch(r"[a-f0-9]{64}",receipt[1])
+                        or type(receipt[2]) is not bool):
+                    return None
+            else:
+                return None
+            rows.append((str(path),sha,stat,key,receipt))
+        encoded=json.dumps(rows,allow_nan=False,separators=(",",":"),default=float).encode()
+        return dict(verified=True,sha256=hashlib.sha256(encoded).hexdigest(),
+                    windows=len(rows),has_signal=any(row[-1][2] for row in rows))
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        return None
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
-                *, source_silence=None):
+                *, source_silence=None, source_audio_receipts=None):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
@@ -6406,15 +6452,20 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
-        decoded = {} if source_silence is not None else None
+        decoded = {} if source_silence is not None or source_audio_receipts is not None else None
         a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
                        **({"decode_status": decoded} if decoded is not None else {}))
         if len(a) < 10:
             continue
         want_src = int(round(p["span"] * SR))
-        if decoded is not None and _silent_source_measurement(decoded.get("ok"),len(a),want_src,
-                float(np.abs(a[:want_src]).max(initial=0.))):
-            source_silence.add(_source_window_key(p))
+        if decoded is not None:
+            peak=float(np.abs(a[:want_src]).max(initial=0.))
+            if _complete_source_measurement(decoded.get("ok"),len(a),want_src,peak):
+                key=_source_window_key(p)
+                if source_silence is not None and peak < 1e-5:
+                    source_silence.add(key)
+                if source_audio_receipts is not None:
+                    source_audio_receipts[key]=(want_src,hashlib.sha256(a[:want_src].tobytes()).hexdigest(),peak>=1e-5)
         a = a[:want_src] if len(a) >= want_src else a
         a = edge_fade(resample_to(a, n_out), 0.006)
         o = int(round(p["t0"] * SR))
@@ -6557,6 +6608,7 @@ class LyrList(list):
     """Lyric words [(start, end, WORD)] plus where the published lyric LINES start (edit time)."""
     line_starts = ()
     lines = ()
+    reserved = ()  # selected optional text must leave these actual edit intervals free
 
 
 def lyric_phrases(words):
@@ -6617,6 +6669,7 @@ def select_lyric_moments(words, plan, music, busy, n_max=2):
             pick.append((sc, a, b, p_))
     out = LyrList(w for _, _, _, p_ in sorted(pick, key=lambda x: x[1]) for w in p_)
     out.line_starts = tuple(sorted(q[1] for q in pick))
+    out.reserved = tuple((float(a), float(b)) for a, b in busy)
     log(f"lyrics: {len(pick)} moment(s) that suit a line: " +
         "; ".join(f"{q[1]:.1f}s “{' '.join(x[2] for x in q[3])}” ({q[0]:.1f})" for q in sorted(pick, key=lambda x: x[1])))
     return out
@@ -6639,6 +6692,52 @@ def key_word(phrase):
     return best if bv > 2 else None
 
 
+def _lyric_reserved_end(words, start, end):
+    """Optional lyric dwell must stop before an existing title/card/dialogue.
+
+    Selection already excludes sung intervals overlapping reserved text. Carry
+    that evidence to the actual raster and ASS event ends, which otherwise
+    extend after singing for readability. Round the cap inward to ASS's
+    centisecond clock so mixed raster/ASS layers cannot overlap at rounding.
+    Full requested lyrics have no optional-selection reservation.
+    """
+    for a,b in getattr(words,"reserved",()):
+        boundary=math.floor(a*100+1e-7)/100
+        if start<b and end>boundary:
+            end=min(end,max(start,boundary))
+    return end
+
+
+def lyric_punch_events(words, ty_st, total):
+    """Reference-inspired optional punch words, with their actual text reservation."""
+    evs_l = []
+    ph_ = lyric_phrases(words)
+    for k_p, ph in enumerate(ph_):
+        kw_ = key_word(ph)
+        if kw_ is None:
+            continue
+        builds_ = ty_st["ev_builds"] >= 0.3 and len(ph) <= 3
+        words_ = ph if builds_ else [ph[kw_]]
+        a_ = words_[0][0]
+        nxt_ = ph_[k_p + 1][0][0] if k_p + 1 < len(ph_) else total
+        b_ = min(max(words_[-1][1] + 0.15, a_ + max(0.35, ty_st["ev_dur"])), nxt_ - 0.05, total - 0.05)
+        b_ = _lyric_reserved_end(words, a_, b_)
+        if b_ - a_ < 0.25:
+            continue
+        col_ = list(ty_st.get("main", [255, 255, 255]))
+        evs_l.append({"t0": a_, "t1": b_, "lines": [[{"w": w_[2], "t": w_[0], "color": col_} for w_ in words_]],
+                      # the editor's position only when he keeps it consistent; else centred
+                      # (the common choice in the references). Portrait references -> landscape
+                      # edit: words keep a punchy 9-14 % of the frame height
+                      "cx": ty_st["ev_cx"] if ty_st.get("spread_x", 1) < 0.12 else 0.5,
+                      "cy": float(clamp(ty_st["ev_cy"], 0.35, 0.65)),
+                      "line_cy": [float(clamp(ty_st["ev_cy"], 0.35, 0.65))],
+                      "size": float(clamp(ty_st["ev_size"] * 1.4, 0.09, 0.14)), "color": col_,
+                      "glow": ty_st.get("glow", 0.0), "font": ty_st.get("font", "condensed"),
+                      "ref_ar": W / H})
+    return evs_l
+
+
 def lyric_phrase_events(words, land):
     """ONE consistent lyric style for the whole edit (v9.14; v9.16 emphasis + readability): a short phrase,
     centred in the lower third, words appearing exactly when they are sung; the word being sung pops in
@@ -6654,6 +6753,7 @@ def lyric_phrase_events(words, land):
         kw = key_word(p_)
         for i, (a, b, w_) in enumerate(p_):
             end = p_[i + 1][0] - 0.005 if i + 1 < len(p_) else ph_end
+            end = _lyric_reserved_end(words, a, end)
             if end <= a + 0.03:
                 continue
             parts = []
@@ -8792,86 +8892,102 @@ def find_font_file(name):
 _SEG = {}
 
 
+def person_segmentation_report():
+    """Read-only process status; never initialize a detector from diagnostics."""
+    return "Person segmentation: "+_SEG.get("status","not checked in this process")+"."
+
+
 def person_segmenter():
-    """Returns f(bgr_image) -> person mask 0..1, using MediaPipe (old 'solutions' API or the new 'tasks' API with the
-    small selfie_segmenter model, downloaded once). None when not available."""
+    """Use bundled legacy MediaPipe or exact approved local mask-model bytes.
+
+    No model fetch occurs here. The verified local PP-HumanSeg fallback is
+    optional; an unavailable mask leaves existing HOG/technical analysis
+    and the clean visual treatment instead of inventing a foreground.
+    """
     if "f" in _SEG:
         return _SEG["f"]
     _SEG["f"] = None
-    # MediaPipe only when it is ALREADY installed: installing it from inside the running bot replaces OpenCV
-    # (cv2.pyd), which Windows locks while the bot uses it -> "Access is denied", and a half-done install could
-    # break OpenCV. PP-HumanSeg (OpenCV) does the same job without installing anything.
+    _SEG["status"]="checking local segmentation availability"
+
+    def fallback(reason):
+        _SEG["f"]=_pphumanseg()
+        _SEG["status"]=reason+("; verified local PP-HumanSeg loaded (mask quality not established)"
+            if _SEG["f"] is not None else "; no verified local mask model; mask-dependent effects unavailable")
+        return _SEG["f"]
+
+    # MediaPipe only when ALREADY installed; never replace the running OpenCV.
     try:
         import importlib
-        mp = importlib.import_module("mediapipe")
+        mp=importlib.import_module("mediapipe")
     except Exception:
-        mp = None
+        mp=None
     if mp is None:
-        _SEG["f"] = _pphumanseg()
-        return _SEG["f"]
+        return fallback("MediaPipe package unavailable")
     try:
-        if hasattr(mp, "solutions"):
-            legacy = mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1)
-            _SEG["f"] = lambda bgr: legacy.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)).segmentation_mask
+        if hasattr(mp,"solutions"):
+            # Older installed distributions use their own bundled resource.
+            legacy=mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1)
+            _SEG["f"]=lambda bgr:legacy.process(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)).segmentation_mask
+            _SEG["status"]="installed legacy MediaPipe resource loaded (mask quality not established)"
             return _SEG["f"]
+        # The Tasks runtime requires an external asset. Admit only the known
+        # publisher bytes or an explicit approved local pin, then give Tasks
+        # those exact verified bytes instead of re-opening the path.
+        raw=verified_segmentation_bytes(CACHE/"selfie_segmenter.tflite","selfie_segmenter")
         from mediapipe.tasks import python as mpt
         from mediapipe.tasks.python import vision
-        model = CACHE / "selfie_segmenter.tflite"
-        if not model.exists():
-            import requests
-            r = requests.get("https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/"
-                             "float16/latest/selfie_segmenter.tflite", timeout=90)
-            if r.ok and len(r.content) > 50000:
-                model.write_bytes(r.content)
-        if not model.exists():
-            _SEG["f"] = _pphumanseg()
-            return _SEG["f"]
-        seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-            base_options=mpt.BaseOptions(model_asset_path=str(model)), output_confidence_masks=True,
+        seg=vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=mpt.BaseOptions(model_asset_buffer=raw),output_confidence_masks=True,
             running_mode=vision.RunningMode.IMAGE))
 
         def f(bgr):
-            res = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB,
-                                       data=np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))))
-            masks = res.confidence_masks or []
-            return masks[-1].numpy_view().astype(np.float32).squeeze() if masks else None
-        _SEG["f"] = f
+            try:
+                res=seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB,
+                    data=np.ascontiguousarray(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB))))
+                masks=res.confidence_masks or []
+                if masks:
+                    mask=masks[-1].numpy_view().astype(np.float32).squeeze()
+                    if (mask.ndim==2 and mask.size and np.isfinite(mask).all() and
+                            float(mask.min())>=0.0 and float(mask.max())<=1.0):
+                        _SEG["status"]="verified local MediaPipe model returned a confidence mask (quality not established)"
+                        return mask
+            except Exception:
+                pass
+            _SEG["status"]="verified local MediaPipe loaded but no valid confidence mask returned; mask unavailable for that frame"
+            return None
+        _SEG["f"]=f
+        _SEG["status"]="verified local MediaPipe model loaded (mask quality not established)"
+        return _SEG["f"]
     except Exception as e:
-        log("MediaPipe segmentation failed, using PP-HumanSeg:", str(e)[:150])
-        _SEG["f"] = _pphumanseg()
-    return _SEG["f"]
+        log("MediaPipe local model unavailable or failed verification:",type(e).__name__)
+        return fallback("MediaPipe local model unavailable, failed verification or failed loading")
 
 
 def _pphumanseg():
-    """Person segmentation without MediaPipe: PP-HumanSeg from the OpenCV model zoo (Apache-2.0, ~6 MB, runs on
-    OpenCV DNN like the YuNet/SFace face models). Used when MediaPipe can't be installed (e.g. newer Python)."""
-    model = CACHE / "pphumanseg.onnx"
+    """Use only verified, already provisioned PP-HumanSeg model bytes."""
+    model=CACHE/"pphumanseg.onnx"
     try:
-        if not model.exists():
-            import requests
-            r = fetch_asset("humanseg", timeout=90)
-            if r.ok and len(r.content) > 500000:
-                model.write_bytes(r.content)
-        if not model.exists():
-            return None
-        net = cv2.dnn.readNet(str(model))
-        lock = threading.Lock()
+        raw=verified_segmentation_bytes(model,"humanseg")
+        net=cv2.dnn.readNetFromONNX(np.frombuffer(raw,dtype=np.uint8))
+        lock=threading.Lock()
 
         def f(bgr):
-            h_, w_ = bgr.shape[:2]
-            x = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), (192, 192), interpolation=cv2.INTER_AREA)
-            x = (x.astype(np.float32) / 255.0 - 0.5) / 0.5
+            h_,w_=bgr.shape[:2]
+            x=cv2.resize(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB),(192,192),interpolation=cv2.INTER_AREA)
+            x=(x.astype(np.float32)/255.0-0.5)/0.5
             with lock:
                 net.setInput(cv2.dnn.blobFromImage(x))
-                out = net.forward()[0]                      # 2 x 192 x 192: background, person
-            e_ = np.exp(out - out.max(0, keepdims=True))
-            prob = (e_[1] / (e_.sum(0) + 1e-9)).astype(np.float32)
-            return cv2.resize(prob, (w_, h_), interpolation=cv2.INTER_LINEAR)
-        f(np.zeros((64, 64, 3), np.uint8))                  # fails here, not mid-edit, if the model is broken
-        log("person segmentation: PP-HumanSeg (OpenCV)")
+                out=net.forward()[0]  # 2 x 192 x 192: background, person
+            if out.ndim!=3 or out.shape[0]!=2 or not out.size or not np.isfinite(out).all():
+                raise ValueError("Invalid PP-HumanSeg mask output")
+            e_=np.exp(out-out.max(0,keepdims=True))
+            prob=(e_[1]/(e_.sum(0)+1e-9)).astype(np.float32)
+            return cv2.resize(prob,(w_,h_),interpolation=cv2.INTER_LINEAR)
+        f(np.zeros((64,64,3),np.uint8))  # Keep the existing initialization smoke.
+        log("person segmentation: verified local PP-HumanSeg (OpenCV)")
         return f
     except Exception as e:
-        log("person segmentation unavailable:", e)
+        log("PP-HumanSeg local model unavailable or failed verification/loading:",type(e).__name__)
         return None
 
 
@@ -13952,6 +14068,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         AI["ok"] = False
     ans = []
     signatures=[]
+    # Only for a source-only visual repair, retain the admitted input
+    # fingerprint. Reuse the comparison memo in the ordinary two-candidate
+    # path; a single-candidate job verifies once before source analysis.
+    source_guard = (not o.get("sfx") and not music_path and not o.get("song")
+                    and (o.get("original") or not o.get("automusic",True))
+                    and o["mode"]!="talk" and os.getenv("EDITOR_REPAIR","1")=="1")
+    source_guard_memo=AnalysisMemo(max_bytes=0) if source_guard and memo is None else None
+    admitted_sources={}
     # Only reusable raw observations: no identity decisions or candidate
     # scores. Model asset availability changes invalidate a prior observation.
     def analysis_config(inf):
@@ -13975,6 +14099,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             except OSError:
                 pass  # hash unavailable: ordinary source analysis
         signatures.append(sig)
+        if source_guard:
+            admitted_sources[source_indices[k]]=sig
+            if source_guard_memo is not None:
+                try:
+                    admitted_sources[source_indices[k]]=source_guard_memo.source(p)
+                except (OSError,ValueError):
+                    pass  # no fingerprint: no source-audio repair proof
         def examine():
             progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
             return analyze(p, inf, progress)
@@ -14559,8 +14690,10 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     # windows in a container with an audio stream. Prove that at the input,
     # before mixing/mastering; never infer intent from a silent export.
     source_silence = set() if source_only and mode == "montage" and o["mode"] != "talk" else None
+    source_audio_receipts = {} if source_silence is not None and source_guard and not style.get("_tmpl") else None
+    admitted_audio_sources={si:admitted_sources.get(an["source_index"]) for si,an in enumerate(ans)}
     mix = build_audio(plan, srcs, infos, music, mode, total, nrng, breaks, drop_fx=style.get("drop_fx"),
-                      loop=bool(style.get("loop")),source_silence=source_silence)
+                      loop=bool(style.get("loop")),source_silence=source_silence,source_audio_receipts=source_audio_receipts)
     write_wav(wd / "audio.wav", mix)
     hook = (o.get("hook") or brief.get("hook") or "").strip()
     caps_on = bool(o["captions"]) and (mode == "talk" or bool(dialogue))
@@ -14626,30 +14759,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 ty_st = None
                 log("lyric typography:", e_ty)
             if ty_st and lyric_words:
-                evs_l = []
-                ph_ = lyric_phrases(lyric_words)
-                for k_p, ph in enumerate(ph_):
-                    kw_ = key_word(ph)
-                    if kw_ is None:
-                        continue
-                    builds_ = ty_st["ev_builds"] >= 0.3 and len(ph) <= 3
-                    words_ = ph if builds_ else [ph[kw_]]
-                    a_ = words_[0][0]
-                    nxt_ = ph_[k_p + 1][0][0] if k_p + 1 < len(ph_) else total
-                    b_ = min(max(words_[-1][1] + 0.15, a_ + max(0.35, ty_st["ev_dur"])), nxt_ - 0.05, total - 0.05)
-                    if b_ - a_ < 0.25:
-                        continue
-                    col_ = list(ty_st.get("main", [255, 255, 255]))
-                    evs_l.append({"t0": a_, "t1": b_, "lines": [[{"w": w_[2], "t": w_[0], "color": col_} for w_ in words_]],
-                                  # the editor's position only when he keeps it consistent; else centred
-                                  # (the common choice in the references). Portrait references -> landscape
-                                  # edit: words keep a punchy 9-14 % of the frame height
-                                  "cx": ty_st["ev_cx"] if ty_st.get("spread_x", 1) < 0.12 else 0.5,
-                                  "cy": float(clamp(ty_st["ev_cy"], 0.35, 0.65)),
-                                  "line_cy": [float(clamp(ty_st["ev_cy"], 0.35, 0.65))],
-                                  "size": float(clamp(ty_st["ev_size"] * 1.4, 0.09, 0.14)), "color": col_,
-                                  "glow": ty_st.get("glow", 0.0), "font": ty_st.get("font", "condensed"),
-                                  "ref_ar": W / H})
+                evs_l = lyric_punch_events(lyric_words, ty_st, total)
                 if evs_l:
                     try:
                         tl_l = TypeLayer(evs_l, W, H)
@@ -14918,6 +15028,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     rejected.setdefault(k,[]).append(worked)
                 log("QC repair rejected: keeping the best completed render")
             original_render.unlink(missing_ok=True)
+    source_audio_proof=_source_audio_attestation(plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
     def revise(index, prior=()):
         import copy
         edited = copy.deepcopy(plan)
@@ -14925,6 +15036,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             edited[k-1]["tout"] = edited[k]["tin"] = None
             edited[k]["flash"] = False
             edited[k]["rgb"] = False
+        if source_audio_proof is not None and _source_audio_attestation(
+                edited,srcs,infos,admitted_audio_sources,source_audio_receipts)!=source_audio_proof:
+            raise ValueError("Source audio identity or selected windows changed")
         # A rejected later repair may never overwrite the best accepted render.
         candidate = wd/f"revision-{len(prior)}-{index}.mp4"
         local_style = dict(style)
@@ -14942,6 +15056,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             raise ValueError("Transition repair lost source progression")
         checked["chronology"]=after
         checked["story_alignment"]=measured
+        if source_audio_proof is not None:
+            revised_proof=_source_audio_attestation(edited,srcs,infos,admitted_audio_sources,source_audio_receipts)
+            if revised_proof!=source_audio_proof:
+                raise ValueError("Source audio identity or selected windows changed during repair")
+            checked["source_audio_proof"]=revised_proof
         return candidate,checked
 
     o["_qc"] = qc
@@ -15014,6 +15133,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     reference, provenance = soundtrack.excerpt(music,total,sound)
     result = {"_revise": revise if mode=="montage" and not style.get("_tmpl") else None,
             "_music_path":music.get("path") if music else None, "_reference":reference, "excerpt":provenance,
+            "_source_audio_proof":source_audio_proof,
             "_preview":lambda path, size=(W,H): make_preview(path,wd/"selected-preview.mp4",total,size=size),
             "fps": FPS, "timeline": timeline, "path": str(out), "preview": str(preview) if preview else None, "duration": total, "mode": mode,
             "sheet": str(sheet_) if sheet_ else None, "identity": o.get("_identity_report"),
@@ -16626,6 +16746,7 @@ class Bot:
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
                       + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
                       + optional_vision_report()+"\n"
+                      + person_segmentation_report()+"\n"
                       + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":

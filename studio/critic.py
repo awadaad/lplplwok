@@ -1,4 +1,5 @@
 """Independent output measurements, limited to visible transitions and audible energy."""
+import re
 import numpy as np
 
 
@@ -34,11 +35,25 @@ def watch(frames, samples, fps, timeline):
                 shot_evidence=motion_evidence(change,detail,attack,scale,fps,timeline))
 
 
+def verified_source_audio(metrics):
+    proof=metrics.get("source_audio_proof")
+    digest=metrics.get("audio_hash")
+    return bool(metrics.get("soundtrack_required") is False and not metrics.get("silent")
+                and not metrics.get("soundtrack_quality_issue")
+                and not (metrics.get("soundtrack") or {}).get("verified")
+                and isinstance(proof,dict) and proof.get("verified") is True
+                and proof.get("has_signal") is True
+                and type(proof.get("windows")) is int and proof["windows"]>0
+                and isinstance(proof.get("sha256"),str) and re.fullmatch(r"[a-f0-9]{64}",proof["sha256"])
+                and isinstance(digest,str) and re.fullmatch(r"[a-f0-9]{64}",digest))
+
+
 def audio_preserved(metrics):
-    """Silence is valid only when explicitly intended and actually decoded."""
+    """Require the intended audio: decoded silence, soundtrack or source proof."""
     if metrics.get("intentional_silence"):
         return bool(metrics.get("silent"))
-    return bool(metrics.get("soundtrack",{}).get("verified") and not metrics.get("silent"))
+    return bool((metrics.get("soundtrack",{}).get("verified") and not metrics.get("silent"))
+                or verified_source_audio(metrics))
 
 
 def accept(old,new,index):
@@ -50,6 +65,10 @@ def accept(old,new,index):
             or bool(new.get("intentional_silence"))!=bool(old.get("intentional_silence"))
             or new['frames']!=old['frames']):
         return False
+    if verified_source_audio(old) or verified_source_audio(new):
+        if (not verified_source_audio(old) or not verified_source_audio(new)
+                or old["source_audio_proof"]!=new["source_audio_proof"]):
+            return False
     if any(new[k]>old[k] for k in ('av_length_gap_s','over_full_scale','video_error_s')):
         return False
     if any(set(new['faults_s'][k])-set(v) for k,v in old['faults_s'].items()):

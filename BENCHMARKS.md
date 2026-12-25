@@ -2655,3 +2655,156 @@ and actual decoded silent three-source moving-marker controls cover repeated,
 valid distinct, abstained and nonlinear choices. These deterministic controls
 verify eligibility/assignment, not visual-model perception or human preference;
 the hosted real-family gate must be rerun before claiming creative improvement.
+
+### Native production story request: paired compact equivalent
+
+An isolated actual two-alternative 9 s silent production replay on source
+checkpoint `670e1abf` (integrated `ab8f3c7` plus typed request and installed
+model readiness reviews) produced two clean NVENC renders at 480×854/30 fps.
+Four of ten model calls returned complete final JSON, two of six explicitly
+typed calls passed their validators; sixteen actual requests included twelve
+length stops. Both story requests failed after bounded 3000/5800 budgets,
+although initial footage labeling and style selection succeeded on retries.
+No global pause occurred. Comparative review was unavailable; the chosen
+270-frame silent master won technical QC only. Both story treatments
+honestly fell back. This replay used the same three constructed silent clips
+as the earlier 3/10 baseline, but not a proven identical earlier brief/seed;
+no strictly matched end-to-end preference or speed claim is made.
+
+A fresh paired native story probe recreated the failed second-trial setup
+(seed43, cinematic/slow), its observed empty label/temporal/effect/title
+outcomes, and actual production card generation. The original and compact
+instructions used the exact same three cards (all six feasible arcs), image
+and Data hashes, structured schema and independent validator. No candidate
+or measured evidence was removed. Original instructions 918 chars / 1495
+prompt tokens, compact 608 chars / 1443 prompt tokens:
+
+| Tested request | First cap3000 | Retry cap5800 | Total |
+|---|---|---|---:|
+| Original | length, 0 final chars | length, 0 final chars | 85.05s, invalid |
+| Compact | length, 0 final chars | stop at3860 completion tokens, valid final | 68.94s, valid |
+
+Only the instruction text is changed; exact source-card metadata, image,
+eligibility, distinctness, within-source order and final-response validation
+remain authoritative. The real accepted compact reply selected hook source1
+at .875s, payoff source2 at1.125s, resolution source0 at2.125s. Actual render
+source order [1,2,0], all270 frames, silent and clean decoded QC. However the
+first two planned source windows started at1.632986s and1.852743s,
+respectively, already excluding the chosen events. Independent source-reader
+checks therefore retained only the resolution (2.132136s, output frame231,
+.007136s error). This is a separate downstream planning loss on that earlier
+base, not proof of successfully realized narrative. The compact response is
+one actual paired success, not general model reliability or human quality.
+The model was unloaded after the isolated test. No raw internal reasoning,
+private media, weights, or soundtrack was retained or downloaded.
+
+### Windows exact-identity and SQLite fixture portability
+
+The actual Windows hosted validation run 51740741829, job 159950818108,
+reported four decoded-playback controls failing before hashing because the
+installed FFmpeg rejected `vsync` (`Unrecognized option 'vsync'`). It also
+reported WinError 32 removing `trials.sqlite3` from the creative-status
+fixture. The competition's runtime closes its own database in `finally`;
+the fixture's SQLite transaction context did not close its separate reader.
+
+Both native source and normalized audio/visual framehash paths now prefer
+`-fps_mode passthrough`, with `-vsync 0` only if FFmpeg explicitly rejects
+`fps_mode`. The same deadline, actual decoded frame/PCM hashes and existing
+coverage gates remain; other errors and timeouts never select a fallback.
+The fixture explicitly closes its reader before its temporary directory
+is removed. Local targeted matched and creative-status controls, including
+modern/legacy option rejection and unchanged silent duplicate/positive
+controls, verify the logic. Native Windows confirmation is a separate gate;
+these local controls do not certify a hosted Windows run.
+
+### Endpoint-inclusive actual sequence evidence for candidate review
+
+On checkpoint `2b1995b39908a92e475e3a3cef3a77ff47ec5514`, two actual
+encoded silent 60-frame, 30-fps, two-second visual controls had identical
+first 59 decoded frames but distinct final picture locations. Both old
+color midpoint JPEGs and old four-sample temporal JPEGs were byte-identical;
+numerical review evidence was also identical. The old actual two-order
+comparator nevertheless admitted a controlled model reply claiming that the
+unseen ending resolved better. This demonstrates the review evidence gap,
+not a measured Qwen failure or artistic preference.
+
+Candidate comparison now uses a separate chronological overview of actual
+decoded frames, including frame 0, the actual last frame, and a representative
+from every writer-allocated shot when the 48-tile budget permits. It spends
+spare tiles on the largest unsampled interval (adaptive four-per-shot and
+approximately four-per-second target, maximum 48), preserving the existing
+portrait/landscape tile geometry and four total model images per pair. For
+the two-second control, nine actual samples include the closing picture;
+independently measured bright endpoint pixels occupy distinct final-tile
+locations, and the controlled reversed-order comparator receives the exact
+new image bytes and time/shot coverage. The complete sample plan, frame
+counts, sample timestamps, max gap, decoded duration and sheet SHA-256 are
+bound and recorded; missing, stale, indistinguishable or incomplete
+sequence evidence abstains before asking the model. A control with 47
+one-frame inserts plus a last shot preserves all 48 writer-owned shot
+windows, while a 60-shot/48-tile control explicitly cannot justify global
+visual selection. Numerical QC and the existing independent story/hard
+comparison gates remain unchanged. The separate prior temporal sheet is
+still used by the local transition-repair path. Sparse views cannot certify
+unsampled activity, audio, creative quality or human viewer preference.
+
+### Measured accents constrain learned transition vocabulary
+
+On 01ddd285, six genuinely analyzed synthetic silent visual clips and a
+numeric 4.8 s breakdown (`.01` for every beat strength, −45 dB RMS bins,
+no percussion or measured transient events) produced six shots. The
+ordinary planner called all six cuts strong hits because a relative
+percentile of its scheduler weights included an opening sentinel of 1.
+A reference vocabulary control with 100% flash then selected three
+flash/hit transitions at 0.8, 1.6 and 2.4 s despite zero strong accent
+support and five intended breathe roles. Reference probability alone is
+not measured evidence. The corrected planner checks actual final boundary
+frames against source-matched beat strengths, measured kick/snare events,
+or measured attacks within one frame. It uses absolute strength floors
+as well as relative priority, never inferring strength from opening,
+phrase or drop labels. A moderate .4 onset can still guide ordinary
+movement but cannot certify a strong hit. Learned flash on timed music
+requires .55 measured support (the existing clean-joins threshold) and
+respects quiet holds unless flicker was explicitly requested. Visual-only
+non-flash/flash choices, explicit template treatment, and deliberate
+opening/drop emphasis remain available.
+
+The weak fixture retains all six cuts and reduces strong-hit labels 6→0,
+learned flash/hit joins 3→0. A genuine .95 matched beat at 1.6 s in the
+mid section still yields exactly one learned flash/hit, and an intentional
+structural drop keeps its original whip/flash at 1.6 s without a false
+strong-hit claim. Numeric controls also verify source excerpt offsets,
+absolute/relative mismatch, silent-RMS veto, hat-only/cue-only exclusion,
+and no support from a measured onset beyond one frame. Matched independent
+silent renders of 144 frames restore the three observed old flash choices
+for comparison. At the three cut frames, mean luminance was
+222.41→56.62, 220.51→47.76, 223.98→64.38; decoded silent audio hashes
+and frame counts were identical. The old bright interruptions are thus
+removed on this deliberately quiet control. This is measured exposure and
+planning evidence on synthetic visuals/numeric features, not a real
+soundtrack analysis or human preference result. No audio signal beyond
+silence, protected media, or recordings were generated or acquired.
+
+### Measured reference pacing survives automatic preset selection
+
+An actual seed-61 offline retrieval and decoded silent 28-second source control
+reproduced an ignored pacing input: Nature montage around Aberfeldy (measured
+4.0 seconds, existing retrieval bound 2.5) and Louis Vuitton Savoir-faire
+(measured 1.15 seconds) both selected the same automatic lyric fallback with
+seed 2. The old preset overwrote both inputs with 2.8 seconds: an identical
+24-second unmetered cut schedule of eight shots, median 3.247 seconds.
+When preset and original pace are automatic, the selected preset now retains
+35% of the existing learned pacing prior, bounded to ±25% of its nominal
+cadence. This is a conservative treatment choice, not a calibrated taste
+metric. The matched controls now reach the actual montage planner with
+2.695 and 2.2225 second targets; the deterministic cut generator schedules
+9 shots (median 3.028 seconds) and 10 (median 2.536). Complete planned
+24-second timelines differ. The exact reference titles, provenance, source
+analysis, automatic preset selection and cut generator are real; optional
+vision models are omitted and no media/model acquired. Explicit lyric preset
+or explicit fast pace retain their previous cadence; the measured pregnancy
+reference with no supported shot length retains the old 2.8-second target.
+Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
+intro timing, soundtrack landmarks, hard identity/quality gates and cut
+constraints are not changed. This establishes real influence on unmetered
+planning, not better artistic preference or music synchronization.

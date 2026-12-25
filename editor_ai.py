@@ -2694,6 +2694,28 @@ def reference_style(user, inspiration):
     combined["learned"]=True
     return combined
 
+def learned_preset_pace(shot, reference, inspiration):
+    """Keep a bounded measured pacing prior when the preset is automatic.
+
+    A selected preset's cadence still dominates. Metadata-only or measured
+    works without supported shot lengths may not affect it. This is a soft
+    treatment prior, not evidence that the measured cadence is optimal.
+    """
+    def duration(v):
+        return type(v) in (float,int) and math.isfinite(v) and v>0.
+    if not (duration(shot) and inspiration and inspiration.get("learned")
+            and type(inspiration.get("watched")) is int and inspiration["watched"]>0
+            and any(duration(inspiration.get(k)) for k in ("shot_main","shot"))):
+        return shot
+    prior=next((reference[k] for k in ("shot_main","shot")
+                if duration((reference or {}).get(k))),None)
+    if prior is None:
+        return shot
+    # Favor the selected treatment (65%) and bound deviation from its
+    # nominal duration (25%). Do not change beat/window/identity constraints.
+    return clamp(.65*shot+.35*prior,.75*shot,1.25*shot)
+
+
 def make_style(mode, pace, insp, ref=None, rng=None):
     rng = rng or random.Random()
     ref = dict(CINEMATIC, **(ref or {}))
@@ -4924,6 +4946,12 @@ def pick_transition_db(prev_p, cur_p, ctx, last_tr, rng, allow_long):
     fw = feedback_weights()
     probs = {k: v * fw.get(k, 1.0) for k, v in probs.items()}
     allowed = {"hard", "flash"} | ({"zoom", "whip", "blur", "dip"} if allow_long else set())
+    # Learned vocabulary is a creative prior, not a measured musical hit.
+    # Keep visual-only joins available; high-energy flashes in timed edits
+    # require the same strong accent as clean_joins and respect quiet holds.
+    if ctx.get("_timed_music") and (not ctx.get("hit", 0.) >= .55 or
+            (ctx.get("_quiet_section") and not ctx.get("_explicit_flicker"))):
+        allowed.discard("flash")
     # editors repeat their transition on consecutive cuts 44 % of the time (measured): keep the vocabulary
     if last_tr and last_tr != "hard" and ctx.get("_run", 0) >= 2:
         allowed.discard(last_tr)                         # never a run of more than 3 of the same effect
@@ -4935,7 +4963,7 @@ def pick_transition_db(prev_p, cur_p, ctx, last_tr, rng, allow_long):
         if rng.random() < extra_:
             return (None if last_tr == "hard" else last_tr), probs, nn
 
-    ps = {k: v for k, v in probs.items() if k in allowed}
+    ps = {k: v for k, v in probs.items() if k in allowed and np.isfinite(v) and v > 0}
     if not ps:
         return None, probs, nn
     keys = sorted(ps)
@@ -5369,6 +5397,12 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         return {"drop": "high", "high": "high", "breakdown": "breathe", "build": "build"}.get(lab_, "mid")
     roles = [role_of(i) for i in range(n)]
     st["_roles"] = roles
+    # Recheck the actual final boundaries after rhythm refinement, rather
+    # than promoting relative planner scores or fallback grids to accents.
+    measured = timing.cut_accent_strengths(music, cuts[:-1], FPS,
+        st.get("_attacks") or st.get("_reveal_events") or ())
+    measured_hi = max(.55, float(np.percentile(measured, 85))) if len(measured) else .55
+    measured_strong = max(.3, float(np.percentile(measured, 70))) if len(measured) else .3
     # references: ~1/3 of cuts get a zoom-through, white flashes on 13 % (cinematic/sport) to 27 % (rap) of cuts
     # reference edits (42, measured): flash 34 %, blur 12 %, whip 10 %, zoom 10 % of all cuts; hard cuts only 24 %
     trans_budget = int(round(n * (0.35 if world == "cinematic" else 0.85)))
@@ -5404,7 +5438,10 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                "subj_jump": abs(float(p.get("cx", 0.5)) - float(plan[-1].get("cx", 0.5))),
                "dir_match": 1.0 if (prev_dir and mdir and prev_dir == mdir) else 0.0,
                "d_out_b": durs[i - 1] / max(per_, 1e-3), "d_in_b": d / max(per_, 1e-3),
-               "hit": float(min(1.0, strengths[i])) if i < len(strengths) else 0.0,
+               "hit": float(measured[i]), "_timed_music": music is not None,
+               "_quiet_section": (role in ("breathe", "hold", "intro", "build") or
+                   any(a <= tt < b and lab == "breakdown" for a, b, lab in secs_)),
+               "_explicit_flicker": bool(st.get("flicker")),
                "loud": float(acc_en_[min(len(acc_en_) - 1, int((st0_m + tt) * 100))]) if acc_en_ is not None and len(acc_en_) else 0.5,
                "post_drop": 1.0 if (drop_t and tt >= drop_t - 0.05) else 0.0, "_mix": tr_mix_, "_repeat": tr_rep_,
                "_run": _run_holder[0]}
@@ -5581,7 +5618,10 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
         role = roles[i]
         content = shot_content(an, s, s + need, mot_hi, float(np.percentile(mot_all, 30)) if mot_all else 0)
         mdir = motion_dir(an, s, s + need)
-        strong_b = strengths[i] >= str_hi if i < len(strengths) else False
+        # No-music edits retain their visual intensity heuristic; only
+        # measured music can authorize a musical accent claim or effect.
+        strong_b = (measured[i] >= measured_hi if music is not None else
+                    (strengths[i] >= str_hi if i < len(strengths) else False))
         if ramp:
             kind = "push"                                # velocity ramp: the speed curve is the move
         else:
@@ -5607,8 +5647,8 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             look = pal["base"]
         p = shot(si, s, d, speed, kind, base, cx, cy, face, t0=tt, zi=st["zoom"] * (0.5 if intro else 1.0),
                  ramp=ramp, span=need, look=look, ramp_peak=peak_q, hit_sync=imp_off)
-        strong = strengths[i] >= sthr
-        p["_strong_hit"] = bool(strong_b or strong)
+        strong = measured[i] >= measured_strong if music is not None else strengths[i] >= sthr
+        p["_strong_hit"] = bool(music is not None and measured[i] >= max(.55, measured_strong))
         p["_loud"] = role in ("high", "impact", "drop")
         if on_drop:
             p.update(flash=True, rgb=True, sfx="hit")
@@ -14016,6 +14056,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     direction = director.validate(o.get("_creative_direction"))
     direction_attempted = bool(o.get("_direction_attempted"))
     explicit_style = bool(o.get("preset") or o.get("intent"))
+    reference_pacing = (not explicit_style and o.get("pace") in (None,"auto")
+                        and not o.get("template") and not o.get("style_profile"))
     if mode == "montage" and not o.get("template") and not o.get("style_profile"):
         if (direction is None and not direction_attempted and AI.get("ok") and o.get("ai", True)
                 and (not explicit_style or o.get("pace") in (None, "auto"))):
@@ -14155,7 +14197,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     elif style_name in EDIT_STYLES and EDIT_STYLES[style_name]:
         upd = dict(EDIT_STYLES[style_name])
         style.update(upd)
-        style["shot"] = upd.get("shot", style["shot"]) * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
+        nominal = upd.get("shot", style["shot"])
+        target = learned_preset_pace(nominal,ref,insp) if reference_pacing and "shot" in upd else nominal
+        if target != nominal:
+            log(f"Measured reference pacing prior: {nominal:.2f}s → {target:.2f}s before speed adjustment")
+        style["shot"] = target * {"slow": 1.3, "fast": 0.8, "insane": 0.6}.get(o["pace"], 1.0)
     style["name"] = style_name
     if direction and not explicit_style and not o.get("dark_grade") and not o.get("cinematic") and not o.get("template"):
         style["palette"] = direction["palette"]

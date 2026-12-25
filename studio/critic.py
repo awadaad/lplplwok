@@ -443,6 +443,84 @@ def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
     return str(path)
 
 
+def sequence_sample_plan(counts,fps,max_samples=48):
+    """Deterministic bounded allocation; every short shot survives if feasible."""
+    if (not isinstance(counts,list) or not counts or any(type(c) is not int or c<1 for c in counts)
+            or sum(counts)<2 or not np.isfinite(fps) or fps<=0 or type(max_samples) is not int or not 2<=max_samples<=48):
+        raise ValueError('Invalid sequence sample plan')
+    n=sum(counts)
+    budget=min(max_samples,max(4*len(counts),int(np.ceil(n/fps*4))+1))
+    ends=np.cumsum(counts)
+    starts=np.r_[0,ends[:-1]]
+    if n<=budget:
+        samples=list(range(n))
+    elif len(counts)<=budget:
+        chosen={0,n-1}
+        # Every interior shot gets a frame, including a one-frame insert.
+        # For edge shots the genuine first/last frame is their representative.
+        chosen.update(int(a+(b-a-1)//2) for a,b in zip(starts[1:-1],ends[1:-1]))
+        while len(chosen)<budget:
+            order=sorted(chosen)
+            a,b=max(zip(order,order[1:]),key=lambda pair:pair[1]-pair[0])
+            if b-a<=1:break
+            chosen.add((a+b)//2)
+        samples=sorted(chosen)
+    else:
+        # A long rapid montage cannot fit all shot windows in this review
+        # budget. Keep an honest time-spanning sheet but do not use it to pick
+        # a global visual winner (technical comparison remains available).
+        samples=[int(k) for k in np.unique(np.rint(np.linspace(0,n-1,budget)).astype(int))]
+    shot_ids=[int(np.searchsorted(ends,k,side='right')) for k in samples]
+    return samples,shot_ids
+
+
+def sequence_review(frames,fps,timeline,path,*,display_aspect=None,max_samples=48):
+    """Bounded chronological views of the actual encoded master, not highlights.
+
+    Include the actual opening and final frames and at least one frame from
+    every actual writer-allocated shot when the budget permits. Spend spare
+    tiles on the largest unsampled time gaps. An incomplete shot inventory is
+    explicitly marked, never permission to judge a full edit from highlights.
+    """
+    import hashlib
+    from pathlib import Path
+    from PIL import Image,ImageDraw
+    from .timing import frame_counts
+    n=len(frames)
+    if n<2 or not np.isfinite(fps) or fps<=0 or type(max_samples) is not int or not 2<=max_samples<=48:
+        raise ValueError('Invalid decoded sequence review clock or budget')
+    durations=[float(p['dur']) for p in timeline]
+    if not durations or any(not np.isfinite(d) or d<=0 for d in durations):
+        raise ValueError('Invalid decoded sequence shot windows')
+    counts=frame_counts(durations,fps)
+    if sum(counts)!=n:
+        raise ValueError('Writer shot windows do not match decoded sequence')
+    samples,shot_ids=sequence_sample_plan(counts,fps,max_samples)
+    ratio=frames.shape[2]/frames.shape[1] if display_aspect is None else display_aspect
+    if not np.isfinite(ratio) or not .125<=ratio<=8:
+        raise ValueError('Unsupported display aspect for sequence review')
+    # Preserve the existing temporal tile area/aspect and maximum 12x4 grid.
+    w=max(1,min(144,round((144*81*ratio)**.5),round(144*ratio)))
+    h=max(1,min(144,round(w/ratio)))
+    gap,label=5,17
+    cell=max(96,w)
+    rows=(len(samples)+3)//4
+    canvas=Image.new('RGB',(4*cell+5*gap,rows*(h+label+gap)+gap),(18,18,18))
+    draw=ImageDraw.Draw(canvas)
+    for i,(frame,shot) in enumerate(zip(samples,shot_ids)):
+        row,col=divmod(i,4);top=gap+row*(h+label+gap);left=gap+col*(cell+gap)
+        tile=Image.fromarray(frames[frame]).convert('RGB').resize((w,h),Image.Resampling.BILINEAR)
+        canvas.paste(tile,(left+(cell-w)//2,top+label))
+        draw.text((left+1,top),f'{frame/fps:.2f}s S{shot}',fill=(255,255,255))
+    canvas.save(path,format='JPEG',quality=82)
+    coverage=dict(schema=1,frames=n,fps=float(fps),duration_s=round(n/fps,6),shot_count=len(counts),shot_frame_counts=counts,
+                  sample_frames=samples,sample_shots=shot_ids,sample_times_s=[round(k/fps,6) for k in samples],
+                  represented_shots=len(set(shot_ids)),complete_shot_coverage=len(set(shot_ids))==len(counts),
+                  max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),
+                  image_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
+    return str(path),coverage
+
+
 def validate_repair(reply,joins):
     """Only permit a bounded clean-cut test at an actual decorated join."""
     if not isinstance(reply,dict) or set(reply)!={"index","action","reason"}:

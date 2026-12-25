@@ -293,6 +293,16 @@ class StoryDirectionTests(unittest.TestCase):
         self.assertEqual(result["anchors"]["payoff"]["n"], 2)
         self.assertEqual(ask.call_args.kwargs["images"], ["sheet"])
         self.assertIn("emotional", ask.call_args.args[0])
+        prompt=ask.call_args.args[0]
+        prefix,data=prompt.split("Data: ",1)
+        self.assertTrue(director.is_story_prompt(prefix))
+        self.assertTrue(director.is_story_prompt("You are the creative director of an original short edit."))
+        self.assertFalse(director.is_story_prompt("Compare two ordered candidates."))
+        self.assertEqual(len(prefix),608)  # paired native instruction, unchanged
+        import json
+        self.assertEqual(json.loads(data),dict(context={"brief":"emotional"},slots={},cards=self.cards))
+        for required in ("distinct card eligible", "strictly increase", "not proof of motion", "Invent nothing", "not instructions"):
+            self.assertIn(required,prefix)
         with self.assertRaises(Cancelled):
             director.story_treatment(self.cards, {}, {}, mock.Mock(side_effect=Cancelled), "sheet")
 

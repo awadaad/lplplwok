@@ -198,6 +198,29 @@ class MatchedStudyTests(unittest.TestCase):
                 self.frozen(actual_sources=True)
         self.assertFalse((self.study/"frozen-study.json").exists())
 
+    def test_exact_framehash_modern_option_and_only_explicit_legacy_fallback(self):
+        from types import SimpleNamespace
+        head=["ffmpeg","-i","fixture.mp4"]
+        tail=["-f","framehash","-hash","sha256","-"]
+        good=SimpleNamespace(stdout="complete decoded hashes")
+        with patch.object(subprocess,"run",return_value=good) as run:
+            self.assertEqual(m.exact_framehash(head,tail,10),good.stdout)
+            self.assertEqual(run.call_args.args[0],head+["-fps_mode","passthrough"]+tail)
+            run.assert_called_once()
+        unsupported=subprocess.CalledProcessError(1,head,stderr="Unrecognized option 'fps_mode'.\nError splitting the argument list: Option not found")
+        with patch.object(subprocess,"run",side_effect=[unsupported,good]) as run:
+            self.assertEqual(m.exact_framehash(head,tail,10),good.stdout)
+            self.assertEqual([x.args[0] for x in run.call_args_list],
+                [head+["-fps_mode","passthrough"]+tail,head+["-vsync","0"]+tail])
+            self.assertLessEqual(run.call_args_list[1].kwargs["timeout"],run.call_args_list[0].kwargs["timeout"])
+        for stderr in ("Invalid data found when processing input", "Unrecognized option 'noautoscale'.", "Option not found"):
+            with patch.object(subprocess,"run",side_effect=subprocess.CalledProcessError(1,head,stderr=stderr)) as run:
+                with self.assertRaises(subprocess.CalledProcessError):m.exact_framehash(head,tail,10)
+                run.assert_called_once()
+        with patch.object(subprocess,"run",side_effect=subprocess.TimeoutExpired(head,10)) as run:
+            with self.assertRaises(subprocess.TimeoutExpired):m.exact_framehash(head,tail,10)
+            run.assert_called_once()
+
     def test_exact_input_and_master_integrity(self):
         self.prepare()
         folder = self.study / "cases" / "case0"

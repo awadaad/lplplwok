@@ -1420,6 +1420,10 @@ from studio.speech import release_whisper, transcribe
 OLLAMA = "http://127.0.0.1:11434"
 AI_MODE = os.environ.get("EDITOR_AI", "auto").strip().lower()          # auto / off
 AI = {"ok": None, "model": None, "tried": 0.0, "disabled": False}
+# One Telegram worker's current job context, never a process-wide inference
+# cancel switch. Direct CLI/background requests do not inherit this state.
+_WORKER_AI = threading.local()
+
 
 
 def gpu_vram_mb():
@@ -1726,6 +1730,11 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
     """
     if _request_evidence is not None:
         _request_evidence.clear()
+    activity=getattr(_WORKER_AI,"activity",None)
+    def check_cancel():
+        if activity is not None and activity["cancel"].is_set():
+            raise Cancelled()
+    check_cancel()
     if not AI.get("ok") or time.time() < AI.get("pause_until", 0):
         return None
     import requests
@@ -1736,13 +1745,24 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
     suffix = ""
     responsive = transport_failed = False
     best, best_score = None, 0
-    for attempt in range(1 if optional else 2):
+    attempts=1 if optional else 2
+    for attempt in range(attempts):
+        check_cancel()
         remain = deadline - time.monotonic()
         if remain <= 0:
             break
         body = _ai_payload(prompt, images, fmt=fmt, think=think, budget=budget, suffix=suffix)
         started = time.monotonic()
+        if activity is not None:
+            # Linearize request admission with the exact job's cancellation.
+            # Never keep the job lock across the blocking model request.
+            with activity["lock"]:
+                check_cancel()
+                started=time.monotonic()
+                # Ephemeral fixed vocabulary only, never prompts or replies.
+                activity["request"]=("visual" if images else "text",attempt+1,attempts,started)
         try:
+            check_cancel()
             r = requests.post(OLLAMA + "/api/chat", timeout=(min(5., remain), remain), json=body, allow_redirects=False)
         except (requests.RequestException, OSError) as exc:
             transport_failed = True
@@ -1751,6 +1771,13 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
         except (TypeError, ValueError) as exc:
             log("local AI request invalid:", type(exc).__name__)
             break
+        finally:
+            if activity is not None:
+                activity["request"]=None
+            # The request just returned or failed: this is a safe boundary.
+            # Do not retry or use its reply if this exact job was cancelled.
+            # We never kill the shared Ollama service or a concurrent caller.
+            check_cancel()
         if r.status_code != 200:
             log(f"local AI request HTTP {r.status_code}")
             if r.status_code in (400, 422):
@@ -1784,6 +1811,7 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
                         best, best_score = out, score
             except (TypeError, ValueError, KeyError, AttributeError):
                 accepted = False
+        check_cancel()
         # Counters only: never emit the message, its thinking text, response
         # bodies or caller data. The final JSON alone is decision evidence.
         log(f"local AI: {'validated final' if accepted else 'no validated final'}, "
@@ -1807,6 +1835,7 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
             budget = retry_budget
         else:
             suffix = "\n\nReply with the requested complete JSON only, matching the listed fields and limits."
+    check_cancel()
     if responsive:
         # A reachable model that produced an invalid/unfinished answer cannot
         # trip the global service pause and suppress the next critical task.
@@ -16241,6 +16270,16 @@ class Bot:
             result = "Job list unavailable. Check local queue storage and retry /jobs."
         self.send(chat, result)
 
+    def local_ai_wait(self, job):
+        """Only this active job's observed local request, with no fake percentile."""
+        activity=getattr(self,"_worker_ai_activity",None)
+        request=activity.get("request") if activity and activity.get("job") is job else None
+        if request is None:
+            return ""
+        kind, attempt, total, started=request
+        elapsed=max(0,int(time.monotonic()-started))
+        return f"Local AI {kind} request {attempt}/{total} · waited {elapsed//60}:{elapsed%60:02d} · progress unknown"
+
     def cancel_job(self, chat, arg):
         if not self.queue_owner(chat):
             self.send(chat, "Job controls are for the paired private owner.")
@@ -16524,6 +16563,11 @@ class Bot:
                          else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
                 activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
                             if cur else "💤 No active job of yours.")
+                waiting=self.local_ai_wait(cur) if cur else ""
+                if waiting:
+                    activity+="\n"+waiting
+                    if getattr(self,"_cancel_requested",None) is cur:
+                        activity+="\nWaiting for the in-flight model request to return or time out; no retry will start."
                 try:
                     queue_count = sum(st=="queued" for job,st in self.journal.jobs_for_chat(chat)
                                       if not cur or job.get("_queue_id") != cur.get("_queue_id"))
@@ -16606,7 +16650,10 @@ class Bot:
                 job["started_at"] = time.time()
                 self.cancel_flag.clear()
                 CANCEL.clear()
+                self._worker_ai_activity={"job":job,"cancel":self.cancel_flag,"request":None,
+                                          "lock":self.job_lock()}
                 self.mark_running(job, "Starting")
+            _WORKER_AI.activity=self._worker_ai_activity
             try:
                 if self.cancel_flag.is_set() or CANCEL.is_set():
                     raise Cancelled()
@@ -16617,7 +16664,9 @@ class Bot:
                 log("job crashed:\n" + traceback.format_exc())
                 self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
+                _WORKER_AI.activity=None
                 with self.job_lock():
+                    self._worker_ai_activity=None
                     if job_id:
                         self.journal.finish(job_id)
                     try:
@@ -16813,13 +16862,20 @@ class Bot:
                 if now < getattr(self,"next_edit",0) or now-sent < 4:
                     continue
                 label, frac = state["stage"], state["frac"]
-                if frac is not None:
+                waiting=self.local_ai_wait(job)
+                if frac is not None and not waiting:
                     label += f" · {int(frac*100)}%"
-                if label == last and now-sent < 20:
+                if waiting and self.cancel_flag.is_set():
+                    label="Cancellation requested · "+label
+                    waiting+="\nWaiting for the in-flight model request to return or time out; no retry will start."
+                # The request identity changes the heartbeat, but its elapsed
+                # clock alone must not trigger a message every four seconds.
+                signature=(label,waiting.partition(" · waited ")[0])
+                if signature == last and now-sent < 20:
                     continue
                 elapsed = int(time.time()-t_start)
-                message = f"{label}\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
-                last, sent = label, now
+                message = label+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
+                last, sent = signature, now
                 if mid and self.edit(chat,mid,message):
                     failures = 0
                 else:

@@ -127,6 +127,16 @@ also check the originating chat. This does not add replay history or durable alb
 
 ## Development private job controls
 
+During a queued edit's in-flight local AI request, `/status` and its normal
+progress heartbeat report the observed request type, attempt number and
+actual elapsed waiting time. There is no model completion percentage: the
+service is not providing that evidence. No prompt, image, model response or
+internal thinking is included in these counters. `/cancel` still stops at a
+safe boundary. If the owner cancels during a blocking local request, the
+current request must return or time out, then its result is discarded and
+no model retry is launched for that cancelled job. This does not terminate
+the shared Ollama process or cancel another caller's work.
+
 Send /jobs in the paired owner's private Telegram chat to see your durable
 queued and active jobs, and /jobs 2 (or another page number) for longer queues.
 Copy the complete 32-character ID into /cancel JOB_ID. A cancelled waiting

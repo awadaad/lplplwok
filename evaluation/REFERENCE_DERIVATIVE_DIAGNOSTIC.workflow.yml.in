@@ -1,0 +1,82 @@
+name: Review only NASA reference derivative recovery diagnostic
+on:
+  push:
+    branches:
+      - @DIAGNOSTIC_BRANCH@
+    paths:
+      - @WORKFLOW_PATH@
+permissions:
+  contents: read
+env:
+  EDITORAI_APPROVED_REFERENCE_DIAGNOSTIC: 'c4ecaef49afe8f97091bf7f98eb08398a86f66be'
+  EDITORAI_APPROVED_RAW_AUDIO_SCOPE: '@RAW_AUDIO_SCOPE@'
+  TELEGRAM_BOT_TOKEN: ''
+  GH_TOKEN: ''
+  GITHUB_TOKEN: ''
+jobs:
+  exact-reference-derivative:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract and verify exact frozen source and separately approved inert harness
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 --proto '=https' --proto-redir '=https' 'https://github.com/awadaad/lplplwok/archive/c4ecaef49afe8f97091bf7f98eb08398a86f66be.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/editor.zip"
+          cd "$RUNNER_TEMP/lplplwok-c4ecaef49afe8f97091bf7f98eb08398a86f66be"
+          echo '925e2575228f7b5d5e6520f7a7311374912c87a3c2fbe47e20b4f21f2a3a067d  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "VERIFIED c4ecaef49afe8f97091bf7f98eb08398a86f66be tree fcf8e99f681108772ad7be9e26bccad1e97a17f4"
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 50000000 --proto '=https' --proto-redir '=https' 'https://github.com/awadaad/lplplwok/archive/@DIAGNOSTIC_SHA@.zip' -o "$RUNNER_TEMP/harness.zip"
+          unzip -q "$RUNNER_TEMP/harness.zip" -d "$RUNNER_TEMP"; rm "$RUNNER_TEMP/harness.zip"
+          cd "$RUNNER_TEMP/lplplwok-@DIAGNOSTIC_SHA@"
+          echo '@DIAGNOSTIC_MANIFEST@  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS >/dev/null
+          echo "DIAGNOSTIC_ROOT=$RUNNER_TEMP/lplplwok-@DIAGNOSTIC_SHA@" >> "$GITHUB_ENV"
+          echo "DIAGNOSTIC_WORK=$RUNNER_TEMP/exact-nasa-reference-recovery" >> "$GITHUB_ENV"
+          echo 'VERIFIED inert harness @DIAGNOSTIC_SHA@ tree @DIAGNOSTIC_TREE@'
+      - name: Exact FFmpeg native runtime and bounded space preflight
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          ffmpeg -version | sed -n '1p' | grep -F 'ffmpeg version 6.1.1-3ubuntu5'
+          ffprobe -version | sed -n '1p' | grep -F 'ffprobe version 6.1.1-3ubuntu5'
+          mkdir -p "$DIAGNOSTIC_WORK"
+          python - <<'PY'
+          import os,shutil
+          available=int(next(x.split()[1] for x in open("/proc/meminfo") if x.startswith("MemAvailable:")))*1024
+          free=shutil.disk_usage(os.environ["DIAGNOSTIC_WORK"]).free
+          print("REFERENCE_DIAGNOSTIC_PREFLIGHT",available,free,flush=True)
+          assert available>=2**31 and free>=2**30
+          PY
+      - name: Obtain only previously approved exact NASA silent reference source bytes
+        run: |
+          set -euo pipefail
+          test "$EDITORAI_APPROVED_RAW_AUDIO_SCOPE" = 'official-no-audio-exact-reviewed-editions'
+          cd "$DIAGNOSTIC_WORK"
+          # Official original page https://science.nasa.gov/svs/nccs-video-files/
+          # Previous exact source SHA comparison and near-silent raw-track
+          # review in visual job160037718079; all raw pins again matched
+          # failed visual job160097271805. No external soundtrack/reference
+          # search or other raw media; native diagnostic strips all audio.
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v' -o nasa-supercomputer.m4v
+          echo 'c190f68a562c24e02327cb499910f197e521a8e44a99e0eca1c745777133178a  nasa-supercomputer.m4v' | sha256sum -c -
+          curl -fsSL --retry 0 --max-time 120 --max-filesize 10000000 --proto '=https' --proto-redir '=https' 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v' -o nasa-hyperwall.m4v
+          echo 'c6767bae55d5915acded83c05770de352b8c1417bbabb2e4b77d9c7455da0905  nasa-hyperwall.m4v' | sha256sum -c -
+      - name: Run bounded source-only exact derivative diagnostic (no model or editor render)
+        run: |
+          set -euo pipefail
+          timeout 780 python -u "$DIAGNOSTIC_ROOT/evaluation/reference_derivative_diagnostic.py" --work "$DIAGNOSTIC_WORK"
+      - name: Remove disposable raw and derived media without artifacts
+        if: always()
+        run: |
+          set -euo pipefail
+          if test -n "${DIAGNOSTIC_WORK:-}" && test -d "$DIAGNOSTIC_WORK"; then
+            test "$DIAGNOSTIC_WORK" = "$RUNNER_TEMP/exact-nasa-reference-recovery"
+            rm -rf -- "$DIAGNOSTIC_WORK"
+          fi
+          echo 'Preparation-only diagnostic. No production inference, reference profile adoption, final visual acceptance or human-quality proof.'

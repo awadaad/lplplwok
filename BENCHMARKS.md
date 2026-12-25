@@ -4504,3 +4504,41 @@ matching, human preference or a guarantee of elite creative quality. A true
 listening and matched-human acceptance run needs independently authorized
 recordings and actual human viewers; no external protected music, user PC,
 recordings or generated non-silent audio was used here.
+
+### Score exact legal context-window starts before selection (numeric evidence)
+
+The automatic and explicitly named **best-part** selectors already normalize
+candidate starts onto legal source sample coordinates. The former additional
+fuzzy deduplication nevertheless kept the earliest candidate within 100 ms,
+*before* assessing that candidate's song/context evidence. Thus an exact
+nearby phrase or lyric boundary could never win, even if measured vocal
+continuity clearly favors it. Retain all distinct legal source sample starts
+through ordinary section ranking and subsequent fitting. The exact sample
+set still collapses identical offsets and excludes out-of-range intervals;
+no new musical metric, extra recording access, fabricated beat/chorus,
+change to a selected start or relocation of a named timestamp is involved.
+
+Numeric control of one 12-second fixture recording, four-second requested
+window: original downbeat 6.000 s, independently supplied phrase/context
+line 6.090 s, equal measured energy 0.65 throughout. The prior candidate
+enumeration retained only 6.000 s and 0, even though its existing scorer marked
+6.000 as `starts mid-vocal`. The same existing scorer, when allowed to
+consider 6.090, yields:
+
+| Legal candidate | Existing vocal-continuity feature around the start | Existing section fit |
+|---|---:|---:|
+| 6.000 s | 0.90 (mid-vocal penalty) | 1.53 |
+| 6.090 s | 0.45 (no mid-vocal penalty) | 1.88 |
+
+Revised production `song_sections` / `track_fit` and automatic `picker.audition`
+select 6.090 s (exact source sample 292320 at 48 kHz) from the same fixture
+recording. The opposite vocal-continuity control still selects the original
+6.000 downbeat, so this is not a later-start preference. The actual ranked
+window application rebuilds relative beats, strengths and phrase at 0.000 and
+keeps the fixed interval through subsequent lead adjustments. Named `best`
+selects that same evidence-backed candidate; explicitly requested start 0.000,
+time 6.000 and fractional time 6.015 remain unchanged, as does a locked
+replay. Existing tail snapping and full-duration legal sample controls pass.
+No waveform or recording was generated, decoded, retrieved or listened to;
+these are numerical analyzer-feature controls, not audible improvement or
+human preference evidence.

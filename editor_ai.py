@@ -15004,11 +15004,11 @@ def song_sections(mus, L, prefer_start=0.0):
         return x[i:max(i + 1, j)]
     song_med = float(np.median(en))
     out = []
-    uniq = []
-    for x in sorted(cands):
-        if not uniq or x - uniq[-1] > 0.1:
-            uniq.append(x)
-    for s in uniq:
+    # `legal_start` already deduplicates identical source sample offsets.
+    # Distinct nearby phrase/lyric/downbeat candidates must each be scored:
+    # a 90 ms shift can clear a sung phrase or align an exact cue, and
+    # earliest-first fuzzy dedup would discard that choice before ranking.
+    for s in sorted(cands):
         e_all = seg(en, s, s + L)
         e_in = seg(en, s, s + 2.0)
         score = 1.2 * float(np.mean(e_all)) + 0.6 * float(np.percentile(e_all, 90) - np.percentile(e_all, 10))

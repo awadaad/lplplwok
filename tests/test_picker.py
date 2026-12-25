@@ -889,3 +889,85 @@ class MusicTrendScope(unittest.TestCase):
         self.assertIsNone(metric['newest_days'])
         self.assertIsNone(metric['verified_days'])
         self.assertEqual(metric['confidence'],'low')
+
+
+class ExactContextCandidateTests(unittest.TestCase):
+    """Numeric measured windows of one fixture recording; no audio samples."""
+
+    def analyzed(self):
+        import numpy as np
+        import editor_ai as editor
+        duration=12.;hz=editor.AM_HZ
+        vocal=np.zeros(round(duration*hz),np.float32)
+        vocal[round(5.7*hz):round(6.03*hz)]=1.
+        energy=np.full(len(vocal),.65,np.float32);pause=np.zeros_like(vocal)
+        beats=np.arange(0.,duration,.5);start=6.09
+        return dict(path='authorized-numeric-fixture.wav',dur=duration,bpm=120.,period=.5,
+                    beats_abs=beats,strength_abs=np.full(len(beats),.65),
+                    downbeats_abs=np.asarray([6.]),phrases_abs=np.asarray([start]),drop_abs=None,
+                    rms=np.full(round(duration/.5),-18.),acc=dict(energy=energy,vocal=vocal,pause=pause),
+                    context=dict(hooks=[(start,.65,'brief match')],lines=[start],refs=[]))
+
+    def test_exact_later_phrase_wins_measured_vocal_continuity_not_loudness(self):
+        import numpy as np
+        import editor_ai as editor
+        mus=self.analyzed();ranked=editor.song_sections(mus,4.)
+        self.assertEqual([x['start'] for x in ranked],[6.09,6.,0.])
+        self.assertEqual([x['score'] for x in ranked],[1.88,1.53,.78])
+        self.assertIn('brief match',ranked[0]['why'])
+        self.assertNotIn('starts mid-vocal',ranked[0]['why'])
+        self.assertIn('starts mid-vocal',ranked[1]['why'])
+        hz=editor.AM_HZ;v=mus['acc']['vocal'];energy=mus['acc']['energy']
+        for start,value in ((6.,.90),(6.09,.45)):
+            self.assertAlmostEqual(float(v[int((start-.15)*hz):int((start+.05)*hz)].mean()),value,places=5)
+            self.assertAlmostEqual(float(energy[int(start*hz):int((start+4.)*hz)].mean()),.65,places=5)
+        score,section=editor.track_fit(mus,4.,.65,dict(target_energy=.65,require_audible_excerpt=True))
+        self.assertEqual((score,section['start']),(1.88,6.09))
+        # The correction preserves both candidates, not a preference for a
+        # later start. With the opposite measured vocal continuity the
+        # original early downbeat should still win on the same energy.
+        opposite=self.analyzed();v=opposite['acc']['vocal'];v[:]=0.
+        v[round(6.03*hz):round(6.24*hz)]=1.
+        reverse=editor.song_sections(opposite,4.)
+        self.assertEqual(reverse[0]['start'],6.)
+        self.assertNotIn('starts mid-vocal',reverse[0]['why'])
+        self.assertIn('starts mid-vocal',next(x for x in reverse if x['start']==6.09)['why'])
+
+    def test_automatic_audition_and_replay_keep_exact_same_source_boundary(self):
+        import numpy as np
+        import editor_ai as editor
+        mus=self.analyzed();recording=mus['path'];requested=4.
+        profile=dict(genres=[],energy=.65,bpm=120.)
+        actual,sound=picker.audition([(recording,dict(title='numeric fixture',id='same-recording'))],
+                profile,[],requested,[],lambda *_:mus,editor.track_fit,None)
+        self.assertIs(actual,mus);self.assertEqual(actual['path'],recording)
+        self.assertEqual((sound['id'],sound['section']),('same-recording',6.09))
+        self.assertEqual(round(sound['section']*editor.SR),292320)
+        editor.apply_ranked_music_window(actual,requested,sound['section'],sound)
+        self.assertEqual((actual['start'],actual['L'],actual['fixed']),(6.09,requested,True))
+        sel=(actual['beats_abs']>=6.09)&(actual['beats_abs']<10.09)
+        np.testing.assert_array_equal(actual['beats'],actual['beats_abs'][sel]-6.09)
+        np.testing.assert_array_equal(actual['strength'],actual['strength_abs'][sel])
+        np.testing.assert_array_equal(actual['phrases'],[0.])
+        # A later preferred lead must not relocate the already-auditioned interval.
+        editor.set_music_window(actual,requested,1.7)
+        self.assertEqual((actual['path'],actual['start'],actual['L']),(recording,6.09,requested))
+
+    def test_named_best_part_respects_exact_boundaries_explicit_choices_and_sample_dedup(self):
+        import numpy as np
+        import editor_ai as editor
+        for options,expected in ((dict(song_from='best'),6.09),(dict(song_from='start'),0.),
+                                 (dict(song_from='time',song_at=6.),6.),(dict(song_from='time',song_at=6.015),6.015)):
+            with self.subTest(settings=options):
+                mus=self.analyzed();recording=mus['path']
+                editor.user_song_window(mus,4.,options)
+                self.assertEqual((mus['path'],mus['start'],mus['L'],mus['fixed']),(recording,expected,4.,True))
+                editor.set_music_window(mus,4.,2.)
+                self.assertEqual(mus['start'],expected)
+        # Same exact sample still deduplicates; illegal tail is never ranked.
+        mus=self.analyzed();sr=editor.SR
+        mus['phrases_abs']=np.asarray([6.09,6.09+.2/sr,8.+1/sr])
+        mus['context']['lines']=[6.09,6.09+.3/sr]
+        ranked=editor.song_sections(mus,4.)
+        self.assertEqual([x['start'] for x in ranked],[6.09,6.,0.])
+        self.assertEqual(len(set(round(s['start']*sr) for s in ranked)),len(ranked))

@@ -3021,3 +3021,138 @@ sampling, schema, independent validator, partial-evidence handling and
 downstream scoring are unchanged. No hidden thinking was used as
 evidence. Synthetic visible-subject agreement is not a calibrated
 identity, aesthetic quality or human viewer preference measure.
+
+### Explicit nonlinear same-source presentation
+
+A real decoded silent single-source control isolated a creative-direction
+contradiction. The user-style brief "Open on the ending, then flash back to
+the beginning and return to the middle reveal" correctly disabled the
+explicit chronology gate, but the original compact story validator required
+same-source timestamps to increase anyway. Eligible displayed moments at
+5.625 → 1.625 → 3.625 seconds were rejected and the fallback instead selected
+1.625 → 6.625 → 5.625. The actual explicitly nonlinear request now relaxes
+only same-source presentation order: duplicate times/cards, unobserved or
+phase-ineligible IDs, identity, clean source windows, hard anchor assignment,
+output ordering and decoded retention remain enforced. The prompt and
+independent local-response validator use the same narrow opt-in; generic,
+negated, merely descriptive or conflicting chronology instructions do not
+enable it. An actual short montage and render using distinct eligible source
+cards retained all three flashback-view anchors at 6.375, .875 and 2.125s.
+Independent decoded visual matching identified source frames `[96,13,32]`
+at output frames `[7,22,37]` (15fps), all within one frame of observed source
+centers; technical QC and retained-story checks passed. The same reversed
+card reply with ordinary, chronological and negated-flashback briefs remains
+non-directed, and ordinary increasing alternatives still render completely.
+This deterministic visual-marker control and local transport replay validate
+requested presentation order, not actual model perception or viewer taste.
+
+### Verified selected-window silence in source-only edits
+
+On 80f0d01, two otherwise identical actual source-only three-second renders
+used the same six-second visual source and the same two 1.5-second source
+windows at offsets .35 and 3.2 seconds. One input container had no audio
+stream, the other had an all-zero AAC stream. Both yielded 90 frames of
+decoded video and identical silent output PCM. The existing rank penalized
+the latter (first hard-rank component 1 instead of 0), solely because the
+container advertised audio.
+
+The correction retains existing no-stream intent and only extends silence
+proof for explicitly source-only montage settings with no expected music
+or effects and no requested talk mode. The actual input decoder must report
+successful, error-free decoding and supply the complete selected source
+window, whose measured peak before resampling, fades and mixing must be
+below the existing decoded silence threshold (1e-5). Proof is bound to the
+source ID, start/span and output placement/duration; post-mix replacement
+or retiming of a different window cannot inherit this evidence. Inputs that
+are not selected do not override evidence from selected windows. The
+finished master still needs independent decoded silence and all other QC
+checks; a silent export or a silence classifier label alone proves nothing.
+
+Both matched three-second masters now have the same decoded audio hash and
+rank (0,0,0,0,0,0,0.0,0). The silent-stream controls explicitly asking for
+talk, sound effects or an unavailable automatic soundtrack remain flagged
+(first hard-rank component 1); the soundtrack-required check still fails.
+Numeric evidence checks reject nonzero peak above the established limit,
+NaN/Inf, decoder errors, short/missing windows and changed source/timing;
+all locally decoded or mocked PCM in this validation is silence. No
+non-silent audio generation, protected recordings, downloaded models or
+human-preference result is implied.
+
+
+### Decoded velocity-ramp return-motion freeze guard
+
+The existing quarter-second endpoint-only freeze check falsely labelled
+continuous periodic motion as a pipeline freeze. A directly authored
+silent, motion-softened rotating-wheel fixture used the actual integrated
+`time_map` velocity curve, including its 0.28x plateau, at 30 and 60fps.
+Lossless 4-second decoded controls (120/240 frames) measured median plateau
+quarter-lag change 0 at both rates despite adjacent-frame median changes
+55.777/36.397 (8-bit gray levels). Old QC marked the genuine motion frozen,
+including with the correct ramp flag; the narrow fix preserves both shots.
+An ordinary lossy x264 30fps control independently measured quarter-lag
+0.447 and adjacent 55.723 and was falsely frozen at 1.07–2.27s; corrected QC
+reports no freeze. In the exact same timeline, injected 1.05-second holds
+still trigger hard frozen-shot repair at both rates, including a single
+intervening changed picture and uniform periodic exposure pulses. Only
+three strong (`>=2` gray levels), non-overlapping, spatially centered
+within-window differences can negate a `<0.5` endpoint-only freeze;
+ambiguous, weak and too-short evidence retains the previous decision.
+Black, flashcut, repeat and detail classifications are unchanged in the
+paired fixtures. These synthetic decoded controls isolate temporal aliasing,
+not model quality, authentic wheels/audio or human preference.
+
+### Native temporal evidence rejects tile-label placeholders
+
+Using the four actual three-frame windows from the same authorized
+synthetic visual pilot, the existing full-row request returned no final
+JSON after its two attempts (82.61 s). A compact equivalent with a typed
+schema also exhausted both attempts (85.44 s). Splitting two rows did
+not make that packet finish; the first single-row request did finish,
+but its accepted final observation was role=establish, before='1a',
+after='1c'. Those are the visible tile labels, not descriptions of the
+source picture. The independent temporal validator had incorrectly
+admitted that semantic placeholder as evidence. The production guard
+now rejects bare numbered tile/frame/image IDs, directional labels,
+numeric-only and empty/generic placeholders, while preserving literal
+descriptions that contain labels plus real visual content, Unicode
+descriptions, and legitimate unchanged/resting detail observations.
+A second native single-row answer called a payoff with before='3a: red
+square left of blue circle' and after='3c: red square left of blue
+circle'. The measured impulse was real, but the stated descriptions were
+identical except for the tile labels. The guard now also removes a bare
+leading frame-ID prefix when comparing literal content for payoff,
+build and reaction, so an ID change cannot assert a subject action.
+Actual changed descriptions and unchanged establishment/breathe details
+retain their original text and evidence.
+Both exact native responses are covered by offline regressions. No
+source candidate is discarded by this advisory validator, and the
+existing measured-motion requirement for a payoff is unchanged. The
+packet-splitting experiment is not enabled as a production change; its
+native semantic reliability was not demonstrated. This is measured
+false-evidence rejection, not proof of better temporal understanding.
+
+### Native effect direction: image labels are not plan indices
+
+The actual synthetic alternative's effect evidence contained one
+eligible card at plan index 0, displayed as image tile 1, with only
+gentle_push and gentle_pull allowed. The old generic request returned
+parseable but invalid final JSON (14.78 s); a compact request plus an
+exact per-card schema also initially returned invalid output, and its
+retry did not finish. An explicitly clarified compact request on the
+identical image/card/context packet preserves up to three meaningful
+eligible effects, distinguishes card.tile from card.index, requires
+distinct plan indices, and states the existing one-reveal/one-foreground
+limits. The schema bounds each row to its card's exact plan index and
+allowed operations, and the same independent validator remains final
+authority. The first 3000-token attempt exhausted its budget; the
+5800-token retry returned a validated final answer with one allowed
+gentle_push at index 0 (1333 prompt tokens, 2571 completion tokens,
+25.83 s on the successful attempt, 58.31 s total). Input image SHA-256
+of base64 JPEG text was identical:
+71c7f2d9eb89e1fb51727ec85b66341beb55f50a42fadb4aef56c13f9cea16ac.
+This is one real native bounded decision where the prior alternatives
+abstained, not a population-wide reliability/latency claim. An
+intentional empty adjustment list remains valid; no ungrounded effect
+is accepted and no timing/source/shot order is modified by this request.
+The matched decision is not evidence that the effect improves viewer
+preference; actual rendering and independent QC remain required.

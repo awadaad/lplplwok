@@ -168,6 +168,85 @@ class CriticTests(unittest.TestCase):
         self.assertGreater(report['weak']['accent'],.9)
 
 
+class DecodedFreezeQCTests(unittest.TestCase):
+    """Use actual decoded silent pictures with a known integrated ramp clock."""
+
+    def test_return_motion_does_not_replace_the_shot_but_real_holds_do(self):
+        import subprocess
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+        import cv2
+        import editor_ai as e
+        from studio import director
+        root=Path(self.enterContext(TemporaryDirectory()))
+        y,x=np.mgrid[:256,:256]
+        r=np.hypot(x-128,y-128); theta=np.arctan2(y-128,x-128)
+        disk=(r>35)&(r<110)
+        def wheel(phase):
+            fr=np.full((256,256),65.,dtype=float)
+            v=130+90*np.cos(3*(theta-phase))+25*np.cos(5*(theta-phase))
+            fr[disk]=np.clip(v[disk],20,245); fr[r<35]=120
+            return cv2.GaussianBlur(fr.astype(np.uint8),(9,9),2)
+        legacy=lambda g,w:np.abs(g[w:]-g[:-w]).mean((1,2))
+        for fps in (30,60):
+            n=4*fps; wq=round(.25*fps)
+            plan=[e.shot(0,0.,4.,t0=0.,ramp=True)]
+            with mock.patch.object(e,"FPS",fps):
+                tau,vel=e.time_map(plan[0],n)
+            # The editor's actual slow plateau (0.28x) completes one
+            # revolution in the old quarter-second QC lag. Otherwise the
+            # source follows the real varying integrated speed curve.
+            loop=np.stack([wheel(round(2*np.pi*t/(wq/fps*e.RAMP_LO),9)) for t in tau])
+            a,b=round(1.35*fps),round(2.40*fps)
+            held=loop.copy(); held[a:b]=held[a]
+            transient=held.copy(); transient[(a+b)//2]=wheel(1.1)
+            exposure=held.copy()
+            exposure[a:b]=np.clip(held[a:b].astype(float)+10*np.sin(
+                2*np.pi*np.arange(b-a)/wq)[:,None,None],0,255).astype(np.uint8)
+            for label,pictures in (("returning",loop),("held",held),
+                                   ("transient",transient),("exposure pulse",exposure)):
+                with self.subTest(fps=fps,case=label):
+                    path=root/(f"{fps}-{label}.mp4")
+                    # Exact lossless encoding makes the same-pose control
+                    # reproducible across FFmpeg builds. All are silent.
+                    subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray",
+                        "-s","256x256","-r",str(fps),"-i","pipe:0","-an","-c:v","libx264","-crf","0",
+                        "-pix_fmt","yuv420p",str(path)],input=pictures.tobytes(),check=True,timeout=60)
+                    self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a",
+                        "-show_entries","stream=index","-of","csv=p=0",str(path)]).strip())
+                    F=np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                        "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"]),np.uint8).reshape(
+                            -1,42,24).astype(np.float32)
+                    self.assertEqual(len(F),n)
+                    with mock.patch.object(e,"FPS",fps):
+                        with mock.patch.object(critic,"quarter_motion_difference",side_effect=legacy):
+                            before=e.qc_render(path,plan,[],4.,ans=[dict(cut_times=[])])
+                        after=e.qc_render(path,plan,[],4.,ans=[dict(cut_times=[])])
+                    self.assertEqual(before["frozen"],[0],before)
+                    if label=="returning":
+                        plateau=(vel[:-wq]==e.RAMP_LO)&(vel[wq:]==e.RAMP_LO)
+                        self.assertLess(float(np.median(legacy(F,wq)[plateau])),.5)
+                        self.assertGreater(float(np.median(legacy(F,1)[:len(plateau)][plateau])),25.)
+                        self.assertEqual(after["frozen"],[],after)
+                        self.assertEqual(director.repair_targets(after,plan),[])
+                    else:
+                        self.assertEqual(after["frozen"],[0],after)
+                        self.assertIn(0,director.repair_targets(after,plan))
+                    for key in ("black","flashcut","repeat","soft"):
+                        self.assertEqual(before[key],after[key])
+
+    def test_ambiguous_movement_and_grain_keep_the_legacy_gate(self):
+        gray=np.full((20,42,24),110.,dtype=np.float32)
+        grid=np.indices((42,24)).sum(0)%2
+        # Low-amplitude moving noise is not strong return evidence.
+        for k in range(len(gray)):
+            gray[k]+=((k%2)*2-1)*grid*.1
+        for w in (3,8,15):
+            np.testing.assert_array_equal(critic.quarter_motion_difference(gray,w),
+                np.abs(gray[w:]-gray[:-w]).mean((1,2)))
+
+
 class DecodedRepeatQCTests(unittest.TestCase):
     """Independently decoded visual controls; never render or fetch audio."""
     def setUp(self):

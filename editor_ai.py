@@ -270,14 +270,17 @@ def ffmpeg_frames(path, w, h, start=None, dur=None, pre_vf="", fps=None):
             pass
 
 
-def load_audio(path, sr, ch, start=None, dur=None):
+def load_audio(path, sr, ch, start=None, dur=None, *, decode_status=None):
     cmd = [FFMPEG, "-v", "error", "-nostdin"]
     if start is not None:
         cmd += ["-ss", f"{max(0.0, start):.3f}"]
     if dur is not None:
         cmd += ["-t", f"{max(0.02, dur):.3f}"]
     cmd += ["-i", str(path), "-vn", "-ac", str(ch), "-ar", str(sr), "-f", "f32le", "-"]
-    a = np.frombuffer(sh(cmd).stdout, np.float32)
+    decoded = sh(cmd)
+    if decode_status is not None:
+        decode_status["ok"] = decoded.returncode == 0 and not decoded.stderr.strip()
+    a = np.frombuffer(decoded.stdout, np.float32)
     if ch > 1:
         a = a[: len(a) // ch * ch].reshape(-1, ch)
     return a.copy()
@@ -4211,11 +4214,57 @@ def _feat(x):
     return x[0] if isinstance(x, (tuple, list)) else x
 
 
+class LocalVisionUnavailable(RuntimeError):
+    pass
+
+
+def local_vision_snapshot(selection):
+    """Resolve one already provisioned full-model snapshot, never a Hub request.
+
+    Use a local directory as-is or the exact snapshot returned from the
+    standard installed Hub cache. Both model and processor use that directory;
+    do not let an adapter silently redirect the model to another base repo.
+    Presence does not establish independent weight digests or license rights.
+    """
+    try:
+        path=Path(selection).expanduser()
+        if not path.is_dir():
+            if path.is_absolute() or selection.startswith((".","~")) or "\\" in selection:
+                raise ValueError("Missing configured local model directory")
+            from huggingface_hub import snapshot_download
+            path=Path(snapshot_download(repo_id=selection,local_files_only=True,token=False))
+        path=path.resolve(strict=True)
+        def present(file):
+            return file.is_file() and file.stat().st_size>0
+        adapter=path/"adapter_config.json"
+        if (not path.is_dir() or adapter.exists() or adapter.is_symlink() or
+                not present(path/"config.json") or not any(present(path/name) for name in
+                ("model.safetensors","model.safetensors.index.json","pytorch_model.bin","pytorch_model.bin.index.json"))):
+            raise ValueError("Incomplete or redirected local model snapshot")
+        return str(path)
+    except Exception as exc:
+        raise LocalVisionUnavailable("Complete local vision snapshot unavailable; no model download attempted.") from exc
+
+
+def optional_vision_report():
+    """Read-only process status; no model lookup, inference, or private paths."""
+    lines=[]
+    off=os.environ.get("EDITOR_VISION", "").lower()=="off"
+    for key,label in (("siglip","SigLIP semantic features"),("aes","CLIP aesthetic features")):
+        if off or (key=="aes" and os.environ.get("EDITOR_AESTHETIC", "").lower()=="off"):
+            status="disabled by configuration"
+        else:
+            status=_VIS.get(key+"_status","not checked in this process")
+        lines.append(label+": "+status+".")
+    return "\n".join(lines)
+
+
 def siglip():
     """SigLIP base (google/siglip-base-patch16-224) via transformers, label text embeddings precomputed."""
     if "siglip" in _VIS:
         return _VIS["siglip"]
     _VIS["siglip"] = None
+    _VIS["siglip_status"]="unavailable; optional semantic scoring skipped"
     torch = ensure_torch()
     if torch is None:
         return None
@@ -4235,16 +4284,22 @@ def siglip():
         from transformers import AutoModel, AutoProcessor
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         name = os.environ.get("EDITOR_SIGLIP", "google/siglip-base-patch16-224")
-        model = AutoModel.from_pretrained(name).to(dev).eval()
-        proc = AutoProcessor.from_pretrained(name)
+        local=local_vision_snapshot(name)
+        # The exact same local snapshot supplies the processor and model.
+        proc = AutoProcessor.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False)
+        model = AutoModel.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False,weights_only=True).to(dev).eval()
         with torch.no_grad():
             ti = proc(text=list(SIGLIP_LABELS.values()), padding="max_length", return_tensors="pt").to(dev)
             te = _feat(model.get_text_features(**ti))
             te = te / te.norm(dim=-1, keepdim=True)
         _VIS["siglip"] = (model, proc, te, dev, torch)
-        log(f"vision: SigLIP on {dev}")
+        _VIS["siglip_status"]="local model loaded; visual observations not yet verified"
+        log(f"vision: local SigLIP on {dev}")
+    except LocalVisionUnavailable:
+        _VIS["siglip_status"]="local snapshot unavailable; optional semantic scoring skipped (no automatic download)"
+        log("SigLIP local snapshot unavailable; continuing without optional semantic features")
     except Exception as e:
-        log("SigLIP unavailable:", e)
+        log("SigLIP unavailable (local-only):",type(e).__name__)
     return _VIS["siglip"]
 
 
@@ -4267,9 +4322,11 @@ def vision_describe(imgs):
                 pr = torch.sigmoid(lg).cpu().numpy()
             out_e.append(ie.cpu().numpy())
             out_l += [{k_: float(p_) for k_, p_ in zip(SIGLIP_LABELS, row)} for row in pr]
+        _VIS["siglip_status"]="local feature batch returned; not a creative-quality judgment"
         return np.vstack(out_e), out_l
     except Exception as e:
-        log("SigLIP failed:", e)
+        _VIS["siglip_status"]="local model loaded but feature batch failed; continuing without optional observations"
+        log("SigLIP failed:",type(e).__name__)
         return None
 
 
@@ -4278,32 +4335,39 @@ def aesthetic():
     if "aes" in _VIS:
         return _VIS["aes"]
     _VIS["aes"] = None
+    _VIS["aes_status"]="unavailable; optional aesthetic scoring skipped"
     if os.environ.get("EDITOR_AESTHETIC", "").lower() == "off":
         return None
     torch = ensure_torch()
     if torch is None or not ensure_pkg("transformers", "transformers"):
         return None
     try:
-        import requests
         from transformers import CLIPModel, CLIPProcessor
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         wf = CACHE / "laion_aesthetic_l14.pth"
-        if not wf.exists():
-            r = fetch_asset("aesthetic", timeout=300)
-            if r.ok and len(r.content) > 100000:
-                wf.write_bytes(r.content)
+        if not wf.is_file() or wf.stat().st_size<=0:
+            # Approved registry-based provisioning remains a separate setup
+            # action; do not download even this optional head during an edit.
+            _VIS["aes_status"]="local aesthetic head unavailable; scoring skipped (no automatic download)"
+            log("CLIP aesthetic head unavailable locally; continuing without aesthetic scoring")
+            return None
+        local=local_vision_snapshot("openai/clip-vit-large-patch14")
+        cproc = CLIPProcessor.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False)
         sd = torch.load(str(wf), map_location="cpu", weights_only=True)
         nn = torch.nn
         mlp = nn.Sequential(nn.Linear(768, 1024), nn.Dropout(0.2), nn.Linear(1024, 128), nn.Dropout(0.2),
                             nn.Linear(128, 64), nn.Dropout(0.1), nn.Linear(64, 16), nn.Linear(16, 1))
         mlp.load_state_dict({k.replace("layers.", ""): v for k, v in sd.items()})
         mlp = mlp.to(dev).eval()
-        clip = CLIPModel.from_pretrained("openai/clip-vit-large-patch14").to(dev).eval()
-        cproc = CLIPProcessor.from_pretrained("openai/clip-vit-large-patch14")
+        clip = CLIPModel.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False,weights_only=True).to(dev).eval()
         _VIS["aes"] = (clip, cproc, mlp, dev, torch)
-        log(f"vision: LAION aesthetic predictor on {dev}")
+        _VIS["aes_status"]="local model and head loaded; aesthetic observations not yet verified"
+        log(f"vision: local LAION aesthetic predictor on {dev}")
+    except LocalVisionUnavailable:
+        _VIS["aes_status"]="local snapshot unavailable; optional aesthetic scoring skipped (no automatic download)"
+        log("CLIP local snapshot unavailable; continuing without optional aesthetic features")
     except Exception as e:
-        log("aesthetic predictor unavailable:", e)
+        log("aesthetic predictor unavailable (local-only):",type(e).__name__)
     return _VIS["aes"]
 
 
@@ -4322,9 +4386,11 @@ def aesthetic_scores(imgs):
                 e = _feat(clip.get_image_features(**ii))
                 e = e / e.norm(dim=-1, keepdim=True)
                 out += mlp(e.float()).flatten().cpu().numpy().tolist()
+        _VIS["aes_status"]="local aesthetic batch returned; not a creative-quality judgment"
         return np.array(out)
     except Exception as e:
-        log("aesthetic scoring failed:", e)
+        _VIS["aes_status"]="local model loaded but aesthetic scoring failed; continuing without optional observations"
+        log("aesthetic scoring failed:",type(e).__name__)
         return None
 
 
@@ -4764,6 +4830,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
                         director.explicit_chronology((story_context or {}).get("brief")))
         if coverage:
             story["chronological_coverage"] = coverage
+        nonlinear = not coverage and director.explicit_nonlinear((story_context or {}).get("brief"))
         story_ask = ask_story
         if ask_story is ai_json:
             # The real local service gets a schema restricted to this exact
@@ -4771,13 +4838,15 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             # their original interface and the same grounded validator.
             def story_ask(prompt, images=None):
                 return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
-                               accept=lambda answer: director.story_response_valid(answer,cards,coverage))
+                               accept=lambda answer: director.story_response_valid(answer,cards,coverage,nonlinear))
         reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
                                          grid_jpeg(images) if images else None, coverage=coverage)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
             story.update(status="directed", intent=reply["intent"], anchors=reply["anchors"], slots=slots)
+            if nonlinear:
+                story["source_order"] = "explicit nonlinear presentation"
             if (story_context or {}).get("sequential") or director.explicit_chronology((story_context or {}).get("brief")):
                 story["observed_cards"]=[(c["source"],c["at"]) for c in cards]
             # Anchor choices are feasible and distinct. Reserve their rows
@@ -6294,7 +6363,24 @@ def _add_sound_effect(mix, fx, offset, gain=1.0, speech_gain=None):
         mix[a0:a0 + n] += fx[:n] * gain
 
 
-def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
+def _source_window_key(p):
+    # Also bind the output interval: a subsequent picture repair cannot
+    # inherit proof for a different source window or output placement.
+    return tuple(p[k] for k in ("src", "s", "span", "t0", "dur"))
+
+
+def _silent_source_measurement(ok, decoded_samples, expected_samples, peak):
+    return bool(ok and expected_samples >= 10 and decoded_samples >= expected_samples
+                and math.isfinite(peak) and 0 <= peak < 1e-5)
+
+
+def _selected_source_silence(plan, infos, silent_windows):
+    return bool(plan) and all(infos[p["src"]].get("has_audio") is False
+                              or _source_window_key(p) in silent_windows for p in plan)
+
+
+def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False,
+                *, source_silence=None):
     end = round(total * SR)
     N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
@@ -6320,10 +6406,15 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         if gain <= 0 or not infos[p["src"]]["has_audio"]:
             continue
         n_out = int(round(p["dur"] * SR))
-        a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02)
+        decoded = {} if source_silence is not None else None
+        a = load_audio(srcs[p["src"]], SR, 2, p["s"], p["span"] + 0.02,
+                       **({"decode_status": decoded} if decoded is not None else {}))
         if len(a) < 10:
             continue
         want_src = int(round(p["span"] * SR))
+        if decoded is not None and _silent_source_measurement(decoded.get("ok"),len(a),want_src,
+                float(np.abs(a[:want_src]).max(initial=0.))):
+            source_silence.add(_source_window_key(p))
         a = a[:want_src] if len(a) >= want_src else a
         a = edge_fade(resample_to(a, n_out), 0.006)
         o = int(round(p["t0"] * SR))
@@ -9998,7 +10089,7 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
     # clearly over 0.25 s; a real freeze (or a still picture) does not change at all over that window
     wq = max(1, int(round(0.25 * fps)))
     if len(F) > wq:
-        dw = np.abs(F[wq:] - F[:-wq]).mean((1, 2))
+        dw = competition.critic.quarter_motion_difference(F, wq)
         d = np.r_[dw, np.full(wq - 1, dw[-1])] if len(dw) else np.zeros(0)
         d = np.minimum(d, np.r_[np.full(wq - 1, d[0]), d][:len(d)]) if len(d) else d
     else:
@@ -13778,7 +13869,10 @@ def direct_plan_effects(plan, ans, srcs, infos, style, opts, progress):
     if not frames:return {"status":"no eligible visual evidence","adjustments":[]}
     progress("AI directing shot-specific visual effects…",stage=True)
     context=dict(style.get("_story_context") or {}, treatment="alternative effect direction", style=style.get("name"))
-    adjustments=director.choose_effects(cards,context,ai_json,grid_jpeg(frames))
+    def effect_ask(prompt, images=None):
+        return ai_json(prompt, images=images, schema=director.effect_schema(cards),
+                       accept=lambda reply: director.validate_effects(reply,cards) is not None)
+    adjustments=director.choose_effects(cards,context,effect_ask,grid_jpeg(frames))
     if adjustments is None:return {"status":"no validated model decisions","adjustments":[]}
     preferred=director.apply_effects(plan,adjustments)
     return dict(status="directed",adjustments=adjustments,reveal=preferred)
@@ -14459,8 +14553,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     except Exception:
         pass
     progress("🔊 Mixing sound, music and effects…", stage=True)
+    source_only = (music is None and not o.get("sfx")
+                   and (o.get("original") or not o.get("automusic",True)))
+    # An explicit source-only montage can legitimately select silent sound
+    # windows in a container with an audio stream. Prove that at the input,
+    # before mixing/mastering; never infer intent from a silent export.
+    source_silence = set() if source_only and mode == "montage" and o["mode"] != "talk" else None
     mix = build_audio(plan, srcs, infos, music, mode, total, nrng, breaks, drop_fx=style.get("drop_fx"),
-                      loop=bool(style.get("loop")))
+                      loop=bool(style.get("loop")),source_silence=source_silence)
     write_wav(wd / "audio.wav", mix)
     hook = (o.get("hook") or brief.get("hook") or "").strip()
     caps_on = bool(o["captions"]) and (mode == "talk" or bool(dialogue))
@@ -14939,8 +15039,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             "pace": round(float(np.median([p["dur"] for p in plan])), 2) if plan else None,
             "review": o.get("_review"), "qc": o.get("_qc"),
             "music": bool(music), "sound": sound, "hook": hook, "language": lang,
-            "intentional_silence":bool(music is None and not any(i.get("has_audio") for i in infos)
-                and not o.get("sfx") and (o.get("original") or not o.get("automusic",True))),
+            "intentional_silence":bool(source_only and (not any(i.get("has_audio") for i in infos)
+                or (source_silence is not None and _selected_source_silence(plan,infos,source_silence)))),
             "effects": sorted({x for p in plan for x in (
                 ["velocity ramp"] if p.get("ramp") else []) + ([f"{p['tin']} transition"] if p.get("tin") else [])
                 + (["flash"] if p.get("flash") else []) + (["RGB split"] if p.get("rgb") else [])
@@ -16525,6 +16625,7 @@ class Bot:
         elif cmd == "/diagnostics":
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
                       + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
+                      + optional_vision_report()+"\n"
                       + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":

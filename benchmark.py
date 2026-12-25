@@ -120,7 +120,7 @@ def run(root):
                 return dict(observations=[dict(n=c["n"], role="establish", same_subject=True,
                     clear=True, before="Controlled source pattern", after="Same source pattern")
                     for c in data["cards"][:1]])
-            if prompt.startswith('Direct the visual effects'):
+            if editor.director.is_effect_prompt(prompt):
                 data=json.loads(prompt.split('Data: ',1)[1])
                 for card in data["cards"]:
                     for op in card["options"]:

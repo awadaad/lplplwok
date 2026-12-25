@@ -69,6 +69,21 @@ or provisioning complete reviewed local files. Model presence is not a
 verified model-license/digest or transcription-quality claim. Other optional
 legacy vision-library downloads are separately documented in MODEL_REGISTRY.
 
+## Optional local vision features (development)
+
+Existing CLIP/SigLIP model and processor snapshots are selected from local
+files only, not refreshed on the network during an edit. A custom SigLIP
+may be explicitly provisioned as a complete local directory and selected
+with `EDITOR_SIGLIP`. CLIP's aesthetic head must also be pre-provisioned
+from an independently reviewed asset. The existing verified asset registry
+helper remains available for explicit setup; no CLIP/SigLIP or aesthetic
+head downloads are initiated by the render path. Missing/incomplete files
+skip the optional feature scoring rather than silently substitute a model.
+`/diagnostics` reports observed process readiness and feature-batch status
+without exposing local paths or claiming creative quality. Restart after
+approved provisioning. This does not make every other optional legacy vision
+library cache-only.
+
 ## Windows version compatibility
 
 Use the extracted 9.30 launcher for protocol 3. Older launchers cannot provision the new speech runtime and will skip this build. A fresh Windows install of 9.26 through 9.29 requires a missing onnxruntime-gpu 1.20.1 wheel. The launcher checks historical manifests intact and refuses those fresh installs before downloading CUDA packages. Already installed verified versions may still be selected if they pass health checks. Select 9.32-dev for the repaired Windows package plan. If an older working version is pinned, use /latest with a fresh code to move forward.

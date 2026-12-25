@@ -153,6 +153,39 @@ class LocalRequestTests(unittest.TestCase):
         self.assertEqual(editor._json_from('```json\n'+payload+'\n```'),valid)
         self.assertEqual(editor._json_from('<think>{"draft":1}</think>'+payload),valid)
 
+    def test_effect_schema_and_prompt_distinguish_tile_label_from_plan_index(self):
+        cards=[dict(index=0,tile=1,options=["gentle_push","gentle_pull"]),
+               dict(index=2,tile=2,options=["clean_join"])]
+        context={"brief":"Synthetic visual detail"}
+        prompt=director.effect_prompt(cards,context)
+        self.assertIn("Image label is card.tile, NOT card.index. Return exact card.index.",prompt)
+        self.assertIn("one per distinct index; empty is valid",prompt)
+        self.assertIn("At most one layer_reveal and one foreground treatment",prompt)
+        self.assertEqual(json.loads(prompt.split("Data: ",1)[1]),{"context":context,"cards":cards})
+        self.assertTrue(director.is_effect_prompt(prompt))
+        self.assertTrue(director.is_effect_prompt("Direct the visual effects of this edit"))
+        schema=director.effect_schema(cards)
+        array=schema["properties"]["adjustments"]
+        self.assertEqual((array["minItems"],array["maxItems"]),(0,3))
+        rows=array["items"]["anyOf"]
+        self.assertEqual(rows[0]["properties"]["index"]["enum"],[0])
+        self.assertEqual(rows[0]["properties"]["operation"]["enum"],["gentle_push","gentle_pull"])
+        self.assertEqual(rows[1]["properties"]["index"]["enum"],[2])
+        self.assertEqual(rows[1]["properties"]["operation"]["enum"],["clean_join"])
+        # Exact native eligible plan index distinct from visual tile number.
+        wrong=dict(adjustments=[dict(index=1,operation="gentle_push",reason="Wrong tile ID")])
+        valid=dict(adjustments=[dict(index=0,operation="gentle_push",reason="Draw attention gently")])
+        invalid=[wrong,dict(adjustments=valid["adjustments"]*2),
+                 dict(adjustments=[dict(index=2,operation="gentle_push",reason="Operation not eligible")])]
+        for reply in invalid:
+            self.assertIsNone(director.validate_effects(reply,cards))
+        with patch.object(requests,'post',side_effect=[response(json.dumps(wrong)),response(json.dumps(valid))]) as post:
+            out=editor.ai_json(prompt,['sheet'],schema=schema,
+                              accept=lambda r:director.validate_effects(r,cards) is not None)
+        self.assertEqual(out,valid)
+        self.assertEqual([body["format"] for body in self.bodies(post)],[schema,schema])
+        self.assertEqual(director.validate_effects({"adjustments":[]},cards),[])
+
     def test_story_schema_only_displayed_eligible_cards(self):
         cards=[dict(n=1,source=0,at=.2,fits=['hook']),dict(n=2,source=0,at=.4,fits=['payoff']),
                dict(n=3,source=1,at=.3,fits=['resolution']),dict(n=4,source=0,at=.1,fits=['payoff'])]
@@ -188,6 +221,20 @@ class LocalRequestTests(unittest.TestCase):
             self.assertEqual(post.call_count,2)
             self.assertEqual([body['format'] for body in self.bodies(post)],[schema,schema])
         self.assertIsNone(director.story_cards_reply(abstain,cards,coverage))
+
+
+    def test_explicit_nonlinear_transport_accepts_reverse_only_in_requested_mode(self):
+        cards=[dict(n=i+1,source=0,at=float(i+1),fits=list(director.STORY_PHASES)) for i in range(3)]
+        backwards=dict(hook=3,payoff=1,resolution=2,intent='End first, then flash back.')
+        chronological=dict(backwards,hook=1,payoff=2,resolution=3)
+        schema=director.story_schema(cards)
+        for nonlinear in (False,True):
+            with patch.object(requests,'post',side_effect=[response(json.dumps(backwards)),
+                                                          response(json.dumps(chronological))]) as post:
+                got=editor.ai_json('original story',['image'],schema=schema,
+                                   accept=lambda x:director.story_response_valid(x,cards,nonlinear=nonlinear))
+            self.assertEqual(got,backwards if nonlinear else chronological)
+            self.assertEqual(post.call_count,1 if nonlinear else 2)
 
 
 if __name__=='__main__':

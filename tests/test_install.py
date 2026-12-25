@@ -614,3 +614,168 @@ class StatusWindowTests(unittest.TestCase):
         snap=u.read_status(self.path)
         self.assertEqual(snap['state'],'failed')
         self.assertIn('Launcher stopped: RuntimeError',[t for _,t in snap['lines']])
+
+
+class LocalVisionAdmission(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import MagicMock
+        import editor_ai as e
+        self.e=e
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(e,'CACHE',self.home))
+        self.enterContext(patch.object(e,'_VIS',{}))
+        self.enterContext(patch.dict(os.environ,EDITOR_VISION='',EDITOR_AESTHETIC='',
+                                     EDITOR_SIGLIP='google/siglip-base-patch16-224'))
+        self.torch=Mock()
+        self.torch.cuda.is_available.return_value=False
+        self.torch.no_grad.return_value=contextlib.nullcontext()
+        self.enterContext(patch.object(e,'ensure_torch',return_value=self.torch))
+        self.enterContext(patch.object(e,'ensure_pkg',return_value=True))
+        self.hub=Mock();self.transformers=Mock()
+        self.enterContext(patch.dict(sys.modules,{'huggingface_hub':self.hub,'transformers':self.transformers}))
+        self.model=Mock();self.model.to.return_value=self.model;self.model.eval.return_value=self.model
+        self.embedding=MagicMock();self.model.get_text_features.return_value=self.embedding
+        self.proc=Mock()
+        class Batch(dict):
+            def to(self,device):return self
+        self.proc.return_value=Batch(input_ids=Mock())
+        self.mlp=Mock();self.mlp.to.return_value=self.mlp;self.mlp.eval.return_value=self.mlp
+        self.torch.nn.Sequential.return_value=self.mlp
+        self.torch.load.return_value={'layers.fixture':Mock()}
+
+    def snapshot(self,repo,revision='a'*40):
+        folder=self.home/('models--'+repo.replace('/','--'))/'snapshots'/revision
+        folder.mkdir(parents=True)
+        (folder/'config.json').write_text('{}')
+        (folder/'model.safetensors').write_bytes(b'local metadata fixture; not model weights')
+        (folder/'preprocessor_config.json').write_text('{}')
+        return folder
+
+    def test_existing_siglip_snapshot_never_constructs_model_from_online_id(self):
+        repo='google/siglip-base-patch16-224'
+        local=self.snapshot(repo)
+        self.hub.snapshot_download.return_value=str(local)
+        online=[]
+        def construct(path,**kw):
+            if path!=str(local.resolve()) or kw.get('local_files_only') is not True:
+                online.append((path,kw.get('local_files_only',False)))
+                raise OSError('fixture blocks legacy metadata lookup')
+            return self.model
+        self.transformers.AutoModel.from_pretrained.side_effect=construct
+        self.transformers.AutoProcessor.from_pretrained.return_value=self.proc
+        result=self.e.siglip()
+        self.assertEqual(online,[],'cached SigLIP was still resolved from the network-facing model name')
+        self.assertIsNotNone(result)
+        self.hub.snapshot_download.assert_called_once_with(repo_id=repo,local_files_only=True,token=False)
+        self.transformers.AutoModel.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False,weights_only=True)
+        self.transformers.AutoProcessor.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False)
+        self.assertIs(result[0],self.model);self.assertIs(result[1],self.proc)
+
+    def test_existing_clip_snapshot_and_head_use_same_local_processor_and_model(self):
+        repo='openai/clip-vit-large-patch14'
+        local=self.snapshot(repo,revision='b'*40)
+        head=self.home/'laion_aesthetic_l14.pth';head.write_bytes(b'local metadata fixture; not weights')
+        self.hub.snapshot_download.return_value=str(local)
+        self.transformers.CLIPModel.from_pretrained.return_value=self.model
+        self.transformers.CLIPProcessor.from_pretrained.return_value=self.proc
+        with patch.object(self.e,'fetch_asset',side_effect=AssertionError('runtime asset fetch')) as fetch:
+            result=self.e.aesthetic()
+        fetch.assert_not_called()
+        self.assertIsNotNone(result)
+        self.assertIs(result[0],self.model);self.assertIs(result[1],self.proc)
+        self.hub.snapshot_download.assert_called_once_with(repo_id=repo,local_files_only=True,token=False)
+        self.transformers.CLIPModel.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False,weights_only=True)
+        self.transformers.CLIPProcessor.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False)
+        self.torch.load.assert_called_once_with(str(head),map_location='cpu',weights_only=True)
+        status=self.e.optional_vision_report()
+        self.assertIn('CLIP aesthetic features: local model and head loaded',status)
+        self.assertNotIn(str(local),status)
+        self.assertNotIn(str(head),status)
+
+    def test_cache_miss_is_skipped_without_remote_retry_or_private_path(self):
+        self.hub.snapshot_download.side_effect=OSError('PRIVATE_CACHE_PATH_SENTINEL')
+        before=dict(os.environ)
+        with patch.object(self.e,'log') as logs:
+            self.assertIsNone(self.e.siglip())
+            self.assertIsNone(self.e.vision_describe([object()]))
+        self.hub.snapshot_download.assert_called_once_with(repo_id='google/siglip-base-patch16-224',local_files_only=True,token=False)
+        self.transformers.AutoModel.from_pretrained.assert_not_called()
+        self.transformers.AutoProcessor.from_pretrained.assert_not_called()
+        status=self.e.optional_vision_report()
+        self.assertIn('local snapshot unavailable; optional semantic scoring skipped',status)
+        self.assertNotIn('PRIVATE_CACHE_PATH_SENTINEL',status+str(logs.call_args_list))
+        self.assertEqual(dict(os.environ),before)
+
+    def test_explicit_local_model_path_uses_exact_directory_and_no_cache_request(self):
+        local=self.home/'Explicit reviewed model with spaces';local.mkdir()
+        (local/'config.json').write_text('{}');(local/'pytorch_model.bin').write_bytes(b'local metadata fixture')
+        self.transformers.AutoModel.from_pretrained.return_value=self.model
+        self.transformers.AutoProcessor.from_pretrained.return_value=self.proc
+        with patch.dict(os.environ,EDITOR_SIGLIP=str(local)):
+            self.assertIsNotNone(self.e.siglip())
+        self.hub.snapshot_download.assert_not_called()
+        self.transformers.AutoModel.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False,weights_only=True)
+        self.transformers.AutoProcessor.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False)
+        self.assertNotIn(str(local),self.e.optional_vision_report())
+
+    def test_incomplete_or_adapter_redirect_snapshot_is_not_constructed(self):
+        local=self.snapshot('google/siglip-base-patch16-224')
+        self.hub.snapshot_download.return_value=str(local)
+        (local/'model.safetensors').unlink()
+        self.assertIsNone(self.e.siglip())
+        self.e._VIS.clear()
+        (local/'model.safetensors').write_bytes(b'local metadata fixture')
+        (local/'adapter_config.json').write_text('{"base_model_name_or_path":"another/remote-model"}')
+        self.assertIsNone(self.e.siglip())
+        self.transformers.AutoModel.from_pretrained.assert_not_called()
+        self.transformers.AutoProcessor.from_pretrained.assert_not_called()
+        self.assertIn('optional semantic scoring skipped',self.e.optional_vision_report())
+
+    def test_aesthetic_head_missing_does_not_trigger_runtime_asset_provisioning(self):
+        with patch.dict(os.environ,EDITOR_ASSETS=str(self.home/'approved-registry-metadata.json')), \
+             patch.object(self.e,'fetch_asset',side_effect=AssertionError('runtime asset download attempted')) as fetch:
+            self.assertIsNone(self.e.aesthetic())
+            self.assertIsNone(self.e.aesthetic_scores([object()]))
+        fetch.assert_not_called()
+        self.hub.snapshot_download.assert_not_called()
+        self.transformers.CLIPModel.from_pretrained.assert_not_called()
+        self.torch.load.assert_not_called()
+        self.assertIn('local aesthetic head unavailable; scoring skipped',self.e.optional_vision_report())
+
+    def test_diagnostics_reports_unchecked_models_without_looking_up_weights(self):
+        bot=self.e.Bot.__new__(self.e.Bot);bot.send=Mock()
+        with patch.object(self.e,'ai_status_report',return_value='Local reasoning fixture'):
+            bot.command(1,{},'/diagnostics')
+        text=bot.send.call_args.args[1]
+        self.assertIn('SigLIP semantic features: not checked in this process',text)
+        self.assertIn('CLIP aesthetic features: not checked in this process',text)
+        self.hub.snapshot_download.assert_not_called()
+        self.transformers.AutoModel.from_pretrained.assert_not_called()
+        self.transformers.CLIPModel.from_pretrained.assert_not_called()
+
+    def test_incomplete_processor_fails_locally_before_loading_large_model(self):
+        local=self.snapshot('google/siglip-base-patch16-224')
+        self.hub.snapshot_download.return_value=str(local)
+        self.transformers.AutoProcessor.from_pretrained.side_effect=OSError('PRIVATE_PROCESSOR_PATH')
+        with patch.object(self.e,'log') as logs:
+            self.assertIsNone(self.e.siglip())
+        self.transformers.AutoModel.from_pretrained.assert_not_called()
+        self.transformers.AutoProcessor.from_pretrained.assert_called_once_with(str(local.resolve()),local_files_only=True,token=False,trust_remote_code=False)
+        self.assertIn('optional semantic scoring skipped',self.e.optional_vision_report())
+        self.assertNotIn('PRIVATE_PROCESSOR_PATH',self.e.optional_vision_report()+str(logs.call_args_list))
+
+    def test_loaded_local_model_is_not_mislabeled_as_successful_visual_observation(self):
+        import numpy as np
+        local=self.snapshot('google/siglip-base-patch16-224')
+        self.hub.snapshot_download.return_value=str(local)
+        self.transformers.AutoModel.from_pretrained.return_value=self.model
+        self.transformers.AutoProcessor.from_pretrained.return_value=self.proc
+        self.assertIsNotNone(self.e.siglip())
+        self.assertIn('visual observations not yet verified',self.e.optional_vision_report())
+        self.proc.side_effect=OSError('PRIVATE_FEATURE_PATH')
+        with patch.object(self.e,'log') as logs:
+            self.assertIsNone(self.e.vision_describe([np.zeros((32,32,3),np.uint8)]))
+        self.model.get_image_features.assert_not_called()
+        status=self.e.optional_vision_report()
+        self.assertIn('feature batch failed; continuing without optional observations',status)
+        self.assertNotIn('PRIVATE_FEATURE_PATH',status+str(logs.call_args_list))

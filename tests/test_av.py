@@ -52,6 +52,119 @@ class SilenceTests(unittest.TestCase):
                 self.assertFalse(np.any(mix))
 
 
+    def test_selected_original_silent_stream_is_not_a_missing_soundtrack(self):
+        # Actual source and result decode; only the picture plan is controlled.
+        from unittest.mock import patch,Mock
+        from studio import competition
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            with_sound=root/'with-silent-track.mp4'; without=root/'without-track.mp4'
+            subprocess.run([e.FFMPEG,'-v','error','-nostdin',
+                '-f','lavfi','-i','testsrc2=size=128x72:rate=30',
+                '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','6',
+                '-c:v','libx264','-threads','1','-c:a','aac',str(with_sound)],check=True)
+            subprocess.run([e.FFMPEG,'-v','error','-nostdin','-i',str(with_sound),
+                            '-an','-c:v','copy',str(without)],check=True)
+            self.assertTrue(e.media_info(str(with_sound))['has_audio'])
+            self.assertFalse(e.media_info(str(without))['has_audio'])
+            def planner(ans,style,length,music,rng,dialogue):
+                self.assertIsNone(music)
+                return ([e.shot(0,.35,1.5,t0=0.,look='none',no_track=True),
+                         e.shot(0,3.2,1.5,t0=1.5,look='none',no_track=True)],[])
+            actual_style=e.make_style
+            def style(*args,**kw):
+                result=actual_style(*args,**kw)
+                result.update(looks=False,grade=False,sharpen=0.,contrast=1.,sat=1.,
+                              grain=0.,vignette=False,glow=0.,end_card=False,loop=True)
+                return result
+            with patch.multiple(e, W=128,H=72,FPS=30,_ENC='libx264',AI_MODE='off',
+                                 set_format=Mock(),CACHE=root,DATA=root,OUT_DIR=root,
+                                 face_detector=Mock(return_value=None),person_segmenter=Mock(return_value=None),
+                                 person_size=Mock(return_value=None),vision_describe=Mock(return_value=None),
+                                 aesthetic_scores=Mock(return_value=None),transcribe=Mock(return_value=([],[],None)),
+                                 automatic_music=Mock(side_effect=AssertionError('unexpected soundtrack')),
+                                 choose_edit_style=Mock(return_value='fixture'),make_style=Mock(side_effect=style),
+                                 plan_montage=Mock(side_effect=planner),review_edit=Mock(return_value={}),
+                                 enforce_identity=Mock(),WATERMARK=''), \
+                 patch.dict(e.AI,{'ok':False}), patch.dict(e.AUDIO_EXTRAS), \
+                 patch.dict(os.environ,EDITOR_SCENES='off',EDITOR_RIFE='off'), \
+                 patch.object(e.director,'repair_targets',return_value=[]):
+                results=[]
+                for i,path in enumerate((without,with_sound)):
+                    result=e.render_candidate([str(path)],dict(ai=False,original=True,automusic=False,
+                        inspire=False,mode='montage',length=3.,pace='normal',sfx=False,
+                        captions=False,preview=False),None,root/f'work{i}',out_path=root/f'out{i}.mp4')
+                    metrics=competition.inspect_render(result)
+                    self.assertTrue(metrics['silent'])
+                    self.assertEqual(metrics['frames'],90)
+                    results.append((result,metrics))
+                before,after=results
+                self.assertTrue(before[0]['intentional_silence'])
+                self.assertTrue(after[0]['intentional_silence'],
+                    f"Decoded silent source was penalized: ranks {competition.rank(before[1])} vs {competition.rank(after[1])}")
+                self.assertEqual(competition.rank(before[1]),competition.rank(after[1]))
+                self.assertEqual(before[1]['audio_hash'],after[1]['audio_hash'])
+                # Silent output alone is not authorization. These controls
+                # still render only zero PCM, and no effect or music model.
+                for label,options in (
+                        ('talk',dict(mode='talk')),('sfx',dict(sfx=True)),
+                        ('automatic soundtrack',dict(original=False,automusic=True))):
+                    with self.subTest(label=label), \
+                         patch.object(e,'automatic_music',return_value=(None,None)), \
+                         patch.object(e,'synth_hit',side_effect=AssertionError('unexpected effect')), \
+                         patch.object(e,'synth_whoosh',side_effect=AssertionError('unexpected effect')):
+                        opts=dict(ai=False,original=True,automusic=False,inspire=False,mode='montage',
+                                  length=3.,pace='normal',sfx=False,captions=False,preview=False)
+                        opts.update(options)
+                        other=e.render_candidate([str(with_sound)],opts,None,
+                            root/f'control{label}',out_path=root/f'control{label}.mp4')
+                        metrics=competition.inspect_render(other)
+                        self.assertTrue(metrics['silent'])
+                        self.assertFalse(other['intentional_silence'])
+                        self.assertEqual(competition.rank(metrics)[0],1)
+                        if label=='automatic soundtrack':
+                            self.assertIsNotNone(competition.required_soundtrack_issue(metrics))
+
+    def test_selected_source_silence_requires_complete_success_and_exact_window(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        sr=e.SR
+        self.assertTrue(e._silent_source_measurement(True,sr,sr,0.))
+        for ok,n,want,peak in ((False,sr,sr,0.),(True,sr-1,sr,0.),
+                                 (True,sr,0,0.),(True,sr,sr,1e-5),
+                                 (True,sr,sr,.1),(True,sr,sr,float('nan')),
+                                 (True,sr,sr,float('inf'))):
+            self.assertFalse(e._silent_source_measurement(ok,n,want,peak))
+        p=dict(src=0,s=2.,span=1.,t0=0.,dur=1.)
+        infos=[{'has_audio':True},{'has_audio':True},{'has_audio':False}]
+        for ok,length,expected in ((True,sr,True),(False,sr,False),(True,sr-1,False)):
+            with self.subTest(ok=ok,length=length):
+                def decoder(*args,decode_status):
+                    decode_status['ok']=ok
+                    return np.zeros((length,2),np.float32)
+                proof=set()
+                with patch.object(e,'load_audio',side_effect=decoder), \
+                     patch.dict(e.AUDIO_EXTRAS,{'sfx':False,'bed':False}):
+                    mix=e.build_audio([p],['silent']*3,infos,None,'montage',1.,
+                                      np.random.default_rng(1),source_silence=proof)
+                self.assertFalse(np.any(mix))
+                self.assertEqual(e._selected_source_silence([p],infos,proof),expected)
+                # Same output silence cannot certify a changed source, start,
+                # interval, or placement, even after a successful decode.
+                for change in (dict(src=1),dict(s=2.1),dict(span=.9),dict(t0=.1),dict(dur=.9)):
+                    self.assertFalse(e._selected_source_silence([dict(p,**change)],infos,proof))
+                self.assertTrue(e._selected_source_silence([dict(p,src=2)],infos,proof))
+        # A decoder error is evidence of neither silence nor absent audio.
+        for code,stderr,ok in ((0,b'',True),(1,b'',False),(0,b'decode error',False)):
+            status={}
+            with patch.object(e,'sh',return_value=subprocess.CompletedProcess([],code,
+                    stdout=np.zeros((sr,2),np.float32).tobytes(),stderr=stderr)):
+                decoded=e.load_audio('silent',sr,2,decode_status=status)
+            self.assertEqual(status['ok'],ok)
+            self.assertFalse(np.any(decoded))
+
+
 class SourceClockTests(unittest.TestCase):
     def test_round_absolute_beat_once(self):
         from studio.timing import align

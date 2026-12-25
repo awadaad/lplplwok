@@ -194,3 +194,117 @@ class TransitionDirectionTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+class MeasuredAccentTransitionTests(unittest.TestCase):
+    """Numerical music evidence with real silent visual planning inputs only."""
+
+    def test_final_cut_accent_uses_actual_excerpt_evidence_not_labels_or_nearby_crest(self):
+        from studio.timing import cut_accent_strengths
+        rms=np.full(32,-12.)
+        rms[24]=-95.  # full recording bin [12,12.5), not excerpt clock
+        music=dict(start=10.,beats=[.8,1.6,2.4,3.2,4.],strength=[1.]*5,
+                   beats_abs=[10.8,11.5,12.4,13.2,14.],strength_abs=[.01,1.,.95,.85,.01],
+                   rms=rms,acc=dict(events=[(10.81,'kick',.77),(11.6,'hat',1.),(12.4,'snare',1.)]),
+                   moments=dict(vocal_entries=[5.],bass_hits=[5.]),drop=5.,phrases=[5.])
+        np.testing.assert_allclose(cut_accent_strengths(music,[.8,1.6,2.4,3.2,4.,5.],30,
+                                                         attacks=[(4.,.7),(5.045,1.)]),
+                                   [.77,0.,0.,.85,.7,0.])
+        self.assertFalse(np.any(cut_accent_strengths(None,[0.,1.],30)))
+
+    def test_reference_flash_prior_respects_real_accent_and_quiet_or_explicit_choice(self):
+        import editor_ai as e
+        db=Mock(ok=True)
+        context=dict(_mix={'flash':1.,'hard':0.},_timed_music=True,hit=.01,_quiet_section=True)
+        with patch.object(e,'load_ref_db',return_value=db),patch.object(e,'feedback_weights',return_value={}):
+            def choose(**updates):
+                ctx=dict(context,**updates)
+                return e.pick_transition_db({}, {}, ctx, None,np.random.default_rng(42),True)[0]
+            self.assertIsNone(choose())
+            self.assertIsNone(choose(hit=.54,_quiet_section=False))
+            self.assertIsNone(choose(hit=.95))
+            self.assertEqual(choose(hit=.95,_quiet_section=False),'flash')
+            self.assertEqual(choose(hit=.95,_explicit_flicker=True),'flash')
+            self.assertEqual(choose(_timed_music=False),'flash')  # visual-only creative transition
+            self.assertEqual(choose(_mix={'flash':100.,'zoom':1.}),'zoom')
+            self.assertIsNone(choose(hit=float('nan'),_quiet_section=False))
+
+    def test_real_planner_weak_breakdown_stays_clean_and_actual_accent_keeps_flash(self):
+        import editor_ai as e
+        from studio import competition
+        import copy,os
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);analyses=[];srcs=[];infos=[]
+            for i in range(6):
+                path=root/f'visual{i}.mp4';source(path,i)
+                info=e.media_info(str(path));self.assertFalse(info['has_audio'])
+                srcs.append(str(path));infos.append(info)
+                with patch.object(e,'face_detector',return_value=None), \
+                     patch.object(e,'person_segmenter',return_value=None), \
+                     patch.object(e,'person_size',return_value=None):
+                    analyses.append(e.analyze(str(path),info,None))
+            for kind in ('weak','medium','genuine','drop'):
+                with self.subTest(kind=kind):
+                    st=e.make_style('montage','normal',None,rng=random.Random(3))
+                    st.update(shot=.4,slow_pace=True,zoom=0.,cards=0,repeat=0,end_card=False,doodle=0,
+                              fx3d=0,slowmo=False,ramps=0,fast_flow=False,flicker=False,flash=.35,hits=0)
+                    relative=np.arange(0.,4.8,.4);strength=np.full(len(relative),.01);start=4.
+                    sections=[(0.,4.8,'breakdown')] if kind=='weak' else [(0.,1.6,'breakdown'),(1.6,4.8,'mid')]
+                    if kind=='genuine':strength[4]=.95
+                    if kind=='medium':strength[4]=.4
+                    music=dict(L=4.8,drop=1.6 if kind=='drop' else None,fixed=True,start=start,period=.4,bpm=150.,
+                               rms=np.full(24,-45.),beats=relative,strength=strength,beats_abs=relative+start,
+                               strength_abs=strength,sections=sections,acc=dict(events=[],energy=np.zeros(900)))
+                    db=Mock(ok=True);db.style_for.return_value=({'flash':1.},'fixture');db.repeat_rate.return_value=.44
+                    with patch.object(e,'load_ref_db',return_value=db),patch.object(e,'feedback_weights',return_value={}):
+                        plan,_=e.plan_montage(analyses,st,4.8,music,random.Random(3))
+                    flash=[round(p['t0'],3) for p in plan if p.get('tin')=='flash']
+                    strong=[round(p['t0'],3) for p in plan if p.get('_strong_hit')]
+                    if kind=='weak':
+                        self.assertEqual(len(plan),6)
+                        self.assertEqual(st['_roles'],['breathe']*5+['outro'])
+                        self.assertEqual((strong,flash),([],[]))
+                        self.assertTrue(all(not p.get('sfx') for p in plan))
+                        # Matched visual-only control: restore precisely the
+                        # three old reference flashes at .8, 1.6 and 2.4 s.
+                        # No soundtrack or effects are synthesized; both
+                        # renders copy the identical silent AAC input.
+                        legacy=copy.deepcopy(plan)
+                        joins=(.8,1.6,2.4)
+                        for shot in legacy:
+                            if any(abs(shot['t0']-t)<1e-6 for t in joins):
+                                shot.update(tin='flash',sfx='hit')
+                        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','anullsrc=r=48000:cl=stereo',
+                                        '-t','4.8','-c:a','aac',str(root/'audio_master.m4a')],check=True)
+                        neutral=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,vignette=False,
+                                     grain=0.,loop=True,glow=0.)
+                        frames=[];hashes=[]
+                        for name,trial in (('legacy',legacy),('clean',copy.deepcopy(plan))):
+                            out=root/f'{name}.mp4'
+                            with patch.multiple(e,W=96,H=54,FPS=30,_ENC='libx264'), \
+                                 patch.dict(os.environ,EDITOR_RIFE='off'), \
+                                 patch.object(e,'master_audio',return_value='audio_master.m4a'):
+                                e.render(trial,srcs,infos,root,'silent.wav',None,out,dict(neutral),'crop',None,None)
+                            frame=np.frombuffer(competition.decode_video(str(out)),np.uint8).reshape(-1,54,96)
+                            m=competition.inspect_render(dict(path=str(out),fps=30,duration=4.8,timeline=trial,
+                                                              qc={},intentional_silence=True))
+                            self.assertTrue(m['silent']);self.assertEqual(len(frame),144)
+                            frames.append(frame);hashes.append(m['audio_hash'])
+                        self.assertEqual(hashes[0],hashes[1])
+                        levels=[(float(frames[0][round(t*30)].mean()),float(frames[1][round(t*30)].mean())) for t in joins]
+                        self.assertTrue(all(a-b>85. for a,b in levels),levels)
+                        print('Quiet-section flash frame luminance:',[(round(a,2),round(b,2)) for a,b in levels])
+                    elif kind=='medium':
+                        self.assertEqual((strong,flash),([],[]))  # moderate onset can guide ordinary motion, not flash
+                    elif kind=='genuine':
+                        self.assertEqual((strong,flash),([1.6],[1.6]))
+                        self.assertEqual([round(p['t0'],3) for p in plan if p.get('sfx')=='hit'],[1.6])
+                    else:
+                        # A structural drop retains creative emphasis without
+                        # claiming a strong measured beat that was absent.
+                        self.assertEqual((strong,flash),([],[]))
+                        target=next(p for p in plan if p.get('is_drop'))
+                        self.assertAlmostEqual(target['t0'],1.6)
+                        self.assertTrue(target['flash'])
+                        self.assertEqual(target['tin'],'whip')
+                    self.assertAlmostEqual(sum(p['dur'] for p in plan),4.8)

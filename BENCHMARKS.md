@@ -2610,3 +2610,40 @@ These are actual parser, authorized source resolution and planner-option
 checks with controlled stop before rendering; no protected media, model
 calls or music were used. General multilingual understanding, ambiguous
 unmarked names and a global no-effects instruction are not claimed solved.
+
+### Measured accents constrain learned transition vocabulary
+
+On 01ddd285, six genuinely analyzed synthetic silent visual clips and a
+numeric 4.8 s breakdown (`.01` for every beat strength, −45 dB RMS bins,
+no percussion or measured transient events) produced six shots. The
+ordinary planner called all six cuts strong hits because a relative
+percentile of its scheduler weights included an opening sentinel of 1.
+A reference vocabulary control with 100% flash then selected three
+flash/hit transitions at 0.8, 1.6 and 2.4 s despite zero strong accent
+support and five intended breathe roles. Reference probability alone is
+not measured evidence. The corrected planner checks actual final boundary
+frames against source-matched beat strengths, measured kick/snare events,
+or measured attacks within one frame. It uses absolute strength floors
+as well as relative priority, never inferring strength from opening,
+phrase or drop labels. A moderate .4 onset can still guide ordinary
+movement but cannot certify a strong hit. Learned flash on timed music
+requires .55 measured support (the existing clean-joins threshold) and
+respects quiet holds unless flicker was explicitly requested. Visual-only
+non-flash/flash choices, explicit template treatment, and deliberate
+opening/drop emphasis remain available.
+
+The weak fixture retains all six cuts and reduces strong-hit labels 6→0,
+learned flash/hit joins 3→0. A genuine .95 matched beat at 1.6 s in the
+mid section still yields exactly one learned flash/hit, and an intentional
+structural drop keeps its original whip/flash at 1.6 s without a false
+strong-hit claim. Numeric controls also verify source excerpt offsets,
+absolute/relative mismatch, silent-RMS veto, hat-only/cue-only exclusion,
+and no support from a measured onset beyond one frame. Matched independent
+silent renders of 144 frames restore the three observed old flash choices
+for comparison. At the three cut frames, mean luminance was
+222.41→56.62, 220.51→47.76, 223.98→64.38; decoded silent audio hashes
+and frame counts were identical. The old bright interruptions are thus
+removed on this deliberately quiet control. This is measured exposure and
+planning evidence on synthetic visuals/numeric features, not a real
+soundtrack analysis or human preference result. No audio signal beyond
+silence, protected media, or recordings were generated or acquired.

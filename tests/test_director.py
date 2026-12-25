@@ -1321,7 +1321,8 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
                     self.assertGreaterEqual(len(cards),4)
                     chronological=sorted(cards,key=lambda x:x["at"])
                     self.assertLess(chronological[0]["motion"],min(c["motion"] for c in chronological[1:]))
-                    chosen=chronological[:3] if variant==0 else chronological[-3:]
+                    chosen=chronological[:3] if variant==0 else (chronological[-3:] if variant==1 else
+                              [chronological[-1],chronological[0],chronological[1]])
                     for c in chosen:
                         at=c["at"];a=at-.5;b=at+.5
                         self.assertTrue(e.shot_is_them(an,a,b)[0])
@@ -1332,9 +1333,10 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
                     return dict(intent="Distinct observed visual arc",**{
                         phase:c["n"] for phase,c in zip(director.STORY_PHASES,chosen)})
                 return direct
-            def style():
+            flashback="Open on the ending, then flash back to the beginning and return to the middle reveal."
+            def style(brief="Short grounded visual arc; keep the observed opening."):
                 st=e.make_style("montage","normal",None,rng=random.Random(1))
-                st.update(_srcs=[source],_story_context={"brief":"Short grounded visual arc; keep the observed opening."},
+                st.update(_srcs=[source],_story_context={"brief":brief},
                           _category="cinematic",intent="cinematic",repeat=0,cards=0,end_card=False,dialogue=False,
                           breaks=0,slowmo=False,ramps=0,flash=0,shake=0,hits=0,zoom=0,trans=0,grain=0,glow=0,
                           looks=False,contrast=1.,sat=1.,loop=False,flicker=False,fade_in=0.,doodle=0,no_flash=True,no_glow=True)
@@ -1342,8 +1344,8 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
             subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
                             "-t","3","-c:a","aac",str(wd/"audio_master.m4a")],check=True)
             alternatives=[]
-            for variant in (0,1):
-                st=style()
+            for variant in (0,1,2):
+                st=style(flashback) if variant==2 else style()
                 with mock.patch.dict(e.AI,{"ok":True}),mock.patch.object(e,"ai_json",side_effect=ask(variant)), \
                      mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(4,dtype=float)),[.5]*4)):
                     plan,_=e.plan_montage([an],st,3.,None,random.Random(1))
@@ -1363,6 +1365,16 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
                 matched=similarities.argmax(1)
                 aligned=director.story_alignment(plan,story,rendered=True)
                 self.assertTrue(all(r["retained"] for r in aligned))
+                if variant==2:
+                    self.assertEqual(story["source_order"],"explicit nonlinear presentation")
+                    self.assertFalse(director.explicit_chronology(flashback))
+                    times=[story["anchors"][phase]["at"] for phase in director.STORY_PHASES]
+                    self.assertGreater(times[0],times[2]);self.assertGreater(times[2],times[1])
+                    actual_times=[int(matched[r["output_frame"]]) for r in aligned]
+                    self.assertGreater(actual_times[0],actual_times[2]);self.assertGreater(actual_times[2],actual_times[1])
+                    self.assertEqual([r["output_frame"] for r in aligned],sorted(r["output_frame"] for r in aligned))
+                    print("NONLINEAR DECODED CONTROL "+json.dumps(dict(anchor_times=times,
+                              observed_source_frames=actual_times,output_frames=[r["output_frame"] for r in aligned])))
                 for r in aligned:
                     expected=story["anchors"][r["phase"]]["at"]
                     self.assertLessEqual(abs(int(matched[r["output_frame"]])-round(expected*15)),1)
@@ -1374,6 +1386,14 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
                 alternatives.append((story["anchors"],tuple(matched)))
             self.assertNotEqual(alternatives[0][0],alternatives[1][0])
             self.assertNotEqual(alternatives[0][1][:15],alternatives[1][1][:15])
+            # Exact same real card choices, but without an explicit request
+            # to reorder, cannot override increasing source-time validation.
+            for brief in ("Short grounded visual arc", "Preserve natural chronology", "Do not use a flashback"):
+                st=style(brief)
+                with mock.patch.dict(e.AI,{"ok":True}),mock.patch.object(e,"ai_json",side_effect=ask(2)), \
+                     mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(4,dtype=float)),[.5]*4)):
+                    e.plan_montage([an],st,3.,None,random.Random(1))
+                self.assertNotEqual(st["_story"]["status"],"directed")
 
             # Separate deterministic solver stress: actual source candidates,
             # but a synthetic duplicate signal to exercise *each* re-solve,
@@ -1676,3 +1696,35 @@ class RelativeDarkPictureEvidenceTests(unittest.TestCase):
                     else:
                         self.assertLess(float(g.mean()),1.)
                         self.assertLessEqual(an['dead_from'],8.01)
+
+
+class ExplicitNonlinearBriefTests(unittest.TestCase):
+    def test_only_positive_explicit_reordering_relaxes_same_source_order(self):
+        for brief in ('Open on the ending, then flash back to the beginning.', 'Use a flashback montage.',
+                      'Make a nonlinear story.', 'A non-linear montage with flashbacks.',
+                      'Edit in reverse chronological order.', 'Use reverse chronology.', 'Include a flash-forward.'):
+            self.assertTrue(director.explicit_nonlinear(brief),brief)
+            self.assertFalse(director.explicit_chronology(brief),brief)
+        for brief in ('An emotional story', 'Show the clip where a character experiences a flashback.',
+                      'No flashbacks', 'Avoid a flashback', 'Do not use a flashback', 'Don’t use a flashback.',
+                      'Preserve natural chronology and use a flashback.', 'Preserve natural chronology.',
+                      'The subject is a nonlinear movie.', 'Play the video backward.'):
+            self.assertFalse(director.explicit_nonlinear(brief),brief)
+        cards=[dict(n=i+1,source=0,at=float(i+1),fits=list(director.STORY_PHASES)) for i in range(3)]
+        reversed_reply=dict(hook=3,payoff=1,resolution=2,intent='Reveal from the ending, then look back.')
+        self.assertIsNone(director.story_cards_reply(reversed_reply,cards))
+        self.assertIsNotNone(director.story_cards_reply(reversed_reply,cards,nonlinear=True))
+        self.assertFalse(director.story_response_valid(reversed_reply,cards))
+        self.assertTrue(director.story_response_valid(reversed_reply,cards,nonlinear=True))
+        for bad in (dict(reversed_reply,payoff=3),dict(reversed_reply,payoff=99),dict(reversed_reply,hook=True)):
+            self.assertIsNone(director.story_cards_reply(bad,cards,nonlinear=True))
+        duplicate=[dict(c,at=1.) for c in cards]
+        self.assertIsNone(director.story_cards_reply(reversed_reply,duplicate,nonlinear=True))
+        ineligible=[dict(c) for c in cards];ineligible[2]['fits']=['resolution']
+        self.assertIsNone(director.story_cards_reply(reversed_reply,ineligible,nonlinear=True))
+        ask=mock.Mock(return_value=reversed_reply)
+        self.assertIsNotNone(director.story_treatment(cards,{},dict(brief='Use a flashback montage.'),ask,'image'))
+        self.assertIn('nonlinear_source_order',ask.call_args.args[0])
+        self.assertNotIn('their times must strictly increase',ask.call_args.args[0])
+        self.assertIsNone(director.story_treatment(cards,{},dict(brief='Do not use a flashback.'),ask,'image'))
+        self.assertIn('their times must strictly increase',ask.call_args.args[0])

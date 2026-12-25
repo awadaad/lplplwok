@@ -2904,3 +2904,27 @@ and SQLite fixture releases its DB handle. Full integrated Windows gate
 still needed. The earlier real Windows cleanup/rollback/pin targeted
 protocol gate run51741526034 passed eight tests after the CRLF fixture fix.
 No user media or credentials in these results.
+
+### Explicit nonlinear same-source presentation
+
+A real decoded silent single-source control isolated a creative-direction
+contradiction. The user-style brief "Open on the ending, then flash back to
+the beginning and return to the middle reveal" correctly disabled the
+explicit chronology gate, but the original compact story validator required
+same-source timestamps to increase anyway. Eligible displayed moments at
+5.625 → 1.625 → 3.625 seconds were rejected and the fallback instead selected
+1.625 → 6.625 → 5.625. The actual explicitly nonlinear request now relaxes
+only same-source presentation order: duplicate times/cards, unobserved or
+phase-ineligible IDs, identity, clean source windows, hard anchor assignment,
+output ordering and decoded retention remain enforced. The prompt and
+independent local-response validator use the same narrow opt-in; generic,
+negated, merely descriptive or conflicting chronology instructions do not
+enable it. An actual short montage and render using distinct eligible source
+cards retained all three flashback-view anchors at 6.375, .875 and 2.125s.
+Independent decoded visual matching identified source frames `[96,13,32]`
+at output frames `[7,22,37]` (15fps), all within one frame of observed source
+centers; technical QC and retained-story checks passed. The same reversed
+card reply with ordinary, chronological and negated-flashback briefs remains
+non-directed, and ordinary increasing alternatives still render completely.
+This deterministic visual-marker control and local transport replay validate
+requested presentation order, not actual model perception or viewer taste.

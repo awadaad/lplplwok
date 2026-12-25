@@ -167,5 +167,19 @@ class LocalRequestTests(unittest.TestCase):
         self.assertIsNone(director.story_cards_reply(abstain,cards,coverage))
 
 
+    def test_explicit_nonlinear_transport_accepts_reverse_only_in_requested_mode(self):
+        cards=[dict(n=i+1,source=0,at=float(i+1),fits=list(director.STORY_PHASES)) for i in range(3)]
+        backwards=dict(hook=3,payoff=1,resolution=2,intent='End first, then flash back.')
+        chronological=dict(backwards,hook=1,payoff=2,resolution=3)
+        schema=director.story_schema(cards)
+        for nonlinear in (False,True):
+            with patch.object(requests,'post',side_effect=[response(json.dumps(backwards)),
+                                                          response(json.dumps(chronological))]) as post:
+                got=editor.ai_json('original story',['image'],schema=schema,
+                                   accept=lambda x:director.story_response_valid(x,cards,nonlinear=nonlinear))
+            self.assertEqual(got,backwards if nonlinear else chronological)
+            self.assertEqual(post.call_count,1 if nonlinear else 2)
+
+
 if __name__=='__main__':
     unittest.main()

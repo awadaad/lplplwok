@@ -4733,6 +4733,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
                         director.explicit_chronology((story_context or {}).get("brief")))
         if coverage:
             story["chronological_coverage"] = coverage
+        nonlinear = not coverage and director.explicit_nonlinear((story_context or {}).get("brief"))
         story_ask = ask_story
         if ask_story is ai_json:
             # The real local service gets a schema restricted to this exact
@@ -4740,13 +4741,15 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             # their original interface and the same grounded validator.
             def story_ask(prompt, images=None):
                 return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
-                               accept=lambda answer: director.story_response_valid(answer,cards,coverage))
+                               accept=lambda answer: director.story_response_valid(answer,cards,coverage,nonlinear))
         reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
                                          grid_jpeg(images) if images else None, coverage=coverage)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
             story.update(status="directed", intent=reply["intent"], anchors=reply["anchors"], slots=slots)
+            if nonlinear:
+                story["source_order"] = "explicit nonlinear presentation"
             if (story_context or {}).get("sequential") or director.explicit_chronology((story_context or {}).get("brief")):
                 story["observed_cards"]=[(c["source"],c["at"]) for c in cards]
             # Anchor choices are feasible and distinct. Reserve their rows

@@ -81,6 +81,41 @@ class Publish(unittest.TestCase):
             self.cli()
         self.assertEqual(self.refs(),saved)
 
+    def _local_release_version(self):
+        (self.src/'editor_ai.py').write_text('VERSION = "10.0.0-dev"')
+        (self.src/'RELEASE.md').write_text('/tree/builds/10.0-dev')
+        (self.src/'compatibility.json').write_text(json.dumps(dict(version='10.0-dev',python='3.12',
+                                                                data_schema=1,bootstrap=1)))
+
+    def test_local_release_gate_rejects_unfetchable_file_count(self):
+        # Real stage + Git ZIP export, disposable local repo only. The scanner
+        # and expensive runtime gate are intentionally mocked by setUp.
+        self._local_release_version()
+        base=set(pub.FILES)
+        for n in range(256-len(base)):
+            name=f'extra-{n}.json'
+            (self.src/name).write_text('{}')
+            base.add(name)
+        self.assertEqual(len(base)+1,257)  # includes generated SHA256SUMS
+        saved=self.refs()
+        with patch.object(pub,'FILES',base):
+            with self.assertRaisesRegex(updater.Failure,'Invalid tree size'):
+                pub.release(False)
+        self.gate.assert_not_called()
+        self.assertEqual(self.refs(),saved)
+
+    def test_local_release_gate_rejects_unfetchable_total_bytes(self):
+        self._local_release_version()
+        # Total includes checksum manifest and all other source files, not
+        # just the size of the biggest single blob.
+        (self.src/'large.json').write_bytes(b'"'+b'x'*15_999_998+b'"')
+        saved=self.refs()
+        with patch.object(pub,'FILES',set(pub.FILES)|{'large.json'}):
+            with self.assertRaisesRegex(updater.Failure,'Oversized'):
+                pub.release(False)
+        self.gate.assert_not_called()
+        self.assertEqual(self.refs(),saved)
+
     def test_authorized_public_destination_and_inconsistent_metadata(self):
         api = self.api
         def public(cwd, path):

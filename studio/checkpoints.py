@@ -11,7 +11,7 @@ STAGES=frozenset(("sources","rendered","delivered",*(f"candidate_{i}" for i in r
 RESULT_FIELDS=frozenset(("ai","ai_notes","competition","degraded","creative_evidence","duration","effects","excerpt","extra",
     "footage","h","hashtags","identity","language","mode","moments","music","pace","palette","path",
     "preview","qc","research","review","sheet","shots","sound","style_name","title","transitions",
-    "videos_used","viewers","w","story","story_alignment","source_review","effect_plan"))
+    "videos_used","viewers","w","story","story_alignment","chronology","source_review","effect_plan"))
 
 
 def valid_id(value):
@@ -148,6 +148,10 @@ class CandidateStore:
     def __init__(self, checkpoint, request, wd, srcs, opts, seed, title, explicit_music,
                  allowed_music, settings):
         self.cp=checkpoint
+        # The request already binds these exact options. A resumed explicit
+        # chronological montage must not get a better rank from missing evidence.
+        from .director import explicit_chronology
+        self.requires_chronology=explicit_chronology((opts or {}).get("_music_brief"))
         self.wd=Path(wd).resolve()
         self.inputs=[str(Path(p).resolve()) for p in srcs]
         self.explicit=str(Path(explicit_music).resolve()) if explicit_music else None
@@ -168,6 +172,15 @@ class CandidateStore:
             raise ValueError("Invalid trial workspace")
         return work
 
+    def chronology_record_ok(self,result):
+        if not self.requires_chronology or result.get("mode")!="montage":
+            return True
+        report=result.get("chronology")
+        if not isinstance(report,dict) or report.get("status") not in ("consistent","violation","unverified"):
+            return False
+        return report["status"]=="unverified" or (report.get("evidence")=="source reader"
+                and isinstance(report.get("sequence"),list) and len(report["sequence"])==len(result.get("timeline") or []))
+
     def snapshot(self,result):
         data={k:v for k,v in result.items() if k in CANDIDATE_FIELDS}
         if result.get("insp"):
@@ -179,6 +192,8 @@ class CandidateStore:
         if self.source_hashes()!=self.source_records:
             raise ValueError("Sources changed during rendering")
         summary=self.snapshot(result)
+        if not self.chronology_record_ok(summary):
+            raise ValueError("Missing or invalid chronological render evidence")
         if Path(summary["path"]).resolve()!=(work/"candidate.mp4").resolve():
             raise ValueError("Not the completed candidate master")
         if summary.get("sheet") and Path(summary["sheet"]).resolve()!=(work/"shots.jpg").resolve():
@@ -207,6 +222,7 @@ class CandidateStore:
             if Path(res["path"]).resolve()!=(work/"candidate.mp4").resolve():return None
             if res.get("sheet") and Path(res["sheet"]).resolve()!=(work/"shots.jpg").resolve():return None
             if not isinstance(res["timeline"],list) or not isinstance(res["qc"],dict):return None
+            if not self.chronology_record_ok(res):return None
             if type(res["fps"]) not in (int,float) or not 1<=res["fps"]<=120:return None
             if type(res["duration"]) not in (int,float) or not 0<res["duration"]<=180:return None
             if not isinstance(data["proposal"],dict):return None

@@ -3724,3 +3724,66 @@ missing or silent waveform evidence, mismatched declared/decoded
 clocks or excess audio/video discrepancy. These are numeric
 receipt and planning controls, not actual audible music-quality
 validation; no new audio or recording was generated or accessed.
+
+### Read-only grounded chronology in timed candidate selection
+
+On b04ddbd2, the progression setup was coupled to permission to reorder
+untimed source windows. A plan with beat metadata, a timed effect, audio
+or dialogue could therefore remain wholly unverified even when the
+three actual selected anchor sources and their observed scene windows
+were sufficient to evaluate progression. Retaining three anchors in the
+right order did not establish the order of every filler shot.
+
+An independent authored silent stage fixture has explicit APPROACH,
+CONTACT and COMPLETE picture labels, with source indices deliberately
+shuffled (2→0→1), inspected source-time anchors and independently measured
+source cuts. Six one-second timed slots use the exact same six source
+windows and 3/3 anchors, with identical verified silent AAC and no black,
+frozen, unplanned-cut, repeat or soft QC faults. Every actual decoded
+frame confirms the backward sequence [0,2,1,0,1,2], versus monotone
+[0,0,1,1,2,2]. The original treatment guard declines both plans because
+beat metadata is present: both receive unverified chronology and the
+same hard rank/story warning count. Their actual measured join costs
+are .1332 and .2926 respectively, so the real old competition selects
+the cheaper but earlier-stage-backtracking master despite the explicit
+chronological instruction.
+
+The correction separates the existing grounded policy setup from its
+optional source-window solver. Only an explicit positive chronological
+brief, complete observed anchor identities/scene support and the
+existing supported three-distinct-source or sole-source scope may
+establish an audit. Timed plans attach only reader-audit metadata; their
+source windows, cuts, duration, speeds, beats, camera, audio and effects
+remain intact. Every actual sampled source window must stay within the
+observed scene region; unsupported windows abstain instead of deriving
+a stage from source ordinal. Planned local stutter/rewind or callback
+timing is unverified, not relabeled as semantic backtracking, while any
+independently supported earlier-stage return still counts. Ordinary
+montage and explicit nonlinear requests are not audited under this
+chronological requirement. No scoring weights or technical/audio hard
+gate ordering changed.
+
+On the exact a554dc replay, the same decoded pair and costs yield
+measured chronology violation versus consistent, story warning counts
+1 versus 0, and the real competition now selects the monotone master.
+The same existing progression-preservation gate rejects replacing
+that consistent master with the backtracking candidate. An actual
+intentional local rewind stays intact and records local temporal
+uncertainty; removing inspected evidence for fillers 1 and 3 produces
+unverified chronology, not a guessed violation. All 180 frames and
+source byte fingerprints remain unchanged by the audit.
+
+Completed candidate and rendered snapshots additionally retain the
+chronology report. Explicit chronological montage candidate resumes
+require a valid report (or honest unverified status); a missing report
+must not silently lower the resumed candidate's measured story warning.
+The actual two selected masters, saved through CandidateStore and
+independently re-decoded on resume, select the same monotone master.
+Removing the chronology report makes the corresponding explicit
+candidate ineligible for restore. Engine-manifest and source/master
+byte checks remain in force.
+
+This establishes the supported anchor-source/timestamp sequence, not
+independent factual event semantics, learned-model competence or human
+preference; stage annotations in this control are authored ground truth,
+not inference results. No external media or non-silent audio was used.

@@ -308,3 +308,71 @@ and fine details still need separate inspection. Unavailable geometry metadata
 or unsupported rotation omits only the optional temporal sheet. This does not
 test Qwen/Ollama, Windows GPU, subjective transition quality or blind viewer
 preference; those remain independent gates.
+
+### Optional ModernGL alpha-correct compositing prototype
+
+Run from the repository root:
+
+    python -m evaluation.gpu_compositor_probe
+    # In a disposable environment with explicitly installed optional wheels:
+    python -m evaluation.gpu_compositor_probe --gl --backend egl --profile
+
+The GL path is completely disabled unless explicitly instantiated. It uses
+the [ModernGL 5.12.0](https://pypi.org/project/moderngl/5.12.0/) and
+[glcontext 3.0.0](https://pypi.org/project/glcontext/3.0.0/) MIT-licensed
+packages, neither a required dependency. The fixed GLSL 330 source is
+local and uses the [Khronos GLSL 3.30 specification](https://registry.khronos.org/OpenGL/specs/gl/GLSLangSpec.3.30.pdf)
+and [official standalone-context API](https://moderngl.readthedocs.io/en/stable/topics/context.html).
+It does not accept generated shader programs or install anything. Three
+bounded layers, at most 3840 × 2160 pixels per image (and maximum dimension
+4096), use source-to-destination pixel-center homographies and straight
+BGRA input, premultiply each texel before bilinear sampling, and composite
+over an opaque BGR frame. Two RGBA8 targets ping-pong and are released with
+per-pass source textures. This is the existing 8-bit encoded-color
+sample space, not physically linear-light blending, HDR or color management.
+
+**Paired results.** A constructed identical-color foreground/background
+control reproduces the original perspective-card blend's zero-border
+interpolation and subsequent, erroneous second multiplication by its
+coverage mask. There are 315–344 fractional-coverage edge pixels per
+orientation. Legacy mean absolute channel error is 30.43–31.04 out of 255
+(maximum 59). A minimal CPU correction (add the already-premultiplied
+warped color directly instead of multiplying by coverage again) reduces
+MAE to 0.44–0.45, maximum 1. Float premultiplied OpenCV and the GLSL shader
+both give exactly zero error on that invariant. The original card's white
+decorative border fully conceals that edge in these small completed-card
+controls; do not infer a visible final-card preference gain from the
+isolated blend alone.
+
+In a three-panel unbordered affine eye-strip control with the original
+shadow treatment, 1,402 edge pixels remain. Relative to an independent
+double-precision bilinear reference, legacy MAE is 20.74227/max 70;
+minimal CPU correction 0.54422/max 3; float premultiplied OpenCV
+0.17190/max 2; actual GLSL 0/max 0. This uses a constructed picture band,
+not a real face or the identity detector. The equivalent minimal production
+change would replace `warped*msk` with `warped` in the alpha-over
+blend in `fx_eyestrip`, and `card*m3` with `card` in `fx_card`,
+clip before uint8 conversion, keep identical geometry and review actual
+rendered effects. No production renderer change is included here.
+
+For overlapping color/mask/title-stroke controls, compare each rendered
+pixel to an independently computed double-precision four-source-pixel
+reference. On portrait, square and landscape the actual GLSL maximum
+error is 1, with no channel error >2; OpenCV corrected maximum is 3–4
+due to quantized sampling. A separate nine-frame subpixel moving disk
+has target centroid and step errors of 0.00000 pixels with GLSL, versus
+0.01369/0.00117 pixels with corrected OpenCV. Asymmetric channel and
+position controls also verify image orientation and native dimensions.
+
+The observed backend was **software EGL Mesa llvmpipe** (LLVM 19.1.7,
+256 bits, OpenGL 4.5 core, Mesa 25.0.7, texture limit 16384) on the cloud
+Linux host. Five 1080 × 1920 one-layer samples after warm-up, including
+allocation and GL upload/readback, had median latency 37.20 ms legacy
+OpenCV; 31.32 ms minimal CPU correction; 54.53 ms float premultiplied
+OpenCV; 25.04 ms software GLSL. Times vary with CPU load; these are not
+RTX 3080 Ti/WGL timings, native decoding, or complete-render speed.
+First validate the actual Windows context, texture memory, upload/readback,
+duration and rendered pixels on the target machine. Keep this isolated
+default-off prototype until matched decoded output and actual artistic
+benefit justify integrating it. No human-preference, masking-model,
+real-footage, audio or GPU-capacity claim is made.

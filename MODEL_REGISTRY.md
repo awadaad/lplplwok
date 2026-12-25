@@ -66,3 +66,14 @@ just successful import. No candidate becomes a mandatory dependency on this
 evidence. Measure peak host RAM/VRAM, runtime, model provenance and native
 Windows compatibility separately. Missing audio, stems or model availability
 must never trigger invented music or claims of listening.
+
+## Optional visual compositor experiment
+
+A fixed GLSL 330 premultiplied-alpha layer compositor is available only as
+an explicit evaluation prototype. ModernGL 5.12.0 and glcontext 3.0.0
+(MIT package metadata and official package documentation) were installed
+only in a disposable Linux evaluation directory; neither is a runtime
+dependency and no additional weights are involved. A software EGL context
+rendered paired visual controls. Windows WGL and RTX 3080 Ti performance,
+color-managed delivery, and artistic benefit remain unvalidated. See
+[evaluation/README.md](evaluation/README.md#optional-moderngl-alpha-correct-compositing-prototype).

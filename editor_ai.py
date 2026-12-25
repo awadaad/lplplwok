@@ -1830,7 +1830,21 @@ def grid_jpeg(frames, labels=None, cols=3, tw=320, annotate=True):
     rows = (len(frames) + cols - 1) // cols
     img = np.zeros((rows * th, cols * tw, 3), np.uint8)
     for k, f in enumerate(frames):
-        t = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
+        fh, fw = f.shape[:2]
+        if fh * w0 == h0 * fw:
+            # Preserve the identical raster/labels/JPEG for same-aspect batches.
+            t = cv2.resize(f, (tw, th), interpolation=cv2.INTER_AREA)
+        else:
+            # Mixed sources must not stretch actual subjects into a different
+            # shape. Keep the existing grid canvas (and image-token budget),
+            # fit the entire display-aspect frame inside its numbered tile.
+            scale = min(tw / fw, th / fh)
+            fit_w = max(1, min(tw, int(round(fw * scale))))
+            fit_h = max(1, min(th, int(round(fh * scale))))
+            resized = cv2.resize(f, (fit_w, fit_h), interpolation=cv2.INTER_AREA)
+            t = np.full((th, tw, 3), 24, np.uint8)
+            x, y = (tw - fit_w) // 2, (th - fit_h) // 2
+            t[y:y + fit_h, x:x + fit_w] = resized
         lab = str(labels[k]) if labels else str(k + 1)
         if annotate:
             cv2.rectangle(t, (0, 0), (18 + 14 * len(lab), 30), (0, 0, 0), -1)

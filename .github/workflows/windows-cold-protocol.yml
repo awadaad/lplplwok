@@ -1,0 +1,66 @@
+name: Windows binary protocol targeted (review-only)
+on:
+  push:
+    branches:
+      - review/windows-cold-protocol-8e68dbae
+    paths:
+      - .github/workflows/windows-cold-protocol.yml
+permissions:
+  contents: read
+jobs:
+  supervisor:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Fetch exact public review source ZIP
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'cold-fixture.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI review source'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/8e68dbae6f1f98b913b325aa7ea54309d4227c1f.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected public source archive structure' }
+          $dir = $folders[0].FullName
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('REVIEW_SOURCE=' + $dir) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host 'Exact source: 8e68dbae6f1f98b913b325aa7ea54309d4227c1f'
+      - name: Verify source and eight targeted process protocol and rollback tests (no external dependencies)
+        run: |
+          Set-Location -LiteralPath $env:REVIEW_SOURCE
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          $env:EDITOR_AI = 'off'
+          $env:EDITOR_DATA = Join-Path $env:RUNNER_TEMP 'Disposable EditorAI data'
+          $env:PYTHONPATH = 'tests;.'
+          @'
+          from pathlib import Path
+          import hashlib, sys, unittest
+          assert sys.version_info[:2] == (3, 12), sys.version
+          print("Python:", sys.version)
+          for line in Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+              expected, name = line.split("  ", 1)
+              assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == expected, name
+          print("Exact archive SHA256 manifest verified.")
+          def offline(event, args):
+              if event in {"socket.connect", "socket.connect_ex", "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyname_ex", "socket.sendto"}:
+                  raise RuntimeError("Network forbidden during supervisor fixtures")
+          sys.addaudithook(offline)
+          names = [
+              'test_supervisor.Supervisor.test_first_auto_start_reaps_real_unaccepted_subprocess_before_next_worker',
+              'test_supervisor.Supervisor.test_wedged_cold_process_is_reaped_and_saved_version_restored',
+              'test_supervisor.Supervisor.test_real_private_bridge_accepts_then_processes_ordinary_updates',
+              'test_supervisor.Supervisor.test_cold_start_rejects_bad_protocol_and_never_acks_it',
+              'test_supervisor.Supervisor.test_bridge_requires_private_start_before_recovery_or_delivery',
+              'test_supervisor.Supervisor.test_rollback_candidate_changed_during_busy_cancel_never_starts_unverified',
+              'test_supervisor.Supervisor.test_pin_candidate_changed_during_worker_close_never_starts_and_restores_saved',
+              'test_supervisor.Supervisor.test_worker_secret_isolation_and_lock',
+          ]
+          print("Targeted suite only; full dependency-bearing Windows gate is separate.")
+          suite = unittest.defaultTestLoader.loadTestsFromNames(names)
+          assert suite.countTestCases() == 8, suite.countTestCases()
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful())
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE

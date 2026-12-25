@@ -379,6 +379,8 @@ class VerifiedReviewTests(unittest.TestCase):
                 binding=JobJournal(journal_path).preview_state(job["_queue_id"],1)
                 self.assertEqual(binding["phase"],"attempted")
                 self.assertEqual(binding["review"]["preview_sha"],hashlib.sha256(kw["files"]["video"][1].read()).hexdigest())
+                self.assertEqual(binding["review"]["preview_dimensions"],[1280,720])
+                self.assertEqual((kw["width"],kw["height"]),(1280,720))
                 kw["files"]["video"][1].seek(0)
                 at_transport.append(binding)
                 return self.ack(77)
@@ -386,6 +388,8 @@ class VerifiedReviewTests(unittest.TestCase):
         def render(paths,*a,**kw):
             res=self.result("a",wd);master=out/"master.mp4"
             Path(res["path"]).rename(master);res["path"]=str(master)
+            res.update(w=1920,h=1080,preview_geometry=dict(width=1280,height=720,
+                sha256=hashlib.sha256(Path(res["preview"]).read_bytes()).hexdigest()))
             return res
         # Interrupt the real worker at its durable DELETE boundary. No
         # manufactured checkpoint restoration, network or media decoding.
@@ -640,6 +644,48 @@ class VerifiedReviewTests(unittest.TestCase):
         self.assertIn("Requested chronology: unverified",report)
         self.assertNotIn("should-not",report)
         self.assertEqual(self.bot.outbox.latest_receipt(1,"123456")["review"],review)
+
+
+    def test_bound_preview_dimensions_persist_and_tampered_retry_metadata_cannot_send(self):
+        from studio import checkpoints
+        from studio.outbox import valid_review,preview_payload_matches
+        res=self.result("a");res.update(w=1920,h=1080,preview_geometry=dict(width=1280,height=720,
+            sha256=hashlib.sha256(Path(res["preview"]).read_bytes()).hexdigest()))
+        self.assertEqual(checkpoints.result_summary(res)["preview_geometry"],res["preview_geometry"])
+        review=self.evidence(res,"b"*32)
+        self.assertTrue(valid_review(review));self.assertEqual(review["preview_dimensions"],[1280,720])
+        self.assertFalse(valid_review(dict(review,preview_dimensions=[True,720])))
+        with self.assertRaises(ValueError):
+            self.evidence(dict(res,preview_geometry=dict(res["preview_geometry"],sha256="0"*64)),"b"*32)
+        legacy=self.evidence(dict(self.result("c")),"c"*32)
+        self.assertNotIn("preview_dimensions",legacy);self.assertTrue(valid_review(legacy))
+        # Old bug sends HQ dimensions as preview dimensions. New receipt
+        # refuses the mismatched metadata before transport or queueing.
+        self.assertFalse(self.bot.send_preview(1,res["preview"],"caption",1920,1080,6,{},res["path"],review=review))
+        self.bot.call.assert_not_called();self.assertEqual(self.bot.outbox.count(),0)
+        expected_bytes=Path(res["preview"]).read_bytes()
+        self.assertFalse(self.bot.send_preview(1,res["preview"],"caption",1280,720,6,{},res["path"],review=review))
+        item,=self.bot.outbox.due(now=10**12)
+        self.assertEqual(item["review"],review);self.assertTrue(preview_payload_matches(item["payload"],review))
+        Path(res["preview"]).unlink()
+        bot=self.new_bot()
+        # Tamper the persisted payload separately from exact verified bytes
+        # and original review: neither retry nor durable handoff is valid.
+        with closing(sqlite3.connect(bot.outbox.db)) as db,db:
+            db.execute("UPDATE previews SET payload=? WHERE id=?",(json.dumps(dict(item["payload"],width=1920,height=1080)),item["id"]))
+        bot.retry_deliveries(now=10**12);bot.call.assert_not_called()
+        self.assertEqual(bot.outbox.count(),1)
+        self.assertFalse(bot.outbox.has_pending_review(1,review))
+        with closing(sqlite3.connect(bot.outbox.db)) as db,db:
+            db.execute("UPDATE previews SET payload=?,next_time=0 WHERE id=?",(json.dumps(item["payload"]),item["id"]))
+        received=[]
+        def upload(method,files,**kw):
+            received.append((method,files["video"][1].read(),kw["width"],kw["height"]))
+            return self.ack(999)
+        bot.call.side_effect=upload;bot.retry_deliveries(now=10**12)
+        self.assertEqual(received,[("sendVideo",expected_bytes,1280,720)])
+        self.assertEqual(bot.outbox.count(),0)
+        self.assertEqual(bot.outbox.latest_receipt(1,bot.bot_key)["review"],review)
 
 
 if __name__ == "__main__":

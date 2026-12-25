@@ -130,10 +130,14 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
         stack.enter_context(mock.patch.object(competition,'decode_audio',side_effect=decode_audio,create=True))
         stack.enter_context(mock.patch.object(competition,'decode_video',side_effect=decode_video))
         stack.enter_context(mock.patch.object(competition,'stream_clock',side_effect=clock,create=True))
+        def geometry(path):
+            if Path(path).name=='preview.mp4':return (720,1280) if defect=='wrong geometry' else (1280,720)
+            return 1920,1080
+        stack.enter_context(mock.patch.object(competition,'preview_video_geometry',side_effect=geometry))
         return render
 
     def test_bad_telegram_preview_cannot_inherit_master_audio_verification(self):
-        for defect in ('missing audio','short audio','short video','shifted clock','long audio clock'):
+        for defect in ('missing audio','short audio','short video','shifted clock','long audio clock','wrong geometry'):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as td:
                 root=Path(td)
                 render=self.scenario(root,defect)
@@ -142,6 +146,8 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
                 self.assertEqual(Path(result['path']).read_bytes(),b'verified HQ fixture')
                 self.assertTrue(result['competition']['metrics']['intentional_silence'])
                 self.assertEqual(result['competition']['preview_delivery']['status'],'verified HQ fallback')
+                self.assertEqual(result['preview_geometry'],dict(width=1920,height=1080,
+                    sha256=__import__('hashlib').sha256(b'verified HQ fixture').hexdigest()))
                 self.assertFalse(result['degraded'])
 
     def test_verified_silent_preview_stays_the_preview_not_hq_fallback(self):
@@ -152,6 +158,8 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
             self.assertEqual(Path(result['preview']).name,'preview.mp4')
             self.assertEqual(Path(result['preview']).read_bytes(),b'preview fixture')
             self.assertEqual(result['competition']['preview_delivery']['status'],'preserved selected HQ audio and clock')
+            self.assertEqual(result['preview_geometry'],dict(width=1280,height=720,
+                sha256=__import__('hashlib').sha256(b'preview fixture').hexdigest()))
             self.assertFalse(result['degraded'])
 
     def test_over_limit_hq_is_preserved_when_invalid_preview_cannot_be_sent(self):
@@ -163,6 +171,36 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception,'HQ.*saved'):
                     competition.compete(render,None,root,root,[],dict(ai=False,pace='fast',original=True),None,root,out_path=destination)
             self.assertEqual(destination.read_bytes(),b'verified HQ fixture')
+
+    def test_preview_geometry_probe_and_file_race_are_pure_transport_controls(self):
+        import hashlib,json
+        from fractions import Fraction
+        import subprocess
+        rows=dict(streams=[dict(codec_type='audio'),dict(codec_type='video',width=1280,height=720)])
+        with mock.patch.object(subprocess,'check_output',return_value=json.dumps(rows).encode()) as probe:
+            self.assertEqual(competition.preview_video_geometry('fixture.mp4'),(1280,720))
+            self.assertNotIn('-count_frames',probe.call_args.args[0])
+        invalid=[dict(rows,streams=[dict(codec_type='video',width=True,height=720)]),
+                 dict(rows,streams=[dict(codec_type='video',width=1280,height=720),dict(codec_type='video',width=1280,height=720)]),
+                 dict(rows,streams=[dict(codec_type='video',width=1280,height=720,disposition={'attached_pic':1})]),
+                 dict(rows,streams=[dict(codec_type='video',width=1280,height=720,side_data_list=[dict(rotation=90)])])]
+        for packet in invalid:
+            with mock.patch.object(subprocess,'check_output',return_value=json.dumps(packet).encode()):
+                with self.assertRaises(ValueError):competition.preview_video_geometry('fixture.mp4')
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);master=root/'master.mp4';preview=root/'preview.mp4'
+            master.write_bytes(b'fake master');preview.write_bytes(b'fake preview')
+            clock=(Fraction(0),Fraction(1),Fraction(1));audio=bytes(16);frame=bytes(96*54)
+            expected=dict(audio_hash=hashlib.sha256(audio).hexdigest(),frames=1)
+            def race(path):
+                if path==master:return 1920,1080
+                preview.write_bytes(b'changed after decoded verification')
+                return 1280,720
+            with mock.patch.multiple(competition,decode_audio=mock.Mock(return_value=audio),
+                    decode_video=mock.Mock(return_value=frame),stream_clock=mock.Mock(return_value=clock),
+                    preview_video_geometry=mock.Mock(side_effect=race)):
+                with self.assertRaisesRegex(ValueError,'Artifact changed'):
+                    competition.verify_preview(master,preview,expected)
 
     def test_silent_real_preview_preserves_audio_stream_clock_and_count(self):
         import hashlib,json,subprocess
@@ -190,7 +228,8 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
                         len(competition.decode_video(str(path)))//(96*54))
             expected=measured(master)
             self.assertEqual(expected,measured(preview))
-            competition.verify_preview(master,preview,dict(audio_hash=expected[1],frames=expected[3]))
+            geometry=competition.verify_preview(master,preview,dict(audio_hash=expected[1],frames=expected[3]))
+            self.assertEqual(geometry,dict(width=64,height=42,sha256=hashlib.sha256(preview.read_bytes()).hexdigest()))
 
 
 class ExactExcerptIdentityTests(unittest.TestCase):

@@ -78,12 +78,36 @@ def valid_required_story(data):
     return data["status"]!="not_applicable" and (data["status"]=="retained")==(data["unverified_checks"]==0)
 
 
+def valid_preview_dimensions(value):
+    return (isinstance(value,list) and len(value)==2
+            and all(type(x) is int and 1<=x<=10000 for x in value))
+
+
+def valid_preview_geometry(value):
+    return (isinstance(value,dict) and set(value)=={"width","height","sha256"}
+            and valid_preview_dimensions([value["width"],value["height"]])
+            and isinstance(value["sha256"],str) and _HEX64.fullmatch(value["sha256"]) is not None)
+
+
+def preview_payload_matches(payload,review):
+    """New review dimensions are byte-bound, not untrusted transport hints.
+
+    Older records remain readable, with no manufactured geometry proof.
+    """
+    if review is None:return True
+    if not isinstance(review,dict) or not isinstance(payload,dict):return False
+    if "preview_dimensions" not in review:return True
+    return (valid_preview_dimensions(review["preview_dimensions"])
+            and review["preview_dimensions"]==[payload.get("width"),payload.get("height")])
+
+
 def valid_review(data):
     """Only compact allowlisted evidence; no titles, paths, prompts, model prose or tokens."""
     keys = {"bot", "chat", "job", "trial", "master_sha", "preview_sha", "winner", "trials",
             "counts", "flags", "faults", "references", "av_gap_s"}
-    if not isinstance(data, dict) or set(data) not in (keys,keys|{"required_story"}):
+    if not isinstance(data, dict) or not keys.issubset(data) or set(data)-keys-{"required_story","preview_dimensions"}:
         return False
+    if "preview_dimensions" in data and not valid_preview_dimensions(data["preview_dimensions"]):return False
     if "required_story" in data and not valid_required_story(data["required_story"]):
         return False
     if not isinstance(data["bot"], str) or not _BOT.fullmatch(data["bot"]):
@@ -131,6 +155,11 @@ def build_review(bot, chat, job, result, roots):
                 av_gap_s=_number(metrics.get("av_length_gap_s")))
     if "required_story_evidence" in metrics:
         data["required_story"]=metrics["required_story_evidence"]
+    if "preview_geometry" in result:
+        geometry=result["preview_geometry"]
+        if not valid_preview_geometry(geometry) or geometry["sha256"]!=data["preview_sha"]:
+            raise ValueError("Verified preview geometry no longer matches actual bytes")
+        data["preview_dimensions"]=[geometry["width"],geometry["height"]]
     if not valid_review(data):
         raise ValueError("Invalid delivery review evidence")
     return data
@@ -196,7 +225,8 @@ class PreviewOutbox:
     def add(self, source, payload, now=None, review=None):
         if not valid_payload(payload):
             raise ValueError("Invalid preview payload")
-        if review is not None and (not valid_review(review) or review["chat"] != payload["chat"]):
+        if review is not None and (not valid_review(review) or review["chat"] != payload["chat"]
+                                   or not preview_payload_matches(payload,review)):
             raise ValueError("Invalid pending review evidence")
         data = json.dumps(payload, ensure_ascii=True)
         ident = uuid.uuid4().hex
@@ -282,7 +312,8 @@ class PreviewOutbox:
                              "ON p.id=r.id WHERE p.id=?", (ident,)).fetchone()
             if row and row[1] is not None:
                 saved, expected = json.loads(row[0]), json.loads(row[1])
-                if not valid_payload(saved) or not valid_review(expected) or expected != review:
+                if (not valid_payload(saved) or not valid_review(expected) or expected != review
+                        or not preview_payload_matches(saved,expected)):
                     raise ValueError("Pending review binding changed")
                 self._record(db, saved["chat"], expected, response)
             elif review is not None:
@@ -319,7 +350,8 @@ class PreviewOutbox:
             for ident,raw,evidence in rows:
                 try:
                     data=json.loads(raw);saved=json.loads(evidence)
-                    if not valid_payload(data) or data["chat"]!=chat or not valid_review(saved) or saved!=review:
+                    if (not valid_payload(data) or data["chat"]!=chat or not valid_review(saved) or saved!=review
+                            or not preview_payload_matches(data,saved)):
                         continue
                     path=self.path(ident)
                     if path.is_symlink():continue

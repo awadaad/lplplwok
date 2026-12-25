@@ -36,7 +36,7 @@ from studio.runtime import fetch_asset, verified_segmentation_bytes
 from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status, acquisition, identity_evidence, cut_evidence
-from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
+from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged, valid_preview_geometry, preview_payload_matches
 import secrets
 import sqlite3
 
@@ -17608,8 +17608,9 @@ class Bot:
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
             if review is not None and (not valid_review(review) or review["bot"] != getattr(self,"bot_key",None)
-                                       or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
-                self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
+                                       or review["chat"] != chat or not preview_payload_matches(payload,review)
+                                       or Path(source).is_symlink() or not preview_matches(f, review)):
+                self.send(chat, "⚠️ Preview file or delivery geometry changed after verification. Not uploaded; the HQ edit stays on the PC.")
                 return False
             if before_send is not None:
                 before_send()   # durable attempted state, after preview validation, before I/O
@@ -17640,7 +17641,8 @@ class Bot:
     def retry_deliveries(self, now=None):
         for item in self.outbox.due(now):
             data, review = item["payload"], item.get("review")
-            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"])):
+            if not valid_payload(data) or (review is not None and (not valid_review(review) or review["chat"] != data["chat"]
+                                        or not preview_payload_matches(data,review))):
                 log("pending preview metadata is invalid")
                 self.outbox.defer(item["id"], item["attempts"], now)
                 continue
@@ -19598,6 +19600,26 @@ class Bot:
                 return (self.outbox.contains_master(chat,res["path"]) or
                         (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
             already_queued=bool(completed and delivery_state is None and handed_off())
+            preview_w,preview_h=res.get("w",1280),res.get("h",720)
+            if not already_queued and "preview_geometry" in res:
+                geometry=res["preview_geometry"]
+                # New renders carry actual verified preview dimensions and
+                # its byte hash, including the unchanged HQ fallback. Never
+                # infer these from the larger selected master or send a
+                # stale new receipt as an unverified legacy upload.
+                try:
+                    if not valid_preview_geometry(geometry):raise ValueError("Invalid preview geometry")
+                    preview_w,preview_h=geometry["width"],geometry["height"]
+                    if evidence is not None:
+                        if (evidence.get("preview_dimensions")!=[preview_w,preview_h]
+                                or evidence.get("preview_sha")!=geometry["sha256"]):
+                            raise ValueError("Preview geometry not bound to delivery review")
+                    elif checkpoints.valid_id(durable_id) and bot_key:
+                        raise ValueError("Verified preview delivery review unavailable")
+                    elif checkpoints.file_record(res["preview"],(OUT_DIR,wd))["sha256"]!=geometry["sha256"]:
+                        raise ValueError("Preview changed")
+                except (OSError,ValueError,TypeError,KeyError):
+                    raise UserError("Preview delivery dimensions or file could not be verified. No preview was sent; the HQ edit stays on the PC.") from None
             send_kwargs={"review":evidence}
             if not already_queued and evidence is not None and checkpoints.valid_id(durable_id) and bot_key:
                 try:
@@ -19613,7 +19635,7 @@ class Bot:
                         raise UserError("Could not durably start the exact verified upload. No preview was sent; the HQ edit stays on the PC.") from None
                 send_kwargs["before_send"]=before_send
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
-                                         res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
+                                         preview_w, preview_h, int(res["duration"]), kb, res["path"],
                                          **send_kwargs)
             if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())

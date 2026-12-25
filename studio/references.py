@@ -9,6 +9,8 @@ import sqlite3
 import time
 from urllib.parse import urlparse
 
+from studio import reference_admission
+
 STOP = frozenset("edit edits editing video videos short shorts viral trending the and for with of a an in to".split())
 GENRES = ("cinematic storytelling", "sports action", "artist performance", "automotive detail",
           "emotional portrait", "typography motion", "minimalist fashion", "documentary montage",
@@ -430,7 +432,7 @@ class Index:
             AND mode IN ('local-authorized','licensed-visual-only','curated-visual-only')
             AND json_type(payload,'$.source_group')='text' LIMIT 1""").fetchone() is not None
 
-    def retrieve(self,query,limit=16,measured=False,*,diverse=True):
+    def retrieve(self,query,limit=16,measured=False,*,diverse=True,_admission=None,_query_words=None):
         """Rank individually searchable references; measured priors get one vote per reviewed cohort.
 
         Metadata discovery retains its old creator cap only. A review caller
@@ -438,14 +440,14 @@ class Index:
         style callers never do. No title/tag similarity invents provenance.
         """
         if limit<=0: return []
-        words=sorted(tokens(query))[:24]
+        words=sorted(tokens(query))[:24] if _query_words is None else list(_query_words)[:96]
         if not words: return []
         marks=",".join("?" for _ in words)
         clause=" AND r.profile IS NOT NULL" if measured else ""
         balanced=measured and diverse and self._has_grouped_evidence()
         # A long cohort must not consume the pre-ranking candidate cap; retain
         # the historical bound when there are no explicit measured cohorts.
-        cap="" if balanced else " LIMIT 2000"
+        cap="" if balanced or _admission is not None else " LIMIT 2000"
         rows=self.db.execute(f"""SELECT r.*,count(*) matches FROM terms t JOIN refs r USING(key)
             WHERE t.token IN ({marks}) {clause} GROUP BY r.key
             ORDER BY matches DESC,r.updated DESC{cap}""",words).fetchall()
@@ -454,6 +456,11 @@ class Index:
         # shared adjective (e.g. "bright") is not comparable evidence.
         # Such examples can still inspire through general_profiles, but
         # must not silently change the measured style or pacing prior.
+        # Gate before lexical thresholding and cohort/creator caps: a highly
+        # ranked but unrelated profile must not crowd out relevant evidence.
+        if _admission is not None:
+            rows=[r for r in rows if r["profile"] and _admission(dict(json.loads(r["payload"]),
+                  profile=exposed_profile(json.loads(r["profile"]),r["mode"]),mode=r["mode"]))]
         strongest=rows[0]["matches"] if rows else 0
         min_matches=max(2, math.ceil(strongest/2)) if measured and strongest>=2 else 1
         for r in rows:
@@ -483,6 +490,19 @@ class Index:
             if group: groups.add(group)
             if len(result)>=limit: break
         return result
+
+    def retrieve_style(self,query,*,topic="",brief="",subject="",limit=12):
+        """Automatic edit priors require measured subject/technique evidence.
+
+        Raw retrieval remains available for explicitly requested individual
+        reference lookup and metadata exploration; it is not content proof.
+        """
+        required=reference_admission.anchors(topic,brief,subject)
+        if not required:
+            return []
+        return self.retrieve(query,limit=limit,measured=True,
+                             _admission=lambda row: reference_admission.permits(row,required),
+                             _query_words=reference_admission.lookup_terms(required))
 
     def mark_preferred(self,url):
         # Preference is not fabricated popularity. Only mark an indexed row.

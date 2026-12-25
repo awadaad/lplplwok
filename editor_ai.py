@@ -2100,7 +2100,8 @@ def bootstrap_reference_knowledge():
         return 0
 
 
-def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, song=None, song_path=None):
+def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, song=None, song_path=None,
+                     reference_brief=None, requested_subject=""):
     """Grow a metadata index; selectively learn from permitted source evidence."""
     progress = progress or (lambda *a, **k: None)
     root = Path(os.getenv("EDITOR_REFERENCE_LIBRARY") or DATA / "reference-library")
@@ -2172,7 +2173,12 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
             except Cancelled: raise
             except (OSError,ValueError,TypeError,subprocess.SubprocessError): continue
         relevant=index.retrieve(lookup,limit=16)
-        measured=index.retrieve(lookup,limit=12,measured=True)
+        # Automatic edits require subject/technique content evidence. Direct
+        # reference inspection retains lexical lookup for explicit source
+        # queries; its matches are not identity/content verification.
+        measured=(index.retrieve_style(lookup,topic=topic,brief=reference_brief,
+                                      subject=requested_subject,limit=12)
+                  if reference_brief is not None else index.retrieve(lookup,limit=12,measured=True))
         general=index.general_profiles(exclude=[e["key"] for e in measured],limit=3)
         counts=index.stats()
         cohorts=index.cohort_stats()
@@ -2188,6 +2194,8 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
         return p
     prof=dict(query=query,time=time.time(),found=len(found),read=len(details),
               watched=len(measured),knowledge=counts["indexed"],measured_library=counts["measured"],
+              reference_admission=("measured subject/technique evidence; not identity verification" if reference_brief is not None
+                                   else "explicit lexical reference lookup; not identity verification"),
               measured_cohorts=cohorts["groups"],measured_grouped_works=cohorts["grouped_works"],
               measured_ungrouped_works=cohorts["ungrouped_works"],measured_vote_units=cohorts["vote_units"],
               refs=[dict(title=e.get("title"),url=e.get("url"),views=e.get("views",0)) for e in relevant[:12]],
@@ -2225,6 +2233,8 @@ def find_inspiration(query, wd, progress, topic="", deep=8, extra_queries=None, 
                              f"{cohorts['ungrouped_works']} ungrouped).")
     else:
         prof["summary"]=f"{counts['indexed']} metadata records; no matching measured reference profiles yet."
+        if reference_brief is not None and general:
+            prof["summary"]+=" Other measured techniques are cross-style inspiration only."
     progress(prof["summary"])
     return prof
 
@@ -13298,7 +13308,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             insp = find_inspiration(query, wd, progress, topic=topic, deep=int(o.get("research_depth", 12)),
                                     extra_queries=[style_query+" edit"] if style_query else [],
                                     song=o.get("song") if named else None,
-                                    song_path=named["path"] if named else None)
+                                    song_path=named["path"] if named else None,
+                                    reference_brief=str(o.get("_music_brief") or ""),
+                                    requested_subject=str(o.get("name") or ""))
         except Exception as e:
             log("inspiration failed:", e)
     text_attempted = bool(o.get("_text_attempted"))

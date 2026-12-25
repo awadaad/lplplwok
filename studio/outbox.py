@@ -264,11 +264,40 @@ class PreviewOutbox:
             return False
         try:
             with closing(self.connect()) as db:
-                rows = db.execute("SELECT evidence FROM deliveries WHERE bot=? AND chat=? AND job=?",
+                rows = db.execute("SELECT message,accepted,evidence FROM deliveries WHERE bot=? AND chat=? AND job=?",
                                   (review["bot"], chat, review["job"])).fetchall()
-            return any(json.loads(row[0]) == review for row in rows)
+            for message,accepted,evidence in rows:
+                try:saved=json.loads(evidence)
+                except (TypeError,ValueError):continue
+                if (type(message) is int and 0<message<2**63 and type(accepted) is int and 0<accepted<2**63
+                        and valid_review(saved) and saved==review):
+                    return True
+            return False
         except (sqlite3.Error, TypeError, ValueError):
             return False
+
+    def has_pending_review(self, chat, review):
+        """An exact, byte-verified durable retry is not a delivery receipt."""
+        if not valid_review(review) or type(chat) is not int or review["chat"]!=chat:
+            return False
+        try:
+            with closing(self.connect()) as db:
+                rows=db.execute("SELECT p.id,p.payload,r.evidence FROM previews p "
+                                "JOIN pending_reviews r ON p.id=r.id").fetchall()
+            for ident,raw,evidence in rows:
+                try:
+                    data=json.loads(raw);saved=json.loads(evidence)
+                    if not valid_payload(data) or data["chat"]!=chat or not valid_review(saved) or saved!=review:
+                        continue
+                    path=self.path(ident)
+                    if path.is_symlink():continue
+                    with path.open("rb") as f:
+                        if preview_matches(f,review):return True
+                except (OSError,ValueError,TypeError):
+                    continue
+        except (sqlite3.Error,OSError):
+            pass
+        return False
 
     def latest_receipt(self, chat, bot):
         if type(chat) is not int or chat <= 0 or not isinstance(bot, str) or not _BOT.fullmatch(bot):

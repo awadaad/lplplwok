@@ -15806,7 +15806,7 @@ class Bot:
             log("Preview delivery review unavailable; no verified receipt will be inferred.")
             return None
 
-    def send_preview(self, chat, source, caption, width, height, duration, markup, master, review=None):
+    def send_preview(self, chat, source, caption, width, height, duration, markup, master, review=None, before_send=None):
         payload = dict(chat=chat, caption=caption, width=width, height=height,
                        duration=duration, markup=markup, master=str(master))
         with open(source, "rb") as f:
@@ -15814,6 +15814,8 @@ class Bot:
                                        or review["chat"] != chat or Path(source).is_symlink() or not preview_matches(f, review)):
                 self.send(chat, "⚠️ Preview changed after verification. Not uploaded; the HQ edit stays on the PC.")
                 return False
+            if before_send is not None:
+                before_send()   # durable attempted state, after preview validation, before I/O
             ok = self.call("sendVideo", files={"video": ("preview.mp4", f, "video/mp4")},
                            timeout=600, chat_id=chat, caption=caption, supports_streaming=True,
                            width=width, height=height, duration=duration, reply_markup=markup)
@@ -17280,6 +17282,34 @@ class Bot:
                 job["album_done"]=i+1
                 self.journal.update(job)
             return
+        durable_id=job.get("_queue_id")
+        bot_key=getattr(self,"bot_key",None)
+        delivery_state=None
+        if checkpoints.valid_id(durable_id) and bot_key:
+            try:
+                delivery_state=self.journal.preview_state(durable_id,chat)
+            except (OSError,sqlite3.Error,ValueError,TypeError,AttributeError):
+                self.send(chat,"⚠️ Saved preview state could not be verified. No automatic upload was started; any HQ file stays on the PC.")
+                return
+            if delivery_state is not None:
+                job["preview_delivery"]=delivery_state
+                expected=delivery_state["review"]
+                if expected["bot"]==bot_key:
+                    # Pending lookup precedes receipt; a retry completing in
+                    # between leaves an atomic receipt. Only the latter confirms delivery.
+                    pending=self.outbox.has_pending_review(chat,expected) is True
+                    confirmed=self.outbox.has_receipt(chat,expected) is True
+                    if confirmed:
+                        log("Recovered exact acknowledged preview; no new render or upload")
+                        return
+                    if pending:
+                        self.send(chat,"ℹ️ The exact preview retry is already saved. It will be retried; delivery is not yet confirmed.")
+                        return
+                if delivery_state["phase"]=="attempted":
+                    self.send(chat,"⚠️ A previous preview upload was attempted, but no matching verified acknowledgement or retry is available for this bot. I won't automatically resend or replace it. The HQ edit stays in the edits folder; use its existing HQ button if available.")
+                    return
+                # Prepared means the transport handoff never started. It can
+                # safely be re-created/rebound for the newly verified render.
         c = self.chat_cfg(chat)  # Live settings are still updated for history and diagnostics.
         snapshot=job.get("settings_snapshot")
         if "settings_snapshot" in job:
@@ -17350,7 +17380,6 @@ class Bot:
                 state["saved"]=time.monotonic()
                 self.mark_running(job,text)
 
-        durable_id=job.get("_queue_id")
         wd=WORK/("job_"+durable_id if checkpoints.valid_id(durable_id) else
                  f"job_{time.strftime('%Y%m%d_%H%M%S')}_{random.randint(100, 999)}")
         (wd/"src").mkdir(parents=True,exist_ok=True)
@@ -17380,8 +17409,8 @@ class Bot:
                 # a retry can have been queued without Telegram acceptance.
                 receipt=cp.load("delivered",request)
                 evidence=self.preview_review(chat,durable_id,completed["result"],wd)
-                if ((receipt and receipt.get("master")==completed["result"]["path"]) or
-                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True)):
+                if (delivery_state is None and ((receipt and receipt.get("master")==completed["result"]["path"]) or
+                        (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))):
                     if mid:self.call("deleteMessage",chat_id=chat,message_id=mid)
                     return
                 progress("Resuming previously verified render; no new rendering.",stage=True)
@@ -17701,10 +17730,24 @@ class Bot:
             def handed_off():
                 return (self.outbox.contains_master(chat,res["path"]) or
                         (evidence is not None and self.outbox.has_receipt(chat,evidence) is True))
-            already_queued=bool(completed and handed_off())
+            already_queued=bool(completed and delivery_state is None and handed_off())
+            send_kwargs={"review":evidence}
+            if not already_queued and evidence is not None and checkpoints.valid_id(durable_id) and bot_key:
+                try:
+                    job["preview_delivery"]=self.journal.prepare_preview(durable_id,chat,bot_key,evidence)
+                except (OSError,sqlite3.Error,ValueError,TypeError):
+                    raise UserError("Could not durably prepare the verified preview. No upload was started; the HQ edit stays on the PC.") from None
+                def before_send():
+                    try:
+                        if checkpoints.file_record(res["path"],roots=(OUT_DIR,wd))["sha256"]!=evidence["master_sha"]:
+                            raise ValueError("HQ master changed")
+                        job["preview_delivery"]=self.journal.attempt_preview(durable_id,chat,bot_key,evidence)
+                    except (OSError,sqlite3.Error,ValueError,TypeError):
+                        raise UserError("Could not durably start the exact verified upload. No preview was sent; the HQ edit stays on the PC.") from None
+                send_kwargs["before_send"]=before_send
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
                                          res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
-                                         review=evidence)
+                                         **send_kwargs)
             if cp and (sent_now or handed_off()):
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
                 except (OSError,ValueError,TypeError):

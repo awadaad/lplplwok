@@ -145,8 +145,12 @@ its own temporary staging directory and completed downloader receipts. A clip
 is admitted only when its receipt names the requested source and time range,
 points to its own newly completed staged MP4, and local checks establish a
 readable video stream, no audio stream, a plausible section duration and
-first/tail decoded frames. Requested ranges are not a guarantee of exact
-first-frame source timestamps, full-frame integrity, subject identity or artistic
+first/tail decoded frames. The accepted bytes are SHA-256 hashed before and
+after their decode checks, with stable file signatures, then rechecked after
+the same-filesystem move. A changed artifact is not admitted. The committed
+SHA-256 and actual decoded duration travel with the source metadata so later
+coverage checks can reject changed material without guessing. Requested ranges
+are not a guarantee of exact first-frame source timestamps, full-frame integrity, subject identity or artistic
 quality. Public availability and source-reported license metadata are not reuse
 permission; the source license claim is recorded as unverified. Only use media
 you have rights to use.

@@ -19458,22 +19458,83 @@ def _remote_clip_duration(path, span=None):
         return None
 
 
-def _remote_clip_commit(path,dest,ident,a):
-    """Promote only a new verified artifact; no overwrite of a prior clip."""
+def _remote_clip_unchanged(path,signature):
+    try:
+        p=Path(path)
+        return (not p.is_symlink() and not p.is_junction() and p.is_file() and
+                stat_signature(p)==signature)
+    except (OSError,ValueError,TypeError):
+        return False
+
+
+def _remote_clip_fingerprint(path):
+    """Hash the actual path and open file under the same observed signature."""
     _remote_cancel_check()
+    try:
+        p=Path(path)
+        before=stat_signature(p)
+        if before[2]<=0 or not _remote_clip_unchanged(p,before):
+            return None
+        def signature(st):
+            return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+        with p.open("rb") as handle:
+            if signature(os.fstat(handle.fileno()))!=before:
+                return None
+            digest=hashlib.file_digest(handle,"sha256").hexdigest()
+            if signature(os.fstat(handle.fileno()))!=before:
+                return None
+        _remote_cancel_check()
+        if not _remote_clip_unchanged(p,before):
+            return None
+        return digest,before
+    except (OSError,ValueError,TypeError):
+        return None
+
+
+def _remote_clip_proof(path,span=None):
+    """Bind actual decoded evidence to exact unchanged video-only bytes."""
+    before=_remote_clip_fingerprint(path)
+    if before is None:
+        return None
+    length=_remote_clip_duration(path,span)
+    if length is None:
+        return None
+    after=_remote_clip_fingerprint(path)
+    if after!=before:
+        DL_ERRORS.append("Downloaded footage changed during verification; not admitted.")
+        return None
+    digest,signature=before
+    return length,digest,signature
+
+
+def _remote_clip_commit(path,dest,ident,a,proof):
+    """Promote exact verified bytes; no overwrite of a prior clip."""
+    _remote_cancel_check()
+    _,digest,signature=proof
+    if not _remote_clip_unchanged(path,signature):
+        DL_ERRORS.append("Downloaded footage changed before admission; not admitted.")
+        return None
     dst=dest/f"{ident}_{a:.1f}_{secrets.token_hex(8)}.mp4"
+    reserved=committed=False
     try:
         with dst.open("xb"):
-            pass
-        try:
-            os.replace(path,dst)
-        except BaseException:
-            dst.unlink(missing_ok=True)
-            raise
-        return str(dst)
+            reserved=True
+        os.replace(path,dst)
+        actual=_remote_clip_fingerprint(dst)
+        # The same-filesystem move may change ctime, but not the file identity,
+        # size, mtime or content. The final digest is also checked after rename.
+        if actual is None or actual[0]!=digest or actual[1][:4]!=signature[:4]:
+            DL_ERRORS.append("Downloaded footage changed during admission; not admitted.")
+            return None
+        committed=True
+        return str(dst),actual[0]
     except OSError:
         DL_ERRORS.append("Could not stage a verified downloaded clip locally.")
         return None
+    finally:
+        if reserved and not committed:
+            try:dst.unlink(missing_ok=True)
+            except OSError:pass
 
 
 def _remote_video_attempt(stage,url,requested,timeout):
@@ -19578,12 +19639,13 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
               "source_license_claim":license_claim or None,"source_rights":"unverified"}
         accepted={}
         terminal=False
-        def retain(path,a,b,length,delivery):
-            committed=_remote_clip_commit(path,dest,ident,a)
+        def retain(path,a,b,proof,delivery):
+            committed=_remote_clip_commit(path,dest,ident,a,proof)
             if committed:
-                accepted[a]=(committed,dict(meta,section_requested_start=a,section_requested_end=b,
-                        section_delivery=delivery,decoded_duration=length,video_only_verified=True,
-                        source_time_exact=False))
+                local,digest=committed
+                accepted[a]=(local,dict(meta,section_requested_start=a,section_requested_end=b,
+                        section_delivery=delivery,decoded_duration=proof[0],video_only_verified=True,
+                        source_time_exact=False,sha256=digest))
         for attempt in range(2):
             _remote_cancel_check()
             missing={a:b for a,b in requested.items() if a not in accepted}
@@ -19599,9 +19661,9 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                 terminal=_remote_video_attempt(stage,url,missing,timeout)
                 for a,path in _remote_receipts(stage,ident,missing).items():
                     _remote_cancel_check()
-                    length=_remote_clip_duration(path,missing[a]-a)
-                    if length is not None:
-                        retain(path,a,missing[a],length,"section_receipt")
+                    proof=_remote_clip_proof(path,missing[a]-a)
+                    if proof is not None:
+                        retain(path,a,missing[a],proof,"section_receipt")
             if len(accepted)<len(requested):
                 message=f"Only {len(accepted)}/{len(requested)} requested moments verified."
                 if not terminal:
@@ -19620,22 +19682,28 @@ def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done
                 stage=Path(folder)
                 _remote_video_attempt(stage,url,None,min(360,max(90,60+int(2*dur))))
                 full=_remote_receipts(stage,ident).get(None)
-                full_duration=_remote_clip_duration(full) if full is not None else None
-                if full_duration is not None and full_duration<=422:
+                full_proof=_remote_clip_proof(full) if full is not None else None
+                if full_proof is not None and full_proof[0]<=422:
                     for a,b in requested.items():
                         _remote_cancel_check()
-                        if b>full_duration+.25:
+                        if not _remote_clip_unchanged(full,full_proof[2]):
+                            DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
+                            break
+                        if b>full_proof[0]+.25:
                             continue
                         clip=stage/f"local_{a:.1f}.mp4"
                         try:
                             r=sh([FFMPEG,"-y","-v","error","-ss",f"{a:.1f}","-i",full,
                                   "-t",f"{b-a:.1f}","-map","0:v:0","-c:v","libx264","-preset","veryfast",
                                   "-crf","17","-an","-sn","-dn",clip],timeout=min(120,max(30,int(8*(b-a)))))
-                            length=_remote_clip_duration(clip,b-a) if not r.returncode else None
+                            if not _remote_clip_unchanged(full,full_proof[2]):
+                                DL_ERRORS.append("Downloaded full source changed during local cutting; remaining cuts abandoned.")
+                                break
+                            proof=_remote_clip_proof(clip,b-a) if not r.returncode else None
                         except (OSError,subprocess.TimeoutExpired):
-                            length=None
-                        if length is not None:
-                            retain(clip,a,b,length,"whole_local_cut")
+                            proof=None
+                        if proof is not None:
+                            retain(clip,a,b,proof,"whole_local_cut")
         out.extend(accepted[a] for a in sorted(accepted))
         _remote_cancel_check()
     return out

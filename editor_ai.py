@@ -961,6 +961,52 @@ def judge_tracks(ans, ident):
     return all_tr
 
 
+def _source_shot_scope(an, at):
+    """Known same-shot bounds for a sampled still, not proof of unseen content.
+
+    Exact decoded cuts take priority in their grid bin. An independent
+    coarse cut leaves that entire bin ambiguous. A sample on/near an exact
+    boundary is ambiguous too, rather than a label for both sides.
+    """
+    dur=float(an["dur"])
+    if not math.isfinite(at) or not 0<=at<dur:
+        return None
+    left,right=0.,dur
+    exact=sorted(c for c in (an.get("cut_times") or ()) if math.isfinite(c) and 0<c<dur)
+    for c in exact:
+        if abs(at-c)<=.04:
+            return None
+        if c<at:
+            left=max(left,c)
+        else:
+            right=min(right,c)
+    exact_bins={int(c/STEP) for c in exact}
+    scene=an.get("scene")
+    if scene is not None:
+        for i in np.flatnonzero(scene):
+            if i in exact_bins:
+                continue
+            lo,hi=i*STEP,(i+1)*STEP
+            if lo<=at<hi:
+                return None
+            if hi<=at:
+                left=max(left,hi)
+            elif lo>at:
+                right=min(right,lo)
+    return (left,right) if left<=at<right else None
+
+
+def _source_observation_bins(an, at, i0, i1):
+    """Only whole analysis bins within the observed shot may inherit a still."""
+    scope=_source_shot_scope(an,at)
+    if scope is None:
+        return None
+    left,right=scope
+    a=max(i0,int(math.ceil(left/STEP-1e-8)))
+    b=min(i1,int(math.floor(right/STEP+1e-8)),an["n"])
+    return (a,b) if a<b else None
+
+
 def mark_tracks(ans, all_tr):
     """Per clip arrays: main / other / unsure. A main track also covers short gaps where the face is hidden
     (turned away, hand in front) within the same shot: up to 1.5 s, as long as no other face is there."""
@@ -969,6 +1015,8 @@ def mark_tracks(ans, all_tr):
         an["other"] = np.zeros(an["n"])
         an["unsure"] = np.zeros(an["n"])
         an["id_ref"] = True
+        an["acquisition_identity_windows"] = []
+        an["acquisition_identity_reference_verified"] = False
     for an in ans:
         an["main_pos"] = np.full((an["n"], 3), np.nan)   # where the PERSON's face is (cx, cy, height) per step
         an["rival"] = np.zeros(an["n"])                  # biggest face of anybody else per step
@@ -978,24 +1026,44 @@ def mark_tracks(ans, all_tr):
         key = {"main": "main", "other": "other", "unsure": "unsure"}[tr["lab"]]
         if key == "main" and tr.get("ident") == "probable" and not ALLOW_PROBABLE:
             key = "unsure"                               # a possible match is not enough for an artist edit
+        if key == "main" and tr.get("ident") == "confirmed":
+            # Acquisition evidence is narrower than the editing mask:
+            # consecutive independently observed, confidently matching
+            # timestamps in the same shot. No extrapolation across gaps,
+            # scene cuts, probable tracks, or missing per-frame similarities.
+            sims=tr.get("osims")
+            if sims is not None and len(sims)==len(tr["obs"]):
+                for (o0,m0),(o1,m1) in zip(zip(tr["obs"],sims),zip(tr["obs"][1:],sims[1:])):
+                    a0,b0=(o0[0]+.5)*STEP,(o1[0]+.5)*STEP
+                    scope=_source_shot_scope(an,a0)
+                    if (math.isfinite(m0) and math.isfinite(m1) and min(m0,m1)>=ID_MATCH
+                            and 0<b0-a0<=.75 and scope is not None
+                            and b0<scope[1] and _source_shot_scope(an,b0)==scope):
+                        an["acquisition_identity_windows"].append((a0,b0))
         if key == "main":
             # frame by frame: only around observations that are themselves NOT someone else; a face in the track
             # that looks like another person ends the coverage there (it is shown as 'other')
             os_ = tr.get("osims") or [1.0] * len(tr["obs"])
             for o, sm_ in zip(tr["obs"], os_):
                 k_ = min(an["n"] - 1, o[0])
-                if sm_ >= ID_OTHER:
-                    an["main"][max(0, k_ - 2):min(an["n"], k_ + 3)] = 1.0
-                else:
-                    an["other"][max(0, k_ - 1):min(an["n"], k_ + 2)] = 1.0
+                dst,rad=("main",2) if sm_>=ID_OTHER else ("other",1)
+                bounded=_source_observation_bins(an,(k_+.5)*STEP,max(0,k_-rad),min(an["n"],k_+rad+1))
+                if bounded is not None:
+                    an[dst][bounded[0]:bounded[1]]=1.
         else:
-            an[key][max(0, a - 2):min(an["n"], b + 3)] = 1.0
+            bounded=_source_observation_bins(an,(a+b+1)*STEP/2,max(0,a-2),min(an["n"],b+3))
+            if bounded is not None:
+                an[key][bounded[0]:bounded[1]]=1.
         for o in tr["obs"]:
             k = min(an["n"] - 1, o[0])
+            bounded=_source_observation_bins(an,(k+.5)*STEP,max(0,k-1),min(an["n"],k+2))
+            if bounded is None:
+                continue
+            sl=slice(*bounded)
             if tr["lab"] == "main":
-                an["main_pos"][max(0, k - 1):min(an["n"], k + 2)] = (o[2][0], o[2][1], o[2][3])
+                an["main_pos"][sl] = (o[2][0], o[2][1], o[2][3])
             else:
-                an["rival"][max(0, k - 1):min(an["n"], k + 2)] = np.maximum(an["rival"][max(0, k - 1):min(an["n"], k + 2)], o[2][3])
+                an["rival"][sl] = np.maximum(an["rival"][sl], o[2][3])
     for an in ans:
         scene = an.get("scene", np.zeros(an["n"]))
         m = an["main"]
@@ -1022,6 +1090,11 @@ def find_main_person(ans, ref=None):
     """Group all faces by who they are; the person seen most is the main person. Marks per moment: main / other.
     With a reference identity (what the person looks like), every face is compared with THAT instead: someone
     else can never become the 'main person' just because they are on screen more."""
+    # A new subject/reference attempt must not inherit acquisition evidence
+    # from an earlier identity decision on the same reusable raw analysis.
+    for an in ans:
+        an["acquisition_identity_windows"]=[]
+        an["acquisition_identity_reference_verified"]=False
     allf = [(si, i, f) for si, an in enumerate(ans) for i, f in an.get("embs", [])]
     if ref is not None and any(an.get("fobs") for an in ans):
         tr = judge_tracks(ans, ref)
@@ -1050,7 +1123,9 @@ def find_main_person(ans, ref=None):
             elif sim < 0.24:
                 arr, n_other = ans[si]["other"], n_other + 1   # clearly somebody else
             if arr is not None:
-                arr[max(0, i - 2):i + 3] = 1.0
+                bounded=_source_observation_bins(ans[si],(i+.5)*STEP,max(0,i-2),i+3)
+                if bounded is not None:
+                    arr[bounded[0]:bounded[1]]=1.
         for an in ans:                                         # main wins where both are on screen
             an["other"] = np.where(an["main"] > 0, 0.0, an["other"])
         log(f"identity check: {n_main} faces match, {n_other} faces are someone else, "
@@ -1494,6 +1569,11 @@ def analyze(path, info, progress):
         extra = clip_extra_quality(path, info)
         qb, qc, qr = quality_scores(v, extra, an["box"])
         an["qbin"] = fit_len(qb, n, 1.0)
+        # Editing fallbacks deliberately use neutral padding. They are NOT
+        # independently decoded picture-quality evidence for acquisition.
+        count=min(len(qb),*(len(v.get(k,())) for k in
+                           ("motion","scene","lum","detail","card","q_ratio","q_lap","q_mf","q_lum","q_p95")))
+        an["acquisition_quality_bins"]=count if extra.get("h_native",0)>0 else 0
         an["qclip"], an["qreasons"], an["qinfo"] = qc, qr, extra
         an["qadvisories"] = quality_advisories(v)
     except Exception as e_:
@@ -3832,7 +3912,8 @@ def slot_energy(cuts, music, L):
 def ai_label_footage(srcs, infos, ans, topic, name, progress, max_frames=180, ref_img=None):
     """The local AI looks at the footage (9 frames per question) and says what happens and how strong it is."""
     total = sum(min(a["dur"], a.get("dead_from", a["dur"])) for a in ans)
-    step = max(1.5, total / max_frames)
+    # Match the actual rounded rate sent to FFmpeg on long collections.
+    step = float(f"{max(1.5, total / max_frames):.3f}")
     items = []
     for si, (p, inf) in enumerate(zip(srcs, infos)):
         h_ = even(320 * inf["h"] / inf["w"])
@@ -3870,10 +3951,18 @@ def ai_label_footage(srcs, infos, ans, topic, name, progress, max_frames=180, re
             k = tl["n"] - 1
             si, t, _ = batch[k]
             an = ans[si]
+            # One sparse still cannot reject / identify a different shot.
+            # Leave unsupported neighbouring bins unknown for real window
+            # review; never project either positive or negative labels
+            # across a known cut.
+            i0,i1=max(0,int((t-step/2)/STEP)),min(an["n"],int((t+step/2)/STEP)+1)
+            bounded=_source_observation_bins(an,t,i0,i1)
+            if bounded is None:
+                continue
+            i0,i1=bounded
             for key, dflt in (("ai_hype", np.nan), ("ai_bad", 0.0), ("ai_subject", np.nan), ("ai_face", 0.0),
                               ("ai_size", np.nan)):
                 an.setdefault(key, np.full(an["n"], dflt))
-            i0, i1 = max(0, int((t - step / 2) / STEP)), min(an["n"], int((t + step / 2) / STEP) + 1)
             if "hype" in tl:
                 an["ai_hype"][i0:i1] = tl["hype"]
             if "bad" in tl:
@@ -4322,6 +4411,137 @@ def window_penalty(an, s, e, strict=True):
     if len(det) and det.mean() < an.get("detail_lo", 2.0):
         pen += 1.2
     return pen
+
+
+def acquisition_receipt(an, info, meta, identity_required=False):
+    """Conservative disjoint sampled eligible source-local windows.
+
+    This is lower-bound evidence for discovery's stop rule, NOT a reason to
+    delete clips, a whole-file quality claim, or a semantic model score.
+    No padded analysis, sparse label projection, official channel, title,
+    replay heatmap, or raw duration establishes relevance. Exact original
+    section-clock binding and duplicate unioning belong to the acquisition
+    caller; these intervals are always local to the decoded returned file.
+    """
+    vid=meta.get("vid")
+    digest=meta.get("sha256")
+    try:
+        duration=float(info.get("duration",0))
+        valid=math.isfinite(duration) and duration>0 and abs(float(an["dur"])-duration)<=.04
+    except (ValueError,TypeError,KeyError):
+        duration,valid=0.,False
+    receipt=dict(vid=vid if isinstance(vid,str) and vid else None,
+                 sha256=digest.lower() if isinstance(digest,str) and re.fullmatch(r"[a-fA-F0-9]{64}",digest) else None,
+                 duration=duration if valid else 0.,windows=[],
+                 identity="unavailable" if identity_required else "not_required",
+                 quality="unavailable",relevance="unavailable",
+                 proof_scope="source-local sampled eligible windows (4fps; not whole-file or aesthetic proof)")
+    if not valid or not receipt["vid"] or not receipt["sha256"]:
+        return receipt
+    # Require source-observed, finite measurements, not analysis padding /
+    # exception defaults. Bound work for unusually long acquired files.
+    arrays=("qbin","lum","detail","motion","scene","facesize","card")
+    count=an.get("acquisition_quality_bins")
+    if type(count) is not int or count<2 or any(k not in an for k in arrays):
+        return receipt
+    try:
+        count=min(count,*(len(an[k]) for k in arrays),int(duration/STEP+1e-8),2400)
+        cap=min(count*STEP,duration,float(an.get("dead_from",duration)))
+    except (ValueError,TypeError,OverflowError):
+        return receipt
+    if count<2 or not math.isfinite(cap) or cap<2*STEP:
+        return receipt
+    finite=np.ones(count,dtype=bool)
+    try:
+        for k in arrays:
+            finite &= np.isfinite(np.asarray(an[k][:count],dtype=float))
+        finite &= np.asarray(an["qbin"][:count],dtype=float)>=MIN_QUALITY
+    except (ValueError,TypeError):
+        return receipt
+    def merge_intervals(rows):
+        out=[]
+        for a,b in sorted(rows):
+            if out and a<=out[-1][1]+1e-8:
+                out[-1]=(out[-1][0],max(out[-1][1],b))
+            else:
+                out.append((a,b))
+        return out
+    def verified_intervals(rows,explicit=False):
+        result=[]
+        for row in rows if isinstance(rows,(list,tuple)) else ():
+            try:
+                if explicit:
+                    if not isinstance(row,dict) or row.get("verified") is not True:
+                        continue
+                    a,b=row["start"],row["end"]
+                else:
+                    a,b=row
+                if type(a) not in (int,float) or type(b) not in (int,float):
+                    continue
+                a,b=float(a),float(b)
+                if math.isfinite(a) and math.isfinite(b) and 0<=a<b<=duration+1e-8:
+                    scope=_source_shot_scope(an,(a+b)/2)
+                    if scope is not None and a>=scope[0]-1e-8 and b<=scope[1]+1e-8:
+                        result.append((a,b))
+            except (KeyError,ValueError,TypeError):
+                continue
+        return merge_intervals(result)
+    # Matching a repeated thumbnail face is not a name binding. The
+    # acquisition caller must explicitly verify the actual reference gallery
+    # provenance after this identity attempt; default/missing/stale abstains.
+    trusted=bool(identity_required and an.get("acquisition_identity_reference_verified") is True
+                 and an.get("id_ref") and an.get("needs_id")
+                 and an.get("person_mode") and not an.get("own_footage"))
+    matched=verified_intervals(an.get("acquisition_identity_windows",())) if trusted else []
+    if matched:
+        receipt["identity"]="verified"
+    # Rejected/unknown tracks are not proof that all unobserved frames
+    # are another person. No global clip rejection is inferred here.
+    if identity_required and meta.get("person_name_only") is True:
+        relevance=matched
+    else:
+        # Only an independent, explicitly verified, source-local interval
+        # supplied by the actual scene verifier can establish scene relevance.
+        # Existing sparse AI labelling does not populate this field.
+        relevance=verified_intervals(an.get("acquisition_relevance_windows",()),explicit=True)
+    if relevance:
+        receipt["relevance"]="verified"
+    # Preserve the planner's actual hard quality/identity/cut logic, while
+    # requiring all counted bins meet its quality floor. Evaluate only real
+    # half-second windows, merging overlaps within a single proven shot.
+    tech=dict(an,strict_q=True,person_mode=False)
+    def contained(rows,a,b):
+        return any(x<=a+1e-8 and b<=y+1e-8 for x,y in rows)
+    def safe(source,a,b):
+        scope=_source_shot_scope(an,(a+b)/2)
+        return bool(scope and a>=scope[0]-1e-8 and b<=scope[1]+1e-8
+                    and shot_is_clean(source,a,b) and window_penalty(source,a,b,True)<1.5)
+    eligible=[]
+    quality_any=False
+    for i in range(count-1):
+        a,b=i*STEP,(i+2)*STEP
+        if b>cap+1e-8 or not np.all(finite[i:i+2]) or not safe(tech,a,b):
+            continue
+        quality_any=True
+        if not contained(relevance,a,b):
+            continue
+        if identity_required and (not contained(matched,a,b) or not shot_is_them(an,a,b)[0]):
+            continue
+        if not safe(an,a,b):
+            continue
+        if eligible and a<=eligible[-1][1]+1e-8 and safe(an,eligible[-1][0],b):
+            if (contained(relevance,eligible[-1][0],b)
+                    and (not identity_required or contained(matched,eligible[-1][0],b)
+                         and shot_is_them(an,eligible[-1][0],b)[0])):
+                eligible[-1]=(eligible[-1][0],b)
+                continue
+        # A rejected overlapping union must not double-count time.
+        a=max(a,eligible[-1][1]) if eligible else a
+        if b-a>=2*STEP-1e-8 and safe(an,a,b):
+            eligible.append((a,b))
+    receipt["quality"]="verified" if quality_any else ("rejected" if count*STEP>=duration-.04 else "unavailable")
+    receipt["windows"]=[dict(start=round(a,6),end=round(b,6)) for a,b in eligible]
+    return receipt
 
 
 # ----------------------------------------------------------------------------- vision stack (v9.11)

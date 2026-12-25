@@ -3899,3 +3899,57 @@ This establishes the supported anchor-source/timestamp sequence, not
 independent factual event semantics, learned-model competence or human
 preference; stage annotations in this control are authored ground truth,
 not inference results. No external media or non-silent audio was used.
+
+
+### Acquired footage: observed-shot labels and sampled usable-window receipts
+
+A deterministic, authored 640×480, 30 fps, six-second **silent** visual
+control has a title in the first second, followed by detailed moving action.
+Actual dense decode found the source cut at 1.000 s. Four real sparse
+1.5-second samples showed the title first (mean luminance 15.20), then
+action (approximately 102). The correctly annotated title had a bad-frame
+label. The former projection over its entire sampling interval gave the
+clean action window 1.125–1.625 s a +3 rejection penalty even though
+per-bin quality was 0.79, card evidence absent and actual motion present.
+The candidate midpoint 1.375 s was excluded. Same-shot label propagation
+now gives that exact window zero penalty and restores the candidate; the
+title itself remains rejected. Positive/negative identity, face scale and
+hype are not projected across exact cuts; coarse cut bins and ambiguous
+near-cut sample times remain unknown. Trusted face-track verdicts and crop
+locations are likewise scoped rather than smeared across an adjacent shot.
+No actual model inference was performed: pixel decode and controlled label
+inputs isolate propagation, not recognition accuracy.
+
+`acquisition_receipt` exposes a conservative **local** sampled lower bound
+for the discovery coverage controller. It requires the caller's exact
+canonical video ID and locally verified SHA-256, actual probe duration,
+unpadded decoded quality bins (no exception defaults) and disjoint
+minimum-half-second windows which pass the existing strict planner,
+identity and clean-cut gates. The caller must bind the analysis and
+receipt to the same immutable returned file before/after decode; these
+are not verified remote source-clock positions. Overlapping source
+sections/exact duplicates must be unioned by the caller. The quality
+evidence is only observed 4-fps screening, not dense per-frame cleanliness
+or artistic merit. The receipt never deletes a source or changes the
+ordinary later planner's access to uncertain material.
+
+On the authored control, metadata title, official-channel and preview
+evidence alone gave zero verified relevant seconds. A separately
+annotated, actual action interval [1,6] produced exactly 5.0 local
+eligible seconds rather than the raw 6.0; missing/padded/failed quality,
+low quality, an unverified/out-of-bounds scene or invalid digest gave
+zero. A deterministic confirmed-track annotation test on the same decoded
+source counted [1.75,5.0] (3.25 s) strictly between consecutive matching
+observations; probable, non-reference, unobserved, cross-cut, and sparse
+model-positive identities did not count. Only an explicit person-name-only
+request may use trusted identity as relevance. Even confirmed track
+windows cannot count without the caller's independent name/entity binding
+of the actual reference gallery; a recurring thumbnail co-star cluster
+is insufficient. A new identity attempt clears previous provenance, and
+the reference flag must be set after this actual check. Any nonhuman or
+scene/action-specific brief requires independently verified source-local
+relevance intervals; without an actual verifier the receipt abstains.
+These controls do not establish native recognition of real people,
+nonhuman semantic coverage, creative preference, or human-level editing.
+No downloads, audio, generated music, new dependencies or external model
+calls were involved.

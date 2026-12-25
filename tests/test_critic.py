@@ -506,20 +506,16 @@ class TemporalEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             paths=[Path(td)/f"{k}.jpg" for k in range(4)]
             for k,p in enumerate(paths): p.write_bytes(str(k).encode())
-            def fixture(color,sequence):
-                # Mock bytes only verify the ordered-review schema.
-                record=dict(schema=1,frames=2,fps=1.,duration_s=2.,shot_count=1,shot_frame_counts=[2],
-                     sample_frames=[0,1],sample_shots=[0,0],sample_times_s=[0.,1.],represented_shots=1,
-                     complete_shot_coverage=True,max_gap_frames=1,image_sha256=hashlib.sha256(sequence.read_bytes()).hexdigest())
-                return dict(sheet=color,_motion_sheet=sequence,_sequence_sheet=sequence,_sequence_review=record,
-                            ai=True,timeline=[{}],pace=.5)
-            a=fixture(paths[0],paths[1]);b=fixture(paths[2],paths[3])
+            from test_studio import synthetic_review
+            a=dict(synthetic_review(paths[0],paths[1]),_motion_sheet=paths[1],timeline=[{}],pace=.5)
+            b=dict(synthetic_review(paths[2],paths[3]),_motion_sheet=paths[3],timeline=[{}],pace=.5)
             def ask(prompt,images):
                 seen.append([base64.b64decode(x) for x in images])
                 return dict(winner=len(seen),reason="visible progression")
             decision,status=competition.review_pair(a,b,(0,.1),(0,.14),{},ask,True)
             self.assertEqual(status,"visual comparison")
-            self.assertEqual(seen,[[b"0",b"1",b"2",b"3"],[b"2",b"3",b"0",b"1"]])
+            expected=[r[k].read_bytes() for r in (a,b) for k in ('_color_review_sheet','_sequence_sheet')]
+            self.assertEqual(seen,[expected,expected[2:]+expected[:2]])
             joins=[dict(index=1,kind="zoom",cost=.3,time_s=1.,accent=.4,detail_loss=.2)]
             metrics=dict(watch=dict(joins=joins,shot_evidence=[]))
             reply=competition.propose_repair(a,metrics,{},lambda *args,**kw:dict(index=1,action="clean_transition",reason="weak join"))

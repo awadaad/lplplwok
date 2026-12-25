@@ -114,14 +114,22 @@ def measure(path,fps,root):
     # Confirm the actual comparison's image bytes and diagnostic-layout
     # warning, without pretending a mocked model proves a preference.
     ask=Mock(return_value={"winner":1,"reason":"fixture"})
+    import hashlib
     decoded=np.frombuffer(competition.decode_video(str(path)),np.uint8).reshape(-1,54,96)
-    overview,coverage=critic.sequence_review(decoded,fps,rows,root/"sequence.jpg",display_aspect=competition.review_display_aspect(path))
-    # Distinct diagnostic contacts of the same encoded fixture test exact
-    # image transport/layout wording, not a genuine preference vote.
-    comparison=lambda sheet:dict(sheet=sheet,_sequence_sheet=overview,_sequence_review=coverage)
-    competition.compare_sheets(comparison(path_new),comparison(single),{},ask)
+    aspect=competition.review_display_aspect(path)
+    master=hashlib.sha256(path.read_bytes()).hexdigest()
+    def comparison(timeline,label):
+        overview,coverage=critic.sequence_review(decoded,fps,timeline,root/(label+"-sequence.jpg"),display_aspect=aspect)
+        rgb=competition.decode_review_colors(path,critic.color_sample_plan(coverage['sample_frames']),aspect)
+        color,color_record=critic.compact_color_review(rgb,coverage,root/(label+"-color.jpg"))
+        coverage['master_sha256']=color_record['master_sha256']=master
+        return dict(_sequence_sheet=overview,_sequence_review=coverage,_color_review_sheet=color,_color_review=color_record)
+    first=comparison(rows,'six-shots');second=comparison([dict(t0=0.,dur=2.)],'one-shot')
+    # Different actual time-sampled contacts of the same encoded fixture test
+    # exact compact image transport/layout wording, not genuine preference.
+    competition.compare_sheets(first,second,{},ask)
     prompt=ask.call_args.args[0]
-    result["review_receives_exact_sheet"]=base64.b64decode(ask.call_args.kwargs["images"][0])==path_new.read_bytes()
+    result["review_receives_exact_sheet"]=base64.b64decode(ask.call_args.kwargs["images"][0])==Path(first['_color_review_sheet']).read_bytes()
     result["review_layout_warning"]="diagnostic layout, not on-screen content" in prompt
     repair=Mock(return_value={"index":1,"action":"clean_transition","reason":"fixture"})
     competition.propose_repair({"sheet":path_new,"_motion_sheet":path_new,"pace":1.,
@@ -224,33 +232,151 @@ class SequenceReviewEvidenceTests(unittest.TestCase):
             centers=[]
             for r in results:
                 with Image.open(r['_sequence_sheet']) as im: picture=np.asarray(im.convert('L'))
-                row,col=divmod(len(r['_sequence_review']['sample_frames'])-1,4);top=5+row*103+17;left=5+col*149
-                _,x=np.where(picture[top:top+81,left:left+144]>190)
+                w,h=r['_sequence_review']['tile_size'];cell=max(96,w)
+                row,col=divmod(len(r['_sequence_review']['sample_frames'])-1,4);top=5+row*(h+22)+17;left=5+col*(cell+5)+(cell-w)//2
+                _,x=np.where(picture[top:top+h,left:left+w]>190)
                 centers.append(float(x.mean()))
-            self.assertGreater(centers[1]-centers[0],80.)
+            self.assertGreater(centers[1]-centers[0],50.)
             seen=[]
             def ask(prompt,images):
                 payload=json.loads(prompt.split('Brief data: ')[1])
                 seen.append(([base64.b64decode(im) for im in images],payload['sequence_coverage']))
-                self.assertIn('sparse stills, not continuous video',prompt)
+                self.assertIn('sparse, compact stills, not continuous video',prompt)
                 return dict(winner=2 if len(seen)==1 else 1,reason='mocked sampled ending control')
             reply,status=competition.review_pair(*results,(0,.10),(0,.11),dict(measurements=evidence),ask,True)
             self.assertEqual(status,'visual comparison')
             self.assertEqual(reply['winner'],2)
             self.assertEqual(seen[0][0][1::2],seq)
             self.assertEqual(seen[1][0][1::2],seq[::-1])
+            colors=[Path(r['_color_review_sheet']).read_bytes() for r in results]
+            self.assertNotEqual(colors[0],colors[1])
+            self.assertEqual(seen[0][0][::2],colors)
+            self.assertEqual(seen[1][0][::2],colors[::-1])
             self.assertEqual(seen[0][1][0]['duration_s'],2.)
             self.assertEqual(seen[1][1],seen[0][1][::-1])
             # No temporal overview (or a stale hash) cannot promote a model
             # preference using arbitrary midpoint pictures.
             ask=Mock(return_value=dict(winner=2,reason='unobserved ending'))
             stale=dict(results[1],_sequence_review=dict(cover[1],image_sha256='0'*64))
-            for bad in (dict(results[1],_sequence_sheet=None),stale):
+            for bad in (dict(results[1],_sequence_sheet=None),dict(results[1],_color_review_sheet=None),stale):
                 self.assertEqual(competition.review_pair(results[0],bad,(0,.1),(0,.11),{},ask,True),
                                  (None,'incomplete sequence evidence'))
             self.assertEqual(competition.review_pair(results[0],results[0],(0,.1),(0,.11),{},ask,True),
                              (None,'indistinguishable sampled evidence'))
             ask.assert_not_called()
+
+    @staticmethod
+    def portrait_nine_second_master(path,counts,reverse):
+        """Same raster/time/shot counts as the observed native critic pressure."""
+        w,h,fps,n=480,854,30,270
+        cmd=['ffmpeg','-v','error','-nostdin','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}','-r',str(fps),
+             '-i','pipe:0','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-map','0:v:0','-map','1:a:0',
+             '-t','9','-c:v','libx264','-preset','ultrafast','-crf','18','-pix_fmt','yuv420p','-threads','1','-c:a','aac',str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE,stdout=subprocess.DEVNULL) as proc:
+            for i in range(n):
+                frame=np.full((h,w,3),(46,62,88),np.uint8)
+                for x in np.linspace(.59,.91,6):
+                    cv2.rectangle(frame,(round((x-.015)*w),round(.005*h)),(round((x+.015)*w),round(.035*h)),(255,255,255),-1)
+                f=(n-1-i if reverse else i)/(n-1)
+                cx=round(w*(.15+.65*f));cy=round(h*(.55+.18*i/(n-1)))
+                cv2.circle(frame,(cx,cy),round(.055*w),(15,235,29),-1)
+                proc.stdin.write(frame.tobytes())
+            proc.stdin.close()
+            self_error=proc.stderr.read()
+            if proc.wait(timeout=90)!=0:raise subprocess.CalledProcessError(proc.returncode,cmd,stderr=self_error)
+        starts=np.r_[0,np.cumsum(counts)[:-1]]
+        timeline=[dict(t0=float(a/fps),dur=float(k/fps),tin=None,status='CONFIRMED',source='fixture') for a,k in zip(starts,counts)]
+        sheet=critic.color_midpoint_sheet(path,timeline,path.with_suffix('.color.jpg'),fps)
+        return dict(path=path,sheet=sheet,ai=True,fps=fps,duration=9.,timeline=timeline,pace=9/len(counts),qc={},intentional_silence=True)
+
+    def test_native_like_pair_reduces_pixels_and_keeps_real_glyphs_and_markers(self):
+        import hashlib
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            results=[self.portrait_nine_second_master(root/'A.mp4',[54]*5,False),
+                     self.portrait_nine_second_master(root/'B.mp4',[90]*3,True)]
+            metrics=[competition.inspect_render(r) for r in results]
+            self.assertTrue(all(m['frames']==270 and m['silent'] for m in metrics))
+            def area(path):
+                with Image.open(path) as im:return im.width*im.height
+            old_pixels=sum(area(r[k]) for r in results for k in ('sheet','_motion_sheet'))
+            new_pixels=sum(area(r[k]) for r in results for k in ('_color_review_sheet','_sequence_sheet'))
+            # Exact dimensions from the hosted native failing-prompt pair,
+            # same 9s timeline and portrait aspect, not inferred Qwen tokens.
+            self.assertEqual(old_pixels,1920*717+409*835+1152*717+409*503)
+            self.assertLessEqual(new_pixels,critic.REVIEW_MAX_PAIR_PIXELS)
+            self.assertLess(new_pixels,.55*old_pixels)
+            self.assertEqual([r['_sequence_review']['represented_shots'] for r in results],[5,3])
+            min_glyph=10**9;max_marker_error=0.;max_gray_error=0.
+            for r,reverse in zip(results,(False,True)):
+                c,seq=r['_color_review'],r['_sequence_review']
+                self.assertEqual((c['sample_frames'][0],c['sample_frames'][-1]),(0,269))
+                self.assertEqual((seq['sample_frames'][0],seq['sample_frames'][-1]),(0,269))
+                self.assertEqual(len(c['sample_frames']),8)
+                self.assertEqual(len(seq['sample_frames']),37)
+                raw=competition.decode_review_colors(r['path'],c['sample_frames'],c['display_aspect'])
+                self.assertEqual(hashlib.sha256(raw.tobytes()).hexdigest(),c['sample_decode_sha256'])
+                gray=np.frombuffer(competition.decode_video(str(r['path'])),np.uint8).reshape(270,54,96)
+                self.assertEqual(hashlib.sha256(np.ascontiguousarray(gray[seq['sample_frames']]).tobytes()).hexdigest(),seq['sample_decode_sha256'])
+                self.assertEqual(hashlib.sha256(Path(r['path']).read_bytes()).hexdigest(),seq['master_sha256'])
+                self.assertEqual(seq['master_sha256'],c['master_sha256'])
+                with Image.open(r['_color_review_sheet']) as im: picture=np.asarray(im.convert('RGB'))
+                w,h=c['tile_size'];cell=max(w,96)
+                for i,k in enumerate(c['sample_frames']):
+                    row,col=divmod(i,4);top=5+row*(h+22)+17;left=5+col*(cell+5)+(cell-w)//2
+                    tile=picture[top:top+h,left:left+w]
+                    white=np.all(tile[:round(.05*h),round(.55*w):round(.96*w)]>215,axis=2)
+                    min_glyph=min(min_glyph,int(white.sum()))
+                    marker=(tile[...,1]>155)&(tile[...,1]>tile[...,0].astype(int)+50)&(tile[...,1]>tile[...,2].astype(int)+50)
+                    y,x=np.where(marker)
+                    self.assertGreater(len(x),15)
+                    f=(269-k if reverse else k)/269
+                    expected=(.15+.65*f,.55+.18*k/269)
+                    max_marker_error=max(max_marker_error,abs((x.mean()+.5)/w-expected[0]),abs((y.mean()+.5)/h-expected[1]))
+                with Image.open(r['_sequence_sheet']) as im: picture=np.asarray(im.convert('L'))
+                w,h=seq['tile_size'];cell=max(w,96)
+                for i,k in enumerate(seq['sample_frames']):
+                    row,col=divmod(i,4);top=5+row*(h+22)+17;left=5+col*(cell+5)+(cell-w)//2
+                    tile=picture[top:top+h,left:left+w]
+                    marker=tile>110;marker[:round(.45*h)]=False
+                    y,x=np.where(marker)
+                    self.assertGreater(len(x),5)
+                    f=(269-k if reverse else k)/269
+                    expected=(.15+.65*f,.55+.18*k/269)
+                    max_gray_error=max(max_gray_error,abs((x.mean()+.5)/w-expected[0]),abs((y.mean()+.5)/h-expected[1]))
+            self.assertGreaterEqual(min_glyph,30)
+            self.assertLess(max_marker_error,.025)
+            self.assertLess(max_gray_error,.035)
+            measured=[competition.evidence(r,m) for r,m in zip(results,metrics)]
+            seen=[]
+            def ask(prompt,images):
+                seen.append((prompt,images))
+                self.assertIn('microtext',prompt)
+                self.assertIn('Abstain if samples or resolution',prompt)
+                data=json.loads(prompt.split('Brief data: ')[1])
+                # Compact tables preserve all measured values, including
+                # null and missing fields, rather than silently dropping rows.
+                for original,repacked in zip(measured,data['measurements']):
+                    table=repacked['decoded_motion_windows']
+                    reconstructed=[{key:value for j,(key,value) in enumerate(zip(table['fields'],row))
+                                      if j not in (table.get('absent_field_indices') or [[]]*len(table['rows']))[i]}
+                                   for i,row in enumerate(table['rows'])]
+                    self.assertEqual(reconstructed,original['decoded_motion_windows'])
+                self.assertLessEqual(len(prompt.encode('utf-8')),competition.MAX_COMPARISON_PROMPT_BYTES)
+                sent=sum(Image.open(__import__('io').BytesIO(base64.b64decode(im))).width*
+                         Image.open(__import__('io').BytesIO(base64.b64decode(im))).height for im in images)
+                self.assertEqual(sent,new_pixels)
+                return dict(winner=None,reason='mock evidence transport only')
+            self.assertEqual(competition.review_pair(*results,(0,.1),(0,.11),dict(measurements=measured),ask,True),(None,'model abstained'))
+            self.assertEqual(len(seen),1)
+            oversized=Mock(return_value=dict(winner=2,reason='must not run'))
+            self.assertEqual(competition.review_pair(*results,(0,.1),(0,.11),dict(instructions='x'*12000,measurements=measured),oversized,True),
+                             (None,'visual review budget exceeded'))
+            oversized.assert_not_called()
+            print('Native-like pair area',old_pixels,'->',new_pixels,'glyph minimum',min_glyph,
+                  'color marker max error',round(max_marker_error,5),'gray marker max error',round(max_gray_error,5),
+                  'compact input prompt bytes',len(seen[0][0].encode('utf-8')))
 
     def test_writer_allocated_single_frame_shots_and_bounded_coverage(self):
         # Fifty-plus actual frames, including one-frame inserts. Compare
@@ -267,7 +393,7 @@ class SequenceReviewEvidenceTests(unittest.TestCase):
             self.assertEqual(c['sample_shots'],list(range(48)))
             self.assertTrue(c['complete_shot_coverage'])
             with Image.open(sheet) as im:
-                self.assertEqual(im.size,(409,1997))  # 12 rows, portrait tiles, bounded legacy grid area
+                self.assertEqual(im.size,(409,1421))  # 12 rows, portrait tiles, bounded legacy grid area
             # A >48-shot montage can't be falsely described as completely
             # observed in a 48-tile budget. Technical QC remains independent.
             dense=[dict(t0=i/30,dur=1/30) for i in range(60)]

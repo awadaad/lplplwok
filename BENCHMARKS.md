@@ -2508,3 +2508,41 @@ visual selection. Numerical QC and the existing independent story/hard
 comparison gates remain unchanged. The separate prior temporal sheet is
 still used by the local transition-repair path. Sparse views cannot certify
 unsampled activity, audio, creative quality or human viewer preference.
+
+### Bounded model-facing color and sequence evidence
+
+The observed native nine-second, 480x854, 30-fps comparative model request
+(5/3-shot candidates) used color sheets 1920x717 and 1152x717 and temporal
+sheets 409x835 and 409x503: 2,749,866 total pixels. Its actual reported input
+was 5,831 tokens; all 2,361 remaining context tokens went to thinking with no
+final response. These observed token counts are from the earlier native
+inference, not this offline control.
+
+The dedicated model-facing color view now samples at most eight actual
+encoded frames from the time-spanning sequence, including both endpoints,
+via exact FFmpeg presentation-order frame selection. The grayscale view
+keeps its entire writer-shot coverage and endpoint schedule at native-QC
+area, correct display aspect, and up to 48 tiles instead of cosmetic
+upsampling. On actual local silent portrait controls matching that native
+9s/270-frame and 5/3-shot geometry, total images decreased from 2,749,866
+to 1,365,092 pixels (50.36% reduction); there were eight color and 37
+sequence samples per candidate, still covering every writer shot. Exact
+raw decode hashes and unchanged master SHA bind both sheets, independently
+verified by redecoding the selected frames; the high-resolution user
+contact sheet is unchanged and is not sent to the model. Independently
+observed control glyphs retained at least 94 bright pixels in every color
+sample, color marker normalized error <= .00234, grayscale <= .00639. This
+only validates these known visible markers, not fine text or real identity.
+
+The same four model images per pair now have a maximum 1.7 million pixels
+(850,000 per candidate) and a 9,500-byte UTF-8 prompt budget, verified before
+the request. The controlled compact prompt was 4,564 bytes; numeric measured
+rows reconstruct exactly from compact tables with explicit absent columns.
+Exceeding either budget, missing/stale/mismatched sequence or color records,
+insufficient coverage or exact indistinguishability abstains rather than
+selecting a purported creative winner. The model sees exact time/frame
+coverage and tile resolution, and must abstain on microtext, small identity
+details, unobserved action, audio or fine effects beyond visible resolution.
+This is measured pixel/context reduction and local silent control evidence,
+not an exact token estimate, actual Qwen success, or human preference. A
+native comparative inference re-run on the same pair remains necessary.

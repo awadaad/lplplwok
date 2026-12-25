@@ -443,6 +443,46 @@ def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):
     return str(path)
 
 
+# Model-facing reviews have a separate, fixed raster budget. The user's
+# full-size color diagnostic remains unchanged.
+REVIEW_SEQUENCE_AREA=96*54
+REVIEW_COLOR_AREA=192*108
+REVIEW_MAX_COLOR_SAMPLES=8
+REVIEW_MAX_CANDIDATE_PIXELS=850_000
+REVIEW_MAX_PAIR_PIXELS=1_700_000
+
+
+def compact_review_tile(display_aspect,*,color=False):
+    if not np.isfinite(display_aspect) or not .5<=display_aspect<=2:
+        raise ValueError('Unsupported compact review display aspect')
+    area=REVIEW_COLOR_AREA if color else REVIEW_SEQUENCE_AREA
+    # Fixed tile area across portrait and landscape, preserve the displayed
+    # aspect. The sequence raster cannot gain detail by mere upscaling.
+    w=max(1,round((area*display_aspect)**.5))
+    h=max(1,round(w/display_aspect))
+    return w,h
+
+
+def compact_review_image_size(tile,count,*,color=False):
+    w,h=tile
+    cols=min(4,count) if color else 4
+    rows=(count+cols-1)//cols
+    return cols*max(96,w)+(cols+1)*5, rows*(h+17+5)+5
+
+
+def color_sample_plan(samples,max_samples=REVIEW_MAX_COLOR_SAMPLES):
+    """Time-span actual sequence samples, including both endpoints."""
+    if (not isinstance(samples,list) or len(samples)<2 or samples!=sorted(set(samples))
+            or type(max_samples) is not int or not 2<=max_samples<=REVIEW_MAX_COLOR_SAMPLES):
+        raise ValueError('Invalid compact color sample plan')
+    if len(samples)<=max_samples:
+        return list(samples)
+    selected={samples[0],samples[-1]}
+    while len(selected)<max_samples:
+        selected.add(max((f for f in samples if f not in selected),key=lambda f:min(abs(f-x) for x in selected)))
+    return sorted(selected)
+
+
 def sequence_sample_plan(counts,fps,max_samples=48):
     """Deterministic bounded allocation; every short shot survives if feasible."""
     if (not isinstance(counts,list) or not counts or any(type(c) is not int or c<1 for c in counts)
@@ -497,15 +537,13 @@ def sequence_review(frames,fps,timeline,path,*,display_aspect=None,max_samples=4
         raise ValueError('Writer shot windows do not match decoded sequence')
     samples,shot_ids=sequence_sample_plan(counts,fps,max_samples)
     ratio=frames.shape[2]/frames.shape[1] if display_aspect is None else display_aspect
-    if not np.isfinite(ratio) or not .125<=ratio<=8:
-        raise ValueError('Unsupported display aspect for sequence review')
-    # Preserve the existing temporal tile area/aspect and maximum 12x4 grid.
-    w=max(1,min(144,round((144*81*ratio)**.5),round(144*ratio)))
-    h=max(1,min(144,round(w/ratio)))
+    # Native QC-area tiles (not 2.25x cosmetic upsampling) within the same
+    # maximum 12x4 grid. The actual sample schedule does not change.
+    w,h=compact_review_tile(ratio)
     gap,label=5,17
     cell=max(96,w)
     rows=(len(samples)+3)//4
-    canvas=Image.new('RGB',(4*cell+5*gap,rows*(h+label+gap)+gap),(18,18,18))
+    canvas=Image.new('RGB',compact_review_image_size((w,h),len(samples)),(18,18,18))
     draw=ImageDraw.Draw(canvas)
     for i,(frame,shot) in enumerate(zip(samples,shot_ids)):
         row,col=divmod(i,4);top=gap+row*(h+label+gap);left=gap+col*(cell+gap)
@@ -516,9 +554,40 @@ def sequence_review(frames,fps,timeline,path,*,display_aspect=None,max_samples=4
     coverage=dict(schema=1,frames=n,fps=float(fps),duration_s=round(n/fps,6),shot_count=len(counts),shot_frame_counts=counts,
                   sample_frames=samples,sample_shots=shot_ids,sample_times_s=[round(k/fps,6) for k in samples],
                   represented_shots=len(set(shot_ids)),complete_shot_coverage=len(set(shot_ids))==len(counts),
-                  max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),
+                  max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),display_aspect=float(ratio),
+                  tile_size=[w,h],image_size=list(canvas.size),image_pixels=canvas.width*canvas.height,
+                  sample_decode_sha256=hashlib.sha256(np.ascontiguousarray(frames[samples]).tobytes()).hexdigest(),
                   image_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
     return str(path),coverage
+
+
+def compact_color_review(rgb,coverage,path):
+    """Actual decoded color subset; no user diagnostic headers or extra crops."""
+    import hashlib
+    from pathlib import Path
+    from PIL import Image,ImageDraw
+    indices=color_sample_plan(coverage['sample_frames'])
+    w,h=compact_review_tile(coverage['display_aspect'],color=True)
+    if rgb.shape!=(len(indices),h,w,3) or rgb.dtype!=np.uint8:
+        raise ValueError('Incomplete exact decoded color samples')
+    fps=coverage['fps']
+    owners=dict(zip(coverage['sample_frames'],coverage['sample_shots']))
+    gap,label=5,17
+    cell=max(96,w);cols=min(4,len(indices));rows=(len(indices)+cols-1)//cols
+    canvas=Image.new('RGB',compact_review_image_size((w,h),len(indices),color=True),(18,18,18))
+    draw=ImageDraw.Draw(canvas)
+    for i,frame in enumerate(indices):
+        row,col=divmod(i,cols);top=gap+row*(h+label+gap);left=gap+col*(cell+gap)
+        canvas.paste(Image.fromarray(rgb[i]),(left+(cell-w)//2,top+label))
+        draw.text((left+1,top),f'{frame/fps:.2f}s S{owners[frame]}',fill=(255,255,255))
+    canvas.save(path,format='JPEG',quality=86)
+    color=dict(schema=1,frames=coverage['frames'],fps=fps,display_aspect=coverage['display_aspect'],
+              sample_frames=indices,sample_times_s=[round(k/fps,6) for k in indices],
+              sample_shots=[owners[k] for k in indices],tile_size=[w,h],image_size=list(canvas.size),
+              image_pixels=canvas.width*canvas.height,
+              sample_decode_sha256=hashlib.sha256(np.ascontiguousarray(rgb).tobytes()).hexdigest(),
+              image_sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest())
+    return str(path),color
 
 
 def validate_repair(reply,joins):

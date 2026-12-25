@@ -470,9 +470,13 @@ The optional global visual comparator now requires an endpoint-inclusive
 decoded sequence overview with complete writer shot-window representation,
 verified sample schedule/clock and matching sheet hash. A sequence over the
 48-tile budget with omitted shots remains a technical-only comparison, never
-claimed as a complete model review. Color midpoint sheets may omit late
-shots or cards; the grayscale sequence overview preserves chronology but
-not continuous motion or full-resolution color. Even when all shot windows
-are sampled, unsampled events or audiovisual timing require separate
-evidence. The existing local transition critic remains distinct. No model
+claimed as a complete model review. The high-resolution midpoint diagnostic
+is not model-facing; a separate, at most eight-frame time-spanning exact
+color subset and native-area grayscale sequence remain within a fixed
+1.7-million-pixel pair cap. The compact model prompt has a 9,500-byte cap;
+these byte/pixel limits are workload proxies, not proof of remaining context
+tokens. Even when all shot windows are sampled, unsampled events, small
+text, fine identity features, motion and audiovisual timing require separate
+evidence or abstention. Actual native comparative response reliability still
+needs verification. The existing local transition critic remains distinct. No model
 quality or human preference is inferred from silent controls.

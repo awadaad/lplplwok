@@ -15,14 +15,37 @@ from studio.timing import anchor, frame_counts, align
 
 def synthetic_review(sheet, sequence=None, *, frames=2, fps=1.):
     """Protocol-only mock inputs; real decoded coverage is tested separately."""
-    from studio.critic import sequence_sample_plan
-    sequence=Path(sequence or sheet)
-    samples,owners=sequence_sample_plan([frames],fps)
+    from PIL import Image
+    from studio import critic
+    sheet=Path(sheet);sequence=Path(sequence or sheet)
+    samples,owners=critic.sequence_sample_plan([frames],fps)
+    colors=critic.color_sample_plan(samples)
+    master=hashlib.sha256(sheet.read_bytes()+sequence.read_bytes()).hexdigest()
+    ratio=16/9
+    def raster(seed,indices,is_color):
+        tile=critic.compact_review_tile(ratio,color=is_color)
+        size=critic.compact_review_image_size(tile,len(indices),color=is_color)
+        color=tuple(hashlib.sha256(seed.read_bytes()).digest()[:3])
+        path=sheet.with_name(sheet.name+f'.{frames}.{fps}.mock-'+('color' if is_color else 'sequence')+'.png')
+        Image.new('RGB',size,color).save(path)
+        sha=hashlib.sha256(path.read_bytes()).hexdigest()
+        return path,dict(tile_size=list(tile),image_size=list(size),image_pixels=size[0]*size[1],display_aspect=ratio,
+                         master_sha256=master,sample_decode_sha256=sha,image_sha256=sha)
+    seq_path,seq_raster=raster(sequence,samples,False)
+    color_path,color_raster=raster(sheet,colors,True)
     record=dict(schema=1,frames=frames,fps=fps,duration_s=round(frames/fps,6),shot_count=1,shot_frame_counts=[frames],
                 sample_frames=samples,sample_shots=owners,sample_times_s=[round(k/fps,6) for k in samples],
-                represented_shots=1,complete_shot_coverage=True,max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),
-                image_sha256=hashlib.sha256(sequence.read_bytes()).hexdigest())
-    return dict(sheet=sheet,_sequence_sheet=sequence,_sequence_review=record,ai=True)
+                represented_shots=1,complete_shot_coverage=True,max_gap_frames=max(b-a for a,b in zip(samples,samples[1:])),**seq_raster)
+    color_record=dict(schema=1,frames=frames,fps=fps,sample_frames=colors,sample_shots=[0]*len(colors),
+                      sample_times_s=[round(k/fps,6) for k in colors],**color_raster)
+    return dict(sheet=sheet,_sequence_sheet=seq_path,_sequence_review=record,
+                _color_review_sheet=color_path,_color_review=color_record,ai=True)
+
+
+def synthetic_review_pair(testcase):
+    root=Path(testcase.enterContext(tempfile.TemporaryDirectory()))
+    a,b=root/'a',root/'b';a.write_bytes(b'A');b.write_bytes(b'B')
+    return synthetic_review(a),synthetic_review(b)
 
 
 class Tests(unittest.TestCase):
@@ -62,7 +85,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(direction(first,'',lambda _:dict(pace='fast',intent='rise'))['pace'],'fast')
 
     def test_judge_schema(self):
-        first,second=synthetic_review(__file__),synthetic_review(Path(__file__).with_name('test_critic.py'))
+        first,second=synthetic_review_pair(self)
         for answer in (True,0,'2',3):
             self.assertIsNone(compare_sheets(first,second,'',lambda *a,**k:dict(winner=answer,reason='test')))
         self.assertEqual(compare_sheets(first,second,'',lambda *a,**k:dict(winner=2,reason='test'))['winner'],2)
@@ -373,7 +396,7 @@ class CreativeTests(unittest.TestCase):
 
     def test_visual_comparison(self):
         from studio.competition import review_pair, prefers_challenger
-        shot=synthetic_review(__file__);other=synthetic_review(Path(__file__).with_name('test_critic.py'))
+        shot,other=synthetic_review_pair(self)
         ask = mock.Mock()
         for winner in (1,2):
             ask.side_effect = [dict(winner=i,reason='test') for i in (winner,3-winner)]
@@ -429,13 +452,13 @@ class BlindReviewTests(unittest.TestCase):
                                            (0,.1),(0,.12),context,ask,True,audit)
             self.assertEqual(status, 'visual comparison')
             self.assertEqual(decision['winner'], 1)
-            self.assertEqual(seen[1], (seen[0][0][::-1], seen[0][1][::-1]))
+            self.assertEqual(seen[1], (seen[0][0][::-1], seen[0][1][2:]+seen[0][1][:2]))
             self.assertEqual(context['measurements'], ['left','right'])
             self.assertEqual([x['order'] for x in audit], [[1,2],[2,1]])
 
     def test_abstention_and_order_bias(self):
         from studio.competition import review_pair, prefers_challenger
-        shot=synthetic_review(__file__);second=synthetic_review(Path(__file__).with_name('test_critic.py'))
+        shot,second=synthetic_review_pair(self)
         for response, expected in [(dict(winner=1,reason='same slot'), 'order disagreement'),
                                    (dict(winner=2,reason='  '), 'missing sheets or invalid response'),
                                    (dict(refusal=True), 'missing sheets or invalid response'),
@@ -460,14 +483,16 @@ class BlindReviewTests(unittest.TestCase):
         from studio import competition
         colors=dict(A=(190,20,20),B=(20,190,20),C=(20,20,190),D=(160,160,20))
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder); by_image={}; calls=[]
+            root=Path(folder); by_image={}; calls=[]; fixtures={}
             for key in order:
                 path=root/(key+".png")
                 Image.new("RGB",(16,16),colors[key]).save(path)
-                by_image[path.read_bytes()]=key
+                fixtures[key]=synthetic_review(path,frames=90,fps=30.)
+                for field in ('_color_review_sheet','_sequence_sheet'):
+                    by_image[fixtures[key][field].read_bytes()]=key
             def render(srcs,settings,progress,work,**kw):
                 key=order[kw["seed"]]; work.mkdir(); kw["out_path"].write_bytes(key.encode())
-                return dict(synthetic_review(root/(key+".png"),frames=90,fps=30.),path=kw["out_path"],mode="montage",timeline=[],
+                return dict(fixtures[key],path=kw["out_path"],mode="montage",timeline=[],
                             excerpt={},music=False,pace=ord(key)-64,qc={})
             def inspect(result):
                 key=Path(result["path"]).read_text()
@@ -559,7 +584,7 @@ class BlindReviewTests(unittest.TestCase):
     def test_explicit_abstention_invalid_evidence_and_optional_failure(self):
         from studio.competition import review_pair
         from studio.speech import Cancelled
-        shot=synthetic_review(__file__);second=synthetic_review(Path(__file__).with_name('test_critic.py'));audit=[]
+        shot,second=synthetic_review_pair(self);audit=[]
         ask=mock.Mock(return_value=dict(winner=None,reason="indistinguishable from stills"))
         self.assertEqual(review_pair(shot,second,(0,.1),(0,.11),{},ask,True,audit),(None,"model abstained"))
         ask.assert_called_once()

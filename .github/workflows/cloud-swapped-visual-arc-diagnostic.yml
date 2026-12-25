@@ -1,0 +1,176 @@
+name: Swapped-position visual arc choice
+on:
+  push:
+    branches:
+      - review/v10-swapped-visual-arc-diagnostic-80f0d01
+    paths:
+      - .github/workflows/cloud-swapped-visual-arc-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  swapped-arc-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/80f0d01e10401b74b715a1d622421562ac039374.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-80f0d01e10401b74b715a1d622421562ac039374" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Install exact source dependencies (targeted diagnostic only)
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Run genuine swapped-position visual comparison of actual selected ordered panels
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/swapped_arc_probe.py <<'PY'
+          """Genuine two-position visual comparison of actual selected scalar-arc candidates."""
+          import base64, hashlib, json, os, sys, time
+          from pathlib import Path
+          import requests
+          ROOT=Path(sys.argv[1]).resolve()
+          os.environ.update(EDITOR_DATA=str(ROOT/"compare-data"),EDITOR_REFERENCE_LIBRARY=str(ROOT/"references"),
+              EDITOR_AI="auto",EDITOR_AI_MODEL="qwen3-vl:4b-instruct",EDITOR_VISION="off",EDITOR_POSE="off",
+              EDITOR_MATTE="off",EDITOR_RIFE="off")
+          sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+          import editor_ai as editor
+          from studio import director
+          CASES=json.loads("[{\"trial\":1,\"sheet_sha256\":\"7b147be835ffac7d2fc2a6d8d583e999ad07bbcae8385c9834dfe42d0a8f0982\",\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":3.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.342,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":2,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.15,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":0,\"at\":0.625,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.417,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":1,\"at\":1.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.767,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"selected\":[{\"phase\":\"hook\",\"card\":2,\"source\":0,\"at\":3.875},{\"phase\":\"payoff\",\"card\":5,\"source\":1,\"at\":1.375},{\"phase\":\"resolution\",\"card\":3,\"source\":2,\"at\":1.375}],\"arc\":28,\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\"},{\"trial\":2,\"sheet_sha256\":\"fcff987c2e5db05eddca42b582e489828a2129fb83c475141f66631878320eef\",\"cards\":[{\"n\":1,\"source\":1,\"at\":4.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.743,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":2,\"source\":0,\"at\":0.875,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.457,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":3,\"source\":1,\"at\":1.125,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.921,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":4,\"source\":1,\"at\":9.375,\"fits\":[\"hook\",\"payoff\",\"resolution\"],\"motion\":0.354,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":5,\"source\":2,\"at\":0.375,\"fits\":[\"payoff\",\"resolution\"],\"motion\":0.192,\"face\":0,\"observed\":\"unknown\",\"temporal\":null},{\"n\":6,\"source\":0,\"at\":8.625,\"fits\":[\"resolution\"],\"motion\":0.006,\"face\":0,\"observed\":\"unknown\",\"temporal\":null}],\"selected\":[{\"phase\":\"hook\",\"card\":1,\"source\":1,\"at\":4.125},{\"phase\":\"payoff\",\"card\":5,\"source\":2,\"at\":0.375},{\"phase\":\"resolution\",\"card\":6,\"source\":0,\"at\":8.625}],\"arc\":10,\"brief\":\"A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.\"}]")
+          assert editor.ai_ready(lambda m,*a,**k:print(m,flush=True)),editor.AI.get("issue")
+          assert editor.AI["model"]=="qwen3-vl:4b-instruct"
+          assert editor.AI["verified_digest"]==os.environ["EDITOR_MODEL_SHA256"]
+          print("VERIFIED MODEL",editor.AI["model"],editor.AI["verified_digest"],flush=True)
+          srcs=[str(p) for p in sorted((ROOT/"sources").glob("*.mp4"))]
+          assert len(srcs)==3
+          infos=[editor.media_info(p) for p in srcs]
+          assert all(x["has_video"] and not x["has_audio"] for x in infos)
+          def sha(path):
+              with open(path,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+          print("EXACT SILENT SOURCE SHA256",json.dumps([sha(p) for p in srcs]),flush=True)
+          panels={}
+          for case in CASES:
+              by={};card_by={}
+              for c in case["cards"]:
+                  frame=editor.grab_frame(srcs[c["source"]],c["at"])
+                  assert frame is not None
+                  by[c["n"]]=frame;card_by[c["n"]]=c
+              reconstructed=editor.grid_jpeg([by[c["n"]] for c in case["cards"]])
+              actual_digest=hashlib.sha256(base64.b64decode(reconstructed)).hexdigest()
+              assert actual_digest==case["sheet_sha256"],"Exact previously viewed card pixels not reproduced"
+              selected=case["selected"]
+              assert [c["phase"] for c in selected]==list(director.STORY_PHASES)
+              assert len({c["source"] for c in selected})==3
+              for anchor in selected:
+                  c=card_by[anchor["card"]]
+                  assert c["source"]==anchor["source"] and c["at"]==anchor["at"] and anchor["phase"] in c["fits"]
+              panels[case["trial"]]=[by[c["card"]] for c in selected]
+              print("EXACT ACTUAL SELECTED PANEL "+json.dumps(dict(trial=case["trial"],previous_sheet_sha256=actual_digest,
+                       previous_actual_arc=case["arc"],selected=selected)),flush=True)
+          assert CASES[0]["brief"]==CASES[1]["brief"]
+          brief=CASES[0]["brief"]
+          schema=director.json_object_schema({"choice":{"type":"integer","enum":[0,1,2]}})
+          outcomes=[]
+          for trial,order in enumerate(((1,2),(2,1)),1):
+              frames=panels[order[0]]+panels[order[1]]
+              sheet=editor.grid_jpeg(frames,labels=["1H","1P","1R","2H","2P","2R"],cols=3,tw=320)
+              digest=hashlib.sha256(base64.b64decode(sheet)).hexdigest()
+              # Actual ordered visual panels only; no source IDs, timestamps, case
+              # numbers or prior choices in prompt. Each independent request is fresh.
+              prompt=("Compare two original story treatments. Row 1 and row 2 each show the actual shots in "
+                      "presentation order, left to right: hook, payoff, resolution. Which row most clearly "
+                      "tells the requested story and visibly fulfils its ending? Judge only the pictures. "
+                      "Choose 0 if neither or unclear. Return JSON with integer choice (0,1,2). Brief: "+brief)
+              body=editor._ai_payload(prompt,[sheet],fmt=schema,think=False,budget=128)
+              start=time.monotonic()
+              report=dict(comparison=trial,panel_order=order,sheet_sha256=digest,prompt_chars=len(prompt),budget=128,
+                          request_sha256=editor._payload_digest(body))
+              print("SWAPPED VISUAL REQUEST "+json.dumps(report),flush=True)
+              try:
+                  response=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=(5,240),allow_redirects=False)
+                  response.raise_for_status()
+                  result=response.json();message=result.get("message") or {}
+                  reply=editor._json_from(message.get("content"))
+                  code=reply.get("choice") if isinstance(reply,dict) and set(reply)=={"choice"} else None
+                  valid=type(code) is int and code in (0,1,2) and result.get("done_reason")=="stop"
+                  report.update(seconds=round(time.monotonic()-start,2),done=result.get("done_reason"),
+                                prompt_tokens=result.get("prompt_eval_count"),completion_tokens=result.get("eval_count"),
+                                valid=valid,choice=code if valid else None,selected_trial=order[code-1] if valid and code else None)
+              except requests.RequestException as exc:
+                  report.update(seconds=round(time.monotonic()-start,2),valid=False,error=type(exc).__name__)
+              outcomes.append(report)
+              print("ACTUAL SWAPPED VISUAL CHOICE "+json.dumps(report),flush=True)
+          # Consensus is derived solely from genuine independent visual choices;
+          # abstention, malformed responses, or order dependence remain unselected.
+          selected=[r.get("selected_trial") for r in outcomes if r.get("valid")]
+          consensus=selected[0] if len(selected)==2 and selected[0] is not None and selected[0]==selected[1] else None
+          chosen=next((x for x in CASES if x["trial"]==consensus),None)
+          correct=False
+          if chosen:
+              anchors=chosen["selected"]
+              # Independent fixture criterion checked only after genuine consensus.
+              correct=([a["source"] for a in anchors]==[1,2,0] and abs(anchors[-1]["at"]-8.582)<=.6)
+          print("SWAPPED VISUAL GATE "+json.dumps(dict(outcomes=outcomes,consensus=consensus,
+                correct_arc=correct,selected=chosen["selected"] if chosen else None)),flush=True)
+          assert correct,"Independent swapped-position comparisons must consistently choose the correct visible story"
+          
+          PY
+          python -u evaluation/swapped_arc_probe.py "$PILOT_ROOT"
+      - name: Numeric-only result
+        if: always()
+        run: echo 'No source content, model blobs, audio, video or image uploads.'

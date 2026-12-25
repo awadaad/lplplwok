@@ -3016,3 +3016,42 @@ Actual input and output PCM in these tests is silence, and signal
 presence/peak rejection fixtures are numeric metadata only. This
 demonstrates transactional source selection, visual QC and timing, not
 audible preference or perceived pitch quality on real source sound.
+
+### Automatic local auditions budget distinct recordings, not aliases
+
+On cd838292, the local picker selected twelve relevant files and eight
+seeded exploratory files before computing exact content fingerprints.
+With 64 byte-identical phonk aliases and one distinct authorized local
+recording (seed 1), all twenty shortlisted files pointed to the same
+recording identity. The actual automatic-music pipeline auditioned only
+the alias. It returned no soundtrack when that alias had no supported
+audible excerpt, and selected the same recent recording again when
+the alias was playable, despite the existing repeat penalty. The
+distinct local alternate was never evaluated.
+
+The bounded shortlist now fills its twelve relevance slots and the
+remaining space in the twenty-recording audition budget with distinct
+full-byte fingerprints. It preserves the existing ranked ordering and
+seeded exploratory sampling when ordinary distinct files are present.
+A duplicate or unreadable file does not use a distinct decode slot;
+the ranked scan is capped at 96 file probes and the exploratory scan at
+64, with progress and an explicit cap notice when unchecked files
+remain. It neither claims skipped files are duplicate nor invents
+music if no authorized viable recording is found.
+
+In both actual automatic-music controls, the picker now auditions
+exactly two recording identities and selects the distinct alternate's
+actual local path and SHA256. The actual section scorer commits its
+supported four-second source offset, six-second selected duration,
+relative two-second drop, and matching excerpt-relative measured beat
+grid; subsequent lead changes do not replace the fixed excerpt.
+Thirty distinct local entries retain the prior twelve-plus-eight
+sampling sequence and the same path representatives; an unreadable
+fingerprint is backfilled. A 1,000-alias mocked inventory is bounded
+to 160 fingerprint probes and one rejected audition with no fabricated
+fallback. Missing-library, exact named recording, ambiguity, recent
+replay and measured audible-window behavior retain their independent
+gates. These controls use inert local placeholder bytes and numerical
+analyzer metadata only, not decoded or generated non-silent audio.
+They demonstrate candidate coverage and exact selected-section
+provenance, not preference for any real song or artist.

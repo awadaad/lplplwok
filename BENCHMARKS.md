@@ -1568,3 +1568,27 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Genre-scoped soundtrack trend evidence
+
+A metadata-only control on 0041a113 identified cross-genre contamination:
+two football observations of a fictional song, uploaded 180 days ago and
+last checked 120 days ago, had relevance score .218, medium confidence,
+and phonk/trap direction. Adding three one-day-old unrelated car observations
+(with 100 million fixture views each) incorrectly changed the football
+score to .778, confidence to high, newest use to one day and verification
+age to zero. `picker.direction` then added techno to the football brief;
+numeric local auditions flipped from the stronger neutral recording (1.1)
+to the unrelated techno-tagged candidate (1.183 vs prior 1.0).
+
+The corrected `music_db_rank` scopes all age, reach, recent-channel,
+platform and last-observed metrics to the same eligible subject/category
+observations as its relevance score. Missing relevant verification dates
+remain unknown, not filled from a different genre. The contaminated fixture
+now returns exactly its original football metrics and neutral winner;
+the genuine car relevance remains high on car requests. Three regression
+controls cover this ranking-to-audition path, genuine recent subject and
+category support, missing dates, and exclusion of unrelated or avoided songs.
+These are metadata and numeric analyzer features only; no external access,
+media acquisition, playback, generation or actual soundtrack taste claim.
+Correct metadata labels and blind perceived fit still require validation.

@@ -12856,17 +12856,22 @@ def music_db_rank(db, subject="", category="", avoid=(), now=None, top=8):
             continue
         ch_s, ch_c, w_s, w_c, newest, views = set(), set(), 0.0, 0.0, None, 0
         plats, recent_ch = set(), set()
+        verified_at = None
         for e in r["edits"].values():
+            subject_match = bool(subj and subj in e.get("subjects", []))
+            category_match = bool(category and category in e.get("categories", []))
+            if not (subject_match or category_match):
+                continue  # unrelated edits cannot make a song current in this genre
             age = _age_days(e.get("uploaded"), now)
             if age is not None and age > 365:
                 continue
             rec = 0.5 ** ((age if age is not None else 120) / 45.0)
             ch = (e.get("channel") or "?").lower()
-            if subj and subj in e.get("subjects", []):
+            if subject_match:
                 if ch not in ch_s:
                     w_s += rec
                 ch_s.add(ch)
-            elif category and category in e.get("categories", []):   # not counted twice for the subject's edits
+            elif category_match:   # not counted twice for the subject's edits
                 if ch not in ch_c:
                     w_c += rec
                 ch_c.add(ch)
@@ -12875,8 +12880,11 @@ def music_db_rank(db, subject="", category="", avoid=(), now=None, top=8):
                 if age <= 30:
                     recent_ch.add(ch)
             views += e.get("views") or 0
-            if (subj and subj in e.get("subjects", [])) or (category and category in e.get("categories", [])):
-                plats.add(e.get("platform", "youtube"))
+            plats.add(e.get("platform", "youtube"))
+            observed = e.get("seen")
+            if (isinstance(observed, (int, float)) and not isinstance(observed, bool)
+                    and math.isfinite(observed) and 0 < observed <= now):
+                verified_at = observed if verified_at is None else max(verified_at, observed)
         if not ch_s and not ch_c:
             continue
         artist = song_key(re.split(r"\s[-–—]\s", str(r["title"]))[0]) if re.search(r"\s[-–—]\s", str(r["title"])) else ""
@@ -12885,7 +12893,7 @@ def music_db_rank(db, subject="", category="", avoid=(), now=None, top=8):
         # one channel alone is weak evidence (a single uploader re-using his favourite song)
         if len(ch_s | ch_c) < 2:
             culture *= 0.5
-        verified = (now - r.get("last_verified", 0)) / 86400
+        verified = round((now - verified_at) / 86400, 1) if verified_at is not None else None
         why = []
         if ch_s:
             why.append(f"{len(ch_s)} {subject} edit channel{'s' if len(ch_s) > 1 else ''}")
@@ -12902,7 +12910,7 @@ def music_db_rank(db, subject="", category="", avoid=(), now=None, top=8):
         out.append({"key": k, "title": r["title"], "culture": round(culture, 3), "why": ", ".join(why),
                     "confidence": conf, "platforms": sorted(plats), "evidence_kind": kind,
                     "n_subject": len(ch_s), "n_category": len(ch_c), "channels": len(ch_s | ch_c),
-                    "newest_days": newest, "verified_days": round(verified, 1)})
+                    "newest_days": newest, "verified_days": verified})
     out.sort(key=lambda x: -x["culture"])
     return out[:top]
 

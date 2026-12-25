@@ -161,5 +161,109 @@ class AcquisitionWindowEvidence(unittest.TestCase):
         self.assertEqual(e._source_observation_bins(an,.75,0,9),(0,4))
 
 
+class MixedCadenceEvidence(unittest.TestCase):
+    def test_decoded_local_smooth_chapter_does_not_inherit_global_choppiness(self):
+        import subprocess
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"mixed_cadence.mp4"
+            w,h=640,480
+            X,Y=np.meshgrid(np.arange(w),np.arange(h))
+            rng=np.random.default_rng(42)
+            # Fine non-block-aligned texture, large visible motion. Same
+            # authored material in each chapter; only frame cadence changes.
+            texture=rng.integers(-45,46,(h,w,3))
+            waves=(30*np.sin(X/20)+18*np.cos((X+Y)/31))[:,:,None]
+            base=np.clip(texture+waves+np.array([95,105,115]),0,255).astype(np.uint8)
+            cmd=[e.FFMPEG,"-v","error","-nostdin","-y","-f","rawvideo","-pix_fmt","bgr24",
+                 "-s",f"{w}x{h}","-r","30","-i","-","-an","-c:v","libx264","-threads","2",
+                 "-preset","ultrafast","-crf","18",str(path)]
+            with subprocess.Popen(cmd,stdin=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+                for i in range(360):
+                    k=(i//5)*5 if i<270 else i
+                    im=np.roll(base,k*11,axis=1).copy()
+                    x=int(k*8%450)
+                    cv2.rectangle(im,(x,70),(x+145,390),(20,230,60),-1)
+                    cv2.putText(im,"ACTION",(12,50),cv2.FONT_HERSHEY_SIMPLEX,1.4,(250,250,250),4)
+                    proc.stdin.write(im.tobytes())
+                proc.stdin.close()
+                err=proc.stderr.read()
+                self.assertEqual(proc.wait(),0,err.decode("utf-8","replace"))
+            info=e.media_info(path)
+            self.assertFalse(info["has_audio"])
+            self.assertAlmostEqual(info["duration"],12.)
+            frames=list(e.ffmpeg_frames(path,64,36,fps=30))
+            self.assertEqual(len(frames),360)
+            differences=np.array([np.abs(b.astype(np.int16)-a).mean() for a,b in zip(frames,frames[1:])])
+            early,late=float((differences[15:250]<.25).mean()),float((differences[285:340]<.25).mean())
+            self.assertGreater(early,.7)
+            self.assertLess(late,.05)
+            self.assertGreater(float(differences[285:340].mean()),5.)
+            with mock.patch.object(e,"face_detector",return_value=None), \
+                    mock.patch.object(e,"person_segmenter",return_value=None), \
+                    mock.patch.object(e.cv2,"HOGDescriptor",side_effect=RuntimeError()), \
+                    mock.patch.object(e,"scene_cuts",return_value=[]):
+                visual=e.analyze_video(path,info)
+                with mock.patch.object(e,"analyze_video",return_value=visual):
+                    an=e.analyze(path,info,lambda *a,**k:None)
+            extra=an["qinfo"]
+            self.assertLess(extra["block"],1.5)
+            self.assertLess(extra["eff_fps"],15.)
+            previous=dict(extra)
+            local=previous.pop("local_smooth_cadence")
+            old_q,old_clip,old_reasons=e.quality_scores(visual,previous,visual["box"])
+            self.assertEqual(an["qclip"],old_clip)
+            self.assertEqual(an["qreasons"],old_reasons)
+            self.assertTrue(all(not v for v in local[:36]))
+            self.assertTrue(all(local[37:42]))
+            np.testing.assert_array_equal(an["qbin"][:36],old_q[:36])
+            self.assertTrue(np.all(old_q[37:42]<e.MIN_QUALITY))
+            self.assertTrue(np.all(an["qbin"][37:42]>e.MIN_QUALITY))
+            # The clean known relevant chapter can now count; a whole-source
+            # score or a raw duration cannot fabricate any usable interval.
+            an["acquisition_relevance_windows"]=[dict(start=9.25,end=10.5,verified=True)]
+            meta=dict(vid="authored-mixed-cadence",sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            old=dict(an,qbin=old_q)
+            self.assertEqual(e.acquisition_receipt(old,info,meta)["windows"],[])
+            result=e.acquisition_receipt(an,info,meta)
+            self.assertEqual(result["windows"],[dict(start=9.25,end=10.5)])
+            self.assertEqual(e.window_penalty(dict(old,strict_q=True),9.25,10.25),1.)
+            self.assertEqual(e.window_penalty(dict(an,strict_q=True),9.25,10.25),0.)
+            self.assertEqual(e.window_penalty(dict(an,strict_q=True),2.,3.),e.window_penalty(dict(old,strict_q=True),2.,3.))
+            # Same actual decoded source ending. The former centered 1s
+            # support had to stop at the clip boundary and lost the final
+            # two bins even with a fully observed preceding second.
+            self.assertTrue(all(local[-4:]))
+            centered=list(local)
+            centered[-2:]=[False,False]  # exact previously measured centered mask
+            centered_q=e.quality_scores(visual,dict(extra,local_smooth_cadence=centered),visual["box"])[0]
+            tail=dict(an,acquisition_relevance_windows=[dict(start=10.5,end=12.,verified=True)])
+            before_tail=e.acquisition_receipt(dict(tail,qbin=centered_q),info,meta)
+            after_tail=e.acquisition_receipt(tail,info,meta)
+            self.assertEqual(before_tail["windows"],[dict(start=10.5,end=11.5)])
+            self.assertEqual(after_tail["windows"],[dict(start=10.5,end=12.)])
+            np.testing.assert_array_equal(an["qbin"][:36],centered_q[:36])
+            print("Actual closing interval verified seconds 1.0→1.5, true source edge not padded.")
+            # A quiet or incomplete decode cannot reclaim quality; fixed
+            # codec/resolution/lighting/blur factors still dominate even
+            # when the actual local cadence is smooth.
+            with mock.patch.object(e,"ffmpeg_frames",return_value=iter(frames[:300])):
+                self.assertIsNone(e._local_smooth_cadence(path,12.))
+            with mock.patch.object(e,"ffmpeg_frames",return_value=iter([frames[0]]*360)):
+                self.assertFalse(any(e._local_smooth_cadence(path,12.)))
+            false_flag=dict(previous,local_smooth_cadence=[1]*len(local))
+            np.testing.assert_array_equal(e.quality_scores(visual,false_flag,visual["box"])[0],old_q)
+            for altered in (dict(extra,h_native=240),dict(extra,block=2.2)):
+                degraded=e.quality_scores(visual,altered,visual["box"])[0]
+                self.assertTrue(np.all(degraded[37:42]<e.MIN_QUALITY))
+            dark=dict(visual,q_lum=[10.]*len(old_q),q_p95=[30.]*len(old_q))
+            self.assertTrue(np.all(e.quality_scores(dark,extra,visual["box"])[0][37:42]<e.MIN_QUALITY))
+            blur=dict(visual,q_ratio=[.15]*len(old_q),q_lap=[15.]*len(old_q),q_mf=[4.]*len(old_q))
+            self.assertTrue(np.all(e.quality_scores(blur,extra,visual["box"])[0][37:42]<e.MIN_QUALITY))
+            print("Actual decoded repeating/smooth shares",early,late,"global eff fps",extra["eff_fps"],
+                  "clip quality unchanged",old_clip,"old/new smooth qbin",old_q[37],an["qbin"][37],
+                  "verified local windows",result["windows"])
+
+
 if __name__=="__main__":
     unittest.main()

@@ -1,7 +1,9 @@
 """Controlled replay of the actual silent NASA opener's fit layout.
 The public diagnostic run 51673916863 identified the exact original
-source time, style and camera treatment. Reproduce the 1.3-second hold
-and repair it without narrowing the view or reusing source intervals.
+source time, style and camera treatment. Reproduce the known 2.0–3.3s
+near-static interval and repair all measured holds without narrowing the
+view or reusing source intervals. Total additional low-motion detections
+can differ across FFmpeg builds; they must never be waived after repair.
 Three-shot isolation of the failed six-shot model render, not full proof.
 Input root/sources must contain the reviewed video-only source windows.
 """
@@ -32,22 +34,32 @@ def render_check(plan,name):
  with mock.patch.object(e,'master_audio',return_value='audio_master.m4a'):
   e.render(plan,srcs,infos,work,'silent.wav',None,out,copy.deepcopy(style),'fit',None,None)
  q=e.qc_render(out,plan,[],total,srcs=srcs,out_ar=480/854,ans=ans)
- m=competition.inspect_render(dict(path=str(out),fps=30,duration=total,timeline=plan,qc=q,intentional_silence=True,story_alignment=director.story_alignment(plan,story)))
+ m=competition.inspect_render(dict(path=str(out),fps=30,duration=total,timeline=plan,qc=q,intentional_silence=True,story_alignment=director.story_alignment(plan,story,rendered=True)))
  return q,m
 with mock.patch.multiple(e,W=480,H=854,FPS=30,_ENC='libx264'):
- q,m=render_check(copy.deepcopy(plan),'fit-collision-before.mp4')
+ before_plan=copy.deepcopy(plan)
+ q,m=render_check(before_plan,'fit-collision-before.mp4')
  print('BEFORE',q,flush=True)
- assert 0 in q['frozen'] and abs(critic.freeze_lengths(q)[0]-1.3)<.1,q
+ # Require the historically observed specific interval, not exact TOTAL
+ # hold duration. Adjacent/additional low-motion spans remain QC defects.
+ assert 0 in q['frozen'] and any(k==0 and cause=='static' and abs(t-2.0)<.1+1e-8
+     and abs(d-1.3)<.1+1e-8 for t,d,k,cause in q['freeze_causes']),q
+ before_anchors=director.story_alignment(before_plan,story,rendered=True)
+ assert before_anchors and all(x['retained'] and x['source_time_retained'] for x in before_anchors),before_anchors
  prop=e.propose_fit_motion_repair(plan,0,q,ans,infos)
  assert prop, 'no proposal'
  new,audit=prop
  print('PROPOSAL',audit,flush=True)
  r,n=render_check(new,'fit-collision-after.mp4')
  print('AFTER',r,flush=True)
- result=dict(before=q,after=r,audit=audit,accepted=critic.accept_shot_repair(q,r),frames=[m['frames'],n['frames']],audio_identical=m['audio_hash']==n['audio_hash'],silent=m['silent'] and n['silent'],anchors=director.story_alignment(new,story),source_windows=[(x['src'],x['s'],x['s']+x['span']) for x in new])
+ result=dict(before=q,after=r,audit=audit,accepted=critic.accept_shot_repair(q,r),frames=[m['frames'],n['frames']],audio_identical=m['audio_hash']==n['audio_hash'],silent=m['silent'] and n['silent'],anchors=director.story_alignment(new,story,rendered=True),before_anchors=before_anchors,source_windows=[(x['src'],x['s'],x['s']+x['span']) for x in new])
  print('COLLISION REPLAY '+json.dumps(result),flush=True)
- assert 0 not in r['frozen'] and result['accepted'] and result['audio_identical'] and result['silent'] and m['frames']==n['frames']
+ assert not r['frozen'] and not critic.freeze_lengths(r),r
+ assert not any(r.get(k,()) for k in ('black','flashcut','repeat','soft')),r
+ assert result['accepted'] and result['audio_identical'] and result['silent'] and m['frames']==n['frames']==round(total*30)
  assert director.preserves_story(director.story_alignment(plan,story),result['anchors'])
+ assert director.preserves_story(before_anchors,result['anchors'])
+ assert all(x['retained'] and x['source_time_retained'] for x in result['anchors']),result['anchors']
  assert abs((6.125-new[0]['s'])/new[0]['speed']-(6.125-plan[0]['s']))<1e-6
  assert audit['relocated']['shot']==2 and new[2]['s']>=new[0]['s']+new[0]['span']+.049
  assert [p['t0'] for p in plan]==[p['t0'] for p in new] and [p['dur'] for p in plan]==[p['dur'] for p in new]

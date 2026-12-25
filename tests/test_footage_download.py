@@ -1,5 +1,6 @@
 """Receipt-driven remote footage transport. Silent local fixtures, never a network request."""
 import json
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -109,6 +110,7 @@ class SectionDownload(unittest.TestCase):
         for path,meta in out:
             self.assertNotEqual(Path(path),stale)
             self.assertEqual(Path(path).read_bytes(),video.read_bytes())
+            self.assertEqual(meta['sha256'],hashlib.sha256(Path(path).read_bytes()).hexdigest())
             self.assertEqual(e._remote_clip_duration(path,8),8.)
             self.assertTrue(meta['video_only_verified']);self.assertFalse(meta['source_time_exact'])
             self.assertEqual(meta['source_rights'],'unverified')
@@ -183,6 +185,31 @@ class SectionDownload(unittest.TestCase):
         broken=self.home/'truncated.mp4';raw=video.read_bytes();broken.write_bytes(raw[:len(raw)//2])
         self.assertIsNone(e._remote_clip_duration(broken,8))
 
+    def test_changed_bytes_after_actual_decode_do_not_get_verified_receipt(self):
+        video=self.clip('valid.mp4',8)
+        real_duration=e._remote_clip_duration
+        def verify_then_mutate(path,span):
+            length=real_duration(path,span);self.assertEqual(length,8.)
+            with Path(path).open('ab') as handle:handle.write(b'changed after decode')
+            return length
+        with patch.object(e,'_remote_clip_duration',side_effect=verify_then_mutate):
+            self.assertIsNone(e._remote_clip_proof(video,8.))
+        self.assertIn('changed during verification',e.DL_ERRORS[-1])
+
+    def test_changed_bytes_during_commit_reject_only_new_file_not_prior_clip(self):
+        video=self.clip('valid.mp4',8);proof=e._remote_clip_proof(video,8.)
+        self.assertEqual(proof[1],hashlib.sha256(video.read_bytes()).hexdigest())
+        prior=self.dest/'prior.mp4';prior.write_bytes(b'preserved existing clip')
+        replace=e.os.replace
+        def move_then_mutate(src,dst):
+            replace(src,dst)
+            with Path(dst).open('ab') as handle:handle.write(b'changed after move')
+        with patch.object(e.os,'replace',side_effect=move_then_mutate):
+            self.assertIsNone(e._remote_clip_commit(video,self.dest,'fixtureID',5.,proof))
+        self.assertIn('changed during admission',e.DL_ERRORS[-1])
+        self.assertEqual(list(self.dest.glob('*.mp4')),[prior])
+        self.assertEqual(prior.read_bytes(),b'preserved existing clip')
+
     def test_no_whole_fallback_merely_to_fill_partial_success(self):
         video=self.clip('valid.mp4',8)
         def transport(cmd,**kw):
@@ -206,6 +233,7 @@ class SectionDownload(unittest.TestCase):
         self.assertEqual([x['section_requested_start'] for _,x in out],[0.,4.,8.2])
         self.assertTrue(all(x['decoded_duration']>=3.5 for _,x in out))
         self.assertTrue(all(e._remote_clip_duration(p,x['section_requested_end']-x['section_requested_start']) for p,x in out))
+        self.assertTrue(all(x['sha256']==hashlib.sha256(Path(p).read_bytes()).hexdigest() for p,x in out))
         self.assertEqual(list(self.dest.glob('.footage-*')),[])
         self.assertEqual(len(list(self.dest.glob('*.mp4'))),3)
 

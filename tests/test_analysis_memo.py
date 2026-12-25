@@ -444,3 +444,62 @@ class SourceMetadataReuseTests(unittest.TestCase):
         self.assertEqual(first[1]["frames"],90)
         self.assertEqual(second[1]["frames"],90)
         self.assertTrue(first[1]["silent"] and second[1]["silent"])
+
+    def test_confirmed_library_registration_reuses_only_verified_admitted_geometry(self):
+        import copy
+        e=self.e;memo=AnalysisMemo()
+        meta={p:dict(vid=f"fixture{i}",title=f"Fixture{i}",channel="local") for i,p in enumerate(self.srcs)}
+        meta[self.srcs[2]]["library"]=True;meta[self.srcs[3]]["broll"]=True
+        opts=dict(name="Fixture Subject",own_footage=False,src_meta=meta,ai=False,inspire=False,
+                  mode="montage",length=6.,pace="normal",automusic=False,original=True,sfx=False,_analysis_memo=memo)
+        def raw(p,inf,progress):
+            n=round(inf["duration"]/e.STEP)
+            return dict(dur=inf["duration"],n=n,qclip=.8,qbin=np.ones(n),words=[],sents=[],lang=None,motion=np.zeros(n),embs=[])
+        def confirmed(ans,ident):
+            for an in ans:an["main"]=np.ones(an["n"])
+        with mock.patch.multiple(e,AI_MODE="off",CACHE=self.root,set_format=mock.Mock(),
+                analyze=mock.Mock(side_effect=raw),wikidata_is_human=mock.Mock(return_value=True),
+                reference_identity=mock.Mock(return_value={"fixture":True,"entity_bound":True}),
+                find_main_person=mock.Mock(side_effect=confirmed),
+                local_brief=mock.Mock(side_effect=e.UserError("controlled stop after identity registration")),
+                library_add=mock.Mock(return_value=0)),mock.patch.dict(e.AI,{"ok":False}), \
+             mock.patch.dict(e.AUDIO_EXTRAS),mock.patch.object(e,"media_info",wraps=e.media_info) as probe, \
+             mock.patch.object(memo,"source",wraps=memo.source) as hashes:
+            entries=[]
+            for i in range(2):
+                with self.assertRaisesRegex(e.UserError,"controlled stop after identity registration"):
+                    e.render_candidate(self.srcs,opts,None,self.root/f"library-trial{i}",seed=i)
+                self.assertEqual(probe.call_count,4)
+                self.assertEqual(hashes.call_count,4*(i+1))
+                self.assertEqual(e.analyze.call_count,4)
+                rows=copy.deepcopy(e.library_add.call_args.args[1])
+                self.assertEqual([x["src"] for x in rows],self.srcs[:2])
+                self.assertTrue(all((x["w"],x["h"],x["dur"],x["quality"],x["confirmed_s"])==
+                                    (160,96,4.,.8,4.) for x in rows))
+                entries.append(rows)
+            self.assertEqual(entries[0],entries[1])
+            self.assertEqual(e.library_add.call_count,2)
+            # If a confirmed source changed after raw identity analysis,
+            # never register it against old geometry or continue the stale candidate.
+            def changed(ans,ident):
+                confirmed(ans,ident)
+                with open(self.srcs[0],"ab") as f:f.write(b"changed after confirmation")
+            e.find_main_person.side_effect=changed
+            with self.assertRaisesRegex(SourceChanged,"before library registration"):
+                e.render_candidate(self.srcs,opts,None,self.root/"changed-after-confirmation",seed=2)
+            self.assertEqual(e.library_add.call_count,2)
+
+    def test_unverified_library_geometry_still_gets_fresh_probe(self):
+        e=self.e;memo=AnalysisMemo();path=self.srcs[0]
+        inf,sig,_=e.source_metadata(path,memo)
+        with mock.patch.object(e,"media_info",wraps=e.media_info) as probe:
+            info,hit=e.library_source_metadata(path,inf,sig)
+            self.assertTrue(hit);self.assertEqual(info,inf)
+            probe.assert_not_called()
+            for incomplete in (dict(inf,_probe_success=False),dict(inf,w=0)):
+                info,hit=e.library_source_metadata(path,incomplete,sig)
+                self.assertFalse(hit);self.assertEqual(info,inf)
+            self.assertEqual(probe.call_count,2)
+            info,hit=e.library_source_metadata(path,inf,None)
+            self.assertFalse(hit);self.assertEqual(info,inf)
+            self.assertEqual(probe.call_count,3)

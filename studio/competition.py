@@ -495,7 +495,7 @@ def anchor_repair_recovered(proposal, alignment):
 
 def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
-            reference_loader=None, preview_factory=None):
+            reference_loader=None, preview_factory=None, analysis_memo=None):
     opts = opts or {}
     intent = opts.get("intent", "")
     brief = dict(subject=opts.get("topic") or meta_title, intent=intent,
@@ -506,7 +506,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     if not 1 <= count <= 4:
         raise ValueError('EDITOR_CANDIDATES must be 1 through 4')
     job = uuid.uuid4().hex
-    memo=AnalysisMemo() if count>1 else None
+    memo=analysis_memo if analysis_memo is not None else (AnalysisMemo() if count>1 else None)
     report, best, best_rank = {}, None, None
     # Hold at most the provisional winner and the independent technical leader
     # as full results. Other completed trials retain only lightweight review

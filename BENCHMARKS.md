@@ -4138,3 +4138,89 @@ poison a later copy. No external footage, soundtrack or model was
 acquired and no non-silent audio was generated. This verifies
 metadata efficiency and preserved source/output evidence, not
 identity/model accuracy or creative preference.
+
+
+### Acquired footage: independently smooth local chapter in a mixed-cadence source
+
+The global effective-frame-rate estimate previously applied one minimum
+cadence factor to every quality bin, including genuinely smooth later
+footage. A directly encoded 640×480, 30 fps, 12-second silent H.264
+authored control has visually moving material throughout, with repeated
+five-frame cadence for the first 9 s and distinct moving frames over
+the last 3 s. Actual decoded 360-frame playback showed early duplicate
+transition share 0.774468 and late 0.0, with clean blockiness approximately
+1.006 and meaningful late motion. Global effective FPS 9.50495 and qclip
+0.495 correctly flag the mixed source, but formerly every qbin inherited
+0.495. The independently annotated clean late interval [9.25,10.5] had
+zero verified usable seconds; the strict local window also carried a +1
+quality deduction despite no duplicate frames there.
+
+Only when the existing global check detects low cadence and the actual
+short source is at most 20 s, the new bounded fixed-30fps playback decode
+measures local motion. The expected full decoded playback sample count
+must agree with the source duration (one-frame tolerance). Each recovered
+quarter-second bin independently needs at least six actual differences
+and enough distinct motion, supported by a full one-second neighbourhood
+with at least 29 actual differences, at least 22 distinct frames/sec and
+meaningful median motion using the existing repeat/motion thresholds.
+There is no inferred recovery for quiet pictures, missing/truncated
+decodes, partial edge support, or genuinely repeated frames. The whole
+clip quality and reason stay unchanged; the existing resolution,
+compression, detail and lighting factors still apply. Every unsupported
+qbin is byte-identical to the original score, preserving actual choppiness.
+
+On the exact authored compressed control the real early qbins remained
+0.495, global qclip 0.495 and effective FPS 9.50495 unchanged. Observed
+smooth late bins changed 0.495 → 0.79, strict penalty 1 → 0 and the
+verified receipt counted exactly [9.25,10.5] = 1.25 seconds instead of
+0; no original-source offset or additional raw duration was counted.
+Actual truncated/quiet sample controls could not qualify; fake numeric
+flags, low resolution, blocking, murky light and blur did not escape the
+quality floor. This is measured local temporal quality, not semantic
+verification or artistic preference. No remote media/model downloads,
+audio, generated music, new dependencies or external inference used.
+
+
+The cadence observation clock is fixed 30fps for the established
+22-effective-FPS picture quality floor; it is **not** the configurable
+output FPS or proof of 60fps native uniqueness. A follow-up actual edge
+control found that the first implementation's centered one-second
+neighbourhood needlessly lost support for the final two bins of this
+same smooth chapter. It had real preceding one-second evidence, not
+missing or unknown source pixels. Shift the same full one-second
+neighbourhood within the true source duration when an edge would
+truncate it. Do not extrapolate or pad actual differences, relax the
+minimum-count/motion thresholds, or change any other quality gate.
+On the exact same 360-frame silent control the final two qbins recover
+0.495 → 0.79; independently annotated closing interval [10.5,12]
+formerly counted [10.5,11.5] (1.0s), now exactly [10.5,12] (1.5s).
+Earlier repeating bins remain byte-identical; actual truncated and
+quiet decode controls still abstain. No source-clock extension or
+creative/semantic superiority assertion.
+
+### Confirmed library registration reuses exact admitted geometry
+
+On 0ca06318, the primary admission cache eliminated second-candidate
+FFprobes, but confirmed-source library registration still probed
+each eligible source again. An actual local four-source silent
+control with synthetic confirmation evidence (two new confirmed
+clips, one already in the library and one B-roll clip) made four
+admission probes plus two registration probes on the first candidate,
+then two more registration probes on the second even though the
+library-add mock skipped duplicate entries.
+
+Registration now reads the already admitted complete geometry only
+when the exact resolved source path and fresh candidate fingerprint's
+stat signature remain unchanged. The real registration path now
+makes four probes total across both trials, with eight complete
+source hashes and four original raw analyses unchanged. Both trials
+offer precisely the same two confirmed source entries, dimensions,
+duration, confirmed seconds and quality values; library and B-roll
+exclusions and the existing library-add decision/policy are unchanged.
+The source review records which geometry was reused. An incomplete
+or failed metadata observation or absent fingerprint still requires
+an ordinary fresh probe. A source changed after identity confirmation
+fails before library registration rather than copying stale
+geometry/identity evidence. The control uses real silent video
+files with mocked confirmation, not evidence of actual face/person
+recognition. No footage download, model or soundtrack was accessed.

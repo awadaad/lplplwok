@@ -285,6 +285,117 @@ class CropCoordinateTests(unittest.TestCase):
                 tracked_centers(path,tau,**geometry)
 
 
+class ContiguousJoinFramingTests(unittest.TestCase):
+    """True source-contiguous motion, actual shot reader/track/portrait writer."""
+
+    @staticmethod
+    def source(path, speed, occlusion=False, hard_cut=False):
+        frames=[]
+        for i in range(90):
+            bg=55 if hard_cut and i>=39 else 130
+            frame=np.full((HEIGHT,WIDTH,3),bg,np.uint8);x=70+i*speed
+            cv2.rectangle(frame,(30,25),(80,65),(170,170,170),-1)
+            if not (occlusion and 33<=i<=41):
+                cv2.rectangle(frame,(x-30,145),(x+30,215),(235,240,235),-1)
+            frames.append(frame)
+        subprocess.run(["ffmpeg","-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+            "-s",f"{WIDTH}x{HEIGHT}","-r",str(FPS),"-i","pipe:0","-an","-threads","1",
+            "-c:v","libx264","-crf","12","-pix_fmt","yuv420p",str(path)],
+            input=np.stack(frames).tobytes(),check=True,stderr=subprocess.PIPE,timeout=60)
+
+    @staticmethod
+    def markers(frames):
+        centers=[];areas=[]
+        for frame in frames:
+            _,x=np.where((frame[...,0]>205)&(frame[...,1]>205)&(frame[...,2]>205))
+            centers.append(float(x.mean()) if len(x) else np.nan);areas.append(len(x))
+        return np.asarray(centers),np.asarray(areas)
+
+    def paired(self, editor, root, movement, occlusion=False, hard_cut=False, known_cut=False, effect=False):
+        import copy
+        src=root/"source.mp4";self.source(src,movement,occlusion,hard_cut)
+        info=editor.media_info(str(src));info["cut_times"]=[1.3] if known_cut else []
+        plan=[editor.shot(0,.1,1.2,t0=0.,cx=(70+20*movement)/WIDTH,cy=.5,zoom="static",base=1.,zi=0.),
+              editor.shot(0,1.3,1.2,t0=1.2,cx=(70+60*movement)/WIDTH,cy=.5,zoom="static",base=1.,zi=0.)]
+        if effect:plan[0]["tout"]=plan[1]["tin"]="zoom"
+        popen=editor.subprocess.Popen;reader=editor.ShotReader
+        style=dict(contrast=1.,sat=1.,looks=False,grade=False,sharpen=0.,vignette=False,grain=0.,loop=True,glow=0.)
+        out=[]
+        for legacy in (True,False):
+            path=root/("old.mp4" if legacy else "new.mp4");times=[];tracks=[];muxed=[]
+            class Reader(reader):
+                def get(self,*a,**kw):
+                    fr=super().get(*a,**kw);times.append(self.sample_time);return fr
+            def mux(cmd,*args,**kwargs):
+                cmd=list(cmd)
+                if "-map" in cmd and "1:a" in cmd:
+                    pos=cmd.index("-i",cmd.index("-i")+1);del cmd[pos:pos+2]
+                    for flag,val in (("-map","1:a"),("-c:a","copy")):
+                        i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,val]);del cmd[i:i+2]
+                    cmd.insert(-1,"-an");muxed.append(True)
+                return popen(cmd,*args,**kwargs)
+            track=editor.subject_path
+            def real_track(*a,**kw):
+                result=track(*a,**kw);tracks.append(bool(result));return result
+            real_window=editor.tracking.contiguous_window
+            with patch.object(editor,"master_audio",return_value="unused-no-audio"), \
+                 patch.object(editor,"pick_encoder",return_value="libx264"),patch.object(editor,"ShotReader",Reader), \
+                 patch.object(editor,"subject_path",side_effect=real_track), \
+                 patch.object(editor.tracking,"contiguous_window",side_effect=(lambda *a:None) if legacy else real_window), \
+                 patch.object(editor.subprocess,"Popen",side_effect=mux),patch.dict(editor.os.environ,EDITOR_RIFE="off"):
+                editor.render(copy.deepcopy(plan),[str(src)],[info],root,None,None,path,dict(style),"crop",None,None)
+            self.assertEqual(muxed,[True])
+            self.assertFalse(subprocess.check_output([editor.FFPROBE,"-v","error","-select_streams","a",
+                "-show_entries","stream=index","-of","csv=p=0",str(path)]).strip())
+            data=subprocess.check_output([editor.FFMPEG,"-v","error","-i",str(path),"-an","-f","rawvideo",
+                "-pix_fmt","bgr24","pipe:1"],timeout=60)
+            fs=np.frombuffer(data,np.uint8).reshape(-1,OUT_H,OUT_W,3)
+            self.assertEqual(len(fs),72);out.append((fs,times,tracks))
+        self.assertEqual(out[0][1],out[1][1])  # exact source frame clocks and cut unchanged
+        return out
+
+    def test_real_join_reuses_confirmed_motion_and_preserves_occlusion(self):
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as td,patch.multiple(editor,W=OUT_W,H=OUT_H,FPS=FPS):
+            root=Path(td)
+            for occlusion in (False,True):
+                dest=root/str(occlusion);dest.mkdir()
+                old,new=self.paired(editor,dest,5,occlusion=occlusion)
+                a,areas0=self.markers(old[0]);b,areas1=self.markers(new[0])
+                self.assertEqual(old[2],[True,True])
+                self.assertEqual(new[2],[])  # one confirmed shared track, no reset
+                if not occlusion:
+                    self.assertGreater(abs(a[36]-a[35]),8.)
+                    self.assertLess(abs(b[36]-b[35]),1.)
+                    self.assertLess(float(np.max(np.abs(b[28:42]-90))),2.)
+                    self.assertGreater(int(np.min(areas1[28:42])),3000)
+                else:
+                    self.assertLess(areas0[29],500)
+                    self.assertGreater(areas1[29],3000)
+                    self.assertGreater(areas1[39],3000)
+                    np.testing.assert_array_equal(np.flatnonzero(areas1==0),np.arange(30,39))
+                    self.assertLess(abs(b[39]-b[29]),2.)
+                points=lambda x:[float(v) if np.isfinite(v) else None for v in x]
+                print(json.dumps(dict(occlusion=occlusion,old_center=points(a[29:40]),
+                                      new_center=points(b[29:40]),old_area=areas0[29:40].tolist(),
+                                      new_area=areas1[29:40].tolist()),allow_nan=False))
+
+    def test_real_ambiguous_path_and_deliberate_or_undetected_cut_are_unchanged(self):
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as td,patch.multiple(editor,W=OUT_W,H=OUT_H,FPS=FPS):
+            root=Path(td)
+            # Slow ambiguous region (shared tracker abstains), intentional
+            # transition, known source scene cut, and a real abrupt decoded
+            # scene change even though the supplied cut inventory is empty.
+            for label,movement,kwargs in (("ambiguous",3,{}),("deliberate",5,dict(effect=True)),
+                        ("known",5,dict(hard_cut=True,known_cut=True)),("undetected",5,dict(hard_cut=True))):
+                with self.subTest(case=label):
+                    dest=root/label;dest.mkdir()
+                    old,new=self.paired(editor,dest,movement,**kwargs)
+                    self.assertEqual(old[2],new[2])
+                    np.testing.assert_array_equal(old[0],new[0])
+
+
 if __name__=="__main__":
     if "--probe" in sys.argv:
         print(json.dumps(run(),indent=2))

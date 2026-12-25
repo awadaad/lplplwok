@@ -3297,3 +3297,31 @@ pipeline controls, not audible pitch-quality, exact native-frame
 decoder timing, dialogue-ramp semantics or human preference evidence.
 Other temporal treatments and pre-existing post-mix replacement
 semantics are not established by this test.
+
+
+### Confirmed contiguous source crop continuity across a plain join
+
+Two adjacent 1.2s windows of the exact same source, actual source and writer
+clocks contiguous, with matching static camera program and no transition,
+need not visually jump merely because independent trackers reset. On a
+silent authored 640×360 moving rectangle, actual 180×320/30fps portrait
+writer output (72 frames) showed a marker-center discontinuity 97.5→86.5px
+at the plain join, despite source motion continuing normally. A bounded
+whole-run observation (the actual two windows, not the entire source),
+validated for full decoded thumbnail coverage, consecutive visual
+continuity and the existing unique moving-region tracker, produces
+90→90px and retains the visible rectangle. With a real authored nine-frame
+occlusion straddling this same join, the old crop showed only189 bright
+marker pixels at the last visible frame, then reappeared at83.5px. The
+shared track retains3339 marker pixels before and after the gap, at90px;
+exactly the same nine source frames remain occluded (nothing synthesized).
+Source frame traces, timing, crop geometry, camera programs and source
+selection remain unchanged. Actual slower ambiguous tracking, known source
+cut, unexpected decoded hard scene change despite empty cut inventory, and
+an explicitly placed zoom transition all retain byte-identical decoded
+fallback output. Different source/moments, nonintegral writer windows,
+face/anchor, intentional transition/treatment/retime, mismatched camera
+settings or unverified continuity are ineligible. Existing known-scene
+tracking stays unchanged. This demonstrates measured cross-shot crop
+continuity at the supported plain joins, not identity inference, reliable
+detection of every unsampled cut or human preference.

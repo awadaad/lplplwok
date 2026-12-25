@@ -9928,17 +9928,29 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                             geometry=dict(source_width=source_width,crop_left=crop_left,crop_width=fw)
                             window = None if pending or p.get("face") else tracking.scene_window(
                                 info, p["s"], p["span"])
+                            shared=False
+                            if window is None and not pending and not p.get("face"):
+                                window=tracking.contiguous_window(plan,pi,info,counts,FPS)
+                                shared=window is not None
                             if window:
-                                key = (p["src"], window)
+                                key = (p["src"], window, shared)
                                 if key not in scene_paths:
                                     try:
-                                        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in
-                                                  ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
-                                                                dur=window[1],fps=composition.TRACK_FPS)]
+                                        pictures=ffmpeg_frames(srcs[p["src"]],192,108,start=window[0],
+                                                                  dur=window[1],fps=composition.TRACK_FPS)
+                                        if shared:
+                                            # Do not interpret an empty cut inventory as a scene.
+                                            # Require actual complete sampled continuity and the
+                                            # same unique foreground tracker as established scenes.
+                                            pictures=list(pictures)
+                                            if (abs(len(pictures)-window[1]*composition.TRACK_FPS)>1 or
+                                                    not all(_same_temporal_scene(a,b) for a,b in zip(pictures,pictures[1:]))):
+                                                pictures=()
+                                        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in pictures]
                                         scene_paths[key] = tracking.foreground_path(
                                             frames, composition.TRACK_FPS, raw_ratio)
-                                        del frames
-                                    except (cv2.error, OSError):
+                                        del frames,pictures
+                                    except (cv2.error, OSError, ValueError):
                                         scene_paths[key] = None
                                 if scene_paths[key]:
                                     centers = timing.tracked_centers(scene_paths[key], tau + (p["s"]-window[0]),**geometry)

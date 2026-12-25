@@ -163,6 +163,69 @@ class Picker(unittest.TestCase):
         self.assertEqual(named['start'],4.125)
         self.assertNotIn('_rms_only_excerpt',named)
 
+    def test_timed_rms_alternate_considers_later_measured_beat_window(self):
+        # Both intervals have complete numeric RMS evidence, but only
+        # the later one has genuinely supported onset-strength pairs.
+        # No audio or protected recording is accessed or generated.
+        import numpy as np
+        import editor_ai as e
+        library=self.home/"music-library";library.mkdir()
+        path=library/"local-fixture.wav";path.write_bytes(b"authorized fixture identity")
+        def analyzed(support=True,quiet_bin=False):
+            duration=30.
+            rms=np.full(int(duration*2),-99.)
+            rms[16:28]=-23.;rms[40:52]=-23.
+            if quiet_bin:rms[45]=-99.
+            beats=np.arange(0.,duration,.5);strength=np.zeros(len(beats))
+            if support:strength[(beats>=20.)&(beats<26.)]=.9
+            return dict(path=str(path),dur=duration,bpm=120.,period=.5,
+                beats_abs=beats,strength_abs=strength,
+                phrases_abs=np.array([]),downbeats_abs=np.array([]),
+                drop_abs=None,rms=rms,acc=None)
+        base=analyzed()
+        self.assertEqual(e.song_sections(base,6.)[0]["start"],0.)
+        self.assertFalse(picker.audible_excerpt(base,0.,6.))
+        self.assertEqual(picker.rms_backed_window(base,6.)["start"],8.)
+        self.assertFalse(picker.measured_beat_support(base,8.,6.))
+        self.assertTrue(picker.measured_beat_support(base,20.,6.))
+        for label,pace,shot,require,support,expected in (
+                ('calm','slow',1.5,False,True,8.),
+                ('hard energy','fast',1.5,False,True,20.),
+                ('rapid cut rate','slow',.25,False,True,20.),
+                ('explicit meter','slow',1.5,True,True,20.),
+                ('hard without measured beat','fast',.25,False,False,None)):
+            for quiet_bin in (False,True):
+                with self.subTest(label=label,quiet_bin=quiet_bin),patch.dict(os.environ,EDITOR_MUSIC_LIBRARY=str(library)), \
+                     patch.object(e,'CACHE',self.home), \
+                     patch.object(e,'research_tracks',return_value=dict(candidates=[])), \
+                     patch.object(e,'prepare_music',return_value=analyzed(support,quiet_bin)):
+                    mus,sound=e.automatic_music(dict(inspire=False,pace=pace,
+                        style_profile='metered-model' if require else None),'ambient',
+                        dict(_category='other',shot=shot),[dict(motion=np.full(10,1.))],None,6.,
+                        self.home,1,lambda *a,**kw:None)
+                    if expected is None:
+                        self.assertIsNone(sound)
+                        continue
+                    self.assertIsNotNone(sound)
+                    self.assertEqual((sound['section'],mus['start'],mus['L']),(expected,expected,6.))
+                    self.assertEqual(sound['id'],hashlib.sha256(path.read_bytes()).hexdigest())
+                    self.assertEqual(sound['metered'],expected==20.)
+                    self.assertEqual(sound['fit_confidence'],'low')
+                    self.assertEqual(sound['bpm'],120 if expected==20. else None)
+                    self.assertEqual(sound['section_evidence'],'rms-backed')
+                    self.assertIsNone(mus['drop'])
+                    self.assertFalse(len(mus['phrases']))
+                    self.assertFalse(len(mus['downbeats']))
+                    self.assertEqual(len(mus['beats']),12 if expected==20. else 0)
+                    self.assertTrue(mus['fixed'])
+                    restored=analyzed(support,quiet_bin)
+                    e.apply_ranked_music_window(restored,6.,sound['section'],sound)
+                    self.assertEqual(restored['start'],expected)
+        named=analyzed()
+        e.user_song_window(named,6.,dict(song_from='time',song_at=4.125))
+        self.assertEqual(named['start'],4.125)
+        self.assertNotIn('_rms_only_excerpt',named)
+
     def test_rms_fallback_requires_real_contiguous_and_complete_bounded_evidence(self):
         import numpy as np
         # The existing structural candidate check can retain a quiet build.

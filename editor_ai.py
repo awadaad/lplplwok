@@ -14132,7 +14132,8 @@ def track_fit(mus, L, footage_energy=0.5, style=None):
         if audible:
             best=max(audible,key=section_fit)
         else:
-            alternate=picker.rms_backed_window(mus,L,SR)
+            alternate=picker.rms_backed_window(mus,L,SR,
+                prefer_metered=picker.rms_needs_meter(footage_energy,style))
             if alternate is not None:
                 alternate["metered"]=picker.measured_beat_support(mus,alternate["start"],L)
                 best=alternate

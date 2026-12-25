@@ -66,6 +66,36 @@ Console diagnostics remain available through the status and doctor commands whil
 
 In the development launcher, the new worker has three minutes to load its native runtime and reach the private startup checkpoint. If it fails there, the supervisor ends and reaps that unaccepted process. On an automatic startup, the next eligible verified candidate (up to five newer releases in total) is tried rather than abandoning all newer builds after the first real cold-start failure. If none start, the saved active build is still checked and started when possible; a first install with no usable build reports failure. A cold-failed candidate is never recorded as active or previous. Its byte-verified, health-checked package can remain in the installed cache after a later build starts, avoiding another large download; it must be verified, health-checked and started normally on any later attempt. A pinned startup never silently changes versions. Telegram pin/latest/rollback confirmation and safe queue drain remain unchanged. This retry is only for a conclusively reaped **pre-recovery** worker. Once a child has accepted start, restored jobs may be running: no automatic cold retry, forced kill or deadline is applied to journal recovery, active edits, queued work or delivery. Failed post-start source verification remains fail-closed. It is not a timeout for downloads or a fix for a hung render. This is a stable `updater.py` launcher change: extract the updated verified launcher once after `/stopbot`; normal future GitHub engine versions and Telegram version controls remain automatic. Existing extracted launchers do not acquire the new retry merely by installing an engine.
 
+### Telegram-only recovery for an unavailable saved pin
+
+If a previously pinned release cannot start, the managed launcher can keep
+only owner version controls available after verifying the exact distinct
+previous local build and its disposable health checks, the saved editor
+owner pairing and the authenticated Telegram bot identity. No editing worker
+is active, no previous version is started automatically and the saved pin
+remains unchanged. The status window explicitly shows recovery controls only.
+Send `/versions` in the paired private chat to request a fresh code, then
+confirm an exact `/rollback`, `/pin` or `/latest` action. A failed selection
+leaves recovery controls available; only a verified started editor reports
+activation. A working saved selection may be restored normally.
+
+Existing durable queued/running jobs remain saved for the selected editor to
+recover; the supervisor does not attempt to edit or modify them while no
+worker exists. New edit requests, media (including version-like captions), callbacks and
+ordinary job controls are **not admitted** while in recovery-only mode. The owner receives an
+explicit private message to resend the request and its attachments after
+activation. The supervisor advances that owner update only after a matching,
+positive Telegram notification response; without confirmation it retains the
+update offset and retries instead of skipping later messages. No raw-update
+replay buffer is created. `/stopbot` stops recovery controls with saved jobs
+unchanged. If the previous build cannot be verified, its health check fails,
+the owner pairing differs, the data schema is incompatible or Telegram cannot
+authenticate the bot, startup fails explicitly instead of offering unsafe
+controls. A fixed local pilot cannot enter managed release recovery. No
+terminal version menu is introduced. This is a stable launcher change; use
+the updated verified launcher once, then normal automatic engine updates
+continue.
+
 ## Local speech model admission (development)
 
 Speech processing uses already installed complete models only. Set

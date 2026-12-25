@@ -449,3 +449,17 @@ short, talk, template or intentionally silent edit remains deliverable.
 Per-trial evidence and saved result summaries survive checkpointing; visual
 comparison evidence is separate. This does not substitute for visual review,
 real model reliability checks, or genuine blinded human comparisons.
+
+### Matched playback identity limits
+
+The human-panel evidence gate now requires a sealed, distinct decoded
+presentation inventory. Exact normalized frame and PCM-block identity is
+checked without storing source or playback images/audio. Different color
+interpretation, dimensions, clocks or PCM block boundaries conservatively
+remain distinct. This is not a fuzzy near-duplicate detector, and a remuxed
+or re-encoded source in the tuning corpus may still differ at the byte
+level. The organizer must independently verify unseen sessions, same supplied
+inputs, genuine independent skilled editors/reviewers, authorized material
+and that author-visible cues are absent. An older assignment key without
+decoded identity evidence cannot be promoted to a new human-panel claim.
+No actual human preference results have been collected by this test.

@@ -249,3 +249,48 @@ class CutAccentEvidenceTests(unittest.TestCase):
         events = [(10.55, 'hat', 1.)]
         self.assertEqual(self.cuts(markers, events=events), self.cuts(events=events))
         self.assertEqual(self.cuts(markers, events=[])[2], [0, 0])
+
+
+class AttackOnsetClock(unittest.TestCase):
+    """Use numeric measured RMS controls and silent inputs, never a waveform."""
+
+    def estimate(self, runs, offset=0.):
+        from unittest.mock import patch
+        from studio import momentum
+        level=np.zeros(200)
+        for start,values in runs.items():
+            level[start:start+len(values)]=values
+        # Model only the detector's measured 5 ms RMS envelope. The input
+        # samples remain exactly silent; no real or synthesized audio.
+        with patch.object(momentum.np,'sqrt',return_value=level) as measurement:
+            events=momentum.attacks(dict(start=offset,audio=np.zeros((2000,2))),1.,1000)
+        power=measurement.call_args.args[0]
+        self.assertEqual(len(power),200)
+        self.assertFalse(np.any(power))
+        return events
+
+    def test_suppression_uses_returned_onset_instead_of_later_crest(self):
+        rows={65:[.5,.9,.35,.5,.5,.35],80:[.35,.35,.9,1.,.9,1.,1.],140:[.9,.35,.5,.75,1.,1.]}
+        # Raw crest bin 82 appeared >80 ms from onset bin 65, but its
+        # recovered onset bin 80 is only 75 ms away. Keep the stronger one.
+        events=self.estimate(rows)
+        self.assertEqual(events,[(.325,.8375),(.7,.9)])
+        self.assertTrue(np.all(np.diff([t for t,g in events])>=.08-1e-12))
+        self.assertEqual(self.estimate(rows,offset=1.),events)
+
+    def test_valid_earlier_onset_is_retained_and_actual_cut_lands_nearest_frame(self):
+        rows={65:[.75,1.,.2],81:[1.,.35,.2,.5,.75],140:[.35,1.,.75,.35,1.,1.,.5]}
+        # Stronger onset 81 is examined first. Crest 66 was only 75 ms
+        # from 81, yet the backtracked onset 65 is a full 80 ms away.
+        events=self.estimate(rows,offset=.45)
+        self.assertEqual(events,[(.325,.90625),(.405,1.),(.7,.95625)])
+        cuts,weights=refine([0.,.33,1.],[1.,.3],events,.5,0.,60)
+        self.assertEqual(cuts,[0.,20/60,1.])
+        self.assertLessEqual(abs(cuts[1]-.325),.5/60+1e-12)
+        self.assertEqual(weights,[1.,.90625])
+
+    def test_silent_features_still_do_not_claim_attacks_or_cuts(self):
+        self.assertEqual(self.estimate({}),[])
+        original=[0.,.33,1.]
+        weights=[1.,.3]
+        self.assertEqual(refine(original,weights,[],.5,0.,60),(original,weights))

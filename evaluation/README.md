@@ -250,7 +250,12 @@ reviewers, or invents votes.
    briefs. Nonzero samples do not establish provenance, audibility or musical fit. Do not repair
    masters for evaluation. The tool strips metadata and creates identically
    encoded playback copies, with hashes preserved in the private assignment
-   key. Record the printed key digest before sending packets. Give each
+   key. Packaging also decodes the final playback copies and compares exact
+   frame and PCM-block hashes, rational presentation timestamps, and stream
+   interpretation. It rejects identical presented cuts within or across cases
+   even when container bytes differ, before publishing any packets. This is
+   exact identity, not a perceptual-duplicate or source-leakage detector.
+   Record the printed key digest before sending packets. Give each
    reviewer only their assigned random-code folder (not private.json);
    privately track delivery by reviewer pseudonym. The viewer opens index.html
    locally, watches A then B with the same display and volume, and saves the
@@ -264,7 +269,10 @@ reviewers, or invents votes.
    block the gate. The one-sided exact binomial case sign test requires p<=.05.
    Human-panel evidence additionally requires an eligible preregistered design
    and a strict majority of cases won in **each genre and against each represented
-   editor**. These subgroup checks prevent a pooled win from masking an editor
+   editor**, and a sealed, complete distinct-decoded-playback inventory from
+   packaging. A historical key without this inventory can reproduce numerical
+   arithmetic but cannot establish a human-panel preference claim. These subgroup
+   checks prevent a pooled win from masking an editor
    matchup; they are not per-subgroup tests of significance or a power calculation.
    The report distinguishes the historical case-mix threshold, numerical panel
    threshold, and the actual human-panel threshold. A rehearsal never counts as

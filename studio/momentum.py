@@ -24,11 +24,13 @@ def attacks(music, length, rate):
                     (rise[strong] > rise[np.minimum(n - 1, strong + 1)])]
     ranked = maxima[np.argsort(-rise[maxima])]
     for i in transient_mask(level, ranked, hop / rate):
-        if any(abs(i-j) < 16 for j,_ in events):
-            continue
         j = i
         while j > max(0,i-5) and level[j-1] > prior[i] + .25*rise[i]:
             j -= 1
+        # Suppress nearby attacks on the same reported onset clock. A crest
+        # can move five bins earlier; comparing crest to onset is asymmetric.
+        if any(abs(j-k) < 16 for k,_ in events):
+            continue
         events.append((int(j), float(min(1, rise[i]/peak))))
     return [(j*hop/rate, strength) for j,strength in sorted(events)]
 

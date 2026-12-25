@@ -111,11 +111,14 @@ class SourceDescriptionReuseTests(unittest.TestCase):
         self.calls=[];self.decisions=0
         self.ask=self.enterContext(mock.patch.object(e,"ai_json",side_effect=self.model_reply))
 
-    def model_reply(self,prompt,images=None,timeout=None):
+    def model_reply(self,prompt,images=None,timeout=None,_request_evidence=None,**kwargs):
         import hashlib,json
         key=hashlib.sha256(json.dumps([prompt,images,timeout],sort_keys=True).encode()).hexdigest()
         self.calls.append((bool(images),key))
-        if images:return dict(self.desc) if self.desc is not None else None
+        if images:
+            if _request_evidence is not None and self.desc is not None:
+                _request_evidence["accepted_request"]=self.e._payload_digest(self.e._ai_payload(prompt,images))
+            return dict(self.desc) if self.desc is not None else None
         keep=["a" if self.decisions%2==0 else "b"]
         self.decisions+=1
         return dict(keep=keep,reason="independent advisory")
@@ -166,8 +169,7 @@ class SourceDescriptionReuseTests(unittest.TestCase):
         delta(1,ref=reference,metadata=metadata)
         samples=copy.deepcopy(self.ans);samples[2]["dur"]+=.1
         delta(1,ref=reference,ans=samples)  # changed requested sample grid
-        self.e.AI["way"]=1
-        delta(3,ref=reference)
+        self.e.AI["way"]=1  # obsolete global style cannot poison the new protocol
         delta(0,ref=reference)
         self.e.AI["way"]=0
         # Decoding can change one pixel while a lossy JPEG stays identical.
@@ -188,8 +190,7 @@ class SourceDescriptionReuseTests(unittest.TestCase):
                 self.screen(fresh,ref=reference)
             self.assertEqual(self.count_description()-before,1)
         # Existing model options included in the exact serialized body.
-        updated=copy.deepcopy(self.e._AI_WAYS);updated[0]["num_predict"]+=1
-        with mock.patch.object(self.e,"_AI_WAYS",updated):
+        with mock.patch.object(self.e,"_AI_INITIAL_TOKENS",self.e._AI_INITIAL_TOKENS+1):
             delta(3,ref=reference)
 
     def test_changed_or_unverified_model_and_incomplete_replies_never_reused(self):
@@ -243,13 +244,17 @@ class SourceDescriptionReuseTests(unittest.TestCase):
         memo=AnalysisMemo();sig=[memo.source(self.srcs[0])]
         images=[self.e.grid_jpeg(list(self.e.ffmpeg_frames(self.srcs[0],320,192,fps="1/1.00"))[:3])]
         samples=[("1/1.00",320,192,3.)]
-        def fallback(*a,**k):
-            self.e.AI["way"]=1  # actual inference fell back to another request mode
+        def fallback(prompt,images,**k):
+            body=self.e._ai_payload(prompt,images,budget=self.e._AI_RETRY_TOKENS)
+            k["_request_evidence"]["accepted_request"]=self.e._payload_digest(body)
             return dict(self.desc)
         with mock.patch.object(self.e,"ai_json",side_effect=fallback):
             _,hit=self.e._describe_source_packet("Describe visible scene",images,"Subject",None,samples,sig,memo)
             self.assertFalse(hit);self.assertFalse(memo.entries)
-        with mock.patch.object(self.e,"ai_json",return_value=dict(self.desc)) as describe:
+        def accepted(prompt,images,**k):
+            k["_request_evidence"]["accepted_request"]=self.e._payload_digest(self.e._ai_payload(prompt,images))
+            return dict(self.desc)
+        with mock.patch.object(self.e,"ai_json",side_effect=accepted) as describe:
             _,hit=self.e._describe_source_packet("Describe visible scene",images,"Subject",None,samples,sig,memo)
             self.assertFalse(hit)
             _,hit=self.e._describe_source_packet("Describe visible scene",images,"Subject",None,samples,sig,memo)

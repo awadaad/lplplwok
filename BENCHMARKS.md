@@ -2371,3 +2371,109 @@ category support, missing dates, and exclusion of unrelated or avoided songs.
 These are metadata and numeric analyzer features only; no external access,
 media acquisition, playback, generation or actual soundtrack taste claim.
 Correct metadata labels and blind perceived fit still require validation.
+
+### Native local 8B structured-answer diagnostics (synthetic only)
+
+The exact published 61-work request code (`0041a113`, same request path as
+`5263a74`) remembered a single successful request style across unrelated
+calls, used a 1400-token first completion cap, accepted internal thinking as
+if it were final JSON, and paused the entire AI after two invalid requests.
+A real owner-authorized, isolated RTX 3080 Ti pilot had only 3 parsed model
+returns from 10 requests, no validated story anchors, then a 10-minute
+fallback pause despite technically clean NVIDIA render/decoder output.
+
+Bounded sequential localhost tests on that PC used its already installed
+Ollama 0.40.17 and exact `qwen3-vl:8b` 8.2B Q4_K_M model ID prefix
+`9cf69da2b16d`, no pulls, weights changes, user footage, audio or live bot.
+Context 8192, temperature 0.2; model-reported VRAM 6331 MiB, observed GPU
+8314 MiB total/93% utilization during the first request. The inputs were
+in-memory 1/9 numbered tiles of authored red circles, blue squares and green
+triangles, eligible synthetic story cards, and grounded synthetic style/title
+contexts. Only final-response validity, counts, latency and termination
+metadata were recorded; no internal draft text was retained or parsed as a
+result. Model unmounted after each diagnostic batch.
+
+| Request | Legacy evidence | Explicit schema evidence |
+|---|---|---|
+| 9-tile label | `think:false`/generic JSON, cap 1400: length, 0 final chars; default/generic cap 3000: 1601 tokens, all 9 valid and 9/9 subject truths | `think:false`/schema cap1400 also length, 0 final; cap3000 seeds12/34: 2555/2508 tokens, all 9 valid and 9/9 subject truths, 24.07s including load/21.88s warm |
+| 9-tile story | cap1400: final JSON not valid against the card schema; default/generic cap3000: length, 0 final chars | schema cap1400: valid; schema cap3000 seeds12/34: 1142/1243 tokens and valid 3 eligible anchors, 10.13/11.86s warm |
+| Style enum | default/generic cap3000: valid, 2876 tokens/24.68s | schema cap1800: length, 0 final; cap3000 seeds12/34: valid, 990/1216 tokens, 10.74s including load/9.28s warm |
+| One image | separate exact legacy one-image pilot valid | schema: exact color/shape, 76 tokens/1.38s warm |
+| Optional title | prior native pilot repeatedly returned no validated title | explicit schema cap3000 then5800: both length and 0 final chars, 27.66/54.47s; not cured by budget alone |
+
+Observed `think:false` did not suppress this installed model's thinking; it
+is not treated as a guarantee or a substitute for reasoning quality. Results
+vary even with a fixed seed; typed validity is not semantic or human creative
+judgment. The protocol now starts with cap3000 per request, uses explicit
+validated label/style/story schemas, allows one context-bounded larger retry
+(up to5800) on a reported length stop, and retains valid partial numbered
+observations if the full retry fails. A responsive empty/invalid/unfinished
+answer cannot globally pause the AI. Only consecutive service failures do;
+optional titles use one bounded attempt and the existing grounded validator.
+Only complete final content is parsed, with independent caller validation.
+No model defaults, installation, reference or rendering policy was changed.
+Eight new offline request regressions and 66 existing targeted checks passed;
+full native same-pipeline replay remains a separate validation gate.
+
+### Exact presented-playback identity in matched studies
+
+A real local 360x640, 60-fps, 120-frame, two-second silent visual control
+exposed a missing gate in `0041a113d552b94002e07ca0e2fff8e7d3279577`. A
+metadata-only remux of one master's cut produced different source SHA-256
+hashes and valid test attestations. Old packaging accepted it as the two
+authors and produced byte-identical anonymous playback files. Independent
+FFmpeg decode checks found both the same RGB frame stream hash
+`84aa5fbdb13866bcdde006fb084f76b0825fb3edded7630d062982133d58364c`
+and the same silent PCM stream hash
+`b80948c1aae775acd3f549b180473333463df14d22586c06aa46c921502bb9b0`.
+
+The revised packer checks exact decoded yuv420p frames and float PCM blocks,
+including rational presentation times and stream interpretation, after
+neutralization. It rejects that within-case duplicate and separately rejects
+repeated decoded masters across two held-out cases with four distinct
+submitted container hashes; neither negative publishes any packets. An
+otherwise matching cut with a 24x24 visual insertion on one frame passes as
+distinct, and the original blue/red control has matching decoded identities
+for both counterbalanced anonymous copies. No fuzzy similarity threshold is
+used. The private key seals a unique decoded-identity inventory; a missing
+legacy inventory cannot allow a human-panel threshold even with numerical
+majorities, and duplicated inventory is rejected. Reproduce the controls
+with `python -m unittest discover -s tests -p test_matched.py -v`. All files
+in these tests are local silent synthetic controls; ballots are explicitly
+simulated arithmetic fixtures, not independent human reviews.
+
+### Attack onset deduplication and rendered cut clock
+
+The production `momentum.attacks` compared a candidate's later energy crest
+against already backtracked onset timestamps, before resolving the new
+candidate's onset. Two numeric 5 ms RMS controls on 0041a113 demonstrate
+opposite errors. In the first, the 82nd crest passed the 16-bin separation
+check against onset 65, but backtracked to onset 80. The returned 0.325 s
+and 0.400 s events were only 75 ms apart, violating suppression. In the
+second, a real measured-bin candidate at onset 65 was rejected because
+its crest 66 was only 75 ms from stronger onset 81, although the two
+reported onset times would be 80 ms apart. The actual `momentum.refine`
+then snapped a planned 0.330 s cut to output 0.400 s at 60 fps, 75 ms
+away from the earlier measured onset 0.325 s. Comparing the final onset
+indices restores that candidate and the cut now lands on frame 20
+(0.333333 s, 8.33 ms offset): the nearest output frame, a 4-frame error
+reduction in this timing control. Strength ranking, transient filtering,
+existing spacing threshold and excerpt-relative time base are unchanged.
+
+Three focused controls exercise both asymmetries, the production cut
+refinement, nonzero excerpt offsets and genuine silent measurement. The
+RMS arrays are numerical features returned by a measurement mock on
+all-zero inputs; no musical or speech signal, recording, soundtrack
+acquisition or playback was generated or used. The existing silence and
+protected-intro timing cases also pass. This demonstrates clock correctness,
+not onset accuracy for actual music or audience preference.
+
+### Integrated local-AI memo evidence boundary
+
+The local protocol and job-only source-description memo share the exact request
+body builder. Only a validated final response whose actual accepted-body digest
+equals the initial request digest can populate that key. Larger-budget or
+compatibility retries never seed an initial-request memo entry. Failed and
+partial responses cannot seed it. The digest is transient and no image, prompt,
+or hidden reasoning is logged. Local replay covers the matching accepted body,
+changed prediction budget, failed/hidden-only responses, and a distinct retry.

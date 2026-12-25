@@ -73,8 +73,11 @@ class MatchedStudyTests(unittest.TestCase):
         return token, frozen
 
     def simulated_pack(self, token):
+        # Fake private fixture bytes test only the protocol arithmetic. Real
+        # decoded identity is independently tested on silent FFmpeg controls.
         with patch.object(m, "media_check"), patch.object(m, "neutralize",
-                                                         side_effect=lambda src, dst, _: shutil.copyfile(src, dst)):
+                    side_effect=lambda src, dst, _: shutil.copyfile(src, dst)), \
+             patch.object(m, "playback_essence", side_effect=lambda p, _: m.filehash(p)):
             return m.pack(self.study, self.out, token)
 
     def vote(self, mode="ai", skip=None):
@@ -251,9 +254,104 @@ class MatchedStudyTests(unittest.TestCase):
         key_digest = m.pack(self.study, self.out, token)
         key = m.read(self.out / "private.json")
         self.assertEqual(key_digest, m.digest(key))
-        for code in key["assignments"]:
-            m.media_check(self.out / code / "A.mp4", frozen["protocol"]["cases"][0])
-            m.media_check(self.out / code / "B.mp4", frozen["protocol"]["cases"][0])
+        case=frozen["protocol"]["cases"][0]
+        identity=key["playback_essence"]["cases"][case["id"]]
+        self.assertNotEqual(identity["ai"],identity["human"])
+        for code, assignment in key["assignments"].items():
+            for side,label in assignment["order"].items():
+                path=self.out / code / (side+".mp4")
+                m.media_check(path,case)
+                self.assertEqual(m.playback_essence(path,case),identity[label])
+
+    def rewrite_master(self, case, label, source, tag, *, distinct=False):
+        folder=self.study/"cases"/case["id"]
+        path=folder/(label+".mp4")
+        temporary=folder/"rewritten.mp4"
+        args=["ffmpeg","-v","error","-i",str(source),"-map","0:v:0","-map","0:a:0"]
+        if distinct:
+            # Less than one per cent of the image changes on one frame. A
+            # strict exact decoded-identity gate must not reject close edits.
+            args += ["-vf","drawbox=x=20:y=20:w=24:h=24:color=white:t=fill:enable='eq(n,60)'",
+                     "-c:v","libx264","-pix_fmt","yuv420p","-c:a","copy"]
+        else:
+            args += ["-c","copy"]
+        subprocess.run(args+["-metadata",f"title={tag}",str(temporary)],check=True)
+        temporary.replace(path)
+        attestation=m.read(folder/(label+".json"))
+        attestation["media_sha256"]=m.filehash(path)
+        (folder/(label+".json")).write_text(json.dumps(attestation),encoding="utf-8")
+        return path
+
+    def test_distinct_container_hash_same_decoded_cut_fails_closed(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        token,frozen=self.frozen();self.masters(frozen,real=True)
+        case=frozen["protocol"]["cases"][0];folder=self.study/"cases"/case["id"]
+        ai=folder/"ai.mp4"
+        human=self.rewrite_master(case,"human",ai,"Different container tag, same cut")
+        self.assertNotEqual(m.filehash(ai),m.filehash(human))
+        # The old exact-byte attestation check genuinely accepts these masters.
+        self.assertEqual(len(set(m.attestations(folder,frozen,case).values())),2)
+        with self.assertRaisesRegex(ValueError,"Duplicate decoded playback"):
+            m.pack(self.study,self.out,token)
+        self.assertFalse(self.out.exists())
+
+    def test_repeated_decoded_master_across_holdout_cases_fails_closed(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare(2)
+        token,frozen=self.frozen();self.masters(frozen,real=True)
+        cases=frozen["protocol"]["cases"]
+        hashes=[]
+        for case in cases:
+            folder=self.study/"cases"/case["id"]
+            for label in m.LABELS:
+                path=self.rewrite_master(case,label,folder/(label+".mp4"),case["id"]+label)
+                hashes.append(m.filehash(path))
+        self.assertEqual(len(set(hashes)),4)
+        with self.assertRaisesRegex(ValueError,"Duplicate decoded playback"):
+            m.pack(self.study,self.out,token)
+        self.assertFalse(self.out.exists())
+
+    def test_small_real_visual_change_is_not_fuzzy_duplicate(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        token,frozen=self.frozen();self.masters(frozen,real=True)
+        case=frozen["protocol"]["cases"][0];folder=self.study/"cases"/case["id"]
+        ai=folder/"ai.mp4"
+        self.rewrite_master(case,"human",ai,"One small visual change",distinct=True)
+        key_digest=m.pack(self.study,self.out,token)
+        key=m.read(self.out/"private.json")
+        self.assertEqual(m.digest(key),key_digest)
+        identity=key["playback_essence"]["cases"][case["id"]]
+        self.assertNotEqual(identity["ai"],identity["human"])
+        self.assertTrue(m.recorded_essence(key,{case["id"]:case}))
+
+    def test_sealed_identity_missing_or_duplicate_cannot_pass_human_panel_gate(self):
+        self.crossed(m.PANEL)
+        token,frozen=self.frozen();self.masters(frozen)
+        kd=self.simulated_pack(token)
+        key=self.vote()  # Synthetic arithmetic control, never actual viewers.
+        report=m.tally(self.out/"private.json",self.ballots,kd)
+        self.assertTrue(report["panel_numerical_threshold"])
+        self.assertTrue(report["decoded_playback_identity_recorded"])
+        entries=key.pop("playback_essence")
+        # Simulate an older sealed key without decoded identity evidence;
+        # it can reproduce arithmetic but cannot authorize a new human claim.
+        (self.out/"private.json").write_text(json.dumps(key),encoding="utf-8")
+        report=m.tally(self.out/"private.json",self.ballots,m.digest(key))
+        self.assertTrue(report["panel_numerical_threshold"])
+        self.assertFalse(report["decoded_playback_identity_recorded"])
+        self.assertFalse(report["human_panel_preference_threshold_passed"])
+        self.assertFalse(report["preference_threshold_passed"])
+        key["playback_essence"]=entries
+        pair=entries["cases"]["case0"]
+        pair["human"]=pair["ai"]
+        (self.out/"private.json").write_text(json.dumps(key),encoding="utf-8")
+        with self.assertRaisesRegex(ValueError,"Repeated decoded playback identity"):
+            m.tally(self.out/"private.json",self.ballots,m.digest(key))
 
     def test_format_mismatch(self):
         if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):

@@ -1668,83 +1668,159 @@ def grid_jpeg(frames, labels=None, cols=3, tw=320, annotate=True):
     return base64.b64encode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()).decode()
 
 
-# Ways to ask, tried in this order until one gives an answer; the first that works is remembered for the session.
-# Ollama has known bugs: "think": false returns an EMPTY answer on some versions/models, and JSON mode is ignored or
-# breaks when the model thinks. So: (1) no thinking + JSON mode, (2) model default + JSON mode, (3) model default,
-# free text "JSON only", answer read from the content OR from the thinking text.
-_AI_WAYS = [{"think": False, "format": "json", "num_predict": 1400},
-            {"format": "json", "num_predict": 3000},
-            {"num_predict": 3500, "suffix": "\n\nReply with the JSON object only, no other text."}]
+# Qwen3-VL's local thinking-capable runner can consume the prediction budget
+# even with think=false. Start with a useful completion budget, retain the
+# same schema on a length retry, and never use an internal draft as an answer.
+_AI_CONTEXT = 8192
+_AI_INITIAL_TOKENS = 3000
+_AI_RETRY_TOKENS = 5800
 
 
 def _json_from(txt):
-    txt = re.sub(r"(?s)<think>.*?</think>", "", txt or "").strip()
-    if not txt:
+    """Accept only a complete final JSON object/list, not fragments or drafts."""
+    if not isinstance(txt, str):
         return None
-    m = re.search(r"[\[{].*[\]}]", txt, re.S)
+    txt = txt.strip()
+    if txt.startswith("<think>"):
+        m = re.match(r"(?s)^<think>.*?</think>\s*", txt)
+        if m is None:
+            return None
+        txt = txt[m.end():].strip()
+    fenced = re.fullmatch(r"(?is)```(?:json)?\s*(.*?)\s*```", txt)
+    if fenced:
+        txt = fenced.group(1)
     try:
-        return json.loads(m.group(0) if m else txt)
-    except Exception:
-        if m:                                      # thinking text: take the LAST complete {...} block
-            for cand in reversed(re.findall(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", txt, re.S)):
-                try:
-                    return json.loads(cand)
-                except Exception:
-                    continue
-    return None
+        def invalid_number(_):
+            raise ValueError("non-finite JSON number")
+        value = json.loads(txt, parse_constant=invalid_number)
+        return value if isinstance(value, (dict, list)) else None
+    except (ValueError, TypeError):
+        return None
 
 
-def _ai_payload(prompt, images, wi):
-    """Exact local request identity, shared by inference and descriptive memo."""
-    way = _AI_WAYS[wi]
-    msg = {"role": "user", "content": prompt + way.get("suffix", "")}
+def _ai_payload(prompt, images=None, *, fmt="json", think=False, budget=None, suffix=""):
+    """Build the exact request shared with the scoped descriptive memo."""
+    msg = {"role": "user", "content": prompt + suffix}
     if images:
         msg["images"] = images
     body = {"model": AI["model"], "messages": [msg], "stream": False, "keep_alive": "15m",
-            "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": way["num_predict"]}}
-    for key in ("think", "format"):
-        if key in way:
-            body[key] = way[key]
+            "options": {"temperature": 0.2, "num_ctx": _AI_CONTEXT,
+                        "num_predict": _AI_INITIAL_TOKENS if budget is None else budget}}
+    if fmt is not None:
+        body["format"] = fmt
+    if think is not None:
+        body["think"] = think
     return body
 
 
-def ai_json(prompt, images=None, timeout=300):
-    """Ask the local AI; returns parsed JSON or None. Never raises. Tries the ways above (remembering the one that
-    works); after two fully failed requests in a row the AI is paused for 10 minutes instead of costing minutes on
-    every call."""
+def _payload_digest(body):
+    return hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+
+
+def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, partial_score=None, optional=False, _request_evidence=None):
+    """Bound local JSON requests; distinguish service failures from bad answers.
+
+    Callers retain their own grounded validators. A partial observation batch
+    can survive an unsuccessful retry; internal thinking is never parsed or
+    logged. Optional metadata gets one request, not the critical-path retry.
+    """
+    if _request_evidence is not None:
+        _request_evidence.clear()
     if not AI.get("ok") or time.time() < AI.get("pause_until", 0):
         return None
     import requests
-    timeout = min(timeout, 240 if images else 150)    # 9 frames + a reference photo on an 8B vision model
-    start = AI.get("way", 0)
-    for wi in range(start, len(_AI_WAYS)):
-        body = _ai_payload(prompt, images, wi)
+    deadline = time.monotonic() + min(timeout, 240 if images else 150)
+    fmt = schema if schema is not None else "json"
+    think = False
+    budget = _AI_INITIAL_TOKENS
+    suffix = ""
+    responsive = transport_failed = False
+    best, best_score = None, 0
+    for attempt in range(1 if optional else 2):
+        remain = deadline - time.monotonic()
+        if remain <= 0:
+            break
+        body = _ai_payload(prompt, images, fmt=fmt, think=think, budget=budget, suffix=suffix)
+        started = time.monotonic()
         try:
-            r = requests.post(OLLAMA + "/api/chat", timeout=timeout, json=body, allow_redirects=False)
-            if r.status_code != 200:
-                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:160]}")
-            m_ = r.json().get("message") or {}
-            out = _json_from(m_.get("content")) or _json_from(m_.get("thinking"))
-            if out is None:
-                raise RuntimeError("empty answer" if not (m_.get("content") or "").strip() else "no JSON in the answer")
-            if AI.get("way") != wi:
-                AI["way"] = wi
-                if wi:
-                    log(f"local AI: using request style {wi + 1} (the model ignored the first one)")
+            r = requests.post(OLLAMA + "/api/chat", timeout=(min(5., remain), remain), json=body, allow_redirects=False)
+        except (requests.RequestException, OSError) as exc:
+            transport_failed = True
+            log("local AI service request failed:", type(exc).__name__)
+            break
+        except (TypeError, ValueError) as exc:
+            log("local AI request invalid:", type(exc).__name__)
+            break
+        if r.status_code != 200:
+            log(f"local AI request HTTP {r.status_code}")
+            if r.status_code in (400, 422):
+                # Older runtimes may reject schema/think options. The same
+                # caller validation still applies to their compatibility mode.
+                responsive = True
+                fmt = "json" if schema is not None else None
+                think = None
+                suffix = "\n\nReply with the requested JSON only."
+                continue
+            transport_failed = True
+            break
+        responsive = True
+        try:
+            result = r.json()
+            message = result.get("message") or {}
+            content = message.get("content")
+            out = _json_from(content)
+            length = result.get("done_reason") == "length"
+            tokens = result.get("eval_count")
+            prompt_tokens = result.get("prompt_eval_count")
+        except (ValueError, TypeError, AttributeError):
+            out, length, tokens, prompt_tokens, content = None, False, None, None, None
+        accepted = False
+        if out is not None:
+            try:
+                accepted = accept is None or bool(accept(out))
+                if not accepted and partial_score is not None:
+                    score = partial_score(out)
+                    if score > best_score:
+                        best, best_score = out, score
+            except (TypeError, ValueError, KeyError, AttributeError):
+                accepted = False
+        # Counters only: never emit the message, its thinking text, response
+        # bodies or caller data. The final JSON alone is decision evidence.
+        log(f"local AI: {'validated final' if accepted else 'no validated final'}, "
+            f"{'length' if length else 'complete/other'}, "
+            f"tokens={tokens if type(tokens) is int else 'unknown'}, "
+            f"final_chars={len(content) if isinstance(content,str) else 0}, "
+            f"{time.monotonic()-started:.1f}s")
+        if accepted:
             AI["fails"] = 0
             note_ai_response(images,True)
+            if _request_evidence is not None:
+                _request_evidence["accepted_request"] = _payload_digest(body)
             return out
-        except Exception as e:
-            log(f"local AI request failed (style {wi + 1}/{len(_AI_WAYS)}):", str(e)[:200])
-            if "timed out" in str(e).lower() or "timeout" in type(e).__name__.lower():
-                break                                   # a timeout won't go better with another style
-    note_ai_response(images,False)
-    AI["fails"] = AI.get("fails", 0) + 1
-    if AI["fails"] >= 2:
-        AI["pause_until"] = time.time() + 600
+        if length:
+            if type(prompt_tokens) is not int or prompt_tokens < 0:
+                break  # no measured context headroom for a larger budget
+            headroom = _AI_CONTEXT - prompt_tokens - 128
+            retry_budget = min(_AI_RETRY_TOKENS, headroom)
+            if retry_budget <= budget:
+                break  # do not exceed the reported remaining context
+            budget = retry_budget
+        else:
+            suffix = "\n\nReply with the requested complete JSON only, matching the listed fields and limits."
+    if responsive:
+        # A reachable model that produced an invalid/unfinished answer cannot
+        # trip the global service pause and suppress the next critical task.
         AI["fails"] = 0
-        log("local AI paused for 10 minutes; continuing with the built-in rules")
-    return None
+    elif transport_failed:
+        AI["fails"] = AI.get("fails", 0) + 1
+        if AI["fails"] >= 2:
+            AI["pause_until"] = time.time() + 600
+            AI["fails"] = 0
+            log("local AI service paused for 10 minutes; continuing with the built-in rules")
+    note_ai_response(images,best is not None)
+    if best is not None:
+        log("local AI: retaining incomplete validated observations")
+    return best
 
 
 def ai_num(d, k, default=0.5):
@@ -1777,7 +1853,11 @@ def ai_texts(topic, name, ans, insp, lang):
               "other factual claims. When uncertain, use the subject's name or a nonfactual visual phrase. "
               "Return JSON with intro_words (up to 4 words), title (up to 80 characters), "
               "and hashtags (a list of up to 6 tags). Data: " + json.dumps(data, ensure_ascii=True))
-    return title_guard.validate(ai_json(prompt, timeout=180), subject, sents)
+    schema = director.json_object_schema(dict(intro_words={"type":"string","maxLength":40},
+        title={"type":"string","maxLength":80}, hashtags={"type":"array","maxItems":6,
+            "items":{"type":"string","maxLength":32}}))
+    return title_guard.validate(ai_json(prompt, timeout=180, schema=schema, optional=True,
+        accept=lambda answer: bool(title_guard.validate(answer, subject, sents))), subject, sents)
 
 
 def local_brief(title, ans, topic):
@@ -3472,7 +3552,9 @@ For EVERY tile return JSON: {{"tiles": [{{"n": 1, "type": "action|celebration|cl
 "size": how big {name or "the main subject"} appears: "big" (face or upper body fills much of the picture),
 "medium" (whole person clearly visible), "small" (far away, tiny in the picture), "none" (not visible),
 "bad": true if unusable in an edit (text screen, logo, end card, ad, blurry, black, mostly watermark)}}]}}""",
-                    imgs, timeout=240)
+                    imgs, timeout=240, schema=director.tile_schema(len(batch)),
+                    accept=lambda answer: director.complete_tiles(answer, len(batch)),
+                    partial_score=lambda answer: sum(len(row)-1 for row in director.valid_tiles(answer,len(batch))))
         for tl in director.valid_tiles(j, len(batch)):
             k = tl["n"] - 1
             si, t, _ = batch[k]
@@ -3572,17 +3654,19 @@ def _describe_source_packet(prompt, images, name, reference, samples, signatures
     The group keep/identity decision, hype tiles, director and critic are not
     routed here. No pixels, prompt text or descriptions are persisted.
     """
+    proof={}
     def ask():
-        return ai_json(prompt,images,timeout=180)
+        return ai_json(prompt,images,timeout=180,_request_evidence=proof)
     model=_verified_observation_model() if memo is not None and signatures and all(signatures) else None
-    way=AI.get("way",0)
-    if model is None or type(way) is not int or not 0<=way<len(_AI_WAYS):
-        return ask(),False
-    body=_ai_payload(prompt,images,way)
-    payload=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
-    key=("source-description-v1",model,way,180,payload,str(name),reference,tuple(samples))
+    if model is None:
+        return ai_json(prompt,images,timeout=180),False
+    payload=_payload_digest(_ai_payload(prompt,images))
+    key=("source-description-v2",model,180,payload,str(name),reference,tuple(samples))
     def valid(reply):
-        return (_complete_description(reply,name) and AI.get("way",0)==way and _verified_observation_model()==model)
+        # A retry with different schema, budget or suffix is not the same
+        # request. Only an accepted exact initial body can populate this key.
+        return (_complete_description(reply,name) and proof.get("accepted_request")==payload
+                and _verified_observation_model()==model)
     value,reused=memo.get_many(signatures,"source-description",key,ask,cacheable=valid)
     if reused and _verified_observation_model()!=model:
         return ask(),False  # do not deliver stale evidence after a service/model change
@@ -4563,7 +4647,15 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             images.append(frame_by_col[j])
         slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
                                 energy=round(float(energy[i]),3)) for phase,i in slots.items()}
-        reply = director.story_treatment(cards, slot_data, story_context or {}, ask_story,
+        story_ask = ask_story
+        if ask_story is ai_json:
+            # The real local service gets a schema restricted to this exact
+            # displayed card set. Injected test/alternate ask adapters retain
+            # their original interface and the same grounded validator.
+            def story_ask(prompt, images=None):
+                return ai_json(prompt, images=images, schema=director.story_schema(cards),
+                               accept=lambda answer: director.story_cards_reply(answer,cards) is not None)
+        reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
                                          grid_jpeg(images) if images else None)
         if reply:
             for phase, anchor in reply["anchors"].items():
@@ -13927,7 +14019,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                                         observed_types=dict(observed.most_common(8))),
                            excluded_presets=o.get("excluded_presets", ()))
             progress("🧠 Planning a style for this footage…", stage=True)
-            direction = director.suggest(context, ai_json)
+            direction = director.suggest(context, lambda prompt: ai_json(prompt,
+                schema=director.style_schema(), accept=lambda reply: director.validate(reply) is not None))
             if direction is None:
                 progress("Local style planning was unavailable. Using footage and music analysis.", stage=True)
         director.apply(o, direction)

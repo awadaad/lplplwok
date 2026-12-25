@@ -10,9 +10,38 @@ PRESETS = frozenset(("montage", "aura", "velocity", "cinematic", "lyric",
 PACES = frozenset(("slow", "normal", "fast"))
 PALETTES = frozenset(("gold", "violet", "film", "mono", "cold", "noir_green",
                       "noir_red", "faded", "dark"))
-TYPES = frozenset(("action", "celebration", "closeup", "face", "crowd", "interview",
-                   "broll", "scenery", "text", "logo", "black", "blurry", "other"))
-SIZES = frozenset(("big", "medium", "small", "none"))
+_TYPE_ORDER = ("action", "celebration", "closeup", "face", "crowd", "interview",
+               "broll", "scenery", "text", "logo", "black", "blurry", "other")
+_SIZE_ORDER = ("big", "medium", "small", "none")
+TYPES = frozenset(_TYPE_ORDER)
+SIZES = frozenset(_SIZE_ORDER)
+
+
+def json_object_schema(properties):
+    """Constrain structure locally; keep independent semantic validators."""
+    return dict(type="object", additionalProperties=False,
+                required=list(properties), properties=properties)
+
+
+def _string_enum(values):
+    return dict(type="string", enum=sorted(values) if isinstance(values,(set,frozenset)) else list(values))
+
+
+def style_schema():
+    return json_object_schema(dict(preset=_string_enum(PRESETS), pace=_string_enum(("slow","normal","fast")),
+                                  palette=_string_enum(PALETTES)))
+
+
+def tile_schema(count):
+    row = json_object_schema(dict(n=dict(type="integer",minimum=1,maximum=count),
+        type=_string_enum(_TYPE_ORDER), hype=dict(type="number",minimum=0,maximum=10),
+        subject=dict(type="boolean"), size=_string_enum(_SIZE_ORDER), bad=dict(type="boolean")))
+    return json_object_schema(dict(tiles=dict(type="array",minItems=count,maxItems=count,items=row)))
+
+
+def complete_tiles(reply,count):
+    rows = valid_tiles(reply,count)
+    return len(rows)==count and all(set(r)=={"n","type","hype","subject","size","bad"} for r in rows)
 
 
 def valid_tiles(reply, count):
@@ -130,6 +159,13 @@ def refine_subject(original, candidate, ask):
 
 
 STORY_PHASES = ("hook", "payoff", "resolution")
+
+
+def story_schema(cards):
+    fields = {phase:dict(type="integer",enum=sorted({c["n"] for c in cards if phase in c["fits"]}))
+              for phase in STORY_PHASES}
+    fields["intent"] = dict(type="string",minLength=1,maxLength=300)
+    return json_object_schema(fields)
 
 
 def story_cards_reply(reply, cards):

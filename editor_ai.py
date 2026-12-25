@@ -18865,7 +18865,7 @@ def yt_meta(e):
         return None
     keep = {k: m.get(k) for k in ("id", "title", "description", "tags", "categories", "channel", "channel_id",
                                   "uploader_id", "channel_is_verified", "channel_follower_count", "duration",
-                                  "view_count", "heatmap", "was_live", "is_live", "width", "height", "fps")}
+                                  "view_count", "heatmap", "was_live", "is_live", "width", "height", "fps", "license")}
     keep["description"] = (keep.get("description") or "")[:3000]
     keep["max_h"] = max([min(int(x.get("height") or 0), int(x.get("width") or 0) or 99999) for x in m.get("formats") or []
                          if x.get("vcodec") not in (None, "none") and x.get("height")] or [0])
@@ -19315,68 +19315,329 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
     return out
 
 
+# Every automatic remote section must have an exact completed downloader
+# receipt in its own fresh staging directory, then pass local video-only checks.
+# A filename, a public URL, a reported duration or a successful exit alone is
+# not that evidence. Never reuse arbitrary files left by interrupted attempts.
+_REMOTE_SECTION_PRINT = "after_move:%(id)j\t%(section_start)j\t%(section_end)j\t%(filepath)j"
+_REMOTE_WHOLE_PRINT = "after_move:%(id)j\t%(filepath)j"
+
+
+def _remote_cancel_check():
+    if CANCEL.is_set():
+        raise Cancelled()
+
+
+def _remote_attempt_error(stderr, failed=False, timed_out=False):
+    """Fixed safe diagnostics; never repeat an access restriction or leak raw URLs."""
+    text = (stderr or b"").decode("utf-8", "replace") if isinstance(stderr,bytes) else str(stderr or "")
+    if re.search(r"(?i)not a bot|captcha|too many requests|(?:http(?: error)?\s*)429|rate.limit(?:ed|ing)",text):
+        YT_BLOCK["bot"] = True
+        message = "Source service restricts automated requests; stopping further requests."
+        terminal = True
+    elif re.search(r"(?i)sign in|log ?in required|authentication required|private video|members.only|age.restricted|"
+                   r"cookies (?:are )?required|(?:http(?: error)?\s*)(?:401|403)|unauthorized|geo.restrict|not available in your country|"
+                   r"access denied|this video is unavailable", text):
+        message = "This source restricts access. No retry or browser credentials will be used."
+        terminal = True
+    elif re.search(r"(?i)requested format is not available|only images|no video formats|no video.only format", text):
+        message = "No accessible video-only format for this source."
+        terminal = True
+    elif timed_out:
+        message = "Footage download reached its time limit; completed verified sections are retained."
+        terminal = False
+    elif failed:
+        message = "Footage source did not complete all requested sections."
+        terminal = False
+    else:
+        return False
+    DL_ERRORS.append(message)
+    log("download:", message)
+    return terminal
+
+
+def _remote_receipts(stage, ident, requested=None):
+    """Only final after_move records for the exact ID/range and direct staged MP4.
+
+    requested is {rounded start: rounded end}, or None for a whole-video fallback.
+    Receipt timestamps identify the requested interval, not exact first-frame PTS.
+    """
+    receipt=stage/"receipts.tsv"
+    try:
+        if receipt.is_symlink() or receipt.is_junction() or not receipt.is_file():
+            return {}
+        with receipt.open("rb") as handle:
+            raw=handle.read(65537)
+        if len(raw)>65536:
+            return {}
+    except (OSError,ValueError):
+        return {}
+    out={}
+    for line in raw.splitlines():
+        try:
+            fields=[json.loads(field) for field in line.decode("utf-8").split("\t")]
+            if fields[0]!=ident:
+                continue
+            if requested is None:
+                if len(fields)!=2:
+                    continue
+                key=None
+                expected_name="whole.mp4"
+            else:
+                if len(fields)!=4 or type(fields[1]) not in (int,float) or type(fields[2]) not in (int,float):
+                    continue
+                a,b=float(fields[1]),float(fields[2])
+                if not math.isfinite(a) or not math.isfinite(b):
+                    continue
+                key=round(a,1)
+                if key not in requested or abs(a-key)>.0001 or abs(b-requested[key])>.11:
+                    continue
+                expected_name=f"moment_{key:.1f}.mp4"
+            if not isinstance(fields[-1],str):
+                continue
+            path=Path(fields[-1])
+            if (not path.is_absolute() or path.name.casefold()!=expected_name.casefold() or
+                    path.is_symlink() or path.is_junction() or not path.is_file() or
+                    not path.parent.samefile(stage) or path.stat().st_size<=0):
+                continue
+            out.setdefault(key,path)
+        except (OSError,UnicodeError,ValueError,TypeError,IndexError,OverflowError):
+            continue
+    return out
+
+
+def _remote_clip_duration(path, span=None):
+    """Actual stream metadata and small first/tail video-only decode probes.
+
+    Keep normal mux/keyframe tolerance but reject substantial truncation or a
+    whole/wrong-duration file in place of a requested short section. This is
+    admission evidence, not proof of every decoded frame or source identity.
+    """
+    try:
+        _remote_cancel_check()
+        path=Path(path)
+        if path.is_symlink() or path.is_junction() or not path.is_file() or path.stat().st_size<=0:
+            return None
+        p=sh([FFPROBE,"-v","error","-show_streams","-show_format","-of","json",path],timeout=30)
+        if p.returncode:
+            return None
+        j=json.loads(p.stdout)
+        streams=j.get("streams",[])
+        if any(s.get("codec_type")=="audio" for s in streams):
+            return None
+        video=next((v for v in streams if v.get("codec_type")=="video" and
+                    not (v.get("disposition") or {}).get("attached_pic")),None)
+        if (not video or int(video.get("width") or 0)<=0 or int(video.get("height") or 0)<=0 or
+                type(video.get("index")) is not int):
+            return None
+        duration=0.
+        for item in (video,j.get("format") or {}):
+            try:
+                length=float(item.get("duration") or 0)
+            except (TypeError,ValueError,OverflowError):
+                continue
+            if math.isfinite(length) and length>0:
+                duration=length;break
+        if duration<.25:
+            return None
+        if span is not None and (duration<span-max(.25,min(.75,span*.1)) or
+                                 duration>span+max(.5,min(2.,span*.25))):
+            return None
+        tail=max(0.,duration-max(.5,min(1.,duration*.1)))
+        for at in dict.fromkeys((0.,round(tail,3))):
+            _remote_cancel_check()
+            r=sh([FFMPEG,"-v","error","-xerror","-ss",f"{at:.3f}","-i",path,
+                  "-map",f"0:{video['index']}","-an","-sn","-dn","-frames:v","1",
+                  "-vf","scale=2:2,format=gray","-f","rawvideo","-"],timeout=20)
+            if r.returncode or len(r.stdout)!=4:
+                return None
+        return duration
+    except Cancelled:
+        raise
+    except (OSError,subprocess.TimeoutExpired,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return None
+
+
+def _remote_clip_commit(path,dest,ident,a):
+    """Promote only a new verified artifact; no overwrite of a prior clip."""
+    _remote_cancel_check()
+    dst=dest/f"{ident}_{a:.1f}_{secrets.token_hex(8)}.mp4"
+    try:
+        with dst.open("xb"):
+            pass
+        try:
+            os.replace(path,dst)
+        except BaseException:
+            dst.unlink(missing_ok=True)
+            raise
+        return str(dst)
+    except OSError:
+        DL_ERRORS.append("Could not stage a verified downloaded clip locally.")
+        return None
+
+
+def _remote_video_attempt(stage,url,requested,timeout):
+    whole=requested is None
+    pattern="whole.%(ext)s" if whole else "moment_%(section_start).1f.%(ext)s"
+    # Escape only the literal directory. The placeholders below belong to yt-dlp.
+    pattern=str(stage).replace("%","%%")+os.sep+pattern
+    cmd=_ytdlp()+["-f",REMOTE_VIDEO_FORMAT,"--remux-video","mp4","--no-playlist","--no-simulate",
+                 "--no-overwrites","--socket-timeout","20","--retries","1","--fragment-retries","1",
+                 "--extractor-retries","1","--no-progress","-o",pattern,"--print-to-file",
+                 _REMOTE_WHOLE_PRINT if whole else _REMOTE_SECTION_PRINT,
+                 str(stage/"receipts.tsv").replace("%","%%")]
+    if not whole:
+        for a,b in requested.items():
+            cmd += ["--download-sections",f"*{a:.1f}-{b:.1f}"]
+    _remote_cancel_check()
+    try:
+        result=sh(cmd+["--",url],timeout=timeout)
+        terminal=_remote_attempt_error(result.stderr,failed=bool(result.returncode))
+    except subprocess.TimeoutExpired as ex:
+        # Completed receipt lines are still on disk; partial/unreceipted files
+        # are not promoted. Never log child output or retry a restriction.
+        terminal=_remote_attempt_error(ex.stderr,timed_out=True)
+    except OSError:
+        DL_ERRORS.append("Footage downloader could not start. Check the installed tools.")
+        terminal=True
+    _remote_cancel_check()
+    return terminal
+
+
+def _requested_moments(e,m,dur,per_video,clip_len):
+    heat=[]
+    for hp in m.get("heatmap") or []:
+        try:
+            a,b,v=float(hp["start_time"]),float(hp["end_time"]),float(hp.get("value") or 0)
+            if all(math.isfinite(x) for x in (a,b,v)) and b>=a:
+                heat.append((v,(a+b)/2))
+        except (TypeError,ValueError,KeyError,OverflowError,AttributeError):
+            continue
+    secs=[]
+    for _,c in sorted(heat,key=lambda item:-item[0]):
+        if 3<c<dur-3 and all(abs(c-x)>clip_len*1.5 for x in secs):
+            secs.append(c)
+        if len(secs)>=per_video+3:
+            break
+    for hint in e.get("preview_match_t") or []:
+        try: t=float(hint)
+        except (TypeError,ValueError,OverflowError): continue
+        # Preview evidence is only a hint for choosing an interval.
+        if math.isfinite(t) and 3<t<dur-3 and all(abs(t-x)>clip_len for x in secs):
+            secs.insert(0,t)
+    if not secs:
+        secs=[dur*f for f in np.linspace(.15,.85,per_video)]
+    limit=per_video+(1 if e.get("official") else 0)+(2 if "interview" in (e.get("q") or "") else 0)
+    requested={}
+    for c in sorted(secs[:limit]):
+        a=round(max(0.,c-clip_len/2),1)
+        b=round(min(dur,a+clip_len),1)
+        if b-a>=.5:
+            requested.setdefault(a,b)
+    return requested
+
+
 def _download_moments(picks, dest_dir, name, per_video, clip_len, progress, done_ids):
-    """Download the most-replayed moments of each picked video."""
-    out = []
-    for vi, e in enumerate(picks):
+    """Preserve every verified successful requested moment; retry only missing ones."""
+    from urllib.parse import urlsplit
+    dest=Path(dest_dir).resolve()
+    dest.mkdir(parents=True,exist_ok=True)
+    if type(per_video) is not int or per_video<1 or not math.isfinite(clip_len) or clip_len<=0:
+        return []
+    out=[]
+    for vi,e in enumerate(picks):
+        _remote_cancel_check()
         if YT_BLOCK["bot"]:
             break
-        done_ids.add(e["id"])
-        m = e.get("meta") or yt_meta(e) or {"title": e.get("title"), "duration": e.get("duration")}
-        # (no metadata: still try the download; its own error is what the user needs to see)
-        dur = float(m.get("duration") or e["duration"] or 0)
-        heat = m.get("heatmap") or []
-        secs = []
-        if heat:
-            for hp in sorted(heat, key=lambda x: -(x.get("value") or 0)):
-                c = (float(hp["start_time"]) + float(hp["end_time"])) / 2
-                if 3 < c < dur - 3 and all(abs(c - x) > clip_len * 1.5 for x in secs):
-                    secs.append(c)
-                if len(secs) >= per_video + 3:
-                    break
-        for t_ in e.get("preview_match_t") or []:           # moments where their face was seen in the previews
-            if 3 < t_ < dur - 3 and all(abs(t_ - x) > clip_len for x in secs):
-                secs.insert(0, t_)
-        if not secs:
-            secs = [dur * f for f in np.linspace(0.15, 0.85, per_video)]
-        secs = sorted(secs[:per_video + (1 if e["official"] else 0) + (2 if "interview" in e["q"] else 0)])
-        if progress:
-            progress(f"📥 Getting the best moments of “{(m.get('title') or '')[:50]}” ({vi + 1}/{len(picks)})…")
-        cmd = _ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4",
-                          "-o", str(dest_dir / f"{e['id']}_%(section_start)s.%(ext)s"), "--no-playlist"]
-        for c in secs:
-            a = max(0.0, c - clip_len / 2)
-            cmd += ["--download-sections", f"*{a:.1f}-{min(dur, a + clip_len):.1f}"]
+        ident=e.get("id") if isinstance(e,dict) else None
+        if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",ident):
+            DL_ERRORS.append("Source identity unavailable; no download attempted.")
+            continue
+        if ident in done_ids:
+            continue
+        done_ids.add(ident)
         try:
-            r_ = sh(cmd + [e["url"]], timeout=900)
-            if not list(dest_dir.glob(f"{e['id']}_*.mp4")):
-                _dl_error(r_.stderr)
-                if YT_BLOCK["bot"]:
-                    raise subprocess.TimeoutExpired("yt-dlp", 0)   # bot check: no retries
-                # Retry only the video-only formats, never a muxed fallback.
-                r_ = sh(cmd + ["--extractor-args", "youtube:player_client=tv,web_safari,mweb", e["url"]], timeout=900)
-                if not list(dest_dir.glob(f"{e['id']}_*.mp4")):
-                    _dl_error(r_.stderr)
-                    if dur and dur <= 420 and not YT_BLOCK["bot"]:            # sections failed: whole (short) video, cut here
-                        full = dest_dir / f"{e['id']}_full.mp4"
-                        r_ = sh(_ytdlp() + ["-f", REMOTE_VIDEO_FORMAT, "--remux-video", "mp4", "--extractor-args",
-                                            "youtube:player_client=tv,web_safari,mweb", "-o", str(full),
-                                            "--no-playlist", e["url"]], timeout=900)
-                        if full.exists():
-                            for c in secs:
-                                a = max(0.0, c - clip_len / 2)
-                                sh([FFMPEG, "-y", "-v", "error", "-ss", f"{a:.2f}", "-t", f"{clip_len:.2f}", "-i", str(full),
-                                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-an",
-                                    str(dest_dir / f"{e['id']}_{int(a)}.mp4")])
-                            full.unlink(missing_ok=True)
-                        else:
-                            _dl_error(r_.stderr)
-        except subprocess.TimeoutExpired:
-            pass
-        meta = {"vid": e["id"], "title": m.get("title") or e["title"], "channel": e.get("channel", ""),
-                "official": e.get("official", False), "rel": e.get("rel", 0), "channel_id": e.get("channel_id", ""),
-                "cls": e.get("cls"), "text_rejected": bool(e.get("text_rejected"))}
-        out += [(str(f), meta) for f in sorted(dest_dir.glob(f"{e['id']}_*.mp4"))]
+            url=e.get("url") or ""
+            u=urlsplit(url)
+            if (u.scheme!="https" or not u.hostname or u.username or u.password or u.port is not None):
+                raise ValueError()
+            m=e.get("meta") or yt_meta(e) or {}
+            dur=float(m.get("duration") or e.get("duration") or 0)
+            if not math.isfinite(dur) or dur<=0:
+                raise ValueError()
+        except (ValueError,TypeError,OverflowError,AttributeError):
+            DL_ERRORS.append("Source identity or duration is unavailable; no unbounded download attempted.")
+            continue
+        requested=_requested_moments(e,m,dur,per_video,clip_len)
+        if not requested:
+            continue
+        license_claim="".join(c if c.isprintable() else " " for c in str(m.get("license") or "")[:160]).strip()
+        meta={"vid":ident,"title":m.get("title") or e.get("title",""),"channel":e.get("channel",""),
+              "official":e.get("official",False),"rel":e.get("rel",0),"channel_id":e.get("channel_id",""),
+              "cls":e.get("cls"),"text_rejected":bool(e.get("text_rejected")),
+              "source_license_claim":license_claim or None,"source_rights":"unverified"}
+        accepted={}
+        terminal=False
+        def retain(path,a,b,length,delivery):
+            committed=_remote_clip_commit(path,dest,ident,a)
+            if committed:
+                accepted[a]=(committed,dict(meta,section_requested_start=a,section_requested_end=b,
+                        section_delivery=delivery,decoded_duration=length,video_only_verified=True,
+                        source_time_exact=False))
+        for attempt in range(2):
+            _remote_cancel_check()
+            missing={a:b for a,b in requested.items() if a not in accepted}
+            if not missing or terminal or YT_BLOCK["bot"]:
+                break
+            if progress:
+                label="Getting" if attempt==0 else "Retrying only"
+                progress(f"📥 {label} {len(missing)} moment(s) of “{str(meta['title'])[:50]}” "
+                         f"({vi+1}/{len(picks)} videos, {len(accepted)}/{len(requested)} verified)…",stage=True)
+            with tempfile.TemporaryDirectory(prefix=".footage-",dir=dest,ignore_cleanup_errors=True) as folder:
+                stage=Path(folder)
+                timeout=min(300,max(90,60+int(5*sum(b-a for a,b in missing.items()))))
+                terminal=_remote_video_attempt(stage,url,missing,timeout)
+                for a,path in _remote_receipts(stage,ident,missing).items():
+                    _remote_cancel_check()
+                    length=_remote_clip_duration(path,missing[a]-a)
+                    if length is not None:
+                        retain(path,a,missing[a],length,"section_receipt")
+            if len(accepted)<len(requested):
+                message=f"Only {len(accepted)}/{len(requested)} requested moments verified."
+                if not terminal:
+                    DL_ERRORS.append(message)
+                log("download:",message)
+                if progress:
+                    progress(message)
+        # Preserve the old bounded short-video fallback only when no section
+        # succeeded, and only through the same video-only, nonblocked route.
+        # Never download a full video merely to top up a partial success.
+        if not accepted and not terminal and dur<=420 and not YT_BLOCK["bot"]:
+            _remote_cancel_check()
+            if progress:
+                progress("📥 Section delivery failed. Trying one short video-only source, then cutting locally…",stage=True)
+            with tempfile.TemporaryDirectory(prefix=".footage-",dir=dest,ignore_cleanup_errors=True) as folder:
+                stage=Path(folder)
+                _remote_video_attempt(stage,url,None,min(360,max(90,60+int(2*dur))))
+                full=_remote_receipts(stage,ident).get(None)
+                full_duration=_remote_clip_duration(full) if full is not None else None
+                if full_duration is not None and full_duration<=422:
+                    for a,b in requested.items():
+                        _remote_cancel_check()
+                        if b>full_duration+.25:
+                            continue
+                        clip=stage/f"local_{a:.1f}.mp4"
+                        try:
+                            r=sh([FFMPEG,"-y","-v","error","-ss",f"{a:.1f}","-i",full,
+                                  "-t",f"{b-a:.1f}","-map","0:v:0","-c:v","libx264","-preset","veryfast",
+                                  "-crf","17","-an","-sn","-dn",clip],timeout=min(120,max(30,int(8*(b-a)))))
+                            length=_remote_clip_duration(clip,b-a) if not r.returncode else None
+                        except (OSError,subprocess.TimeoutExpired):
+                            length=None
+                        if length is not None:
+                            retain(clip,a,b,length,"whole_local_cut")
+        out.extend(accepted[a] for a in sorted(accepted))
+        _remote_cancel_check()
     return out
 
 

@@ -40,6 +40,21 @@ class AnalysisMemo:
         self.bytes=0
         self.entries=OrderedDict()
         self.sources={}
+        self.tools={}
+
+    def tool_identity(self,raw,refresh=False):
+        """Actual tool bytes, refreshed per candidate or when stat identity changes."""
+        path=Path(raw).resolve(strict=True)
+        signature=stat_signature(path)
+        prior=self.tools.get(path)
+        if not refresh and prior is not None and prior[0]==signature:
+            return str(path),signature,prior[1]
+        with path.open("rb") as f:
+            sha=hashlib.file_digest(f,"sha256").hexdigest()
+        if stat_signature(path)!=signature:
+            raise SourceChanged("Tool changed during fingerprinting")
+        self.tools[path]=(signature,sha)
+        return str(path),signature,sha
 
     def source(self,raw):
         """Hash each source once per candidate, detecting replacement in place."""
@@ -54,6 +69,46 @@ class AnalysisMemo:
             raise SourceChanged("Source bytes changed during the comparison")
         self.sources[path]=sha
         return path,before,sha
+
+    def probe_admitted(self,raw,kind,config,compute,admitted,cacheable):
+        """Probe new sources before hashing, then share only admitted observations.
+
+        Previously admitted paths are fingerprinted again for every candidate.
+        A new oversized or ineligible input never incurs an entire-file hash.
+        Tie the first result to the same resolved file before/after the probe;
+        do not turn an unavailable fingerprint into a reusable observation.
+        """
+        try:
+            path=Path(raw).resolve(strict=True)
+            before=stat_signature(path)
+        except OSError:
+            return compute(raw),None,False
+
+        def same_path():
+            try:return Path(raw).resolve(strict=True)==path
+            except OSError:return False
+
+        def can_cache(value):
+            return config is not None and admitted(value) and cacheable(value)
+
+        if path in self.sources:
+            try:source=self.source(path)
+            except OSError:return compute(raw),None,False
+            value,reused=self.get(source,kind,config,lambda:compute(str(path)),cacheable=can_cache)
+            if not same_path():
+                raise SourceChanged("Source path changed during metadata probe")
+            return value,source,reused
+
+        value=compute(str(path))
+        if not admitted(value):
+            return value,None,False
+        try:source=self.source(path)
+        except OSError:return value,None,False
+        if before!=source[1] or not same_path():
+            raise SourceChanged("Source changed between metadata probe and fingerprinting")
+        if can_cache(value):
+            self.get(source,kind,config,lambda:value,cacheable=can_cache)
+        return value,source,False
 
     def get(self,source,kind,config,compute,cacheable=lambda _:True):
         path,signature,sha=source
@@ -98,4 +153,5 @@ class AnalysisMemo:
     def clear(self):
         self.entries.clear()
         self.sources.clear()
+        self.tools.clear()
         self.bytes=0

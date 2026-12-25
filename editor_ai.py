@@ -32,7 +32,7 @@ if hasattr(sys.stdout,"reconfigure"):
 import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset, verified_segmentation_bytes
-from studio.analysis_memo import AnalysisMemo, stat_signature
+from studio.analysis_memo import AnalysisMemo, SourceChanged, stat_signature
 from studio.jobs import JobJournal,JobPersistenceError,AlbumPersistenceError
 from studio import checkpoints, telegram_evidence, creative_status
 from studio.outbox import PreviewOutbox, valid_payload, valid_review, build_review, preview_matches, acknowledged
@@ -317,7 +317,8 @@ def media_info(path):
             dur = 0
         if dur > 0:
             break
-    info = {"duration": dur, "has_audio": a is not None, "has_video": v is not None, "w": 0, "h": 0, "fps": 30.0}
+    info = {"duration": dur, "has_audio": a is not None, "has_video": v is not None, "w": 0, "h": 0, "fps": 30.0,
+            "_probe_success": getattr(p,"returncode",None)==0}
     if v:
         native_w, native_h = int(v.get("width") or 0), int(v.get("height") or 0)
         w,h = _square_pixel_size(native_w,native_h,v.get("sample_aspect_ratio"))
@@ -348,6 +349,48 @@ def media_info(path):
         if w <= 0 or h <= 0:
             info["has_video"] = False
     return info
+
+
+def _source_probe_config(memo,refresh=False):
+    """Same executable bytes and exact ffprobe metadata command/parse schema."""
+    try:
+        tool=memo.tool_identity(shutil.which(str(FFPROBE)) or str(FFPROBE),refresh=refresh)
+    except (OSError,ValueError):
+        return None
+    return ("ffprobe-native-display-metadata-v1",tool,
+            ("-v","error","-show_streams","-show_format","-of","json"),60)
+
+
+def source_metadata(path,memo,refresh_tool=True):
+    """Private per-competition metadata reuse; always rehash admitted sources."""
+    if memo is None:
+        return media_info(path),None,False
+    config=_source_probe_config(memo,refresh=refresh_tool)
+
+    def admitted(info):
+        return info.get("has_video") is True and .4<info.get("duration",0)<=MAX_SOURCE_MIN*60
+
+    def complete(info):
+        return (info.get("_probe_success") is True and type(info.get("has_audio")) is bool
+                and all(isinstance(info.get(k),(int,float)) and not isinstance(info[k],bool)
+                        and math.isfinite(info[k]) and info[k]>0
+                        for k in ("w","h","native_w","native_h","fps","duration")))
+
+    def compute(raw):
+        info=media_info(raw)
+        if config is None or _source_probe_config(memo)!=config:
+            # Do not persist a result from an unverified or replaced tool.
+            info=dict(info,_probe_success=False)
+        return info
+
+    info,sig,reused=memo.probe_admitted(path,"metadata",config,compute,admitted,complete)
+    if reused and _source_probe_config(memo)!=config:
+        # The executable was replaced around the cache hit. Keep the fresh
+        # source fingerprint but perform a new ordinary, unshared probe.
+        info,_=memo.get(sig,"unshared-metadata",None,
+                        lambda:media_info(str(sig[0])),cacheable=lambda _:False)
+        reused=False
+    return info,sig,reused
 
 
 def even(x):
@@ -14779,11 +14822,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     pairs = []
     source_review = []
     source_indices = []
+    signatures=[]
     for input_index, p in enumerate(srcs):
         record = {"input": input_index, "status": "unusable media"}
         source_review.append(record)
         try:
-            inf = media_info(p)
+            inf,sig,metadata_reused = source_metadata(p,memo,refresh_tool=input_index==0)
+        except SourceChanged:
+            raise
         except (OSError, ValueError, subprocess.SubprocessError):
             record["status"] = "metadata probe failed"
             continue
@@ -14793,7 +14839,9 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                                 f"The limit is {MAX_SOURCE_MIN:.0f} minutes (EDITOR_MAX_MINUTES).")
             pairs.append((str(p), inf))
             source_indices.append(input_index)
-            record.update(status="candidate", duration_s=round(inf["duration"], 3))
+            signatures.append(sig)
+            record.update(status="candidate",duration_s=round(inf["duration"],3),
+                          metadata_reused=metadata_reused)
     if not pairs:
         raise UserError("I couldn't find a usable video in that. Send an mp4/mov video or a link.")
     srcs = [p for p, _ in pairs]
@@ -14807,7 +14855,6 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     else:
         AI["ok"] = False
     ans = []
-    signatures=[]
     # Only for a source-only visual repair, retain the admitted input
     # fingerprint. Reuse the comparison memo in the ordinary two-candidate
     # path; a single-candidate job verifies once before source analysis.
@@ -14832,13 +14879,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
-        sig=None
-        if memo is not None:
-            try:
-                sig=memo.source(p)
-            except OSError:
-                pass  # hash unavailable: ordinary source analysis
-        signatures.append(sig)
+        sig=signatures[k]
         if source_guard:
             admitted_sources[source_indices[k]]=sig
             if source_guard_memo is not None:
@@ -14848,9 +14889,16 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     pass  # no fingerprint: no source-audio repair proof
         def examine():
             progress(f"🔍 Analysing video {k + 1}/{len(pairs)} (motion, faces, sound)…", stage=True)
-            return analyze(p, inf, progress)
+            return analyze(str(sig[0]) if sig is not None else p, inf, progress)
         if sig is not None:
+            def assert_path():
+                try: unchanged=Path(p).resolve(strict=True)==sig[0]
+                except OSError: unchanged=False
+                if not unchanged:
+                    raise SourceChanged("Source path changed after metadata admission")
+            assert_path()
             raw,reused=memo.get(sig,"raw",analysis_config(inf),examine)
+            assert_path()
         else:
             raw,reused=examine(),False
         if reused:

@@ -3899,3 +3899,54 @@ This establishes the supported anchor-source/timestamp sequence, not
 independent factual event semantics, learned-model competence or human
 preference; stage annotations in this control are authored ground truth,
 not inference results. No external media or non-silent audio was used.
+
+### Reuse exact admitted source metadata across candidate renders
+
+On 26d4d78, production candidate admission re-ran FFprobe for every
+source on the second candidate even when its existing per-competition
+memo reused all raw source analysis. A six-source control (real silent
+three-second clips, controlled planner stop and numeric raw analyzer
+fixture) executed six metadata subprocesses on the first candidate
+and six more on the second, while raw analysis ran six times and
+source-byte hashes ran twelve times in total.
+
+Metadata reuse now shares only complete, successful admitted probes
+inside the existing private bounded memo. The first probe precedes
+the full source hash, so newly rejected, too-short or oversized media
+do not incur that cost. For admitted sources, the probe is tied to
+the same resolved path and unchanged stat signature before the fresh
+source-byte fingerprint; the second candidate rehashes the complete
+source once again before cache reuse. The key includes the actual
+FFprobe executable's SHA-256, refreshed each candidate, its resolved
+path/stat identity and the precise metadata command/parser schema.
+Failed or incomplete probes and unverifiable tool configurations are
+not shared. The memo copies metadata before candidate-specific
+cut/box/audio fields are attached and releases all entries on job
+completion.
+
+The paired six-source controlled-planning run now executes six
+metadata subprocesses total, retaining twelve complete source hashes
+and six raw analyses. On one local control, the second planning
+stage fell from about 280 ms to 1.2 ms; this is a measured isolated
+admission-path result, not a whole-render or GPU speed estimate.
+Two actual CPU-rendered three-second silent candidates with four
+local generated visual sources retain all four source review rows,
+the identical selected source windows and timeline, identical
+90-frame decoded picture and silent audio hashes, and the same
+source quality/advisory values. Only the explicit metadata/raw
+reuse flags differ. The second render performs zero further source
+metadata subprocesses; independent output-master checking is not
+removed. All eight complete source fingerprints and four original
+raw analyses remain.
+
+Focused controls reject changed source bytes even with restored
+modification time and a source changed during its first probe;
+same source bytes with a new stat identity can be shared after a
+fresh fingerprint. Changed FFprobe executable bytes/path invalidate
+the entry. A failed parseable probe re-probes and then accepts its
+successful replacement; ineligible/oversized inputs are never
+fingerprinted just to cache metadata. Candidate mutations cannot
+poison a later copy. No external footage, soundtrack or model was
+acquired and no non-silent audio was generated. This verifies
+metadata efficiency and preserved source/output evidence, not
+identity/model accuracy or creative preference.

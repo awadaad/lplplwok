@@ -272,3 +272,175 @@ class SourceDescriptionReuseTests(unittest.TestCase):
                 results.append(float(an["score"].mean()))
             self.assertEqual(label.call_count,2)
         self.assertGreater(results[0],results[1])
+
+
+class SourceMetadataReuseTests(unittest.TestCase):
+    """Actual silent visual sources, exact byte hashes and probe counters."""
+    def setUp(self):
+        import cv2
+        import editor_ai as e
+        self.e=e
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        self.srcs=[]
+        for i in range(4):
+            path=self.root/f"metadata-{i}.mp4"
+            v=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),30,(160,96))
+            self.assertTrue(v.isOpened())
+            for j in range(120):
+                f=np.full((96,160,3),45+i*12,np.uint8);x=10+(j*2)%100
+                cv2.rectangle(f,(x,25),(x+34,55),(220,220,220),-1)
+                v.write(f)
+            v.release();self.srcs.append(str(path))
+
+    def test_exact_metadata_copies_and_source_rehash_before_reuse(self):
+        import copy,os
+        e=self.e;memo=AnalysisMemo();path=Path(self.srcs[0])
+        with mock.patch.object(e,"media_info",wraps=e.media_info) as probe, \
+             mock.patch.object(memo,"source",wraps=memo.source) as hashes:
+            first,source,hit=e.source_metadata(str(path),memo)
+            self.assertFalse(hit)
+            expected=copy.deepcopy(first)
+            self.assertTrue(expected["_probe_success"])
+            self.assertFalse(expected["has_audio"])
+            first["w"]=1;first["cut_times"]=[.4]
+            second,again,hit=e.source_metadata(str(path),memo)
+            self.assertTrue(hit)
+            self.assertEqual(second,expected)
+            self.assertEqual(source[2],again[2])
+            self.assertEqual(hashes.call_count,2)
+            self.assertEqual(probe.call_count,1)
+            second["audio_kind"]={"kind":"candidate-specific"}
+            self.assertEqual(e.source_metadata(str(path),memo)[0],expected)
+            # Same bytes but a fresh stat signature can still safely share.
+            st=path.stat();os.utime(path,ns=(st.st_atime_ns,st.st_mtime_ns+1000000))
+            unchanged,renewed,hit=e.source_metadata(str(path),memo)
+            self.assertTrue(hit);self.assertEqual(unchanged,expected)
+            self.assertNotEqual(renewed[1],source[1])
+            # Changed bytes cannot be admitted with the earlier source or
+            # metadata receipt, even if the old modification time is restored.
+            st=path.stat()
+            with path.open("ab") as f:f.write(b"changed source bytes")
+            os.utime(path,ns=(st.st_atime_ns,st.st_mtime_ns))
+            with self.assertRaises(SourceChanged):
+                e.source_metadata(str(path),memo)
+            self.assertEqual(probe.call_count,1)
+
+    def test_failed_or_nonadmitted_probes_are_never_memoized_or_unnecessarily_hashed(self):
+        import os,subprocess
+        e=self.e;path=self.srcs[0];memo=AnalysisMemo()
+        # Actual valid FFprobe metadata bytes; a failed invocation can
+        # still return a parseable partial result. Do not retain it.
+        args=[e.FFPROBE,"-v","error","-show_streams","-show_format","-of","json",path]
+        good=subprocess.run(args,capture_output=True,check=True)
+        bad=subprocess.CompletedProcess(args,1,stdout=good.stdout,stderr=b"partial")
+        with mock.patch.object(e,"sh",side_effect=[bad,good]) as probe:
+            first,sig,hit=e.source_metadata(path,memo)
+            self.assertFalse(hit);self.assertFalse(first["_probe_success"])
+            self.assertTrue(first["has_video"])
+            self.assertFalse(memo.entries)
+            second,again,hit=e.source_metadata(path,memo)
+            self.assertFalse(hit);self.assertTrue(second["_probe_success"])
+            self.assertEqual(sig[2],again[2])
+            third,_,hit=e.source_metadata(path,memo)
+            self.assertTrue(hit);self.assertEqual(third,second)
+            self.assertEqual(probe.call_count,2)
+        fresh=AnalysisMemo()
+        with mock.patch.object(e,"media_info",side_effect=[
+                dict(has_video=False,duration=4.),
+                dict(has_video=True,duration=e.MAX_SOURCE_MIN*60+1.),
+                dict(has_video=True,duration=.2)]),mock.patch.object(fresh,"source",wraps=fresh.source) as hashes:
+            for p in self.srcs[:3]:
+                _,sig,hit=e.source_metadata(p,fresh)
+                self.assertIsNone(sig);self.assertFalse(hit)
+            hashes.assert_not_called()
+            self.assertFalse(fresh.entries)
+        fresh=AnalysisMemo()
+        original=e.media_info
+        def mutate(raw):
+            info=original(raw)
+            with open(raw,"ab") as f:f.write(b"changed between probe and fingerprint")
+            return info
+        with mock.patch.object(e,"media_info",side_effect=mutate):
+            with self.assertRaises(SourceChanged):
+                e.source_metadata(self.srcs[1],fresh)
+            self.assertFalse(fresh.entries)
+
+    def test_exact_executable_content_refresh_invalidates_probe_cache(self):
+        import os
+        e=self.e;memo=AnalysisMemo();path=self.srcs[0]
+        real=e.media_info(path)
+        # Inert tool identity fixtures only; the metadata function is
+        # mocked, no arbitrary executable is launched.
+        tool=self.root/"probe.identity";tool.write_bytes(b"tool-a")
+        other=self.root/"other.identity";other.write_bytes(b"tool-a")
+        with mock.patch.object(e,"FFPROBE",str(tool)),mock.patch.object(e,"media_info",
+                         side_effect=lambda _:dict(real)) as probe:
+            self.assertFalse(e.source_metadata(path,memo)[2])
+            self.assertTrue(e.source_metadata(path,memo)[2])
+            st=tool.stat();tool.write_bytes(b"tool-b")
+            os.utime(tool,ns=(st.st_atime_ns,st.st_mtime_ns))
+            self.assertFalse(e.source_metadata(path,memo)[2]) # refreshed actual tool SHA
+            self.assertTrue(e.source_metadata(path,memo)[2])
+            with mock.patch.object(e,"FFPROBE",str(other)):
+                self.assertFalse(e.source_metadata(path,memo)[2])
+                self.assertTrue(e.source_metadata(path,memo)[2])
+            self.assertEqual(probe.call_count,3)
+        memo.clear()
+        self.assertFalse(memo.entries)
+        self.assertFalse(memo.tools)
+
+    def test_actual_silent_candidates_preserve_review_timeline_and_decoded_quality(self):
+        import hashlib,os
+        from studio import competition
+        e=self.e;memo=AnalysisMemo()
+        opts=dict(ai=False,inspire=False,mode="montage",length=3.,pace="normal",automusic=False,
+                  original=True,sfx=False,captions=False,preview=False,_analysis_memo=memo)
+        def planner(ans,style,length,music,rng,dialogue):
+            self.assertIsNone(music)
+            return ([e.shot(0,.35,1.5,t0=0.,look="none",no_track=True),
+                     e.shot(1,.35,1.5,t0=1.5,look="none",no_track=True)],[])
+        original_style=e.make_style
+        def style(*args,**kw):
+            result=original_style(*args,**kw)
+            result.update(looks=False,grade=False,sharpen=0.,contrast=1.,sat=1.,
+                          grain=0.,vignette=False,glow=0.,end_card=False,loop=True)
+            return result
+        paths={Path(p).resolve() for p in self.srcs}
+        with mock.patch.multiple(e,W=128,H=72,FPS=30,_ENC="libx264",AI_MODE="off",set_format=mock.Mock(),
+                CACHE=self.root,DATA=self.root,OUT_DIR=self.root,face_detector=mock.Mock(return_value=None),
+                person_segmenter=mock.Mock(return_value=None),person_size=mock.Mock(return_value=None),
+                vision_describe=mock.Mock(return_value=None),aesthetic_scores=mock.Mock(return_value=None),
+                transcribe=mock.Mock(return_value=([],[],None)),
+                automatic_music=mock.Mock(side_effect=AssertionError("unexpected soundtrack")),
+                choose_edit_style=mock.Mock(return_value="fixture"),make_style=mock.Mock(side_effect=style),
+                plan_montage=mock.Mock(side_effect=planner),review_edit=mock.Mock(return_value={}),
+                enforce_identity=mock.Mock(),WATERMARK=""),mock.patch.dict(e.AI,{"ok":False}), \
+             mock.patch.dict(e.AUDIO_EXTRAS),mock.patch.dict(os.environ,EDITOR_SCENES="off",EDITOR_RIFE="off",EDITOR_REPAIR="0"), \
+             mock.patch.object(e.director,"repair_targets",return_value=[]), \
+             mock.patch.object(e,"media_info",wraps=e.media_info) as probe, \
+             mock.patch.object(memo,"source",wraps=memo.source) as hashes, \
+             mock.patch.object(e,"analyze",wraps=e.analyze) as raw:
+            outputs=[]
+            for i in range(2):
+                result=e.render_candidate(self.srcs,opts,None,self.root/f"trial{i}",seed=0,
+                                          out_path=self.root/f"out{i}.mp4")
+                metrics=competition.inspect_render(result)
+                pixels=hashlib.sha256(competition.decode_video(result["path"])).hexdigest()
+                outputs.append((result,metrics,pixels))
+                source_probes=sum(Path(c.args[0]).resolve() in paths for c in probe.call_args_list)
+                self.assertEqual(source_probes,4)
+                self.assertEqual(hashes.call_count,4*(i+1))
+                self.assertEqual(raw.call_count,4)
+        first,second=outputs
+        clean=lambda rows:[{k:v for k,v in x.items() if k not in ("metadata_reused","analysis_reused")} for x in rows]
+        self.assertEqual(clean(first[0]["source_review"]),clean(second[0]["source_review"]))
+        self.assertTrue(all(not r["metadata_reused"] and not r["analysis_reused"] for r in first[0]["source_review"]))
+        self.assertTrue(all(r["metadata_reused"] and r["analysis_reused"] for r in second[0]["source_review"]))
+        self.assertEqual(first[0]["timeline"],second[0]["timeline"])
+        self.assertEqual(first[2],second[2])
+        self.assertEqual(first[1]["audio_hash"],second[1]["audio_hash"])
+        self.assertEqual(first[1]["frames"],90)
+        self.assertEqual(second[1]["frames"],90)
+        self.assertTrue(first[1]["silent"] and second[1]["silent"])

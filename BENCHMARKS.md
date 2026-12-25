@@ -3615,3 +3615,78 @@ timed interval; one local run took 3.9/11.1 ms respectively. This
 is a bounded numeric selection correction, not proof of actual
 recording suitability or musical taste. No music, audio or user
 recording was accessed or generated.
+
+### Continuing explicit title across a source-discontinuous join
+
+On fcae663f (replayed with the admitted-picture color correction), a
+continuing intro word cached the first shot's vertical band until its end,
+even if the next plain source join introduced a salient region underneath
+the actual glyphs. An authored silent 480×854/30 fps, two-source, 42-frame
+portrait control moved one isolated green region from the lower picture
+to the title band on writer frame 21. The explicit ARRIVAL word held its
+original .36-height placement. On post-join frames 21–38, decoded white
+core overlapped 3,373–3,549 target pixels, and minimum green-region
+retention was 82.505%.
+
+The correction inspects the actual emitted core alpha only at the first
+writer frame of a plain source-discontinuous join while the same word
+continues. A locally available face detector (no model acquisition) or the
+existing unambiguous isolated-region geometry can justify a move only
+when material overlap is present and an existing normal title band
+clears all protected rectangles while the full core stays inside the
+picture. It translates all alpha layers together, keeps reveal timing,
+word, font, glow/shadow and scale, and then holds the band until another
+eligible join. No new placement is inferred on ambiguous/no-overlap
+evidence, intentional transitions or foreground-matte requests.
+Placement state resets at each actual render so repair attempts cannot
+inherit a prior moved band.
+
+The actual decoded control moves to .240562-height at frame 21. Minimum
+green-region retention is 99.589%, maximum white-core overlap is one
+codec-edge pixel (down from 3,549) and minimum white-core pixel count
+retention is 99.526%. Pre-join decoded mean absolute pixel difference is
+under .2 levels (encoding context); all 42 logical source-time samples,
+source byte fingerprints and title timing remain unchanged. A second
+actual render with the same title object is decoded pixel-identical.
+Actual safe non-overlap, two-component ambiguity and intentional zoom
+controls remain decoded pixel-identical to their original placement.
+A separate mid-gray fixture with explicitly injected annotated local
+face bounds (not a learned face-detection result) also restores the
+subject under the same geometry gate, with no inference/download call
+added except the bounded local-only check.
+
+This is evidence for avoiding the supported known collision at plain
+joins, not tracking every moving subject within a shot, face model
+accuracy, complete social-platform UI safe zones or human preference.
+No external media, music or learned model was acquired.
+
+### The named recording's requested best part needs measured audio
+
+On 36544dac, the default best-part choice for a named authorized
+recording returned its source start when detailed accent analysis
+was unavailable, even if measured RMS bins showed its opening was
+silent and its 8–14-second interval was fully audible. A structural
+selector could similarly prefer a silent opening despite a real
+audible structural alternate. The recording was not wrong; its
+chosen source interval was.
+
+For best-part mode only, choose the highest ranked existing
+structural candidate with actual within-window audible evidence.
+If none qualify, use a legal measured RMS-only alternate under the
+same bounded rules, carrying its low confidence and metered/unmetered
+evidence into the soundtrack receipt. Never substitute a recording.
+The actual named-track resolver and real render planning controls
+now pass source sample 384000 (8 seconds at 48 kHz), preserving the
+recording's path and identity; locked replay restores that same
+interval and rejects missing fresh evidence before planning rather
+than shifting it. Numeric checks preserve a quiet but measured
+opening, the real structural phrase alternate at 6 seconds, a
+short audible recording's full length, and the explicit start and
+4.125-second timestamp. Re-selecting an explicit or ordinary
+structural window removes stale RMS evidence. Missing measurement,
+an isolated peak or no legal audible alternate produce an honest
+unavailable error in best mode rather than a silent recommendation.
+No new audio was generated or accessed; the actual pipeline was
+exercised with inert authorized fixture identity files and numeric
+analyzer outputs. This verifies choice and exact source evidence,
+not actual music quality.

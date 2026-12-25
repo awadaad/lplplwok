@@ -1568,3 +1568,40 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Numeric identities in informal Telegram briefs
+
+Exact published `0041a113` parsed every bare integer of five or more as
+length. This silently truncated identifying words in real user-style English
+and Dutch requests. The actual Telegram admission and authorized local
+collection/renderer handoff were tested with eight distinct silent procedural
+marker clips, including both correct complete names and truncated-name decoys.
+The baseline routed `Maak een edit van 50 Cent 20s` to the **Cent** clip,
+`Porsche 911` to **Porsche** and a clamped 180-second request,
+`Audi RS 6 Avant 12s` to **Audi RS Avant**, and both sad/hard `21 Savage`
+requests to **Savage**. With `50 Cent song: Fixture Title`, it also changed
+an unchanged configured 24-second duration to 50 seconds. Independent actual
+marker pixels from each selected local file established that the wrong source
+bytes reached the planner boundary, not just wrong displayed labels.
+
+Defer bare-number interpretation until recognized options and explicit
+lengths have been separated. Retain numeric identifiers before or within
+subject words, outside the permitted bare duration range, or alongside an
+explicit length. Retain the existing settings-only and trailing bare duration
+shorthand (`Tupac 30 fast`); explicit `30s` disambiguates a duration before a
+subject, and the existing `subject:"..."` syntax disambiguates unusual trailing
+numeric identities. For example, an ambiguous `30 Tupac` now preserves the
+entire potential subject rather than guessing that 30 is duration. The
+ordinary protected song-title and timestamp parsing remains unchanged.
+
+All six matched corrected admissions routed the exact authorized complete-name
+clip; decoded marker colors independently distinguish them from decoys.
+Explicit 20/12/16-second lengths remained exact and the no-length Porsche
+and song-title requests kept the configured 24 seconds. Both 21 Savage
+briefs used the same correct footage but the actual style chooser retained
+distinct cinematic versus velocity choices from sad/hard intent. No AI,
+external media acquisition or music fetch was used: these are actual parser,
+job admission, authorized collection resolution and planner-option checks
+with a controlled stop before rendering, not evidence that a produced edit
+is preferred by viewers. General multilingual free-form understanding and
+ambiguous trailing bare numbers are not claimed solved.

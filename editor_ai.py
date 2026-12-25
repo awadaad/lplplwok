@@ -14290,6 +14290,8 @@ def parse_opts(text):
     low, brief = momentum.parse_brief(low)
     o.update(brief)
     rest = []
+    bare_lengths = []
+    last_length = None
     for tok in low.split():
         l = tok.lower().strip(",.;:!")
         num = re.fullmatch(r"(\d{1,3})\s*(s|sec|secs|seconds?)?", l)
@@ -14297,9 +14299,14 @@ def parse_opts(text):
             o["mode"] = "talk"
         elif l in ("montage", "hype", "music", "beat", "velocity", "amv"):
             o["mode"] = "montage"
-        elif num and (num.group(2) or int(num.group(1)) >= 5):
-            # a bare number is a length ("30"); "band 4 band" is not a 5 second edit
-            o["length"] = int(clamp(int(num.group(1)), 5, 180))
+        elif num and num.group(2):
+            last_length = o["length"] = int(clamp(int(num.group(1)), 5, 180))
+        elif num and int(num.group(1)) >= 5:
+            # Bare numbers can be identifying words (50 Cent, Porsche 911,
+            # Audi RS 6 Avant). Defer deciding until style/options are out.
+            bare_lengths.append((len(rest), int(num.group(1))))
+            last_length = int(clamp(int(num.group(1)), 5, 180))
+            rest.append(tok)
         elif l in ("clipmusic", "videomusic"):
             o["clip_music"] = True                      # allow the music inside the clips as the soundtrack
         elif l in ("eyes", "eyeglow", "lasereyes"):
@@ -14360,6 +14367,21 @@ def parse_opts(text):
             o["inspire"] = False
         else:
             rest.append(tok)
+    if bare_lengths:
+        number_positions = {i for i, _ in bare_lengths}
+        has_subject = any(i not in number_positions for i in range(len(rest)))
+        if not has_subject:
+            # Settings-only requests keep the ordinary bare length shorthand.
+            o["length"] = last_length
+            rest = []
+        elif "length" not in o:
+            # Preserve identifiers before/inside the subject or outside the
+            # allowed length range. Keep the existing trailing shorthand,
+            # e.g. "Tupac 30 fast". An explicit 30s removes ambiguity.
+            i, value = bare_lengths[-1]
+            if i == len(rest)-1 and 5 <= value <= 180:
+                o["length"] = value
+                rest.pop()
     if o.get("no_flash"):
         o["flicker"] = False
     if o.get("no_glow"):
@@ -14373,7 +14395,7 @@ def parse_opts(text):
 # ----------------------------------------------------------------------------- Telegram bot
 HELP = """🎬 *EditorAI*
 
-Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names use `subject:"The Edit" smooth edit`.
+Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For numeric or unusual names, use an explicit duration (`20s`) or `subject:"Audi RS 6" smooth edit`.
 Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
 I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 

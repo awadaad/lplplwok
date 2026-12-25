@@ -124,6 +124,97 @@ class CommandAuditTests(unittest.TestCase):
             self.assertEqual((row['rating'],row['notes']),(3,'too slow'))
             self.assertNotIn('rate_edit',self.c)
 
+    def test_numeric_subject_identifiers_route_to_exact_local_collection_and_style(self):
+        """Real authorized silent clips including decoys, actual job admission/routing."""
+        import random
+        import threading
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        inbox=self.folder/'input';inbox.mkdir()
+        self.c.update(ai=False,automusic=False,inspire=False,length=24)
+        self.b.cancel_flag=threading.Event()
+        self.b.edit=Mock()
+        # Distinguishable procedural marker colors prove which local bytes
+        # reached the rendering boundary, not just which name was displayed.
+        subjects={'50 Cent':(20,25,240),'Cent':(240,25,20),
+                  '21 Savage':(20,225,25),'Savage':(25,75,240),
+                  'Porsche 911':(240,190,20),'Porsche':(45,30,220),
+                  'Audi RS 6 Avant':(240,25,150),'Audi RS Avant':(50,240,200)}
+        for name,color in subjects.items():
+            path=inbox/(name+'.mp4')
+            writer=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*'mp4v'),15,(160,96))
+            self.assertTrue(writer.isOpened())
+            for k in range(30):
+                frame=np.full((96,160,3),45,np.uint8)
+                cv2.rectangle(frame,(15+k,25),(85+k,70),color,-1)
+                writer.write(frame)
+            writer.release()
+        captures=[]
+        def render(paths,opts,progress,wd,**kw):
+            selected=Path(paths[0]);self.assertEqual(len(paths),1)
+            self.assertFalse(self.e.media_info(selected)['has_audio'])
+            cap=cv2.VideoCapture(str(selected))
+            try:
+                ok,frame=cap.read();self.assertTrue(ok)
+                pixel=np.median(frame[35:60,30:60],axis=(0,1))
+                self.assertLess(float(np.max(abs(pixel-np.asarray(subjects[selected.stem])))),8.)
+            finally:cap.release()
+            # Actual style chooser receives the admitted options independently.
+            style=self.e.choose_edit_style(dict(opts),None,None,random.Random(1))
+            captures.append((selected,dict(opts),kw.get('meta_title'),style))
+            raise self.e.UserError('controlled stop before rendering')
+        briefs=[('Maak een edit van 50 Cent 20s','50 Cent',20,None,None),
+                ('Porsche 911','Porsche 911',24,None,None),
+                ('Audi RS 6 Avant 12s','Audi RS 6 Avant',12,None,None),
+                ('Maak een edit van 21 Savage sad edit 16s','21 Savage',16,'sad','cinematic'),
+                ('21 Savage hard edit 16s','21 Savage',16,'hard','velocity'),
+                ('50 Cent song: Fixture Title','50 Cent',24,None,None)]
+        with patch.multiple(self.e,WORK=self.folder/'work',LAST=self.folder/'last',INBOX=inbox,
+                            LIBRARY_DIR=self.folder/'library',OUT_DIR=self.folder/'out',AI_MODE='off'), \
+             patch.object(self.e,'make_edit',side_effect=render), \
+             patch.object(self.e,'gather_footage',side_effect=AssertionError('unexpected remote footage')) as remote:
+            for brief,name,length,intent,style in briefs:
+                with self.subTest(brief=brief):
+                    self.message(brief)
+                    job=self.b.jobs.get_nowait()
+                    self.assertEqual(job['items'][0]['name'],name)
+                    self.assertEqual(job['items'][0]['brief'],brief)
+                    self.b.run_job(job)
+                    path,opts,title,chosen=captures[-1]
+                    self.assertTrue(path.samefile(inbox/(name+'.mp4')))
+                    self.assertEqual((opts['topic'],title,opts['length'],opts.get('intent')),
+                                     (name,name,length,intent))
+                    if style:self.assertEqual(chosen,style)
+            remote.assert_not_called()
+        self.assertEqual(len(captures),len(briefs))
+        self.assertEqual(captures[-1][1]['song'],'Fixture Title')
+        self.assertTrue(captures[3][0].samefile(captures[4][0]))
+        self.assertNotEqual(captures[3][3],captures[4][3])
+
+    def test_bare_numeric_subject_versus_explicit_or_trailing_duration(self):
+        for brief,subject,length,pace in (
+                ('Tupac 30 fast','Tupac',30,'fast'),
+                ('50 Cent 30 fast','50 Cent',30,'fast'),
+                ('Porsche 911 15','Porsche 911',15,None),
+                ('20s Tupac','Tupac',20,None),
+                ('subject:"Audi RS 6" 12s','Audi RS 6',12,None),
+                ('30 Tupac','30 Tupac',None,None),
+                ('2Pac','2Pac',None,None)):
+            with self.subTest(brief=brief):
+                name,rest=self.e.person_from_text(brief)
+                parsed=self.e.parse_opts(rest)
+                self.assertEqual((name,parsed.get('length'),parsed.get('pace')),(subject,length,pace))
+        self.assertEqual(self.e.parse_opts('30 fast'),{'length':30,'pace':'fast'})
+        self.assertEqual(self.e.parse_opts('20s 30'),{'length':30})
+        self.assertTrue(self.e.settings_only('30 song: Fixture Title'))
+        opts=self.e.parse_opts('30 song: Fixture Title')
+        self.assertEqual((opts['length'],opts['song']),(30,'Fixture Title'))
+        name,rest=self.e.person_from_text('50 Cent sad edit 15s song: Artist 12 - Track 50 from 45s')
+        opts=self.e.parse_opts(rest)
+        self.assertEqual((name,opts['intent'],opts['length'],opts['song'],opts['song_at']),
+                         ('50 Cent','sad',15,'Artist 12 - Track 50',45))
+
     def test_edit_style_caption_not_reference_or_template(self):
         for caption in ('cinematic car style 10s','exact beat timing 20s','copy that camera motion'):
             with patch('threading.Thread') as thread:

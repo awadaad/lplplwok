@@ -51,7 +51,7 @@ def still_advice_profile(profile):
     return result
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
-BUNDLED_REFERENCE_SHA256 = "a2130830b79f84e297cf661315b9f1ff936736e9853b0844f6f7b1e79c3a3c24"  # pragma: allowlist secret
+BUNDLED_REFERENCE_SHA256 = "64b0b06ce73ba8ffa57de9faad197427b255a45483962bdc68e43989f55b963b"  # pragma: allowlist secret
 # Exact model already independently verified on the hosted content-only pilot.
 # A future model pin needs its own reviewed migration; never trust a tag alone.
 SEED_CONTENT_MODEL = "qwen3-vl:4b-instruct"

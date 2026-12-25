@@ -923,7 +923,7 @@ class ReferenceCohortTests(unittest.TestCase):
             self.assertEqual("shot" in profile,data["title"]=="Coastal montage")
         self.assertEqual(self.index.retrieve("football penalty",measured=True),[])
 
-    def test_numeric_only_batch_keeps_exact_49_and_ten_verified_edited_sources(self):
+    def test_enriched_batch_keeps_exact_49_and_ten_verified_edited_sources(self):
         import hashlib
         import json
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
@@ -946,7 +946,7 @@ class ReferenceCohortTests(unittest.TestCase):
         self.assertEqual({r["payload"]["title"] for r in batch},set(expected))
         self.assertEqual(len(batch),10)
         self.assertEqual(len({r["payload"]["sha256"] for r in manifest["records"]}),61)
-        self.assertEqual(sum(bool(r["origin"]["model"]) for r in manifest["records"]),39)
+        self.assertEqual(sum(bool(r["origin"]["model"]) for r in manifest["records"]),51)
         self.assertEqual(sum("shot" in r["profile"] for r in manifest["records"]),10)
         self.assertTrue({"Speed City KL - Saturday Night Drift Assault","Reisbrennen Event Germany",
                          "In the West of London","ABU RAMI"}.isdisjoint(
@@ -957,12 +957,15 @@ class ReferenceCohortTests(unittest.TestCase):
             data,profile,origin=record["payload"],record["profile"],record["origin"]
             self.assertEqual((profile["cuts"],profile.get("shot")),expected[data["title"]])
             self.assertEqual("shot" in profile,profile["pace_shots"]>=3 and profile["pace_coverage"]>=.5)
-            self.assertTrue(set(profile).isdisjoint({"ai","bpm","drop","loud","on_beat"}))
+            self.assertTrue(set(profile).isdisjoint({"bpm","drop","loud","on_beat"}))
+            self.assertEqual(set(profile["ai"]),{"content","sample_times"})
+            self.assertTrue(references._content_sample_scope(profile["ai"]["sample_times"],data["sample_windows"]))
             self.assertEqual(origin["validation_run"],51728394314)
             self.assertEqual(origin["source_sha256"],data["sha256"])
-            self.assertIsNone(origin["model"])
-            self.assertIsNone(origin["observation_run"])
-            self.assertIsNone(origin["observation_commit"])
+            self.assertEqual(origin["model"],references.SEED_CONTENT_MODEL)
+            self.assertEqual(origin["observation_model_sha256"],references.SEED_CONTENT_MODEL_SHA256)
+            self.assertEqual(origin["observation_run"],51737159159)
+            self.assertEqual(origin["observation_commit"],"c4da734ad6021a8734d7867f0c8663cf8477829d")  # pragma: allowlist secret
             matches=self.index.retrieve(data["title"],measured=True,diverse=False)
             self.assertTrue(matches,data["title"])
             self.assertEqual(matches[0]["title"],data["title"])
@@ -972,7 +975,7 @@ class ReferenceCohortTests(unittest.TestCase):
         self.assertEqual(self.index.retrieve("football penalty",measured=True),[])
         self.assertEqual(self.index.retrieve("rap Tupac",measured=True),[])
 
-    def test_numeric_gaming_and_animated_artist_references(self):
+    def test_enriched_gaming_and_animated_artist_references(self):
         import json
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text(encoding="utf-8"))
         self.assertEqual(self.index.bootstrap_seed(),61)
@@ -982,9 +985,12 @@ class ReferenceCohortTests(unittest.TestCase):
         for row in batch:
             data,profile,origin=row["payload"],row["profile"],row["origin"]
             self.assertEqual(origin["validation_run"],51732073820)
-            self.assertIsNone(origin["model"])
-            self.assertIsNone(origin["observation_run"])
-            self.assertNotIn("ai",profile)
+            self.assertEqual(origin["model"],references.SEED_CONTENT_MODEL)
+            self.assertEqual(origin["observation_model_sha256"],references.SEED_CONTENT_MODEL_SHA256)
+            self.assertEqual(origin["observation_run"],51737159159)
+            self.assertEqual(origin["observation_commit"],"c4da734ad6021a8734d7867f0c8663cf8477829d")  # pragma: allowlist secret
+            self.assertEqual(set(profile["ai"]),{"content","sample_times"})
+            self.assertTrue(references._content_sample_scope(profile["ai"]["sample_times"],data["sample_windows"]))
             self.assertNotIn("shot",profile)
             self.assertNotIn("bpm",profile)
             self.assertGreater(profile["cuts"],0)

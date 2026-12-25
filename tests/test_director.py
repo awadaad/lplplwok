@@ -1244,3 +1244,143 @@ class DirectedVisualLoopTests(unittest.TestCase):
             pics,aligned=rendered(fallback,story,7,"fallback-loop")
             self.assertIsNone(aligned)
             self.assertEqual(identify(pics[7])[0],identify(pics[-8])[0])
+
+
+class ExactGroundedAssignmentTests(unittest.TestCase):
+    """Eligible grounded anchors are constraints, not large score bonuses."""
+    def test_short_actual_quiet_hook_and_distinct_alternate_arc_both_retained(self):
+        import json
+        import os
+        import random
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        from studio import competition
+        from scipy.optimize import linear_sum_assignment
+        def decode(path):
+            c=cv2.VideoCapture(str(path));result=[]
+            try:
+                while True:
+                    ok,frame=c.read()
+                    if not ok:break
+                    result.append(frame)
+            finally:c.release()
+            return result
+        def signature(image):
+            g=cv2.cvtColor(cv2.resize(image,(160,96),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY)
+            v=g.astype(np.float32).reshape(-1);v-=v.mean()
+            return v/(np.linalg.norm(v)+1e-8)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ,{"EDITOR_SCENES":"off","EDITOR_RIFE":"off"}), \
+             mock.patch.multiple(e,W=320,H=192,FPS=15,_ENC="libx264"), \
+             mock.patch.object(e,"face_detector",return_value=None), \
+             mock.patch.object(e,"person_segmenter",return_value=None), \
+             mock.patch.object(e,"person_size",return_value=None), \
+             mock.patch.object(e,"vision_describe",return_value=None), \
+             mock.patch.object(e,"aesthetic_scores",return_value=None), \
+             mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+            wd=Path(tmp);path=wd/"quiet-source.mp4"
+            v=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(320,192))
+            self.assertTrue(v.isOpened())
+            rng=np.random.default_rng(10)
+            gray=cv2.resize(rng.integers(30,145,(48,80),dtype=np.uint8),(320,192))
+            base=cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR)
+            for j in range(120):
+                frame=base.copy();x=55+int(35*np.sin(j*.14))
+                cv2.rectangle(frame,(x,30),(x+50,70),(18,25,240),-1)
+                x2=125+int(65*np.sin(j*.10))
+                cv2.circle(frame,(x2,125),18,(225,210,180),-1)
+                v.write(frame)
+            v.release();source=str(path);info=e.media_info(path)
+            self.assertFalse(info["has_audio"])
+            an=e.analyze(path,info,None)
+            cands=e.collect_cands([an],1.,random.Random(1))
+            # This low-bandwidth but eligible control actually has all
+            # negative candidate scores; the previous finite 10000 constraint
+            # could be cheaper than preserving the model's grounded event.
+            self.assertGreaterEqual(len(cands),5)
+            self.assertLess(max(c["v"] for c in cands),0.)
+            reference=np.array([signature(f) for f in decode(path)])
+            self.assertEqual(len(reference),120)
+            def ask(variant):
+                def direct(prompt,images=None,**kwargs):
+                    self.assertEqual(len(images),1)
+                    cards=json.loads(prompt.split("Data: ",1)[1])["cards"]
+                    self.assertGreaterEqual(len(cards),4)
+                    chronological=sorted(cards,key=lambda x:x["at"])
+                    self.assertLess(chronological[0]["motion"],min(c["motion"] for c in chronological[1:]))
+                    chosen=chronological[:3] if variant==0 else chronological[-3:]
+                    for c in chosen:
+                        at=c["at"];a=at-.5;b=at+.5
+                        self.assertTrue(e.shot_is_them(an,a,b)[0])
+                        self.assertTrue(e.shot_is_clean(an,a,b))
+                        self.assertLess(e.window_penalty(an,a,b,False),1.5)
+                        fr=e.grab_frame(source,at);self.assertIsNotNone(fr)
+                        self.assertGreater(float(((fr[:,:,2].astype(float)-fr[:,:,0])>110).mean()),.015)
+                    return dict(intent="Distinct observed visual arc",**{
+                        phase:c["n"] for phase,c in zip(director.STORY_PHASES,chosen)})
+                return direct
+            def style():
+                st=e.make_style("montage","normal",None,rng=random.Random(1))
+                st.update(_srcs=[source],_story_context={"brief":"Short grounded visual arc; keep the observed opening."},
+                          _category="cinematic",intent="cinematic",repeat=0,cards=0,end_card=False,dialogue=False,
+                          breaks=0,slowmo=False,ramps=0,flash=0,shake=0,hits=0,zoom=0,trans=0,grain=0,glow=0,
+                          looks=False,contrast=1.,sat=1.,loop=False,flicker=False,fade_in=0.,doodle=0,no_flash=True,no_glow=True)
+                return st
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo",
+                            "-t","3","-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+            alternatives=[]
+            for variant in (0,1):
+                st=style()
+                with mock.patch.dict(e.AI,{"ok":True}),mock.patch.object(e,"ai_json",side_effect=ask(variant)), \
+                     mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(4,dtype=float)),[.5]*4)):
+                    plan,_=e.plan_montage([an],st,3.,None,random.Random(1))
+                story=st["_story"];self.assertEqual(story["status"],"directed")
+                e.enforce_identity(plan,[an]);e.review_edit(plan,[an],[source],None,None)
+                self.assertEqual(len(plan),3)
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,story)))
+                for p in plan:
+                    p.update(zoom="static",base=1.,zi=0.,no_track=True,hits=[],flash=False,rgb=False,
+                             tin=None,tout=None,look="film")
+                out=wd/f"arc-{variant}.mp4"
+                neutral=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,vignette=False,sharpen=0.)
+                e.render(plan,[source],[info],wd,"silent.wav",None,out,neutral,"crop",None,None)
+                pics=decode(out);self.assertEqual(len(pics),45)
+                similarities=np.array([signature(f) for f in pics])@reference.T
+                self.assertGreater(float(similarities.max(1).min()),.90)
+                matched=similarities.argmax(1)
+                aligned=director.story_alignment(plan,story,rendered=True)
+                self.assertTrue(all(r["retained"] for r in aligned))
+                for r in aligned:
+                    expected=story["anchors"][r["phase"]]["at"]
+                    self.assertLessEqual(abs(int(matched[r["output_frame"]])-round(expected*15)),1)
+                qc=e.qc_render(out,plan,[],3.)
+                self.assertEqual(qc["notes"],[])
+                m=competition.inspect_render(dict(path=str(out),fps=15,duration=3.,timeline=plan,qc=qc,
+                                                 intentional_silence=True,story_alignment=aligned))
+                self.assertEqual(m["story_lost"],0)
+                alternatives.append((story["anchors"],tuple(matched)))
+            self.assertNotEqual(alternatives[0][0],alternatives[1][0])
+            self.assertNotEqual(alternatives[0][1][:15],alternatives[1][1][:15])
+
+            # Separate deterministic solver stress: actual source candidates,
+            # but a synthetic duplicate signal to exercise *each* re-solve,
+            # not evidence that a vision model or the pictures are duplicates.
+            names=("text","screen","performance","action","gym","car","shout","low_angle","closeup","portrait",
+                   "laugh","stare","crowd","walking","wide","aerial","jewelry","car_detail","silhouette")
+            def synthetic_duplicate(frames):
+                return np.tile(np.array([[1.,0.]]),(len(frames),1)),[{k:0. for k in names} for _ in frames]
+            story={}
+            with mock.patch.object(e,"source_capacity",return_value=1), \
+                 mock.patch.object(e,"vision_describe",side_effect=synthetic_duplicate), \
+                 mock.patch("scipy.optimize.linear_sum_assignment",wraps=linear_sum_assignment) as solve:
+                order=e.plan_by_roles([an],cands,list(range(6)),[1.]*5,None,5.,"hype",None,1.,[],random.Random(1),
+                                      [source],story=story,story_context={"brief":"Grounded arc"},ask_story=ask(0))
+            self.assertEqual(story["status"],"directed")
+            self.assertGreaterEqual(solve.call_count,4)  # initial + two capacity + duplicate pass
+            for call in solve.call_args_list:
+                self.assertEqual(call.args[0].shape[0],2)  # only unreserved slots are solved
+            for phase,slot in story["slots"].items():
+                self.assertEqual(order[slot][1:],(story["anchors"][phase]["source"],story["anchors"][phase]["at"]))

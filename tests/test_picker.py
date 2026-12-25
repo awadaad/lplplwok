@@ -342,3 +342,80 @@ class TailSectionBounds(unittest.TestCase):
         self.assertIn(last_legal_sample/editor.SR, [s['start'] for s in ranked])
         self.assertTrue(all(0 <= s['start'] <= last+1e-9 for s in ranked))
         self.assertTrue(all(abs(round(s['start']*editor.SR)-s['start']*editor.SR) < 1e-8 for s in ranked))
+
+
+class MusicTrendScope(unittest.TestCase):
+    """Metadata-only trend evidence must stay within the requested subject/genre."""
+
+    def setUp(self):
+        import editor_ai as e
+        from datetime import datetime
+        import time
+        self.e = e
+        self.utc = datetime(2026, 12, 25)
+        self.now = time.mktime(self.utc.timetuple())
+        self.db = {'songs': {}, 'research': {}}
+
+    def row(self, i, age, views, tag, platform='youtube'):
+        from datetime import timedelta
+        return dict(song='Fixture - Techno Current', url=f'meta:{tag}:{i}',
+                    channel=f'{tag}:{i}', uploaded=(self.utc-timedelta(days=age)).strftime('%Y%m%d'),
+                    views=views, platform=platform)
+
+    def test_unrelated_popularity_cannot_inject_genre_or_flip_local_audition(self):
+        e=self.e
+        e.music_db_record(self.db, [self.row(i,180,10,'football') for i in range(2)],
+                          '', 'football', now=self.now-120*86400)
+        initial=e.music_db_rank(self.db,'player','football',now=self.now)
+        profile=picker.direction('football',.8,None,initial)
+        self.assertEqual(profile['genres'], ['phonk','trap'])
+        self.assertEqual(initial[0]['confidence'],'medium')
+        self.assertAlmostEqual(initial[0]['newest_days'],180.,delta=.1)
+        self.assertEqual(initial[0]['verified_days'],120.)
+        self.assertEqual(initial[0]['culture'],.218)
+        # Unrelated recent high-reach observations of the same track.
+        e.music_db_record(self.db, [self.row(i,1,100_000_000,'cars','tiktok') for i in range(3)],
+                          '', 'cars', now=self.now)
+        updated=e.music_db_rank(self.db,'player','football',now=self.now)
+        self.assertEqual(updated,initial)
+        self.assertEqual(picker.direction('football',.8,None,updated),profile)
+        # Compare only numeric analyzer/control values, no recording or decode.
+        items=[('neutral',dict(id='neutral',title='Neutral Flight')),
+               ('techno',dict(id='techno',title='Workshop',tags=['techno']))]
+        _,chosen=picker.audition(items,profile,updated,4.,[],
+                lambda k,L:dict(key=k,bpm=profile['bpm'],dur=8.,rms=[-12]*16),
+                lambda m,*a:(1.1 if m['key']=='neutral' else 1.,dict(start=0.,why='phrase')),None)
+        self.assertEqual(chosen['id'],'neutral')
+        self.assertEqual([x['score'] for x in chosen['auditions']],[1.1,1.])
+        # The car evidence still counts on a car request, not discarded.
+        cars=e.music_db_rank(self.db,'','cars',now=self.now)[0]
+        self.assertEqual((cars['channels'],cars['confidence'],cars['verified_days']), (3,'high',0.))
+        self.assertEqual(cars['platforms'],['tiktok'])
+
+    def test_actual_subject_and_genre_matches_keep_freshness_and_confidence(self):
+        e=self.e
+        e.music_db_record(self.db,[self.row(0,4,50,'subject')], 'player','gym',now=self.now-3*86400)
+        e.music_db_record(self.db,[self.row(1,2,100,'football'),self.row(2,7,90,'football','tiktok')],
+                          'other player','football',now=self.now-2*86400)
+        rank=e.music_db_rank(self.db,'player','football',now=self.now)[0]
+        self.assertEqual((rank['n_subject'],rank['n_category'],rank['channels']), (1,2,3))
+        self.assertEqual(rank['confidence'],'high')
+        self.assertEqual(rank['verified_days'],2.)
+        self.assertAlmostEqual(rank['newest_days'],2.,delta=.1)
+        self.assertEqual(rank['platforms'],['tiktok','youtube'])
+        self.assertIn('techno',picker.direction('football',.8,None,[rank])['genres'])
+        self.assertEqual(e.music_db_rank(self.db,'unknown','travel',now=self.now),[])
+        self.assertEqual(e.music_db_rank(self.db,'player','football',avoid=['Fixture - Techno Current'],now=self.now),[])
+
+    def test_unknown_relevant_observation_date_is_not_replaced_by_global_freshness(self):
+        e=self.e
+        row=self.row(0,30,1,'football')
+        row['uploaded']=None
+        e.music_db_record(self.db,[row], '', 'football',now=self.now-10*86400)
+        song=self.db['songs'][e.song_key(row['song'])]
+        del song['edits'][row['url']]['seen']
+        e.music_db_record(self.db,[self.row(0,1,10,'cars')], '', 'cars',now=self.now)
+        metric=e.music_db_rank(self.db,'','football',now=self.now)[0]
+        self.assertIsNone(metric['newest_days'])
+        self.assertIsNone(metric['verified_days'])
+        self.assertEqual(metric['confidence'],'low')

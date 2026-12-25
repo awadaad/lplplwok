@@ -101,7 +101,7 @@ class LocalModels(unittest.TestCase):
         self.enterContext(patch.object(e,'AI_MODE','auto'))
         self.enterContext(patch.object(e,'CACHE',self.root))
         self.enterContext(patch.object(e,'AI',dict(ok=None,tried=0,disabled=False,model=self.model)))
-        self.enterContext(patch.dict(e.os.environ,OLLAMA_MODELS=str(self.root),EDITOR_MODEL_SHA256=''))
+        self.enterContext(patch.dict(e.os.environ,OLLAMA_MODELS=str(self.root),EDITOR_MODEL_SHA256='',EDITOR_AI_MODEL=''))
         self.get=self.enterContext(patch('requests.get'))
         self.post=self.enterContext(patch('requests.post'))
         self.blob=self.root/'blobs'/'weights'
@@ -115,23 +115,121 @@ class LocalModels(unittest.TestCase):
         path.write_text(json.dumps(dict(config=layer,layers=[layer])))
         self.tag=dict(models=[dict(name=self.model,digest=digest(path))])
         self.get.return_value.json.return_value=self.tag
+        self.get.return_value.status_code=200
 
-    def test_pull_then_repeat_verification_failure(self):
-        self.blob.write_bytes(b'xyz')
-        self.get.return_value.json.side_effect=[dict(models=[]),self.tag,self.tag,self.tag]
+    def test_auto_uses_installed_8b_when_gpu_query_unavailable_without_pull(self):
+        from unittest.mock import patch
+        self.e.AI['model']=None
         self.post.return_value.__enter__.return_value.iter_lines.return_value=[b'{"status":"success"}']
+        with patch.object(self.e,'gpu_vram_mb',return_value=0),patch.dict(self.e.os.environ,EDITOR_AI_MODEL=''):
+            self.assertTrue(self.e.ai_ready())
+        self.assertEqual(self.e.AI['model'],'qwen3-vl:8b')
+        self.post.assert_not_called()
+
+    def test_missing_model_and_corrupt_local_weights_never_pull(self):
+        self.get.return_value.json.return_value=dict(models=[])
         messages=[]
         def progress(msg,**kw):
             messages.append(msg)
         self.assertFalse(self.e.ai_ready(progress))
-        self.assertIn('SHA-256',self.e.AI['issue'])
-        self.assertTrue(any('Downloading' in x for x in messages))
-        self.assertTrue(any('Verifying' in x for x in messages))
+        self.assertIn('not installed',self.e.AI['issue'])
+        self.post.assert_not_called();self.assertFalse(list(self.root.glob('verified-*')))
         self.e.AI['tried']=0
+        self.get.return_value.json.return_value=self.tag
+        self.blob.write_bytes(b'xyz')
         self.assertFalse(self.e.ai_ready(progress))
-        self.post.assert_called_once()
-        self.assertFalse(list(self.root.glob('verified-*')))
+        self.assertIn('SHA-256',self.e.AI['issue'])
+        self.assertTrue(any('Verifying installed' in x for x in messages))
+        self.assertFalse(any('Downloading' in x for x in messages))
+        self.post.assert_not_called();self.assertFalse(list(self.root.glob('verified-*')))
         self.assertIsNone(self.e.ai_json('must not run'))
+
+    def test_auto_uses_compatible_installed_smaller_tag_but_not_oversized(self):
+        from unittest.mock import patch
+        self.e.AI['model']=None
+        with patch.object(self.e,'gpu_vram_mb',return_value=24000):
+            self.assertTrue(self.e.ai_ready()) # 30B not installed; use verified local 8B
+        self.assertEqual(self.e.AI['model'],'qwen3-vl:8b');self.post.assert_not_called()
+        self.e.AI.update(ok=False,model=None,tried=0,issue=None)
+        with patch.object(self.e,'gpu_vram_mb',return_value=6000):
+            self.assertFalse(self.e.ai_ready())
+        self.assertIn('No compatible installed',self.e.AI['issue']);self.post.assert_not_called()
+
+    def test_explicit_tag_and_digest_never_silently_substitute(self):
+        from unittest.mock import patch
+        self.e.AI['model']=None
+        with patch.dict(self.e.os.environ,EDITOR_AI_MODEL='qwen3-vl:30b'):
+            self.assertFalse(self.e.ai_ready())
+        self.assertIn('qwen3-vl:30b is not installed',self.e.AI['issue']);self.post.assert_not_called()
+        self.e.AI.update(tried=0,issue=None)
+        # A digest-only pin cannot be silently applied to a different tag.
+        with patch.dict(self.e.os.environ,EDITOR_MODEL_SHA256=self.tag['models'][0]['digest']), \
+             patch.object(self.e,'gpu_vram_mb',return_value=24000):
+            self.assertFalse(self.e.ai_ready())
+        self.assertIn('No compatible installed',self.e.AI['issue']);self.post.assert_not_called()
+        self.e.AI.update(tried=0,issue=None)
+        with patch.dict(self.e.os.environ,EDITOR_AI_MODEL='qwen3-vl:8b',EDITOR_MODEL_SHA256=self.tag['models'][0]['digest']):
+            self.assertTrue(self.e.ai_ready())
+        self.post.assert_not_called()
+
+    def test_cached_ready_tag_does_not_override_new_explicit_selection(self):
+        from unittest.mock import patch
+        self.assertTrue(self.e.ai_ready())
+        with patch.dict(self.e.os.environ,EDITOR_AI_MODEL='qwen3-vl:30b'):
+            report=self.e.ai_status_report(check_service=False)
+            self.assertIn('selected tag has not been verified',report)
+            self.assertFalse(self.e.ai_ready())
+        self.assertIn('qwen3-vl:30b is not installed',self.e.AI['issue']);self.post.assert_not_called()
+
+    def test_missing_ollama_does_not_auto_install_program(self):
+        from unittest.mock import patch
+        with patch.object(self.e,'_ollama_up',return_value=False), \
+             patch.object(self.e,'_ollama_exe',return_value=None), \
+             patch.object(self.e.subprocess,'run') as install,patch.object(self.e.subprocess,'Popen') as start:
+            self.assertFalse(self.e.ai_ready())
+        install.assert_not_called();start.assert_not_called();self.post.assert_not_called()
+        self.assertIn('No automatic download attempted',self.e.AI['issue'])
+
+    def test_diagnostics_distinguishes_service_files_and_inference_without_model_call(self):
+        from unittest.mock import Mock
+        bot=self.e.Bot.__new__(self.e.Bot);bot.send=Mock()
+        bot.command(1,{'ai':True},'/diagnostics')
+        report=bot.send.call_args.args[1]
+        self.assertIn('service: reachable',report);self.assertIn('not verified in this process',report)
+        self.assertIn('inference: not yet observed',report);self.assertIn('not proof of creative quality',report)
+        self.post.assert_not_called()
+        self.assertTrue(self.e.ai_ready())
+        bot.command(1,{'ai':True},'/diagnostics')
+        report=bot.send.call_args.args[1]
+        self.assertIn('verified against local digest and pin',report)
+        self.assertIn('inference: not yet observed',report);self.post.assert_not_called()
+        self.post.return_value.status_code=200
+        self.post.return_value.json.return_value={'message':{'content':'{"fixture":1}'}}
+        self.assertEqual(self.e.ai_json('fixture'),{'fixture':1})
+        self.assertEqual(self.e.ai_json('fixture',images=['fixture']),{'fixture':1})
+        calls=self.post.call_count
+        bot.command(1,{'ai':False},'/diagnostics')
+        report=bot.send.call_args.args[1]
+        self.assertIn('Local text inference: parseable response',report)
+        self.assertIn('Local visual inference: parseable response',report)
+        self.assertIn('Saved AI default: off',report)
+        self.assertIn('not proof of creative quality',report)
+        self.assertEqual(self.post.call_count,calls) # diagnostics starts no inference
+        self.post.return_value.status_code=503
+        self.post.return_value.text='fixture failure'
+        self.assertIsNone(self.e.ai_json('fixture',images=['fixture']))
+        bot.command(1,{'ai':True},'/diagnostics')
+        self.assertIn('Local visual inference: request failed',bot.send.call_args.args[1])
+        self.assertNotIn('fixture failure',bot.send.call_args.args[1])
+
+    def test_redirect_or_invalid_local_tags_is_not_service_ready(self):
+        self.get.return_value.status_code=302
+        self.assertFalse(self.e._ollama_up())
+        self.assertIs(self.get.call_args.kwargs['allow_redirects'],False)
+        self.get.return_value.status_code=200
+        self.get.return_value.json.return_value={'not_models':[]}
+        self.assertFalse(self.e._ollama_up())
+        self.post.assert_not_called()
 
     def test_verified_pin_survives_change(self):
         self.assertTrue(self.e.ai_ready())

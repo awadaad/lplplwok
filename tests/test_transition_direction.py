@@ -411,7 +411,7 @@ def evaluate_reference_histogram_controls():
           dur=st['dur'],histogram_boundaries=st['_cuts'],hits_rate=st['hits'],
           mapped_legacy_snare_propensity=e.clamp(st['hits']/2,.1,.9)))
      output[section]=rows
-    seed=json.loads((Path(e.__file__).parent/'studio/reference_seed.json').read_text())['records']
+    seed=json.loads((Path(e.__file__).parent/'studio/reference_seed.json').read_text(encoding='utf-8'))['records']
     assert len(seed)==68
     rates=[x['profile']['hits'] for x in seed]
     result=dict(frozen_controls_sha256=h,scope='synthetic authored silent 60fps exact controls and frozen actual seed metadata; no effect-quality verdict',

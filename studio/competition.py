@@ -150,8 +150,15 @@ class PreviewUnavailable(Exception):
     """The selected HQ is saved; no unverified preview can be delivered."""
 
 
+def _master_stat_signature(st):
+    return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+
 def inspect_render(result):
     path = str(Path(result['path']).resolve())
+    try: decoded_signature=_master_stat_signature(Path(path).stat())
+    except OSError:decoded_signature=None
+    result["_decoded_master_signature"]=None
     master_digest=None
     if result.get("ai"):
         try:
@@ -209,6 +216,7 @@ def inspect_render(result):
                 soundtrack=soundtrack.verify(result.get('_reference'),samples.reshape(-1,2),
                     exact=(result.get('sound') or {}).get('section_reason')=='requested timestamp'),
                 audio_hash=hashlib.sha256(audio).hexdigest(),
+                decoded_picture_sha256=hashlib.sha256(data).hexdigest(),
                 source_audio_proof=result.get("_source_audio_proof"),
                 frames=len(frames), av_length_gap_s=round(delta,5),
                 video_error_s=round(abs(duration-result['duration']),5),
@@ -228,6 +236,13 @@ def inspect_render(result):
                                             +(0 if explicit_order else chronology_warning),
                         chronology_tier=({"consistent":0,"unverified":1,"violation":2}[
                                          required_story["chronology_status"]] if explicit_order else 0))
+    # The optional exact duplicate check must hash the same file that this
+    # inspection decoded, not later replacement bytes in the workspace.
+    try:
+        if decoded_signature is not None and _master_stat_signature(Path(path).stat())==decoded_signature:
+            result["_decoded_master_signature"]=decoded_signature
+    except OSError:
+        pass
     return measured
 
 
@@ -493,6 +508,227 @@ def anchor_repair_recovered(proposal, alignment):
     return True
 
 
+BASELINE_CANDIDATES = 2
+ADAPTIVE_CANDIDATE_LIMIT = 4
+_OBJECTIVE_FAULTS = ("black", "frozen", "flashcut", "soft", "repeat")
+
+
+def _actual_number(value):
+    # Fresh planner evidence may contain numpy numeric scalars, which JSON
+    # restores as ordinary numbers. Keep the continuation decision identical.
+    return (isinstance(value,(int,float,np.integer,np.floating)) and not isinstance(value,(bool,np.bool_))
+            and math.isfinite(float(value)))
+
+
+def _candidate_clock_admissible(record):
+    """Retry a visual/story gate, not a missing recording or broken clock."""
+    try:
+        m=record["metrics"]
+        return (not record["degraded"] and m.get("soundtrack_quality_issue") is None
+                and type(m["silent"]) is bool and type(m["intentional_silence"]) is bool
+                and m["silent"]==m["intentional_silence"]
+                and type(m["frames"]) is int and m["frames"]>=2
+                and all(type(m[k]) in (int,float) and math.isfinite(m[k]) and 0<=m[k]<=.08
+                        for k in ("av_length_gap_s","video_error_s"))
+                and m["over_full_scale"]==0)
+    except (KeyError,TypeError,ValueError):
+        return False
+
+
+def _required_story_clear(record, requirement):
+    if not any(requirement.values()):
+        return True
+    story=record["metrics"].get("required_story_evidence")
+    return (isinstance(story,dict)
+            and (not requirement["narrative"] or (story.get("narrative_requested") is True
+                 and story.get("status")=="retained" and story.get("unverified_checks")==0))
+            and (not requirement["chronology"] or (story.get("chronology_requested") is True
+                 and story.get("chronology_status")=="consistent")))
+
+
+def _faulted_slots(record):
+    """Map only actual independently flagged output-shot starts to exact rows."""
+    faults=record["metrics"].get("faults_s")
+    timeline=record.get("timeline")
+    if (not isinstance(timeline,list) or not timeline or not isinstance(faults,dict)
+            or any(not isinstance(faults.get(k),list) for k in _OBJECTIVE_FAULTS)):
+        return None
+    try:
+        starts=[p["t0"] for p in timeline]
+        if (not all(_actual_number(x) and x>=0 for x in starts)
+                or starts!=sorted(set(starts))):
+            return None
+        bad=set()
+        for kind in _OBJECTIVE_FAULTS:
+            for t in faults[kind]:
+                if not _actual_number(t):return None
+                same=[i for i,x in enumerate(starts) if abs(x-t)<=1e-5]
+                if len(same)!=1:return None
+                bad.add(same[0])
+        return bad
+    except (TypeError,KeyError,ValueError,ArithmeticError):
+        return None
+
+
+def _observed_story_keys(record):
+    """Exact grounded phase/source/time keys; require count agreement with strict decoded proof."""
+    status=record["metrics"].get("required_story_evidence")
+    story=record.get("story")
+    if (not isinstance(status,dict) or not isinstance(story,dict)
+            or status.get("status") not in ("partial","retained")
+            or story.get("status")!="directed" or status.get("anchors_required")!=len(director.STORY_PHASES)):
+        return None
+    targets=story.get("anchors")
+    cards=story.get("observed_cards")
+    if (not isinstance(targets,dict) or set(targets)!=set(director.STORY_PHASES)
+            or not isinstance(cards,(list,tuple))):
+        return None
+    keys={}
+    for phase in director.STORY_PHASES:
+        a=targets[phase]
+        if (not isinstance(a,dict) or type(a.get("source")) is not int or a["source"]<0
+                or type(a.get("at")) not in (int,float) or not math.isfinite(a["at"]) or a["at"]<0
+                or not any(isinstance(c,(tuple,list)) and len(c)==2
+                           and type(c[0]) is int and c[0]==a["source"]
+                           and type(c[1]) in (int,float) and c[1]==a["at"] for c in cards)):
+            return None
+        keys[phase]=(phase,a["source"],a["at"])
+    alignment=record.get("story_alignment")
+    if not isinstance(alignment,list):return None
+    kept=set()
+    for a in alignment:
+        if not isinstance(a,dict):return None
+        phase=a.get("phase")
+        if (isinstance(phase,str) and phase in keys and a.get("retained") is True and a.get("source_time_retained") is True
+                and a.get("rendered_evidence")=="source-time"):
+            if keys[phase] in kept:return None
+            kept.add(keys[phase])
+    # The strict existing reader/clock/owner checks are authoritative. Do not
+    # credit merely retained-looking rows exceeding that independently verified count.
+    if len(kept)!=status.get("anchors_verified"):return None
+    return set(keys.values()),kept
+
+
+def _different_clean_slot(base, other, faulty, other_faults):
+    """Same output slot/phase, comparable duration, with a different actual treatment."""
+    p=base["timeline"][faulty]
+    for j,q in enumerate(other["timeline"]):
+        if j in other_faults:continue
+        try:
+            if (not all(isinstance(row.get("src"),(int,np.integer))
+                        and not isinstance(row["src"],(bool,np.bool_)) and row["src"]>=0
+                        and all(_actual_number(row.get(k)) and row[k]>=0 for k in ("t0","dur","s","span"))
+                        and row["dur"]>0 and row["span"]>0 for row in (p,q))
+                    or abs(p["t0"]-q["t0"])>.04 or abs(p["dur"]-q["dur"])>.04
+                    or p.get("story_phase")!=q.get("story_phase")):
+                continue
+            fields=("src","s","span","speed","zoom","tin","tout","tr_in")
+            if all(p.get(k)==q.get(k) for k in fields):continue
+            return j
+        except (TypeError,ValueError,KeyError,ArithmeticError):
+            continue
+    return None
+
+
+def objective_continuation(records, requirement):
+    """Bounded additional exploration backed by actual unmet objective evidence.
+
+    A clear technical/required-story gate is NOT a judgment of aesthetic
+    quality. Missing/unverifiable information alone is not a reason to run
+    the same failing expensive operation again. No change to ranking.
+    """
+    eligible={i:r for i,r in records.items() if _candidate_clock_admissible(r)}
+    faults={i:_faulted_slots(r) for i,r in eligible.items()}
+    if any(faults[i]==set() and _required_story_clear(r,requirement) for i,r in eligible.items()):
+        return None,"existing objective gates clear in at least one candidate"
+    if len(eligible)<2:
+        return None,"fewer than two clock/audio-admissible candidates"
+    story_keys={i:k for i,r in eligible.items() if (k:=_observed_story_keys(r)) is not None}
+    if requirement["chronology"]:
+        for i,k in story_keys.items():
+            status=eligible[i]["metrics"]["required_story_evidence"]
+            if (k[0]==k[1] and status.get("chronology_status")=="violation"
+                    and status.get("impulses_required")==status.get("impulses_verified")):
+                # The actual selected visual anchors all exist; the reader
+                # independently showed a wrong progression between them.
+                return dict(kind="retained story anchors but verified chronology violation",trial=i+1,
+                            verified_anchors=len(k[1])),None
+    if requirement["narrative"]:
+        # For simple visual-only anchor arcs, complementary actual reader
+        # evidence from exact same selected phases/sources/times is a real
+        # opportunity. Do not extrapolate unsupported impulse/audio coverage.
+        union=set()
+        for i,k in story_keys.items():
+            if eligible[i]["metrics"]["required_story_evidence"].get("impulses_required")==0:
+                union.update(k[1])
+        for i,(wanted,kept) in story_keys.items():
+            status=eligible[i]["metrics"]["required_story_evidence"]
+            if (status.get("impulses_required")==0 and 0<len(kept)<len(wanted)
+                    and wanted<=union):
+                return dict(kind="complementary verified story anchors",trial=i+1,
+                            verified_anchors=len(kept),observed_available=len(wanted)),None
+    # Independently decoded clean shots at the same actual output slots are
+    # evidence of a feasible visual alternative, not a promise the planner can
+    # combine them perfectly. Keep proven required story evidence intact.
+    for i,base in eligible.items():
+        bad=faults[i]
+        if not bad or not _required_story_clear(base,requirement):continue
+        alternatives={}
+        for k in sorted(bad):
+            for j,other in eligible.items():
+                if j==i or faults[j] is None or not _required_story_clear(other,requirement):continue
+                matched=_different_clean_slot(base,other,k,faults[j])
+                if matched is not None:
+                    alternatives[k]=dict(shot=k+1,alternative_trial=j+1,alternative_shot=matched+1)
+                    break
+        if len(alternatives)==len(bad):
+            return dict(kind="verified clean alternate output slots",trial=i+1,
+                        alternatives=list(alternatives.values())),None
+    return None,"no verified feasible objective rescue evidence"
+
+
+def exact_duplicate_continuation(records, master_paths, requirement):
+    """Only byte-identical complete masters prove that a choice is duplicated.
+
+    The already-decoded low-resolution picture/audio digests are a cheap
+    prefilter, never the proof. Hash the whole file only if all objectively
+    admissible alternatives have equal decoded evidence.
+    """
+    clean=[i for i,r in records.items() if _candidate_clock_admissible(r)
+           and _faulted_slots(r)==set() and _required_story_clear(r,requirement)]
+    if len(clean)<2:return None
+    def evidence(i):
+        m=records[i]["metrics"]
+        return m.get("frames"),m.get("audio_hash"),m.get("decoded_picture_sha256")
+    first=evidence(clean[0])
+    if (not all(isinstance(x,str) and len(x)==64 for x in first[1:])
+            or any(evidence(i)!=first for i in clean[1:])):
+        return None
+    bound=[]
+    try:
+        for i in clean:
+            raw,decoded_signature=master_paths[i]
+            path=Path(raw)
+            if decoded_signature is None or path.is_symlink() or not path.is_file():return None
+            before=_master_stat_signature(path.stat())
+            if before!=decoded_signature:return None
+            bound.append((path,before))
+        # Unequal encoded byte counts already disprove exact duplication.
+        if len({signature[2] for _,signature in bound})!=1:return None
+        digests=[]
+        for path,before in bound:
+            if before!=_master_stat_signature(path.stat()):return None
+            with path.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
+            if before!=_master_stat_signature(path.stat()):return None
+            digests.append(digest)
+        if any(before!=_master_stat_signature(path.stat()) for path,before in bound):return None
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
+    if len(set(digests))!=1:return None
+    return dict(kind="exact duplicate completed masters",trials=[i+1 for i in clean],
+                master_sha256=digests[0])
+
+
 def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
             reference_loader=None, preview_factory=None, analysis_memo=None):
@@ -502,9 +738,16 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                  instructions=opts.get("_music_brief", "")[:500])
     requirement=director.story_brief_requirements(brief["instructions"])
     enabled = opts.get("ai", True) and os.getenv("EDITOR_AI") != "off"
-    count = int(os.getenv('EDITOR_CANDIDATES','2'))
+    configured=os.getenv('EDITOR_CANDIDATES')
+    count=int(configured) if configured is not None else BASELINE_CANDIDATES
     if not 1 <= count <= 4:
         raise ValueError('EDITOR_CANDIDATES must be 1 through 4')
+    baseline=count
+    adaptive=configured is None
+    limit=ADAPTIVE_CANDIDATE_LIMIT if adaptive else count
+    extensions=[]
+    attempted_count=0
+    policy_stop="bounded candidate limit reached" if adaptive else "explicit candidate count completed"
     job = uuid.uuid4().hex
     memo=analysis_memo if analysis_memo is not None else (AnalysisMemo() if count>1 else None)
     report, best, best_rank = {}, None, None
@@ -513,6 +756,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
     # inputs and audit records, not render closures or large arrays.
     technical_result, technical_rank, technical_trial = None, None, None
     review_inputs, pairs = {}, {}
+    master_paths={}   # local candidate outputs only; not serialized into the audit
     failed_trials = []
     resumed_trials=[]
     db = sqlite3.connect(cache/'trials.sqlite3')
@@ -521,7 +765,24 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                    'chosen INTEGER DEFAULT 0, PRIMARY KEY(job,trial))')
         db.execute('CREATE TABLE IF NOT EXISTS trial_failures(job TEXT, trial INTEGER, error_type TEXT, '
                    'PRIMARY KEY(job,trial))')
-        for i in range(count):
+        for i in range(limit):
+            continuation=None
+            if i>=count:
+                # Both ordinary candidates are attempted first. Avoid repeating
+                # an extra render failure or escalating an unavailable model.
+                if i-1 not in report:
+                    policy_stop="latest candidate did not complete"
+                    break
+                continuation,stop_reason=objective_continuation(report,requirement)
+                if continuation is None:
+                    continuation=exact_duplicate_continuation(report,master_paths,requirement)
+                if continuation is None:
+                    policy_stop=stop_reason
+                    break
+                count=i+1
+                extensions.append(dict(candidate=i+1,**continuation))
+                if progress:progress(f"Testing one more candidate: {continuation['kind']} (limit {limit})",stage=True)
+            attempted_count=i+1
             settings = dict(opts, preview=False, _anticipate=bool(i%2), _design_variant=(i>0 or count==1))
             if memo is not None:
                 settings['_analysis_memo']=memo
@@ -631,6 +892,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                           creative_evidence=result['creative_evidence'],comparison_sequence_evidence=result.get('_sequence_review'),
                           comparison_color_evidence=result.get('_color_review'),
                           story_before_repair=result.get('story_before_repair'), shot_repairs=result.get('shot_repairs'), effect_plan=result.get('effect_plan'), rhythm_contrast=result.get('rhythm_contrast'))
+            if continuation is not None:
+                record["objective_continuation"]=continuation
             review_inputs[i]=dict(candidate={k:result.get(k) for k in ("_color_review_sheet","_color_review","_sequence_sheet","_sequence_review","ai")},
                                   measurements=evidence(result,metrics) if enabled and count>1 and result.get("ai") else None)
             if technical_rank is None or score<technical_rank:
@@ -654,6 +917,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 if progress and status in ("model unavailable", "missing sheets or invalid response", "order disagreement", "model abstained", "invalid comparison evidence", "incomplete sequence evidence", "indistinguishable sampled evidence", "visual review budget exceeded"):
                     progress(f"Visual review skipped ({status}). Using technical comparison.")
             report[i] = record
+            master_paths[i]=(result['path'],result.get('_decoded_master_signature'))
             with db:
                 db.execute('INSERT INTO trials(job,trial,report) VALUES (?,?,?)',
                            (job,i,json.dumps(record,default=float)))
@@ -664,6 +928,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             single_candidate=result['mode']=='talk' or opts.get('template')
             result=restored=None  # discard nonselected full results before the next render
             if single_candidate:
+                policy_stop="single-plan talk or explicit template"
                 break
         final_trial,validation=confirm_visual_selection(winner,technical_trial,report,review_inputs,pairs,brief,ask,enabled)
         if validation is not None:
@@ -785,11 +1050,14 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                     raise PreviewUnavailable(f"Telegram preview failed verification. HQ edit saved locally: {dest}") from None
             with db:
                 db.execute("UPDATE trials SET report=? WHERE job=? AND trial=?",(json.dumps(info,default=float),job,winner))
-        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet','_sequence_sheet','_sequence_review','_color_review_sheet','_color_review','_story_requirement'):
+        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet','_sequence_sheet','_sequence_review','_color_review_sheet','_color_review','_story_requirement','_decoded_master_signature'):
             best.pop(key,None)
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
                     metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,
-                    failed_trials=failed_trials,resumed_trials=resumed_trials))
+                    failed_trials=failed_trials,resumed_trials=resumed_trials,
+                    candidate_policy=dict(mode="adaptive objective rescue" if adaptive else "explicit fixed count",
+                        baseline=baseline,limit=limit,attempted=attempted_count,completed=len(report),
+                        extensions=extensions,stop_reason=policy_stop)))
         if "preview_delivery" in info:
             best["competition"]["preview_delivery"] = info["preview_delivery"]
         best["competition"]["visual_review_evidence"] = ("not_applicable" if len(report)<2 else

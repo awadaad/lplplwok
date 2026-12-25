@@ -131,7 +131,7 @@ The benchmark creates and removes its own test pattern, pulse track and render f
 
     python editor_ai.py clip.mp4 --music song.wav --mode montage --length 15 --noinspo --out edit.mp4
 
-The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path needs a local Ollama installation. EDITOR_AI=off is an explicit diagnostic mode. It does not disable online media discovery. EDITOR_CANDIDATES accepts 1–4 and defaults to 2. EDITOR_FPS defaults to 60. See [model setup](MODEL_REGISTRY.md) and [test results](BENCHMARKS.md).
+The CLI uses the project directory unless EDITOR_DATA is set. The normal AI path needs a local Ollama installation. EDITOR_AI=off is an explicit diagnostic mode. It does not disable online media discovery. With `EDITOR_CANDIDATES` unset the editor starts with two full alternatives. It can test a third or fourth only for a verified objective rescue opportunity (actual retained story evidence/clean alternate output slots) or exactly byte-identical completed masters. An explicitly set `EDITOR_CANDIDATES=1–4` retains that fixed count; talk and direct templates keep their single-plan behavior. Technical gates are not aesthetic acceptance; extra candidates do not prove human preference. EDITOR_FPS defaults to 60. See [model setup](MODEL_REGISTRY.md) and [test results](BENCHMARKS.md).
 
 ## Automatic song picker
 

@@ -388,3 +388,13 @@ For explicitly chronological silent requests, use the three grounded model ancho
   creator caps and all ungrouped behavior.
 - Report distinct measured works, explicit cohorts, grouped/ungrouped work
   counts and potential vote units without treating discovery rows as evidence.
+
+## v10 development checkpoint: distinguish sampled anchors from erased output
+
+- Record nearest raw source sample independently of a known renderer
+  full-picture strobe replacement.
+- Do not credit an anchor or measured impulse if its only in-tolerance
+  samples were erased; keep intentional effects and visible neighboring
+  samples eligible.
+- Validate on matched actual decoded marker controls and protect visible
+  story evidence through rank and repair acceptance.

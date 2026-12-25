@@ -605,3 +605,13 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Known renderer-erased story anchors
+
+Directed source-time evidence now distinguishes an actual reader sample
+from the same sample replaced by a renderer strobe. The matched decoded
+marker test proves that previously retained payoff evidence can disappear
+entirely, and the corrected rank and repair guard no longer credit it.
+The original source clock remains recorded. Effects outside intentionally
+grounded moments are not suppressed, and visible in-tolerance neighbors
+can support the anchor. Arbitrary semantic visibility remains unverified.

@@ -1247,3 +1247,35 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Anchor source-time proof versus known renderer erasure
+
+A matched 90-frame silent procedural export contains a distinct observed
+payoff marker at source 1.5 s, output frame 45; the actual source marker
+contrast is 186.92. A bounded strobe replaces the full picture with
+black or white over the seven frames carrying that marker. Prior
+source-reader-only evidence still declared the payoff retained with exact
+source time and story penalty zero, despite decoded marker contrast of
+zero. This is separate from chronology, which may remain correct.
+
+| Actual decoded control | Marker contrast at reveal | Reader proof | Corrected retained / story penalty |
+|---|---:|---|---|
+| Visible marker | 187.95 | exact | true / 0 |
+| Full-picture replacement over marker | 0 in all seven marker frames | exact | false / 1 |
+| Strobe away from marker | 187.95 | exact | true / 0 |
+| One-frame strobe at exact anchor | zero at exact erased frame; visible adjacent in-tolerance frame | exact | true / 0 |
+
+All controls keep the same shot clocks, source windows, 90 decoded frames
+and identical intentional silence. The long strobe also independently
+flagged a flashcut; it is not claimed to be a technically clean render.
+The corrected audit retains the nearest raw source-reader sample and
+separately considers nearest non-erased and explicitly erased samples
+after the renderer's full-picture strobe branch. A payoff-erasing effect
+stays permitted but is no longer credited as source-picture retention;
+a visible in-tolerance adjacent sample can still pass. The measured
+impulse evidence has the same distinction. The existing candidate rank
+now charges the erased story phase and the repair guard rejects losing
+an already retained visible phase. The code only detects the known
+full-picture replacement, not arbitrary semantic occlusion, grading,
+caption or crop correctness. No model or real media was downloaded;
+this is a decoded pipeline regression, not expert creative preference.

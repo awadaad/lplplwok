@@ -8971,8 +8971,6 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
                 if p.get("_audit_progression") and reader.sample_time is not None:
                     director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
-                if p.get("story_target") and reader.sample_time is not None:
-                    director.observe_rendered_anchor(p, float(p["s"])+reader.sample_time, done, FPS, sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
                     held.append((p["t0"] + i / FPS, pi))
                 if color_luts[pi] is not None:
@@ -9192,6 +9190,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     out = cv2.addWeighted(out, 1 - a, white, a, 0)
                 elif p.get("flash") and t < 0.18:
                     out = exposure_flash(out, (1 - t / 0.18) ** 1.6, glow=False)
+                erased_anchor_by=None
                 for h in active:
                     if h[1] == "glitch":
                         out = glitch_fx(out, pi * 1000 + i, 1.0)
@@ -9199,6 +9198,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         out = (out * 0.05).astype(np.uint8)
                     elif h[1] == "strobe":
                         out = white.copy() if (i % 2 == 0) else np.zeros_like(out)
+                        # This effect replaces the entire sampled source
+                        # picture. Reader proof alone cannot credit its anchor.
+                        erased_anchor_by="strobe"
                 if p.get("rgb") and t < 0.22:
                     out = chroma_split(out, 0.011 * (1 - t / 0.22) ** 2)
                 if pfx is not None and (p.get("aura") or p.get("pop") or p.get("eyes")):
@@ -9261,6 +9263,9 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
+                if p.get("story_target") and reader.sample_time is not None:
+                    director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
+                                                       erased_by=erased_anchor_by)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))

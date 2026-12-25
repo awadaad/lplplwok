@@ -327,3 +327,12 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+## Partial rendered visibility evidence
+
+A known strobe that fully replaces the source picture cannot earn
+source-picture retention merely from its reader clock. Other renderer
+effects, grading, crop, foreground layers and subtitles can still obscure
+semantic details. Non-erasure is not a recognition or visibility guarantee.
+The audit neither bans intentional effects nor independently certifies that
+every source-time anchor is perceptually readable.

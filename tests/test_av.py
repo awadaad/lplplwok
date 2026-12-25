@@ -532,3 +532,101 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class AnchorVisibilityTests(unittest.TestCase):
+    @staticmethod
+    def marker_contrast(frame):
+        import cv2
+        g=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY).astype(float)
+        return float(g[30:57,65:95].mean()-g[30:57,39:59].mean())
+
+    def test_decoded_strobe_cannot_credit_erased_payoff_but_adjacent_visible_sample_can(self):
+        import copy
+        import cv2
+        from unittest import mock
+        import editor_ai as e
+        from studio import director,competition
+        with tempfile.TemporaryDirectory() as temp:
+            wd=Path(temp);path=wd/"source.mp4"
+            vid=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),30,(160,96))
+            self.assertTrue(vid.isOpened())
+            for j in range(120):
+                frame=np.full((96,160,3),48,np.uint8)
+                cv2.rectangle(frame,((j*3)%120,75),((j*3)%120+25,94),(160,160,160),-1)
+                if 42<=j<=48:cv2.rectangle(frame,(63,29),(96,58),(235,235,235),-1)
+                vid.write(frame)
+            vid.release()
+            info=e.media_info(path);self.assertFalse(info["has_audio"])
+            self.assertGreater(self.marker_contrast(e.grab_frame(path,1.5,w=160)),150.)
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t","3",
+                            "-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+            story=dict(status="directed",anchors={phase:dict(source=0,at=i+.5) for i,phase in enumerate(director.STORY_PHASES)})
+            story["anchors"]["payoff"]["temporal"]=dict(source=0,measured_impulse=44/30)
+            original=[e.shot(0,float(i),1.,t0=float(i),no_track=True,zi=0.,zoom="static",base=1.,
+                             story_phase=phase,story_target=story["anchors"][phase])
+                      for i,phase in enumerate(director.STORY_PHASES)]
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            reports={};metrics={}
+            with mock.patch.dict(os.environ,{"EDITOR_RIFE":"off"}),mock.patch.multiple(e,W=160,H=96,FPS=30,_ENC="libx264"), \
+                 mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+                for name,hits in (("visible",[]),("erased",[(.35,"strobe",9)]),
+                                  ("effect-away",[(.1,"strobe",3)]),("one-frame",[(.5,"strobe",1)])):
+                    trial=copy.deepcopy(original);trial[1]["hits"]=hits
+                    self.assertTrue(all(r["retained"] for r in director.story_alignment(trial,story)))
+                    out=wd/f"{name}.mp4"
+                    e.render(trial,[str(path)],[info],wd,"silent.wav",None,out,dict(style),"crop",None,None)
+                    self.assertEqual(trial[1]["hits"],hits)
+                    align=director.story_alignment(trial,story,rendered=True)
+                    payoff=align[1]
+                    self.assertTrue(payoff["source_time_retained"])
+                    self.assertTrue(payoff["measured_impulse_source_time_retained"])
+                    self.assertAlmostEqual(payoff["source_reader_sample_s"],1.5,places=5)
+                    self.assertEqual(payoff["source_reader_output_frame"],45)
+                    self.assertTrue(align[0]["retained"] and align[2]["retained"])
+                    cap=cv2.VideoCapture(str(out));contrasts={}
+                    for frame in range(42,49):
+                        cap.set(cv2.CAP_PROP_POS_FRAMES,frame)
+                        ok,image=cap.read();self.assertTrue(ok)
+                        contrasts[frame]=self.marker_contrast(image)
+                    cap.release()
+                    if name=="erased":
+                        self.assertTrue(all(abs(v)<3. for v in contrasts.values()),contrasts)
+                        self.assertFalse(payoff["retained"])
+                        self.assertFalse(payoff["measured_impulse_retained"])
+                        self.assertEqual(payoff["rendered_evidence"],"renderer-erased")
+                        self.assertEqual(payoff["erased_by"],"strobe")
+                        self.assertEqual(payoff["measured_impulse_erased_by"],"strobe")
+                    else:
+                        self.assertTrue(payoff["retained"],payoff)
+                        self.assertTrue(payoff["measured_impulse_retained"])
+                        self.assertGreater(contrasts[payoff["output_frame"]],150.)
+                        if name=="one-frame":
+                            self.assertLess(abs(contrasts[45]),3.)
+                            self.assertIn(payoff["output_frame"],(44,46))
+                        else:self.assertEqual(payoff["output_frame"],45)
+                    qc=e.qc_render(out,trial,[],3.)
+                    m=competition.inspect_render(dict(path=str(out),fps=30,duration=3.,timeline=trial,qc=qc,
+                        intentional_silence=True,story_alignment=align))
+                    self.assertEqual(m["frames"],90)
+                    self.assertTrue(m["silent"])
+                    self.assertEqual(m["story_lost"],int(name=="erased"))
+                    reports[name]=align;metrics[name]=m
+            self.assertEqual(len({m["audio_hash"] for m in metrics.values()}),1)
+            self.assertFalse(director.preserves_story(reports["visible"],reports["erased"]))
+            self.assertTrue(director.preserves_story(reports["visible"],reports["one-frame"]))
+            self.assertTrue(director.preserves_story(reports["visible"],reports["effect-away"]))
+            self.assertLess(competition.rank(metrics["visible"]),competition.rank(metrics["erased"]))
+
+    def test_legacy_reader_evidence_without_display_audit_is_not_proof(self):
+        from studio import director
+        anchor=dict(source=0,at=.5)
+        story=dict(status="directed",anchors=dict(hook=anchor))
+        p=dict(src=0,s=0.,span=1.,story_phase="hook",story_target=anchor)
+        director.observe_rendered_anchor(p,.5,15,30,30)
+        p["_story_sample"].pop("displayed_points")
+        r=director.story_alignment([p],story,rendered=True)[0]
+        self.assertTrue(r["source_time_retained"])
+        self.assertFalse(r["retained"])
+        self.assertEqual(r["rendered_evidence"],"display evidence unavailable")

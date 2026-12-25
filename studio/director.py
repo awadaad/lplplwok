@@ -507,7 +507,12 @@ def near_anchor_sample(shot, source_time, source_fps):
     return any(abs(source_time-t)<=1./source_fps+.001 for t in points)
 
 
-def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None, erasure_geometry=None):
+def exact_factual_target(target):
+    """Exact picture provenance, including incomplete receipts (fail closed)."""
+    return isinstance(target,dict) and any(k in target for k in ("source_sha256","source_frame","image_sha256","source_pts","source_origin_pts","source_clock_verified"))
+
+
+def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None, erasure_geometry=None, factual_picture=None):
     """Separate reader proof from known full-picture replacement.
 
     The reader reports logical native/interpolated frame time and accounts
@@ -516,6 +521,9 @@ def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by
     exclude its normally framed region. Keep nearest reader,
     non-erased and explicitly erased samples separately. Non-erasure is
     not independent proof of semantic visibility through all effects.
+    For an exact factual contact card, also require the ungraded reader
+    raster to match the exact independently decoded source picture. Logical
+    CFR or interpolated time alone never certifies that image arrived.
     Retain only compact nearest-sample evidence, no pixels or per-frame log.
     """
     target=shot.get("story_target") or {}
@@ -541,6 +549,14 @@ def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by
             nearest("erased_points",name,erased)
         else:
             nearest("displayed_points",name,evidence)
+        if name=="anchor" and exact_factual_target(target) and factual_picture in ("matched","different","unavailable"):
+            if factual_picture!="unavailable":record["exact_picture_checked"]=True
+            if factual_picture=="matched":
+                nearest("exact_picture_points",name,evidence)
+                if erased_by:
+                    nearest("erased_exact_picture_points",name,erased)
+                else:
+                    nearest("displayed_exact_picture_points",name,evidence)
 
 
 def story_alignment(plan, story, rendered=False):
@@ -580,12 +596,18 @@ def story_alignment(plan, story, rendered=False):
             def within(r):
                 return bool(r and r["source_error_s"]<=r["tolerance_s"])
             raw=nearest("points")
-            shown=nearest("displayed_points")
-            erased=nearest("erased_points")
+            factual=exact_factual_target(expected)
+            shown=nearest("displayed_exact_picture_points" if factual else "displayed_points")
+            erased=nearest("erased_exact_picture_points" if factual else "erased_points")
+            matched=nearest("exact_picture_points") if factual else None
+            checked=any(bool((p.get("_story_sample") or {}).get("exact_picture_checked")) for _,p in matches)
             check.update(retained=False,source_time_retained=False,rendered_evidence="missing")
+            if factual:
+                check.update(logical_source_time_retained=False,factual_picture_retained=False,
+                             factual_picture_evidence="target-picture-unavailable",source_reader_clock="logical-resampled/interpolated")
             if raw:
                 j,p,reader=raw
-                check.update(source_time_retained=within(reader),
+                check.update(source_time_retained=within(matched[2]) if factual and matched else within(reader) if not factual else False,
                              source_reader_sample_s=round(reader["source_sample_s"],6),
                              source_reader_output_frame=reader["output_frame"])
                 retained=bool(shown and within(shown[2]))
@@ -601,7 +623,13 @@ def story_alignment(plan, story, rendered=False):
                     if r.get("erasure_geometry") is not None:
                         check["erasure_geometry"]=r["erasure_geometry"]
                 elif within(reader):
-                    reason="display evidence unavailable"
+                    reason="exact-picture-unverified" if factual else "display evidence unavailable"
+                if factual:
+                    check.update(logical_source_time_retained=within(reader),factual_picture_retained=retained,
+                                 factual_picture_evidence=("raw reader pixels matched exact indexed target; no known erasure" if retained else
+                                     "target-picture-erased" if reason=="renderer-erased" else
+                                     "target-picture-outside-tolerance" if matched else
+                                     "target-picture-not-observed" if checked else "target-picture-unavailable"))
                 check.update({k:round(r[k],6) if k!="output_frame" else r[k]
                               for k in ("source_sample_s","source_error_s","output_frame","output_time_s")})
                 check.update(retained=retained,rendered_evidence=reason)

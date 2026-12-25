@@ -5420,6 +5420,51 @@ def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
     return base64.b64encode(raw).decode('ascii'),hashlib.sha256(raw).hexdigest()
 
 
+def _factual_anchor_reader_pixels(path, target, width, height):
+    """Independently decode the exact model-observed frame at reader raster.
+
+    This is only a comparison picture; never change the normal reader's
+    sampling, interpolation, effects or audio. A logical CFR sample can
+    drop/replace a VFR source frame. Match actual raw reader pixels before
+    grading to the verified exact source picture, not guessed reader PTS.
+    """
+    from fractions import Fraction
+    try:
+        if (not director.exact_factual_target(target) or type(width) is not int or type(height) is not int
+                or not 1<=width*height<=16*1024*1024):return None
+        sha=target['source_sha256'];image_sha=target['image_sha256']
+        frame=target['source_frame'];tick=target['source_pts'];origin=target['source_origin_pts']
+        tb=Fraction(target['source_time_base']);us=target['source_time_us']
+        if (not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha)
+                or not isinstance(image_sha,str) or not re.fullmatch(r'[0-9a-f]{64}',image_sha)
+                or any(type(x) is not int for x in (frame,tick,origin,us)) or frame<0 or not 0<=origin<=tick
+                or not 0<tb<=1 or round(tb*(tick-origin)*1000000)!=us
+                or round(tb*origin*1000000)!=target.get('source_origin_us')
+                or abs(float(target['at'])-us/1000000)>1e-6
+                or target.get('source_clock_verified')!=('indexed_and_relative_seek' if origin else 'zero_origin_indexed')):return None
+        if _story_file_digest(path)!=sha:return None
+        # First independently re-bind the actual model-visible JPEG (same
+        # source, indexed frame, absolute PTS and verified source epoch).
+        jpeg=_story_exact_jpeg(path,frame,tick,tb,origin)
+        if jpeg is None or jpeg[1]!=image_sha:return None
+        # Then receive the ungraded, noninterpolated native picture resized
+        # by exactly the same bicubic raster/pixel format as ShotReader.
+        vf=f"select=eq(n\\,{frame}),trim=end_frame=1,showinfo,scale={width}:{height}:flags=bicubic"
+        proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
+                 '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
+                 '-fps_mode','passthrough','-threads','1','-f','rawvideo','-pix_fmt','bgr24','-'],timeout=25)
+        if proc.returncode or len(proc.stdout)!=width*height*3:return None
+        log_=proc.stderr.decode('utf-8',errors='replace')
+        bases=re.findall(r'config in time_base:\s*(\d+/\d+)',log_)
+        ticks=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',log_)
+        if len(bases)!=1 or Fraction(bases[0])!=tb or ticks!=[str(tick)] or _story_file_digest(path)!=sha:return None
+        return np.frombuffer(proc.stdout,np.uint8).reshape(height,width,3)
+    except Cancelled:
+        raise
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,subprocess.SubprocessError):
+        return None
+
+
 def _decode_story_cards(cards, srcs, durations, fits_at, diagnostics=None):
     """Keep every shortlisted card or abstain; verify all actual sample clocks."""
     from studio import factual_constraints as fc, story_facts
@@ -10971,6 +11016,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     proc.stdin.write(np.ascontiguousarray(fr_).tobytes())
                     done += 1
                 continue
+            # A factual contact card identifies an exact decoded source
+            # picture; logical CFR reader time alone cannot establish that
+            # picture was displayed (VFR resampling can drop it entirely).
+            # Decode one comparison raster only on explicitly factual shots.
+            factual_target=p.get("story_target") or {}
+            factual=director.exact_factual_target(factual_target)
+            target_pixels=_factual_anchor_reader_pixels(srcs[p["src"]],factual_target,dw,dh) if factual and factual_target.get("source")==p["src"] else None
             reader = ShotReader(srcs[p["src"]], dw, dh, p["s"], float(tau[-1]) + 0.2, sfps)
             reader.hq = p.get("speed", 1.0) < 0.8 or bool(p.get("ramp"))
             if reader.hq and p["dur"] >= 0.3 and os.environ.get("EDITOR_RIFE", "").lower() not in ("off", "0"):
@@ -10989,6 +11041,14 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             for i in range(n):
                 step_src = vel[i] * sfps / FPS                 # source frames per output frame
                 fr = reader.get(float(tau[i]), smooth=step_src < 0.95, blur=step_src if step_src >= 1.5 else 0)
+                factual_match=None
+                if factual and reader.sample_time is not None and director.near_anchor_sample(p,float(p["s"])+reader.sample_time,sfps):
+                    # Observe the real reader raster BEFORE visual grading or
+                    # interpolation-independent compositing. A match means
+                    # pixel-equivalent target picture, not independently
+                    # identified ordinal if adjacent source pictures repeat.
+                    factual_match=('unavailable' if target_pixels is None else
+                                   'matched' if np.array_equal(fr,target_pixels) else 'different')
                 if p.get("_audit_progression") and reader.sample_time is not None:
                     director.observe_progression(p,float(p["s"])+reader.sample_time,n,sfps)
                 if reader.ended and float(tau[i]) * sfps > reader.idx + 1:
@@ -11339,11 +11399,13 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
                 if p.get("story_target") and reader.sample_time is not None:
                     director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
-                                                       erased_by=erased_anchor_by,erasure_geometry=anchor_erasure)
+                                                       erased_by=erased_anchor_by,erasure_geometry=anchor_erasure,
+                                                       factual_picture=factual_match)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))
             reader.close()
+            target_pixels=None
             if foreground is not None:
                 p["layer_review"]=foreground.report()
         proc.stdin.close()

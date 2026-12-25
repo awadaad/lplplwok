@@ -19,7 +19,7 @@ jobs:
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
           $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
-          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/93d91f1542e44298d590013483ea82185b774c3f.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/1ffa557fd69e79e823b157df720ce0798e9d1ace.zip' -OutFile $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $unpack
           $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
           if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
@@ -123,10 +123,10 @@ jobs:
                   for sub in item: yield from collect(sub)
               else: yield item
           suite=list(collect(unittest.defaultTestLoader.discover("tests")))
-          assert len(suite)==384 and skip<={t.id() for t in suite}
+          assert len(suite)==453 and skip<={t.id() for t in suite}
           print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
           result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
-          assert result.wasSuccessful() and result.testsRun==377
+          assert result.wasSuccessful() and result.testsRun==446
           '@ | & (Join-Path $slot 'runtime\Scripts\python.exe') -B -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $slot 'runtime\Scripts\python.exe') -B -m evaluation.review_geometry_probe

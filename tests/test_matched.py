@@ -67,8 +67,15 @@ class MatchedStudyTests(unittest.TestCase):
                                  author=frozen["protocol"]["build"] if label == "ai" else c["human_editor"],
                                  same_inputs=True, authorized=True))
 
-    def frozen(self):
-        token = m.freeze(self.study, self.tuning)
+    def frozen(self, *, actual_sources=False):
+        if actual_sources:
+            token = m.freeze(self.study, self.tuning)
+        else:
+            # Synthetic fixture bytes test the protocol only. Real source
+            # identity decoding is exercised separately below.
+            with patch.object(m,"visual_source_identity",side_effect=lambda p,_:
+                    dict(status="visual",visual=m.filehash(p))):
+                token = m.freeze(self.study, self.tuning)
         frozen = m.read(self.study / "frozen-study.json")
         return token, frozen
 
@@ -92,6 +99,104 @@ class MatchedStudyTests(unittest.TestCase):
             data["independent"] = "yes"
             m.write_new(self.ballots / (code + ".json"), data)
         return key
+
+    def make_source(self, path, color):
+        subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i",f"color={color}:s=360x640:r=60:d=2",
+                        "-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],check=True)
+        return path
+
+    def remux_source(self, source, dest, tag):
+        subprocess.run(["ffmpeg","-v","error","-y","-i",str(source),"-map","0:v:0","-c","copy",
+                        "-metadata",f"title={tag}",str(dest)],check=True)
+        self.assertNotEqual(m.filehash(source),m.filehash(dest))
+
+    def test_native_source_metadata_remux_of_tuning_footage_is_rejected(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        tuning=self.make_source(self.tuning/"source.mp4","blue")
+        held=self.study/"cases"/"case0"/"assets"/"source.mp4"
+        self.remux_source(tuning,held,"different container tag, same footage")
+        with self.assertRaisesRegex(ValueError,"Decoded visual source overlaps tuning"):
+            self.frozen(actual_sources=True)
+        self.assertFalse((self.study/"frozen-study.json").exists())
+
+    def test_native_source_metadata_remux_across_heldout_groups_is_rejected(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare(2)
+        self.make_source(self.tuning/"source.mp4","blue")
+        first=self.make_source(self.study/"cases"/"case0"/"assets"/"source.mp4","red")
+        second=self.study/"cases"/"case1"/"assets"/"source.mp4"
+        self.remux_source(first,second,"different heldout group tag")
+        with self.assertRaisesRegex(ValueError,"Decoded visual source overlaps tuning or another held-out case"):
+            self.frozen(actual_sources=True)
+        self.assertFalse((self.study/"frozen-study.json").exists())
+
+    def test_distinct_actual_sources_seal_full_identity_and_do_not_need_audio(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        tuning=self.make_source(self.tuning/"source.mp4","blue")
+        held=self.make_source(self.study/"cases"/"case0"/"assets"/"source.mp4","red")
+        token,frozen=self.frozen(actual_sources=True)
+        self.assertEqual(token,m.digest(frozen))
+        self.assertTrue(m.recorded_source_identity(frozen))
+        ids=frozen["source_identity"]
+        a=ids["tuning"][m.filehash(tuning)]
+        b=ids["cases"]["case0"]["source.mp4"]
+        self.assertEqual(a["status"],"visual")
+        self.assertEqual(b["status"],"visual")
+        self.assertNotEqual(a["visual"],b["visual"])
+        self.assertEqual(b["sha256"],m.filehash(held))
+        self.assertEqual(ids["tuning"][m.filehash(self.tuning/"old")]["status"],"nonvisual")
+        b["sha256"]="0"*64
+        with self.assertRaisesRegex(ValueError,"does not match frozen file"):
+            m.recorded_source_identity(frozen)
+
+    def test_native_decode_budget_abstains_rather_than_accepting_prefix_hash(self):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("FFmpeg/ffprobe unavailable")
+        self.prepare()
+        self.make_source(self.tuning/"source.mp4","blue")
+        self.make_source(self.study/"cases"/"case0"/"assets"/"source.mp4","red")
+        with patch.object(m,"SOURCE_MAX_FRAMES",2):
+            _,frozen=self.frozen(actual_sources=True)
+        self.assertFalse(m.recorded_source_identity(frozen))
+        r=frozen["source_identity"]["cases"]["case0"]["source.mp4"]
+        self.assertEqual(r["status"],"unverified")
+        self.assertNotIn("visual",r)
+        self.assertIn("over-budget",r["reason"])
+
+    def test_source_changed_during_inventory_and_unverified_panel_fail_closed(self):
+        self.crossed(m.PANEL)
+        with patch.object(m,"visual_source_identity",return_value=dict(status="unverified",reason="controlled")):
+            with self.assertRaisesRegex(ValueError,"Human panel requires complete bounded visual source identity"):
+                self.frozen(actual_sources=True)
+        self.assertFalse((self.study/"frozen-study.json").exists())
+        target=self.study/"cases"/"case0"/"assets"/"source.mp4"
+        def mutate(path,_):
+            result=dict(status="visual",visual=m.filehash(path))
+            if path==target:
+                path.write_bytes(b"changed during decode")
+            return result
+        with patch.object(m,"visual_source_identity",side_effect=mutate):
+            with self.assertRaisesRegex(ValueError,"Source bytes changed during visual identity audit"):
+                self.frozen(actual_sources=True)
+        self.assertFalse((self.study/"frozen-study.json").exists())
+
+    def test_earlier_case_cannot_change_while_a_later_identity_is_decoded(self):
+        self.prepare(2)
+        earlier=self.study/"cases"/"case0"/"assets"/"source.mp4"
+        later=self.study/"cases"/"case1"/"assets"/"source.mp4"
+        def mutate(path,_):
+            if path==later:
+                earlier.write_bytes(b"changed after first case audit")
+            return dict(status="visual",visual=m.filehash(path))
+        with patch.object(m,"visual_source_identity",side_effect=mutate):
+            with self.assertRaisesRegex(ValueError,"Held-out inputs changed during source identity audit"):
+                self.frozen(actual_sources=True)
+        self.assertFalse((self.study/"frozen-study.json").exists())
 
     def test_exact_input_and_master_integrity(self):
         self.prepare()
@@ -337,6 +442,17 @@ class MatchedStudyTests(unittest.TestCase):
         report=m.tally(self.out/"private.json",self.ballots,kd)
         self.assertTrue(report["panel_numerical_threshold"])
         self.assertTrue(report["decoded_playback_identity_recorded"])
+        self.assertTrue(report["decoded_source_identity_recorded"])
+        # Reconstruct a synthetic earlier protocol with no source inventory.
+        original_source=key["frozen"].pop("source_identity")
+        key["preregistered"]=m.digest(key["frozen"])
+        (self.out/"private.json").write_text(json.dumps(key),encoding="utf-8")
+        legacy=m.tally(self.out/"private.json",self.ballots,m.digest(key))
+        self.assertTrue(legacy["panel_numerical_threshold"])
+        self.assertFalse(legacy["decoded_source_identity_recorded"])
+        self.assertFalse(legacy["human_panel_preference_threshold_passed"])
+        key["frozen"]["source_identity"]=original_source
+        key["preregistered"]=m.digest(key["frozen"])
         entries=key.pop("playback_essence")
         # Simulate an older sealed key without decoded identity evidence;
         # it can reproduce arithmetic but cannot authorize a new human claim.

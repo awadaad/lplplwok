@@ -1595,3 +1595,29 @@ majorities, and duplicated inventory is rejected. Reproduce the controls
 with `python -m unittest discover -s tests -p test_matched.py -v`. All files
 in these tests are local silent synthetic controls; ballots are explicitly
 simulated arithmetic fixtures, not independent human reviews.
+
+### Exact native source identity across tuning and held-out groups
+
+On reviewed `d87abf07fdc3be0ad693444b83156e763146730a`, an actual silent
+360x640, 60-fps, 120-frame generated visual source had file SHA-256
+`6cf4069ec3d89c6bc6f9edf1d77c7c68d6ae76187da0f5d4d74b507fd83d13b1`.
+Its metadata-only held-out remux had a different file SHA-256
+`6969061822b1d6583b62cf836d889422fb7a03a62f2c1fd52e307792e4f658eb`,
+but the same complete decoded native visual stream hash
+`431931ee0140f243e80bd6212dc86c625e9f2ca428c58c589331542d1c1cf025`.
+The previous exact-file-hash freeze accepted both.
+
+The new audited freeze rejects this actual tuning→held-out remux and a
+separate actual held-out→held-out remux under distinct source-group IDs; no
+frozen study file is written. Independently generated blue/red silent visual
+sources admit a complete sealed inventory linked to each supplied file SHA.
+The full native-frame sequence is hashed without resizing, time or audio
+comparison, or fuzzy similarity. An artificial two-frame budget on the same
+120-frame clips records unverified rather than claiming prefix equivalence.
+A changed file during decoding, an earlier case changed while a later case
+is decoded, and incomplete real-panel source coverage all reject. Historical
+keys without source evidence can preserve numerical arithmetic but cannot
+pass the human-panel gate. The source and playback guards are independent.
+Reproduce with `python -m unittest discover -s tests -p test_matched.py -v`.
+These are local silent synthetic controls and protocol fixtures, not a
+completed independent reviewer study or proof of genuine source authorship.

@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 
-from studio import discovery, references
+from studio import discovery, references, scoped_references
 
 # Query vocabulary, not a claim that the retrieved edits belong to that genre.
 # Use the production lexical retrieval rather than inventing category labels.
@@ -204,8 +204,11 @@ def library_report(cache,data,argument='',now=None):
     ms,m=_read(Path(cache)/'reference_index.sqlite3',lambda db:_read_measured(db,genre,brief))
     ds,d=_read(Path(data)/'local-discovery'/'discovery_index.sqlite3',
                lambda db:_read_discovery(db,genre,brief,now))
+    scoped=scoped_references.inventory(GENRE_QUERIES.get(genre,''),brief)
+    scope_count='unavailable' if scoped is None else str(scoped['works'])
     out=['Reference evidence (read-only)',
          f"Unique measured profiles: {m['measured'] if m else ms}",
+         f"Separate scoped visual works: {scope_count} (not measured-profile votes)",
          f"Legacy editor metadata-only leads: {m['legacy_metadata'] if m else ms}",
          f"Fresh permissioned discovery-only leads: {d['total'] if d else ds}",
          'Separate inventories; do not add them. Discovery leads are not measured edits or proof of quality.']
@@ -217,6 +220,7 @@ def library_report(cache,data,argument='',now=None):
         y=d['genres'][k] if d else ds
         out.append(f'{k}: measured {x}; discovery-only {y}')
     if brief:
+        out.append('Brief scoped visual advisory: '+('unavailable' if scoped is None else 'one possible match; actual source evidence still required' if scoped['brief_match'] else 'no narrow match'))
         out.extend(('Brief lexical retrieval (not verified identity): '+(measured(m['brief']) if m else ms),
                     'Exact catalog subject-bucket leads: '+str(d['exact_subject'] if d else ds)))
     out.append('Counts reflect stored available evidence, not popularity, editing quality or blind preference. No search, model, download or edit was started.')

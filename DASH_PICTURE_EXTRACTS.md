@@ -89,3 +89,40 @@ unverified; Library of Congress historical race film item catalogs resolved
 but file-metadata access returned 403; Shaka/Sintel, Bitmovin/BBB and
 DASH-IF/Elephants Dream metadata endpoints timed out directly. No media was
 fetched from those routes.
+
+## Separate advisory integration (review-only)
+
+The optional scope-aware route is separate from the 68 source-bound profiles:
+a checksum-pinned local reader validates coordinated observation and provenance
+and deduplicates titles already in the bundled measured seed. These three
+works share one conservative production cohort and cannot cast a measured
+vote. `/library` reports a separate scoped-work count and an optional narrow
+brief match. It does not initialize databases, search, download media or invoke
+models.
+
+The brief gate allows only an explicitly requested visual work or a specific
+genre and actually observed scene/coverage match. Broad cinematic language,
+unrelated genres, ambiguous matches and negative constraints abstain. A
+matching brief alone does **not** enter planning: two compatible, literal
+accepted visual observations on actual eligible source cards must already
+exist. If absent or inconsistent, the original story prompt remains unchanged.
+A positive match can supply at most one short observed composition relationship
+to the existing story-treatment call, with explicit limitations. Source-time
+coordinates are reserved for audit; no shot length, pace, numerical style,
+effect, music, identity, quality, source footage or scene-order prior is passed.
+The native source observer, title generation, soundtrack selector and effects
+context are untouched; no extra inference or source-card exclusions.
+
+The locked 30 behavioral fixtures in `evaluation/scoped_advice_cases.json`
+were written before implementing the route. All 30 pass (14 narrow or explicit
+visual references, 16 abstentions). These are intentionally narrow regression
+fixtures, not a held-out empirical retrieval-quality claim. Actual planner
+fixtures verify unchanged source observation context, eligible cards, numeric
+assignment and strict story response validation with a fixed model response;
+an unrelated source uses the exact original prompt. Missing media or unknown
+visual observations abstain; the current native model may consequently not
+use this advice in many ordinary edits.
+
+**No measured creative utility claim.** Production promotion requires a
+separate actual model/render gate to show grounded useful use without changing
+unrelated output quality; do not count this as a human-preference win.

@@ -33,7 +33,7 @@ import numpy as np
 from studio import composition, sections, picker, timing, tracking, competition, momentum, director, references, titles as title_guard, score as soundtrack
 from studio.runtime import fetch_asset
 from studio.jobs import JobJournal,AlbumPersistenceError
-from studio import checkpoints, telegram_evidence
+from studio import checkpoints, telegram_evidence, scoped_references
 from studio.outbox import PreviewOutbox, valid_payload
 import secrets
 import sqlite3
@@ -4210,7 +4210,7 @@ def closing_observation_candidates(ans, cands, span, blocked=(), typical=1.):
 
 
 def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, blocked, rng, srcs=(), intent="",
-                  story=None, story_context=None, ask_story=None, temporal=False):
+                  story=None, story_context=None, ask_story=None, temporal=False, scoped_advice=None):
     """Footage chosen for what each slot needs (moment_roles x slot_roles), with diversity: every source no more
     than its capacity, never the same moment twice, no two shots of one source next to each other unless one
     is the run-up to the other; the build-up before a payoff comes from the seconds before it in the same clip
@@ -4374,8 +4374,20 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             images.append(frame_by_col[j])
         slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
                                 energy=round(float(energy[i]),3)) for phase,i in slots.items()}
-        reply = director.story_treatment(cards, slot_data, story_context or {}, ask_story,
-                                         grid_jpeg(images) if images else None)
+        # A scoped reference can suggest one descriptive visual relationship
+        # only when matching literal evidence exists on actual eligible cards.
+        # It never enters the native footage observation or effect contexts.
+        advisory=scoped_references.for_cards(scoped_advice,cards)
+        if advisory:
+            story["scoped_visual_advice"] = dict(work=scoped_advice["title"],
+                relation=advisory["observed_relationship"],
+                source_sample_times=list(scoped_advice["relationship"]["sample_times"]),
+                scope=scoped_advice["observation_scope"], status="optional advisory supplied; influence unverified")
+            reply = director.story_treatment(cards, slot_data, story_context or {}, ask_story,
+                                             grid_jpeg(images) if images else None, scoped_advice=advisory)
+        else:
+            reply = director.story_treatment(cards, slot_data, story_context or {}, ask_story,
+                                             grid_jpeg(images) if images else None)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
@@ -4856,7 +4868,8 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
             order = plan_by_roles(ans, cands, cuts, durs, music, L, world_, drop_t, typical, blocked, rng,
                                   st.get("_srcs") or [], st.get("intent"), story,
                                   st.get("_story_context"), ai_json if AI.get("ok") else None,
-                                  temporal=bool(st.get("anticipate"))) or order
+                                  temporal=bool(st.get("anticipate")),
+                                  **({"scoped_advice":st["_scoped_visual_advice"]} if st.get("_scoped_visual_advice") else {})) or order
         except Cancelled:
             raise
         except Exception as e_:
@@ -13672,6 +13685,13 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             reference={k: (insp or {}).get(k) for k in ("shot", "bw", "bpm", "palette", "format")
                        if isinstance((insp or {}).get(k), (str, int, float))},
             reference_profiles=((insp or {}).get("reference_profiles") or [])[:7])
+        # Offline, bounded, optional reference scope. No measured profile or
+        # numeric style vote. Match the actual user topic/brief, not song terms.
+        style.pop("_scoped_visual_advice",None)
+        if o.get("inspire"):
+            scoped_advice=scoped_references.match(topic,o.get("_music_brief"))
+            if scoped_advice is not None:
+                style["_scoped_visual_advice"]=scoped_advice
         style["anticipate"] = bool(o.get("_anticipate") and not dialogue and not style.get("_tmpl"))
         plan, breaks = plan_montage(ans, style, L, music, rng, dialogue)
         enforce_identity(plan, ans, progress, allow_merge=not o.get("template"))       # every shot: the right person and no source cut inside

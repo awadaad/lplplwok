@@ -507,17 +507,37 @@ b.worker()
             bot.send = mock.Mock()
             job = bot.journal.add(dict(chat=1, items=[], text="request"))
             bot.journal.claim(job["_queue_id"])
+            committed = dict(job)
             job["stage"] = "render"
             bot.mark_running(job, "render")
             bot.recover_after_crash()
             bot.restore_jobs()
             self.assertEqual(bot.jobs.qsize(), 1)
-            self.assertEqual(bot.jobs.get_nowait(), job)
+            self.assertEqual(bot.jobs.get_nowait(), committed)
+            self.assertEqual(json.loads(editor.CRASH_GUARD.read_text())["last_stage"],"render")
             bot.journal.finish(job["_queue_id"])
             bot.mark_running(job, "render")
             bot.recover_after_crash()
             bot.restore_jobs()
             self.assertTrue(bot.jobs.empty())
+
+    def test_legacy_marker_without_job_id_still_recovers_one_copy(self):
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(editor,"RUNNING_JOB",Path(folder)/"running.json"), \
+             mock.patch.object(editor,"CRASH_GUARD",Path(folder)/"guard.json"), \
+             mock.patch.object(editor,"CACHE",Path(folder)),mock.patch.object(editor,"apply_crash_guard"):
+            bot=editor.Bot.__new__(editor.Bot)
+            bot.cfg={"chats":{}};bot.jobs=queue.Queue();bot.send=mock.Mock()
+            bot.journal=JobJournal(Path(folder)/"jobs.sqlite3")
+            bot.mark_running(dict(chat=1,text="legacy",items=[]),"render")
+            bot.recover_after_crash()
+            bot.recover_after_crash()
+            bot.restore_jobs()
+            self.assertEqual(bot.jobs.qsize(),1)
+            restored=bot.jobs.get_nowait()
+            self.assertEqual(restored["text"],"legacy")
+            self.assertTrue(bot.journal.contains(restored["_queue_id"]))
 
 
 if __name__ == "__main__":
@@ -701,6 +721,70 @@ time.sleep(60)
         bot.run_job(job)
         self.assertEqual([c.args[1]['file_id'] for c in bot.learn_reference.call_args_list],['file-1','file-2'])
         self.assertEqual(bot.journal.pending()[0]['album_done'],2)
+
+    def test_process_kill_after_album_commit_does_not_replay_completed_member(self):
+        # The diagnostic running marker is written BEFORE learning each member;
+        # the journal commits progress AFTER learning. Kill at that exact gap.
+        first=self.bot()
+        first.dispatch_update(self.update(1,'ref'))
+        first.dispatch_update(self.update(2))
+        first.flush_albums(force=True)
+        admitted=first.jobs.get_nowait()
+        script="""from pathlib import Path
+import sys,time,threading
+import editor_ai as e
+b=e.Bot.__new__(e.Bot)
+b.cfg={'owner':1,'owner_chat':1,'chats':{}};b.allowed=set();b.pair_code=None
+b.journal=e.JobJournal(Path(sys.argv[1]));b.cancel_flag=threading.Event()
+b.send=lambda *a,**k:None
+b.learn_reference=lambda chat,item:None  # no media, just the completed member boundary
+job=b.journal.pending()[0]
+assert b.journal.claim(job['_queue_id'])
+update=b.journal.update
+def persist(job):
+    ok=update(job)
+    assert ok and job['album_done']==1
+    print('COMMITTED',flush=True)
+    time.sleep(60)
+    return ok
+b.journal.update=persist
+b.run_job(job)
+"""
+        data=self.folder/'data'
+        env=dict(os.environ,EDITOR_DATA=str(data),EDITOR_AI='off',EDITOR_VISION='off',
+                 PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+        proc=subprocess.Popen([sys.executable,'-c',script,str(self.path)],env=env,stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,text=True)
+        ready=threading.Event()
+        def read():
+            for line in proc.stdout:
+                if line.strip()=='COMMITTED':
+                    ready.set()
+                    return
+        reader=threading.Thread(target=read,daemon=True);reader.start()
+        try:
+            self.assertTrue(ready.wait(15),"album member did not commit")
+        finally:
+            proc.kill();proc.communicate(timeout=10);reader.join(2)
+        cache=data/'.editor_cache'
+        marker=cache/'running_job.json'
+        self.assertEqual(json.loads(marker.read_text(encoding='utf-8'))['job'].get('album_done',0),0)
+        self.assertEqual(JobJournal(self.path).pending()[0]['album_done'],1)
+        restarted=self.bot()
+        with mock.patch.object(self.e,'RUNNING_JOB',marker), \
+             mock.patch.object(self.e,'CRASH_GUARD',cache/'guard.json'), \
+             mock.patch.object(self.e,'CACHE',cache),mock.patch.object(self.e,'apply_crash_guard'):
+            restarted.recover_after_crash()
+            restarted.restore_jobs()
+            job=restarted.jobs.get_nowait()
+            self.assertEqual(job['_queue_id'],admitted['_queue_id'])
+            self.assertEqual(job['album_done'],1)
+            self.assertTrue(restarted.journal.claim(job['_queue_id']))
+            restarted.learn_reference=mock.Mock()
+            restarted.run_job(job)
+            self.assertEqual([x.args[1]['file_id'] for x in restarted.learn_reference.call_args_list],['file-2'])
+            self.assertEqual(restarted.journal.pending()[0]['album_done'],2)
+            self.assertTrue(restarted.jobs.empty())
 
     def test_invalid_album_caption_does_not_render_partial_edit(self):
         bot=self.bot()

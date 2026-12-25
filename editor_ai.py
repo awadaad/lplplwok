@@ -16355,10 +16355,12 @@ class Bot:
                             + " Details are in .editor_cache\\crash_trace.txt."
                             + ("\n\n" + trace if trace else ""))
         if retry:
-            if saved_id:
-                self.journal.update(saved_job)
-            else:
-                self.journal.add(rec["job"])
+            # The journal is authoritative for a durable job. A diagnostic
+            # running marker can precede a later committed source checkpoint
+            # or album member and must never roll that progress back. The
+            # normal restore_jobs() path requeues its committed payload.
+            if not saved_id:
+                self.journal.add(rec["job"])  # Legacy, pre-journal marker.
         elif saved_id:
             self.journal.finish(saved_id)
 

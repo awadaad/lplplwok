@@ -1,0 +1,490 @@
+{
+  "cover": {
+    "explicit_first_frames": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "1": {
+        "bgr": [
+          16.0,
+          219.0,
+          221.0
+        ],
+        "marker": "yellow",
+        "sha256": "4f7d2fda4aa155dac1379b1909467c38b284688c20a4aa472ed486d37fba5a73",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "implicit_first": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "implicit_matching_indices": [
+      0
+    ],
+    "metadata": {
+      "duration": 0.666667,
+      "fps": 24.0,
+      "h": 160,
+      "native_h": 160,
+      "native_w": 96,
+      "w": 96
+    },
+    "metadata_expected_stream": 0,
+    "reader_actual_logical_sample": 0.0,
+    "reader_explicit_expected": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "reader_first": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_matching_indices": [
+      0
+    ],
+    "reader_second": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "2f64519450e9c70f555b0f6142ae66b0c15510c4b4860dc910f3b8677dba03bb",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_second_logical_sample": 0.08333333333333333,
+    "source_sha256": "278bcbe499d5adf0e69daee1d5e507319a7a061e1fe2789aedf5ed129eefc174",
+    "story": {
+      "factual_picture": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "factual_reader_equal": true,
+      "first_native_pts": 0,
+      "jpeg": {
+        "bgr": [
+          12.0,
+          36.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "3529e754c497ce8e1f22192b7c9eeb4dbc3be966fd862f0f08a7375b6f2da630",
+        "shape": [
+          534,
+          320,
+          3
+        ]
+      },
+      "jpeg_sha256": "47c046f42c87b5768def952a578761248193e65e58b66c0d6751ed71f218e1c2",
+      "native_frame_count": 16,
+      "native_time_base": "1/60000",
+      "status": "decoded"
+    },
+    "streams": [
+      {
+        "attached": 0,
+        "default": 1,
+        "fps": "24/1",
+        "height": 160,
+        "index": 0,
+        "start_pts": 0,
+        "time_base": "1/60000",
+        "width": 96
+      },
+      {
+        "attached": 1,
+        "default": 0,
+        "fps": "0/0",
+        "height": 256,
+        "index": 1,
+        "start_pts": 0,
+        "time_base": "1/90000",
+        "width": 256
+      }
+    ]
+  },
+  "dual": {
+    "explicit_first_frames": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "1": {
+        "bgr": [
+          217.0,
+          39.0,
+          12.0
+        ],
+        "marker": "blue",
+        "sha256": "73c79755ea2473db603e48e88200d1e571cdd90e4d1e0149483399aa8392d245",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "implicit_first": {
+      "bgr": [
+        217.0,
+        39.0,
+        12.0
+      ],
+      "marker": "blue",
+      "sha256": "73c79755ea2473db603e48e88200d1e571cdd90e4d1e0149483399aa8392d245",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "implicit_matching_indices": [
+      1
+    ],
+    "metadata": {
+      "duration": 0.666667,
+      "fps": 24.0,
+      "h": 160,
+      "native_h": 160,
+      "native_w": 96,
+      "w": 96
+    },
+    "metadata_expected_stream": 0,
+    "reader_actual_logical_sample": 0.0,
+    "reader_explicit_expected": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "1": {
+        "bgr": [
+          217.0,
+          39.0,
+          12.0
+        ],
+        "marker": "blue",
+        "sha256": "73c79755ea2473db603e48e88200d1e571cdd90e4d1e0149483399aa8392d245",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "reader_first": {
+      "bgr": [
+        217.0,
+        39.0,
+        12.0
+      ],
+      "marker": "blue",
+      "sha256": "73c79755ea2473db603e48e88200d1e571cdd90e4d1e0149483399aa8392d245",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_matching_indices": [
+      1
+    ],
+    "reader_second": {
+      "bgr": [
+        217.0,
+        39.0,
+        12.0
+      ],
+      "marker": "blue",
+      "sha256": "d233509ad7b08a15034e13c12e3a0b20793ddbe5df2100fb44c2df116189ca99",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_second_logical_sample": 0.08333333333333333,
+    "source_sha256": "6267ef55c4a3b0180417c5b86c1984056ea76a21e2ab1ddb2b8c104e3cf05bbc",
+    "story": {
+      "factual_picture": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "factual_reader_equal": false,
+      "first_native_pts": 0,
+      "jpeg": {
+        "bgr": [
+          12.0,
+          36.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "3529e754c497ce8e1f22192b7c9eeb4dbc3be966fd862f0f08a7375b6f2da630",
+        "shape": [
+          534,
+          320,
+          3
+        ]
+      },
+      "jpeg_sha256": "47c046f42c87b5768def952a578761248193e65e58b66c0d6751ed71f218e1c2",
+      "native_frame_count": 16,
+      "native_time_base": "1/60000",
+      "status": "decoded"
+    },
+    "streams": [
+      {
+        "attached": 0,
+        "default": 0,
+        "fps": "24/1",
+        "height": 160,
+        "index": 0,
+        "start_pts": 0,
+        "time_base": "1/60000",
+        "width": 96
+      },
+      {
+        "attached": 0,
+        "default": 1,
+        "fps": "30/1",
+        "height": 180,
+        "index": 1,
+        "start_pts": 0,
+        "time_base": "1/60000",
+        "width": 320
+      }
+    ]
+  },
+  "single": {
+    "explicit_first_frames": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "implicit_first": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "implicit_matching_indices": [
+      0
+    ],
+    "metadata": {
+      "duration": 0.666667,
+      "fps": 24.0,
+      "h": 160,
+      "native_h": 160,
+      "native_w": 96,
+      "w": 96
+    },
+    "metadata_expected_stream": 0,
+    "reader_actual_logical_sample": 0.0,
+    "reader_explicit_expected": {
+      "0": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      }
+    },
+    "reader_first": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_matching_indices": [
+      0
+    ],
+    "reader_second": {
+      "bgr": [
+        11.0,
+        35.0,
+        218.0
+      ],
+      "marker": "red",
+      "sha256": "2f64519450e9c70f555b0f6142ae66b0c15510c4b4860dc910f3b8677dba03bb",
+      "shape": [
+        160,
+        96,
+        3
+      ]
+    },
+    "reader_second_logical_sample": 0.08333333333333333,
+    "source_sha256": "3d2b940080a02518f3232f0fee8bfa182de1787eebebd6f491b765a24d6ea492",
+    "story": {
+      "factual_picture": {
+        "bgr": [
+          11.0,
+          35.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "265592526cd24cd3c0d9dddf704f6f4472ce7f8a471a0c817c392a98351987e8",
+        "shape": [
+          160,
+          96,
+          3
+        ]
+      },
+      "factual_reader_equal": true,
+      "first_native_pts": 0,
+      "jpeg": {
+        "bgr": [
+          12.0,
+          36.0,
+          218.0
+        ],
+        "marker": "red",
+        "sha256": "3529e754c497ce8e1f22192b7c9eeb4dbc3be966fd862f0f08a7375b6f2da630",
+        "shape": [
+          534,
+          320,
+          3
+        ]
+      },
+      "jpeg_sha256": "47c046f42c87b5768def952a578761248193e65e58b66c0d6751ed71f218e1c2",
+      "native_frame_count": 16,
+      "native_time_base": "1/60000",
+      "status": "decoded"
+    },
+    "streams": [
+      {
+        "attached": 0,
+        "default": 1,
+        "fps": "24/1",
+        "height": 160,
+        "index": 0,
+        "start_pts": 0,
+        "time_base": "1/60000",
+        "width": 96
+      }
+    ]
+  }
+}

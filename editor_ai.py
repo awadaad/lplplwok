@@ -13621,34 +13621,60 @@ def learn_run(arg, progress, chat_note=None):
 
 
 def build_ref_db(paths, progress=None):
-    """The persistent reference database: every reference edit analysed ONCE (keyed by file name + size), stored
-    in .editor_cache/refdb/refdb.json and only extended when new references arrive."""
+    """Persist actual byte-bound cut observations; unchanged bytes can reuse.
+
+    A filename and size cannot prove that the source is unchanged or even
+    that two identically named files are the same work. Only successful
+    observations agreeing with the same exact pre/post-read source binding
+    are cached. Preserve older unbound records; archive an ambiguous matching
+    legacy key only after a freshly supplied source is measured successfully.
+    """
     db = load_ref_db(raw=True) or {"version": REFDB_VERSION, "refs": {}}
     done = 0
     for i, pth in enumerate(paths):
         try:
-            key = f"{Path(pth).name}|{os.path.getsize(pth)}"
-        except OSError:
+            binding=cut_evidence.source_binding(pth)
+        except (OSError,ValueError,TypeError):
             continue
-        if key in db["refs"] and db["refs"][key].get("version") == REFDB_VERSION:
+        digest=binding[2]
+        key="sha256:"+digest
+        existing=db["refs"].get(key) or {}
+        if (existing.get("version")==REFDB_VERSION and not existing.get("error") and existing.get("cuts") is not None
+                and existing.get("source_sha256")==digest
+                and existing.get("measurement_byte_binding")==references.REFERENCE_BYTE_BINDING):
             continue
         if progress:
             progress(f"📚 Studying reference edit {i + 1}/{len(paths)}…")
         try:
-            r_ = ref_cut_analysis(pth)
+            r_ = ref_cut_analysis(binding[0])
+        except Cancelled:
+            raise
         except Exception as e:
             log("reference analysis failed:", Path(pth).name, e)
-            r_ = None
-        if r_ is None:
-            db["refs"][key] = {"file": Path(pth).name, "error": "unreadable", "version": REFDB_VERSION}
-        else:
-            db["refs"][key] = r_
-            done += 1
+            continue
+        if (not isinstance(r_,dict) or r_.get("error") or r_.get("version")!=REFDB_VERSION
+                or not isinstance(r_.get("cuts"),list) or not cut_evidence.same_binding(pth,binding)):
+            continue  # failed/changed observations remain retryable and cannot replace prior evidence
+        legacy=f"{Path(pth).name}|{binding[1][2]}"
+        old=db["refs"].get(legacy)
+        if old is not None:
+            # Never discard the owner's historical data, or cast an extra
+            # independent vote from the replaced, ambiguous name/size key.
+            db.setdefault("historical_unbound_refs",[]).append({"key":legacy,"record":old})
+            del db["refs"][legacy]
+        db["refs"][key] = dict(r_,source_sha256=digest,measurement_byte_binding=references.REFERENCE_BYTE_BINDING)
         REFDB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        REFDB_PATH.write_text(json.dumps(db), "utf-8")
+        # Preserve the last complete reference database if writing is interrupted.
+        temp=None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=REFDB_PATH.parent,prefix=".refdb-",suffix=".tmp",delete=False) as out:
+                temp=Path(out.name); json.dump(db,out)
+            os.replace(temp,REFDB_PATH)
+        finally:
+            if temp is not None:temp.unlink(missing_ok=True)
+        done += 1
     _REFDB.clear()
     return done
-
 
 _REFDB = {}
 

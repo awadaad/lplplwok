@@ -36,3 +36,84 @@ actual call path before declaring the audit complete. For each stage keep a
 baseline, specific failure, fix, held-out negative controls, actual measured
 result and unresolved acceptance evidence. The final gate remains independent
 human preference on matched real authorized sources, not a feature count.
+
+## Reference observation provenance: byte binding is not cross-decoder calibration
+
+Read-only audit of `e90f87a4cb1cf602af41906c316dc474f07965e6` found
+that the 68 bundled works were derived from seven recorded source commits
+and 14 validation runs. The visual numeric `measure_clip` implementation
+is equivalent across those commits (the late `_sample_start` field affects
+still observations, not the numeric features); 64 share the exact same
+curated wrapper. The first four legacy censored cadence values already do
+not reach the exposed curated pace profile. Source hashes, run IDs and
+sampled windows are genuine evidence. The seed contains 58 model-observed
+works, 19 with recorded nominal quarter-second still coordinates, and six
+supported bounded cadence profiles. None of the 68 stores FFmpeg/ffprobe,
+libswscale or OpenCV build identities, selected native stream/original PTS,
+SAR, display rotation, or actual input/output color transform receipt.
+This does **not** show that any measured work is wrong. It means comparable
+cross-decoder numeric extraction has not been independently demonstrated.
+
+`measure_clip` probes coded dimensions, then separately decodes implicit
+stream/geometry/color defaults at 10 and 4 fps. Histogram event times and
+sample times come from the resampled ordinal, not verified native PTS; raw
+stdout alone does not establish a successful, complete native decode.
+Long sampled windows use nominal seek offsets. A changed matrix/range,
+SAR/rotation, resampling, or library implementation could alter palette,
+motion, cut and bounded cadence estimates. In particular, the only measured
+lowrider work's median saturation is 35.75163 (the per-window monochrome
+classification threshold is 35; the final palette is a window mode), and
+some admitted cadence coverages are 0.52222 and 0.54444 (threshold 0.5).
+These illustrate finite margins, **not** observed cross-runtime flips.
+Future reproduction should independently record exact decoder config and
+stream geometry/color/clock/sample identities, then compare actual held-out
+silent visual controls across relevant builds before changing a numeric
+method or treating old/new extraction as interchangeable. Do not fetch
+older sources lacking new independent authorization just to fill a receipt.
+The current 68-source seed and legitimate descriptive knowledge are unchanged.
+
+### Narrow future byte-binding review (no decoder/style changes)
+
+Five independently written cache controls failed on the exact frozen source
+(0.391 s): same-size/restored-mtime local replacement skipped remeasurement;
+mutation inside the local measurement registered a profile under prior bytes;
+legacy `build_ref_db` same-name/same-size distinct files measured only one;
+legacy mutation registered a result; and a prior unreadable row prevented
+successful retry. These use four-byte inert files and mocked `measure` /
+`ref_cut_analysis`, **never** media, decoded performance or actual inference.
+
+Fix: local ingestion rehashes each checked path, reserves a finite rotating
+fingerprint budget (maximum of 16 or four times the measurement-attempt
+budget, bounded by the available paths), and requires the same resolved
+source SHA256+stat signature after a new observation before admitting it.
+`measurement_byte_binding` describes successful pre/post byte checks only,
+not decoder provenance or perfect immunity to a transient change-and-restore
+inside a hostile observation. Save it atomically with the measured profile;
+older direct imports remain usable but unbound. Historical work records
+and their existing aliases remain, even if the currently named file has
+changed or is no longer available. A checked path is not a cache hit on
+size/mtime alone. `Index.retrieve`/`general_profiles` return stored keys and
+compact observations, not source paths. `find_inspiration` aggregates the
+stored digest-keyed historical observations without reopening their media.
+The bounded scan is therefore for new observations and path association,
+not an authorization shortcut for using current source bytes. This index
+is not evidence of live file availability. Legacy cut observations are keyed
+by actual SHA256 and need the same pre/post source binding. Failed/changed
+reads never become successful cached observations. Only when a supplied
+source is successfully measured does a matching ambiguous legacy filename/size
+row move into preserved `historical_unbound_refs` history (not a second
+independent vote); other legacy data is not reclassified or discarded, and
+the previous complete cache survives an interrupted replacement. No new
+pace, effect, audio or BPM claims, no change to style retrieval arithmetic,
+no remeasurement of the seed.
+
+Five original controls now pass, plus three preservation/rotation/no-write
+controls. Focused network-denied reference index, cohort, enrichment and
+unchanged retrieval/use/domain holdout suite: **38/38 passed, 1.141 s**.
+No heavy suite, Windows run, real reference remeasurement, model, music or
+cross-decoder visual equivalence claim. Remaining separate call paths:
+explicit local study/direct registration without a prior binding, curated
+registration after unbound caller measurement, remote licensed visual
+metadata IDs, and legacy v1 templates without exact source/runtime receipts.
+An observed source mutation check addresses the five specific defects, not
+these broader protocol issues or the release's grounded-neighbor repair.

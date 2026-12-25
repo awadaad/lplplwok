@@ -1384,3 +1384,139 @@ class UserVisualDomainTests(unittest.TestCase):
         self.assertTrue(references.visual_domain_admitted('car detail with rap artist soundtrack',primary))
         owner=dict(mode='local-authorized',title='owner clip',aliases=['car style I supplied'],tags=[],profile={})
         self.assertTrue(references.visual_domain_admitted('cars at night edit',owner))
+
+
+class ReferenceByteBindingTests(unittest.TestCase):
+    """Inert file bytes + mocked observations: cache identity, not video inference."""
+
+    def setUp(self):
+        self.home=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.index=self.enterContext(references.Index(self.home/'index.sqlite3'))
+        self.library=self.home/'library'; self.library.mkdir()
+        self.source=self.library/'reference.mp4'
+        self.source.write_bytes(b'AAAA')
+
+    @staticmethod
+    def observe(path):
+        return {'shot': 1. if path.read_bytes()==b'AAAA' else 2.}
+
+    def replace_preserving_size_and_mtime(self,path):
+        old=path.stat(); path.write_bytes(b'BBBB')
+        os.utime(path,ns=(old.st_atime_ns,old.st_mtime_ns))
+        self.assertEqual((path.stat().st_size,path.stat().st_mtime_ns),(old.st_size,old.st_mtime_ns))
+
+    def test_local_replacement_cannot_reuse_old_content_digest(self):
+        from hashlib import sha256
+        measure=mock.Mock(side_effect=self.observe)
+        self.assertEqual(self.index.ingest_local(self.library,measure),1)
+        self.replace_preserving_size_and_mtime(self.source)
+        self.assertEqual(self.index.ingest_local(self.library,measure),1)
+        self.assertEqual(measure.call_count,2)
+        actual={r['key']:r['profile']['shot'] for r in self.index.retrieve('reference',measured=True,diverse=False)}
+        self.assertEqual(actual,{'local:'+sha256(b'AAAA').hexdigest():1.,'local:'+sha256(b'BBBB').hexdigest():2.})
+
+    def test_local_mutation_during_observation_is_not_registered(self):
+        def mutate(path):
+            self.replace_preserving_size_and_mtime(path)
+            return self.observe(path)
+        self.assertEqual(self.index.ingest_local(self.library,mutate),1)
+        self.assertEqual(self.index.stats()['measured'],0)
+        self.assertEqual(self.index.ingest_local(self.library,self.observe),1)
+        row=self.index.retrieve('reference',measured=True)[0]
+        from hashlib import sha256
+        self.assertEqual(row['key'],'local:'+sha256(b'BBBB').hexdigest())
+        self.assertEqual(row['profile']['shot'],2.)
+
+    def legacy_editor(self):
+        import editor_ai as editor
+        self.enterContext(mock.patch.object(editor,'REFDB_PATH',self.home/'refdb.json'))
+        self.enterContext(mock.patch.object(editor,'HERE',self.home))
+        self.enterContext(mock.patch.object(editor,'_REFDB',{}))
+        return editor
+
+    @staticmethod
+    def legacy_observe(path):
+        import editor_ai as editor
+        p=Path(path)
+        return {'file':p.name,'version':editor.REFDB_VERSION,'sample_marker':p.read_bytes().decode('ascii'),'cuts':[{}]}
+
+    def test_legacy_same_name_and_size_do_not_alias_distinct_bytes(self):
+        editor=self.legacy_editor()
+        other=self.home/'other'/self.source.name; other.parent.mkdir(); other.write_bytes(b'BBBB')
+        with mock.patch.object(editor,'ref_cut_analysis',side_effect=self.legacy_observe) as measure:
+            self.assertEqual(editor.build_ref_db([self.source,other]),2)
+            self.assertEqual(editor.build_ref_db([self.source,other]),0)
+        self.assertEqual(measure.call_count,2)
+        self.assertEqual({r['sample_marker'] for r in editor.load_ref_db(raw=True)['refs'].values()}, {'AAAA','BBBB'})
+
+    def test_legacy_mutation_during_observation_is_not_registered(self):
+        editor=self.legacy_editor()
+        def mutate(path):
+            self.replace_preserving_size_and_mtime(Path(path))
+            return self.legacy_observe(path)
+        with mock.patch.object(editor,'ref_cut_analysis',side_effect=mutate):
+            self.assertEqual(editor.build_ref_db([self.source]),0)
+        self.assertFalse(any(r.get('cuts') for r in (editor.load_ref_db(raw=True) or {}).get('refs',{}).values()))
+        with mock.patch.object(editor,'ref_cut_analysis',side_effect=self.legacy_observe):
+            self.assertEqual(editor.build_ref_db([self.source]),1)
+
+    def test_legacy_failed_observation_remains_retryable(self):
+        editor=self.legacy_editor()
+        with mock.patch.object(editor,'ref_cut_analysis',side_effect=[None,self.legacy_observe(self.source)]) as measure:
+            self.assertEqual(editor.build_ref_db([self.source]),0)
+            self.assertEqual(editor.build_ref_db([self.source]),1)
+        self.assertEqual(measure.call_count,2)
+
+    def test_existing_profile_survives_failed_refresh_and_unbound_import_unlabels(self):
+        self.index.ingest_local(self.library,self.observe)
+        prior=self.index.retrieve('reference',measured=True)[0]
+        self.assertEqual(prior['measurement_byte_binding'],references.REFERENCE_BYTE_BINDING)
+        def mutate(path):
+            self.replace_preserving_size_and_mtime(path)
+            return {'shot':2.,'ai':{'content':'different bytes'}}
+        self.index.ingest_local(self.library,mutate,refresh_semantics=True)
+        self.assertEqual(self.index.retrieve('reference',measured=True)[0]['profile'],prior['profile'])
+        self.assertEqual(self.index.stats()['measured'],1)
+        self.index.ingest_local(self.library,self.observe)
+        self.assertEqual(self.index.stats()['measured'],2)
+        self.assertTrue(self.index.register_local(self.source,{'shot':2.5}))
+        current=[r for r in self.index.retrieve('reference',measured=True,diverse=False) if r['profile']['shot']==2.5][0]
+        self.assertNotIn('measurement_byte_binding',current)
+
+    def test_bounded_round_robin_rehash_checks_changed_late_path(self):
+        self.source.unlink()
+        for i in range(40):(self.library/f'{i:02d}.mp4').write_bytes(b'AAAA')
+        self.assertEqual(self.index.ingest_local(self.library,self.observe,limit=40),1)
+        late=self.library/'39.mp4'; self.replace_preserving_size_and_mtime(late)
+        original=references.source_binding
+        for expected in [0,0,1]:
+            with mock.patch.object(references,'source_binding',wraps=original) as bind:
+                self.assertEqual(self.index.ingest_local(self.library,self.observe,limit=1),expected)
+                self.assertLessEqual(bind.call_count,16)
+        self.assertEqual(self.index.stats()['measured'],2)
+
+    def test_legacy_unbound_archive_only_after_success_and_preserve_unrelated(self):
+        import json
+        editor=self.legacy_editor()
+        key=f'{self.source.name}|4'
+        old={'file':self.source.name,'version':editor.REFDB_VERSION,'sample_marker':'legacy','cuts':[{}]}
+        unrelated={'file':'untouched.mp4','version':editor.REFDB_VERSION,'sample_marker':'untouched','cuts':[{}]}
+        original={'version':editor.REFDB_VERSION,'refs':{key:old,'untouched.mp4|42':unrelated}}
+        editor.REFDB_PATH.write_text(json.dumps(original)); before=editor.REFDB_PATH.read_bytes()
+        with mock.patch.object(editor,'ref_cut_analysis',return_value=None):
+            self.assertEqual(editor.build_ref_db([self.source]),0)
+        self.assertEqual(editor.REFDB_PATH.read_bytes(),before)
+        with mock.patch.object(editor,'ref_cut_analysis',side_effect=self.legacy_observe) as measure:
+            self.assertEqual(editor.build_ref_db([self.source]),1)
+            written=editor.REFDB_PATH.read_bytes()
+            self.assertEqual(editor.build_ref_db([self.source]),0)
+        self.assertEqual(editor.REFDB_PATH.read_bytes(),written)
+        measure.assert_called_once()
+        data=editor.load_ref_db(raw=True)
+        self.assertEqual(data['historical_unbound_refs'],[{'key':key,'record':old}])
+        self.assertEqual(data['refs']['untouched.mp4|42'],unrelated)
+        self.assertNotIn(key,data['refs'])
+        from hashlib import sha256
+        actual=data['refs']['sha256:'+sha256(b'AAAA').hexdigest()]
+        self.assertEqual(actual['source_sha256'],sha256(b'AAAA').hexdigest())
+        self.assertEqual(actual['measurement_byte_binding'],references.REFERENCE_BYTE_BINDING)

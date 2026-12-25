@@ -9,6 +9,10 @@ import sqlite3
 import time
 from urllib.parse import urlparse
 
+from .cut_evidence import source_binding, same_binding
+
+REFERENCE_BYTE_BINDING = "sha256-stat-before-after-v1"
+
 STOP = frozenset("edit edits editing video videos short shorts viral trending the and for with of a an in to".split())
 GENRES = ("cinematic storytelling", "sports action", "artist performance", "automotive detail",
           "emotional portrait", "typography motion", "minimalist fashion", "documentary montage",
@@ -335,7 +339,7 @@ class Index:
         self.db.execute("DELETE FROM terms WHERE key=?",(key,))
         self.db.executemany("INSERT INTO terms(token,key) VALUES(?,?)",[(t,key) for t in words])
 
-    def profile(self,key,style,mode,*,source_group=None):
+    def profile(self,key,style,mode,*,source_group=None,_measurement_byte_bound=False):
         if mode not in ("local-authorized","licensed-visual-only"): raise ValueError("unapproved profile provenance")
         row=self.db.execute("SELECT payload,mode,profile FROM refs WHERE key=?",(key,)).fetchone()
         if not row: return False
@@ -348,10 +352,17 @@ class Index:
             payload["source_group"]=source_group
         data=compact_profile(style,audio_allowed=mode=="local-authorized")
         if not data: return False
+        if mode=="local-authorized":
+            if _measurement_byte_bound:
+                payload["measurement_byte_binding"]=REFERENCE_BYTE_BINDING
+            else:
+                # A replacement unbound import cannot inherit evidence of
+                # an earlier observation against the same source digest.
+                payload.pop("measurement_byte_binding",None)
         with self.db:
             # Discovery never sets this field. Only a successful explicit
             # measured registration may add a cohort; ordinary refresh keeps it.
-            if source_group is not None:
+            if source_group is not None or mode=="local-authorized":
                 self.db.execute("UPDATE refs SET payload=? WHERE key=?",(json.dumps(payload,ensure_ascii=True),key))
             self.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",(json.dumps(data),mode,key))
             if mode=="local-authorized":
@@ -580,11 +591,21 @@ class Index:
                 return
         self._put(key,data,key,time.time(),old is None)
 
-    def register_local(self,path,style,*,source_group=None):
-        """One explicitly supplied reference; an optional cohort needs explicit review."""
+    def register_local(self,path,style,*,source_group=None,measurement_binding=None):
+        """One explicitly supplied reference; an optional cohort needs explicit review.
+
+        A caller performing an observation must supply its pre-measurement
+        binding to attest immutable bytes. The older direct-import contract
+        remains usable but cannot attest observation-time byte identity.
+        """
         if source_group is not None and not valid_source_group(source_group): return False
         path=Path(path)
-        with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
+        if measurement_binding is None:
+            binding=source_binding(path)
+        else:
+            binding=measurement_binding
+            if not same_binding(path,binding):return False
+        key="local:"+binding[2]
         with self.db:
             if source_group is not None:
                 prior=self.db.execute("SELECT payload,mode,profile FROM refs WHERE key=?",(key,)).fetchone()
@@ -592,14 +613,18 @@ class Index:
                     group=measured_group(json.loads(prior["payload"]),prior["mode"],prior["profile"])
                     if group and group!=source_group: return False
             self._remember_local(key,path.stem)
-        return self.profile(key,style,"local-authorized",source_group=source_group)
+        return self.profile(key,style,"local-authorized",source_group=source_group,
+                            _measurement_byte_bound=measurement_binding is not None)
 
     def ingest_local(self,root,measure,limit=4,progress=None,refresh_semantics=False):
-        """Read only explicitly configured local library files; hash once, never copy.
+        """Read only explicitly configured local library files; never copy.
 
-        Rotate bounded attempts so unreadable files cannot starve the rest.
-        When the local vision model is ready, revisit previously measured files
-        that were analyzed without a subject description.
+        A current path association requires an exact fingerprint, never just
+        cached size/mtime. A successful new observation must agree with the
+        same source binding before/after measuring. Stored work records remain
+        historical observations by recorded content digest, not a current
+        file availability or byte identity claim. Rotate bounded fingerprint/measurement work
+        so unchanged or failed paths cannot starve the rest.
         """
         root=Path(root)
         if not root.is_dir() or limit<=0: return 0
@@ -610,38 +635,39 @@ class Index:
         state=self.db.execute("SELECT value FROM state WHERE name=?",(cursor,)).fetchone()
         offset=(state[0] if state else 0)%len(paths)
         count=0
-        for i in range(len(paths)):
+        # Fingerprinting an unchanged large library on every edit is not
+        # necessary: it stores historical measured works, not current media
+        # availability. Every checked path is nevertheless rehashed exactly.
+        for i in range(min(len(paths),max(16,4*limit))):
             if count>=limit: break
             pos=(offset+i)%len(paths)
             path=paths[pos]
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO state VALUES(?,?)",(cursor,(pos+1)%len(paths)))
             try:
-                stat=path.stat()
+                if path.is_symlink():continue
+                binding=source_binding(path)
+                key="local:"+binding[2]
                 cache_key=cursor+":"+path.name
-                row=self.db.execute("SELECT size,mtime,key FROM local_files WHERE path=?",(cache_key,)).fetchone()
-                if row and tuple(row[:2])==(stat.st_size,stat.st_mtime_ns):
-                    key=row["key"]
-                else:
-                    with path.open("rb") as f: key="local:"+hashlib.file_digest(f,"sha256").hexdigest()
+                size,mtime=binding[1][2:4]
                 record=self.db.execute("SELECT profile FROM refs WHERE key=?",(key,)).fetchone()
                 if record and record[0]:
                     existing=json.loads(record[0])
+                    # No path hash cache is used as authorization. This path
+                    # was just fingerprinted, so it may be an actual alias.
                     with self.db:
                         self._remember_local(key,path.stem)
-                        self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,stat.st_size,stat.st_mtime_ns,key))
+                        self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,size,mtime,key))
                     if not refresh_semantics or existing.get("ai",{}).get("content"): continue
                 else:
                     existing={}
-                with self.db:
-                    self.db.execute("INSERT OR REPLACE INTO state VALUES(?,?)",(cursor,(pos+1)%len(paths)))
                 if progress: progress("Learning techniques from authorized local reference "+path.stem[:50])
                 count+=1
                 style=measure(path)
                 candidate=compact_profile(style,True)
                 if not candidate or (existing and not candidate.get("ai",{}).get("content")): continue
-                with self.db:
-                    self._remember_local(key,path.stem)
-                if self.profile(key,style,"local-authorized"):
-                    with self.db: self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,stat.st_size,stat.st_mtime_ns,key))
+                if self.register_local(path,style,measurement_binding=binding):
+                    with self.db:self.db.execute("INSERT OR REPLACE INTO local_files VALUES(?,?,?,?)",(cache_key,size,mtime,key))
             except (OSError,ValueError,TypeError):
                 continue
         return count

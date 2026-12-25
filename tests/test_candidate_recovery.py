@@ -191,3 +191,130 @@ class PreviewAudioBoundaryTests(unittest.TestCase):
             expected=measured(master)
             self.assertEqual(expected,measured(preview))
             competition.verify_preview(master,preview,dict(audio_hash=expected[1],frames=expected[3]))
+
+
+class ExactExcerptIdentityTests(unittest.TestCase):
+    """Individually valid local checkpoint identities, all-zero mock reference only."""
+
+    @staticmethod
+    def fixture(root):
+        import hashlib
+        import numpy as np
+        from studio import checkpoints
+        wd=root/'job';wd.mkdir()
+        source=root/'source.mp4';source.write_bytes(b'visual fixture')
+        recordings=[root/k/'same title.wav' for k in ('a','b')]
+        for i,p in enumerate(recordings):
+            p.parent.mkdir();p.write_bytes(f'authorized dummy file {i}'.encode())
+        ref=np.zeros((48000,2),np.float32)
+        digest=hashlib.sha256(ref.tobytes()).hexdigest()
+        opts=dict(ai=False,pace='fast',preview=False,song='same title')
+        cp=checkpoints.Checkpoint(wd/'checkpoints','a'*32,'engine')
+        store=checkpoints.CandidateStore(cp,'request',wd,[source],opts,0,'title',None,recordings,{})
+        def result(i,recording,start,payload):
+            work=wd/f'trial_{i}';work.mkdir(exist_ok=True)
+            master=work/'candidate.mp4';master.write_bytes(payload)
+            return dict(path=str(master),fps=30,duration=1.,mode='montage',music=True,
+                        sound={'title':'same title'},pace=.5,timeline=[],qc={'notes':[]},w=360,h=640,
+                        _music_path=str(recording),_reference=ref,_preview=lambda path:path,
+                        excerpt=dict(start_sample=start,samples=len(ref),sha256=digest))
+        return wd,source,recordings,opts,store,ref,result
+
+    @staticmethod
+    def report(cost):
+        # Numerical mocked comparison; it is not an assertion that the
+        # silent placeholder constitutes a real verified recording.
+        m=metrics();m['watch']['mean_cost']=cost;m['lufs']=-12.
+        return m
+
+    def test_stale_restored_identity_or_range_rerenders_with_the_original_lock(self):
+        for defect in ('recording','offset','both'):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d:
+                root=Path(d);wd,source,(a,b),opts,store,ref,make=self.fixture(root)
+                store.save(0,make(0,a,4,b'original checkpoint'),dict(pace='fast'))
+                alt=b if defect in ('recording','both') else a
+                offset=48004 if defect in ('offset','both') else 4
+                store.save(1,make(1,alt,offset,b'stale valid checkpoint'),dict(pace='fast'))
+                loader=mock.Mock(return_value=ref)
+                renders=[]
+                def render(srcs,settings,progress,work,**kw):
+                    renders.append((kw['music_path'],settings['_locked_start']))
+                    self.assertEqual(settings['_locked_sound'],{'title':'same title'})
+                    self.assertEqual(Path(kw['music_path']).resolve(),a.resolve())
+                    self.assertEqual(round(settings['_locked_start']*48000),4)
+                    return make(1,a,4,b'rerendered exact lock')
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                     mock.patch.object(competition,'inspect_render',side_effect=[self.report(.3),self.report(.1)]), \
+                     mock.patch.object(competition,'refresh'):
+                    final=competition.compete(render,None,root,root,[str(source)],opts,None,wd,meta_title='title',
+                                              candidate_store=store,reference_loader=loader,preview_factory=lambda *a:None)
+                self.assertEqual(len(renders),1)
+                self.assertEqual(final['competition']['winner'],1)
+                self.assertEqual(final['competition']['resumed_trials'],[0])
+                self.assertEqual(final['excerpt']['start_sample'],4)
+                self.assertEqual(Path(final['path']).read_bytes(),b'rerendered exact lock')
+                recovered,_=store.load(1,loader,lambda *a:None)
+                self.assertEqual(Path(recovered['_music_path']).resolve(),a.resolve())
+                self.assertEqual(recovered['excerpt'],final['excerpt'])
+                self.assertNotIn('_music_path',final)
+                import json
+                def strings(value):
+                    if isinstance(value,str):yield value
+                    elif isinstance(value,dict):
+                        for item in value.values():yield from strings(item)
+                    elif isinstance(value,list):
+                        for item in value:yield from strings(item)
+                with closing(sqlite3.connect(root/'trials.sqlite3')) as db:
+                    reports=[json.loads(raw) for raw, in db.execute('select report from trials')]
+                self.assertFalse(any(str(p) in item for item in strings(reports) for p in (a,b)))
+
+    def test_same_legitimate_restored_excerpt_stays_restored_not_rendered(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);wd,source,(a,b),opts,store,ref,make=self.fixture(root)
+            for i in range(2):
+                store.save(i,make(i,a,4,f'legitimate {i}'.encode()),dict(pace='fast'))
+            render=mock.Mock(side_effect=AssertionError('legitimate checkpoint must be reused'))
+            with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                 mock.patch.object(competition,'inspect_render',side_effect=[self.report(.3),self.report(.1)]), \
+                 mock.patch.object(competition,'refresh'):
+                final=competition.compete(render,None,root,root,[str(source)],opts,None,wd,meta_title='title',
+                                          candidate_store=store,reference_loader=mock.Mock(return_value=ref),
+                                          preview_factory=lambda *a:None)
+            render.assert_not_called()
+            self.assertEqual(final['competition']['resumed_trials'],[0,1])
+            self.assertEqual(Path(final['path']).read_bytes(),b'legitimate 1')
+            self.assertEqual(final['excerpt']['start_sample'],4)
+
+    def test_fresh_mismatch_cannot_win_with_identical_pcm_hash(self):
+        for defect in ('recording','offset','sample_count','digest'):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as d:
+                root=Path(d);wd,source,(a,b),opts,store,ref,make=self.fixture(root)
+                def render(srcs,settings,progress,work,**kw):
+                    if kw['seed']==0:
+                        return make(0,a,4,b'original')
+                    self.assertEqual(Path(kw['music_path']).resolve(),a.resolve())
+                    self.assertEqual(round(settings['_locked_start']*48000),4)
+                    out=make(1,b if defect=='recording' else a,48004 if defect=='offset' else 4,b'mismatched')
+                    if defect=='sample_count':out['excerpt']['samples']+=1
+                    if defect=='digest':out['excerpt']['sha256']='0'*64
+                    return out
+                with mock.patch.dict(os.environ,EDITOR_CANDIDATES='2'), \
+                     mock.patch.object(competition,'inspect_render',side_effect=[self.report(.3),self.report(.1)]) as inspect, \
+                     mock.patch.object(competition,'refresh'):
+                    final=competition.compete(render,None,root,root,[str(source)],opts,None,wd)
+                self.assertEqual(inspect.call_count,1)
+                self.assertEqual(final['competition']['winner'],0)
+                self.assertEqual(final['competition']['failed_trials'],[dict(trial=2,error_type='ValueError')])
+                self.assertEqual(Path(final['path']).read_bytes(),b'original')
+                self.assertEqual(final['excerpt']['start_sample'],4)
+
+    def test_path_alias_and_exact_sample_fields_have_strict_identity(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);wd,source,(a,b),opts,store,ref,make=self.fixture(root)
+            original=make(0,a,4,b'first')
+            alias=dict(original,_music_path=str(a.parent/'..'/a.parent.name/a.name))
+            self.assertTrue(competition.same_locked_excerpt(original,alias))
+            for change in (dict(music=False),dict(_music_path=str(b)),dict(excerpt={}),
+                           dict(excerpt=dict(original['excerpt'],start_sample=True)),
+                           dict(excerpt=dict(original['excerpt'],samples=0))):
+                self.assertFalse(competition.same_locked_excerpt(original,dict(original,**change)))

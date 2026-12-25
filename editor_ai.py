@@ -1125,7 +1125,7 @@ def analyze_video(path, info, progress=None):
     lit_acc = []
     lums, details = [], []
     fobs = []                                            # every face: (step, fingerprint, (cx, cy, w, h), score)
-    q_ratio, q_lap, q_mf, q_lum, q_p95, q_small = [], [], [], [], [], []
+    q_ratio, q_lap, q_mf, q_lum, q_p95, q_small, q_dark_texture = [], [], [], [], [], [], []
     expected = max(1, int(info["duration"] * 4))
     for i, fr in enumerate(ffmpeg_frames(path, aw, ah, fps=4)):
         g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), (aw // 4, ah // 4), interpolation=cv2.INTER_AREA)
@@ -1182,6 +1182,16 @@ def analyze_video(path, info, progress=None):
         q_lap.append(cv2.resize(lp * lp, (8, 8), interpolation=cv2.INTER_AREA))
         q_lum.append(cv2.resize(gq, (8, 8), interpolation=cv2.INTER_AREA))
         q_p95.append(float(np.percentile(gq[::4, ::4], 95)))
+        # Dark texture away from bright edges: a bright text/graphic over
+        # uniform black can have high p95 and sharpness, but does not prove
+        # that the surrounding dark picture is visible. Measure dark pixels
+        # whose whole local neighborhood is dark, at both detail scales.
+        if 24.<=lums[-1]<90. and q_p95[-1]>=108.:
+            interior=cv2.erode(((gq>=16.) & (gq<=80.)).astype(np.uint8),np.ones((7,7),np.uint8))>0
+            dark_texture=(interior & (np.abs(gq-b1)>.5) & (np.abs(b1-b3)>.5)).astype(np.float32)
+            q_dark_texture.append(cv2.resize(dark_texture,(8,8),interpolation=cv2.INTER_AREA))
+        else:
+            q_dark_texture.append(np.zeros((8,8),np.float32))
         if i % 2 == 0 and len(q_small) < 240:
             q_small.append(cv2.resize(gq, (192, even(192 * ah / aw)), interpolation=cv2.INTER_AREA))
         motion.append(m)
@@ -1247,6 +1257,7 @@ def analyze_video(path, info, progress=None):
     lum_ = [float(c[gy0:gy1, gx0:gx1].mean()) for c in q_lum]
     q_ratio = [h_ / (m_ + 0.5) for h_, m_ in zip(hf_, mf_)]
     q_mf, q_lap, q_lum = mf_, lap_, lum_
+    dark_texture_ = [float(c[gy0:gy1, gx0:gx1].mean()) for c in q_dark_texture]
     q_content, q_wm, q_border_ui = 1.0, 0.0, 0.0
     if len(q_small) >= 6:
         S = np.stack(q_small)
@@ -1271,6 +1282,7 @@ def analyze_video(path, info, progress=None):
             "lum": np.array(lums), "detail": np.array(details), "embs": embs, "bodies": bodies,
             "vis_ok": det is not None or seg is not None, "fobs": fobs,
             "q_ratio": q_ratio, "q_lap": q_lap, "q_mf": q_mf, "q_lum": q_lum, "q_p95": q_p95,
+            "q_dark_texture": dark_texture_,
             "q_content": q_content, "q_wm": q_wm, "q_border_ui": q_border_ui,
             "q_area": float((box[2] - box[0]) * (box[3] - box[1]))}
 
@@ -1344,6 +1356,16 @@ def analyze(path, info, progress):
     an["lum"] = fit_len(v.get("lum", []), n, 128.0)
     an["detail"] = fit_len(v.get("detail", []), n, 50.0)
     an["detail_lo"] = max(2.0, 0.25 * float(np.median(an["detail"]))) if n else 2.0
+    # Real unpadded analysis bins can distinguish a deliberately dark but
+    # visibly detailed subject from an actually black/underexposed picture.
+    raw_lum=np.asarray(v.get("lum",()),dtype=float)
+    raw_detail=np.asarray(v.get("detail",()),dtype=float)
+    raw_p95=np.asarray(v.get("q_p95",()),dtype=float)
+    raw_texture=np.asarray(v.get("q_dark_texture",()),dtype=float)
+    count=min(len(raw_lum),len(raw_detail),len(raw_p95),len(raw_texture))
+    an["relative_dark_picture_support"]=(np.isfinite(raw_lum[:count]) & np.isfinite(raw_detail[:count]) &
+        np.isfinite(raw_p95[:count]) & np.isfinite(raw_texture[:count]) & (raw_lum[:count]>=24.) &
+        (raw_p95[:count]>=108.) & (raw_detail[:count]>=an["detail_lo"]) & (raw_texture[:count]>=.12))
     an["facesize"] = np.array([f[2] if f else 0.0 for f in faces])
     bl = v.get("bodies") or []
     if any(b is not None for b in bl):
@@ -1420,6 +1442,10 @@ from studio.speech import release_whisper, transcribe
 OLLAMA = "http://127.0.0.1:11434"
 AI_MODE = os.environ.get("EDITOR_AI", "auto").strip().lower()          # auto / off
 AI = {"ok": None, "model": None, "tried": 0.0, "disabled": False}
+# One Telegram worker's current job context, never a process-wide inference
+# cancel switch. Direct CLI/background requests do not inherit this state.
+_WORKER_AI = threading.local()
+
 
 
 def gpu_vram_mb():
@@ -1726,6 +1752,11 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
     """
     if _request_evidence is not None:
         _request_evidence.clear()
+    activity=getattr(_WORKER_AI,"activity",None)
+    def check_cancel():
+        if activity is not None and activity["cancel"].is_set():
+            raise Cancelled()
+    check_cancel()
     if not AI.get("ok") or time.time() < AI.get("pause_until", 0):
         return None
     import requests
@@ -1736,13 +1767,24 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
     suffix = ""
     responsive = transport_failed = False
     best, best_score = None, 0
-    for attempt in range(1 if optional else 2):
+    attempts=1 if optional else 2
+    for attempt in range(attempts):
+        check_cancel()
         remain = deadline - time.monotonic()
         if remain <= 0:
             break
         body = _ai_payload(prompt, images, fmt=fmt, think=think, budget=budget, suffix=suffix)
         started = time.monotonic()
+        if activity is not None:
+            # Linearize request admission with the exact job's cancellation.
+            # Never keep the job lock across the blocking model request.
+            with activity["lock"]:
+                check_cancel()
+                started=time.monotonic()
+                # Ephemeral fixed vocabulary only, never prompts or replies.
+                activity["request"]=("visual" if images else "text",attempt+1,attempts,started)
         try:
+            check_cancel()
             r = requests.post(OLLAMA + "/api/chat", timeout=(min(5., remain), remain), json=body, allow_redirects=False)
         except (requests.RequestException, OSError) as exc:
             transport_failed = True
@@ -1751,6 +1793,13 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
         except (TypeError, ValueError) as exc:
             log("local AI request invalid:", type(exc).__name__)
             break
+        finally:
+            if activity is not None:
+                activity["request"]=None
+            # The request just returned or failed: this is a safe boundary.
+            # Do not retry or use its reply if this exact job was cancelled.
+            # We never kill the shared Ollama service or a concurrent caller.
+            check_cancel()
         if r.status_code != 200:
             log(f"local AI request HTTP {r.status_code}")
             if r.status_code in (400, 422):
@@ -1784,6 +1833,7 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
                         best, best_score = out, score
             except (TypeError, ValueError, KeyError, AttributeError):
                 accepted = False
+        check_cancel()
         # Counters only: never emit the message, its thinking text, response
         # bodies or caller data. The final JSON alone is decision evidence.
         log(f"local AI: {'validated final' if accepted else 'no validated final'}, "
@@ -1807,6 +1857,7 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
             budget = retry_budget
         else:
             suffix = "\n\nReply with the requested complete JSON only, matching the listed fields and limits."
+    check_cancel()
     if responsive:
         # A reachable model that produced an invalid/unfinished answer cannot
         # trip the global service pause and suppress the next critical task.
@@ -4010,9 +4061,18 @@ def window_penalty(an, s, e, strict=True):
         if qw < MIN_QUALITY:                           # poor footage: blurry / upscaled / dark / overlaid stretch
             pen += (3.0 if an.get("strict_q") else 1.2) if qw < MIN_QUALITY - 0.15 else 1.0
     lum = an.get("lum", np.zeros(0))[i0:i1]
-    if len(lum) and (lum.mean() < 24 or lum.mean() < 0.35 * float(np.median(an.get("lum", lum)))
-                     or float((lum < 16).mean()) > 0.25):
-        pen += 3.0                                     # (nearly) black, or a black gap inside the shot
+    absolute_dark = len(lum) and (lum.mean() < 24 or float((lum < 16).mean()) > 0.25)
+    relative_dark = len(lum) and lum.mean() < 0.35 * float(np.median(an.get("lum", lum)))
+    support = an.get("relative_dark_picture_support")
+    # The relative comparison to a brighter chapter is not itself black
+    # evidence. Require every real bin of this window to show independently
+    # measured highlights and detail; missing/padded/stale evidence cannot
+    # excuse darkness. Preserve absolute black, cuts, identity and all other
+    # quality penalties, including actual frozen footage.
+    visible_relative_dark = (relative_dark and not absolute_dark and support is not None
+                             and len(support)>=i1 and bool(np.all(support[i0:i1])))
+    if absolute_dark or (relative_dark and not visible_relative_dark):
+        pen += 3.0                                     # (nearly) black, or an unsupported dark stretch
     elif len(lum) and float((lum > 232).mean()) > 0.3:
         pen += 2.5                                     # blown-out white screen / flash frames of the source
     mot = an["motion"][i0:i1]
@@ -13779,7 +13839,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-and-exact-cut-evidence-v2",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-and-relative-dark-evidence-v3",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):
@@ -16304,6 +16364,16 @@ class Bot:
             result = "Job list unavailable. Check local queue storage and retry /jobs."
         self.send(chat, result)
 
+    def local_ai_wait(self, job):
+        """Only this active job's observed local request, with no fake percentile."""
+        activity=getattr(self,"_worker_ai_activity",None)
+        request=activity.get("request") if activity and activity.get("job") is job else None
+        if request is None:
+            return ""
+        kind, attempt, total, started=request
+        elapsed=max(0,int(time.monotonic()-started))
+        return f"Local AI {kind} request {attempt}/{total} · waited {elapsed//60}:{elapsed%60:02d} · progress unknown"
+
     def cancel_job(self, chat, arg):
         if not self.queue_owner(chat):
             self.send(chat, "Job controls are for the paired private owner.")
@@ -16587,6 +16657,11 @@ class Bot:
                          else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
                 activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
                             if cur else "💤 No active job of yours.")
+                waiting=self.local_ai_wait(cur) if cur else ""
+                if waiting:
+                    activity+="\n"+waiting
+                    if getattr(self,"_cancel_requested",None) is cur:
+                        activity+="\nWaiting for the in-flight model request to return or time out; no retry will start."
                 try:
                     queue_count = sum(st=="queued" for job,st in self.journal.jobs_for_chat(chat)
                                       if not cur or job.get("_queue_id") != cur.get("_queue_id"))
@@ -16669,7 +16744,10 @@ class Bot:
                 job["started_at"] = time.time()
                 self.cancel_flag.clear()
                 CANCEL.clear()
+                self._worker_ai_activity={"job":job,"cancel":self.cancel_flag,"request":None,
+                                          "lock":self.job_lock()}
                 self.mark_running(job, "Starting")
+            _WORKER_AI.activity=self._worker_ai_activity
             try:
                 if self.cancel_flag.is_set() or CANCEL.is_set():
                     raise Cancelled()
@@ -16680,7 +16758,9 @@ class Bot:
                 log("job crashed:\n" + traceback.format_exc())
                 self.send(job["chat"], f"Edit stopped during {job.get('stage','startup')[:160]}. Send /status to check the queue.")
             finally:
+                _WORKER_AI.activity=None
                 with self.job_lock():
+                    self._worker_ai_activity=None
                     if job_id:
                         self.journal.finish(job_id)
                     try:
@@ -16876,13 +16956,20 @@ class Bot:
                 if now < getattr(self,"next_edit",0) or now-sent < 4:
                     continue
                 label, frac = state["stage"], state["frac"]
-                if frac is not None:
+                waiting=self.local_ai_wait(job)
+                if frac is not None and not waiting:
                     label += f" · {int(frac*100)}%"
-                if label == last and now-sent < 20:
+                if waiting and self.cancel_flag.is_set():
+                    label="Cancellation requested · "+label
+                    waiting+="\nWaiting for the in-flight model request to return or time out; no retry will start."
+                # The request identity changes the heartbeat, but its elapsed
+                # clock alone must not trigger a message every four seconds.
+                signature=(label,waiting.partition(" · waited ")[0])
+                if signature == last and now-sent < 20:
                     continue
                 elapsed = int(time.time()-t_start)
-                message = f"{label}\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
-                last, sent = label, now
+                message = label+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
+                last, sent = signature, now
                 if mid and self.edit(chat,mid,message):
                     failures = 0
                 else:

@@ -2808,3 +2808,99 @@ Unsupported/no-pace/metadata-only reference profiles, templates, preset effects,
 intro timing, soundtrack landmarks, hard identity/quality gates and cut
 constraints are not changed. This establishes real influence on unmetered
 planning, not better artistic preference or music synchronization.
+
+### Exact recording and sample interval across candidate recovery
+
+On 2e664e8 two individually valid candidate checkpoints from the same
+request could refer to different authorized same-title recordings and
+sample intervals with an identical decoded-excerpt hash. The actual
+competition checked only that hash. A disposable silent-reference mock
+stored candidate 0 from recording A at sample 4 and candidate 1 from
+recording B at sample 48004, both 48000 samples with the same SHA-256.
+Both checkpoint loads individually verified; the previous competition
+restored both and chose candidate 1 for its numerically lower visual cost,
+thereby replacing the chosen recording and shifting the excerpt one second.
+Equal PCM is meaningful content evidence but cannot identify its recording
+and source-clock interval (for example repeated identical material).
+
+The corrected comparison lock requires the same resolved local recording
+path, exact start sample, sample count and SHA-256. A valid restored but
+mismatched recording/range is discarded and rerendered under the existing
+locked recording and sample start; a newly rendered mismatched candidate
+is rejected before decoded QC/ranking, preserving the completed choice.
+Matching legitimate checkpoints remain reusable without rerender. The
+private path is used only for the in-process comparison, not added to
+candidate reports or the selected public result.
+
+Four focused controls cover path-only/offset-only/both mismatch recovery,
+legitimate same-excerpt resume, fresh wrong recording/range/count/digest,
+resolved path aliases and malformed sample fields; the existing checkpoint
+source/file/revocation tests also pass. All recordings are dummy bytes,
+all reference arrays are silent, and waveform verification/visual cost
+values are mocked numerical reports. No authorized music file or protected
+music was accessed, played or generated. Real recording/excerpt fidelity
+and musical preference still require authorized local material.
+
+### Relative-dark source eligibility, not absolute-black relaxation
+
+Actual matched decoded 1280×720 silent 12-second controls (eight-second
+bright textured opening, four-second darker chapter) isolated an erroneous
+source-window exclusion. The visible moving textured reveal at 9.625s had
+mean window luma 35.96, source median 143.23, p95 124–125, measured detail
+131–143 (existing detail floor 38.5), qbin .944, motion 8.8–9.5 and no
+interior cut. The old relative-to-source rule gave it a black-picture penalty
+3.0 and omitted it from `collect_cands`. The new narrow exception permits only
+the relative-darkness term to be withheld when every real, unpadded window
+bin independently measures luma ≥24, highlights p95 ≥108, existing detail
+floor and ≥12% genuine locally dark two-scale texture inside the picture.
+A dark neighborhood excludes bright-overlay edges; this matters: a moving
+bright-title-only control had mean39.75, p95=167, detail2198–2257, qbin .944
+and no card flag, so the first highlights/detail-only experiment falsely
+admitted it. Its actual dark textured area was below .001; the corrected
+bound excludes it, the dim/underexposed control (p95 34–35), and the actual
+black tail. The visible control had dark texture about .24; penalty now 0.0,
+its candidate reaches the real director contact sheet and an explicitly mocked
+pixel-grounded resolution is retained by assignment. Unknown/truncated
+support, failed repair, known bad/card/frozen frames, wrong identity, absolute
+black and sampled black gaps retain exclusions. The extra texture measurement
+is limited to potentially dark, highlighted frames, never inferred from
+padding or semantic labels. This establishes decoded source eligibility
+rather than viewer preference or proof of unobserved between-sample events.
+
+### 2026-12-25 native compact story retention and hosted visual gate
+
+On the owner's existing RTX 3080 Ti 12 GiB test environment, exact isolated review
+`65cc4070baa99399412603f241d82d5caef375a7` (parent `5b501f9` plus compact
+story and chronological coverage) used the same three previously generated
+silent clips, same seed43/brief, identical actual displayed card data and
+image digests. The upstream unavailable advisory stages were replayed as
+absence, not fabricated model outputs. A fresh genuine Qwen3-VL:8b model
+response passed the actual story validator (first prediction limit3000
+returned no final; same-schema bounded5800 retry returned validated final
+at4002 completion tokens, 62.67s overall). It chose source1@.875s hook,
+source2@1.125s payoff and source0@2.125s resolution. Unlike the preceding
+native compact-only render, which retained only the resolution
+(1/3), the later hard grounded assignment retained all three through
+independent reader-traced output samples, absolute errors 8.33, 8.33 and
+7.14ms at output frames26/134/231. Decoded output: 270 frames,9.000s,
+480x854, H264 NVENC, intentional silence; no freeze/black/flashcut/soft/repeat
+fault, correct source sequence[1,2,0]. Total replay92.21s; model unloaded,
+existing installed editor unchanged. This validates actual story choice and
+retention on one controlled case, not full fresh upstream inference or
+human preference.
+
+Hosted exact `2b1995b` Linux visual pilot run51740796559 job159950992781
+completed success: pinned Qwen3-VL:4b-instruct, 17/17 parsed genuine model
+responses, both alternatives directed with three independently retained
+anchor phases, selected 12s clean decoded edit, no degradation. The
+shuffle-family chronology gate remains separate and cannot be inferred
+from this visual pilot.
+
+Windows2025 exact `d75853a` source targeted run51743634106/job159960142784
+verified manifest and all 28 real matched/creative-status tests with Gyan
+FFmpeg9.1 and Python3.12.10; no skips, failures or network attempts. Both
+native source and presented-master exact decoded identity controls pass,
+and SQLite fixture releases its DB handle. Full integrated Windows gate
+still needed. The earlier real Windows cleanup/rollback/pin targeted
+protocol gate run51741526034 passed eight tests after the CRLF fixture fix.
+No user media or credentials in these results.

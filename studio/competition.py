@@ -326,6 +326,32 @@ def evidence(result, metrics):
                 median_nearby_onset_offset_ms=round(float(np.median(offsets)),2) if offsets else None)
 
 
+def _excerpt_identity(result):
+    """The recording and decoded sample interval, not merely its content hash.
+
+    Repeated or identical portions of separately authorized recordings can
+    have identical PCM. That does not authorize relocating the chosen excerpt.
+    """
+    excerpt = result.get("excerpt") or {}
+    path = result.get("_music_path")
+    if not result.get("music") or not path or not isinstance(excerpt, dict):
+        return None
+    start, samples, digest = (excerpt.get(k) for k in ("start_sample", "samples", "sha256"))
+    if (type(start) is not int or start < 0 or type(samples) is not int or samples <= 0
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        return None
+    try:
+        return Path(path).resolve(), start, samples, digest
+    except (OSError, ValueError, TypeError, RuntimeError):
+        return None
+
+
+def same_locked_excerpt(leader, candidate):
+    chosen = _excerpt_identity(leader)
+    return chosen is not None and chosen == _excerpt_identity(candidate)
+
+
 def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             meta_title='', music_path=None, out_path=None, candidate_store=None,
             reference_loader=None, preview_factory=None):
@@ -372,7 +398,7 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                 restored=None  # unreadable optional checkpoint cannot prevent rendering
             if restored and best and best.get("_music_path") and best.get("excerpt"):
                 # Never compare masters using a different recording section.
-                if (restored[0].get("excerpt") or {}).get("sha256")!=best["excerpt"].get("sha256"):
+                if not same_locked_excerpt(best, restored[0]):
                     restored=None
             if not restored and i and best is not None and proposal['pace'] in ('auto',None):
                 proposal = direction(best, brief, ask if enabled and best.get('ai') else lambda _: None)
@@ -410,8 +436,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
                                     subject_context=result.get("subject_context"),
                                 creative_direction=result.get("creative_direction"),
                                 identity=result.get("identity"))
-                    if locked and best['excerpt']['sha256'] != result['excerpt'].get('sha256'):
-                        raise ValueError('Candidate soundtrack excerpt changed')
+                    if locked and not same_locked_excerpt(best, result):
+                        raise ValueError('Candidate soundtrack recording or exact excerpt changed')
                     metrics = inspect_render(result)
                     if candidate_store is not None:
                         try:candidate_store.save(i,result,proposal)

@@ -239,6 +239,120 @@ class QueueControlBotTests(unittest.TestCase):
         worker.join(5)
         self.assertFalse(worker.is_alive())
 
+    def test_cancel_during_local_inference_stops_at_response_and_status_shows_actual_wait(self):
+        import time
+        import requests
+        from test_ai_requests import response
+        e=self.editor
+        first=self.submit(name="Current job")
+        second=self.submit(name="Next job")
+        entered,release=threading.Event(),threading.Event()
+        first_calls=[];completed=[]
+        def post(_url,**kw):
+            body=kw['json']
+            content=body['messages'][0]['content']
+            if 'FIRST_PRIVATE_PROMPT' in content:
+                first_calls.append(1)
+                if len(first_calls)==1:
+                    entered.set()
+                    if not release.wait(8): raise OSError('fixture timed out')
+                    # No valid final; normally retries with larger budget.
+                    return response(thinking='PRIVATE_DRAFT_SENTINEL',done='length')
+            return response('{"valid":true}',tokens=100)
+        def work(job):
+            job['stage']='Planning local edit'
+            prompt='FIRST_PRIVATE_PROMPT' if job is first else 'NEXT_PRIVATE_PROMPT'
+            value=e.ai_json(prompt,['PRIVATE_IMAGE_SENTINEL'])
+            completed.append((job['_queue_id'],value))
+        with mock.patch.object(e,'AI',dict(ok=True,model='qwen3-vl:8b',fails=0)), \
+             mock.patch.object(requests,'post',side_effect=post):
+            worker=self.start_worker(work)
+            self.addCleanup(release.set)
+            try:
+                self.assertTrue(entered.wait(3))
+                self.request('/status')
+                status1=self.bot.send.call_args.args[1]
+                time.sleep(1.1)
+                self.request('/status')
+                status2=self.bot.send.call_args.args[1]
+                self.request('/cancel '+first['_queue_id'])
+                self.request('/status')
+                cancelling=self.bot.send.call_args.args[1]
+                # Other/background callers must not inherit this job's cancel.
+                self.assertEqual(e.ai_json('UNRELATED_REQUEST',optional=True),{'valid':True})
+            finally:
+                release.set()
+                self.bot.jobs.put(None)
+                worker.join(8)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(first_calls),1,'cancelled edit retried the model after its safe response boundary')
+        self.assertEqual(completed,[(second['_queue_id'],{'valid':True})])
+        self.assertIn('Local AI visual request 1/2',status1)
+        self.assertIn('Local AI visual request 1/2',status2)
+        import re
+        def seconds(text):
+            match=re.search(r"waited (\d+):(\d{2})",text)
+            self.assertIsNotNone(match)
+            return int(match.group(1))*60+int(match.group(2))
+        self.assertGreaterEqual(seconds(status2)-seconds(status1),1)
+        self.assertIn('progress unknown',status2)
+        self.assertIn('Cancellation requested',cancelling)
+        self.assertIn('Local AI visual request 1/2',cancelling)
+        for secret in ('FIRST_PRIVATE_PROMPT','PRIVATE_DRAFT_SENTINEL','PRIVATE_IMAGE_SENTINEL'):
+            self.assertNotIn(secret,status1+status2+cancelling)
+        self.assertEqual(self.bot.journal.pending(),[])
+        self.kill.assert_not_called()
+        self.request('/status')
+        self.assertNotIn('Local AI visual request',self.bot.send.call_args.args[1])
+
+    def test_inference_wait_is_visible_in_real_running_edit_heartbeat(self):
+        import requests
+        from test_ai_requests import response
+        e=self.editor
+        source=self.folder/'local-source.mp4';source.write_bytes(b'local metadata marker; never decoded')
+        work=self.folder/'work';work.mkdir();inbox=self.folder/'inbox';inbox.mkdir()
+        job=self.bot.journal.add(dict(chat=1,text='edit',paths=[str(source)],items=[],seed=4))
+        self.bot.jobs.put(job)
+        self.bot.send=mock.Mock(return_value={'message_id':7})
+        entered,heartbeat,release=threading.Event(),threading.Event(),threading.Event()
+        messages=[]
+        def edit(chat,mid,text):
+            messages.append((chat,mid,text))
+            if 'Local AI visual request 1/2' in text:
+                heartbeat.set()
+            return True
+        self.bot.edit=mock.Mock(side_effect=edit)
+        def infer(*args,**kwargs):
+            entered.set()
+            if not release.wait(8): raise OSError('fixture timed out')
+            return response('{"valid":true}',tokens=100)
+        def render(paths,opts,progress,wd,**kwargs):
+            progress('Planning local edit',frac=.5,stage=True)
+            self.assertEqual(e.ai_json('HEARTBEAT_PRIVATE_PROMPT',['PRIVATE_IMAGE']),{'valid':True})
+            raise e.UserError('controlled stop before rendering')
+        self.bot.is_allowed=lambda *a:True
+        with mock.patch.multiple(e,WORK=work,INBOX=inbox,LAST=self.folder/'last',LIBRARY_DIR=self.folder/'library',
+                                 OUT_DIR=self.folder/'out',CACHE=self.folder,AI_MODE='off'), \
+             mock.patch.object(e,'AI',dict(ok=True,model='qwen3-vl:8b',fails=0)), \
+             mock.patch.object(e,'save_cfg'),mock.patch.object(e,'make_edit',side_effect=render), \
+             mock.patch.object(requests,'post',side_effect=infer):
+            worker=self.start_worker(self.bot.run_job)
+            self.addCleanup(release.set)
+            try:
+                self.assertTrue(entered.wait(4),'model request did not start')
+                self.assertTrue(heartbeat.wait(4),'real reporter did not show an in-flight model request')
+                chat,mid,text=messages[-1]
+                self.assertEqual((chat,mid),(1,7))
+                self.assertIn('progress unknown',text)
+                self.assertIn('Elapsed ',text)
+                self.assertNotIn('HEARTBEAT_PRIVATE_PROMPT',text)
+                self.assertNotIn('PRIVATE_IMAGE',text)
+                self.assertNotIn('%',text)
+            finally:
+                release.set();self.bot.jobs.put(None);worker.join(8)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.bot.journal.pending(),[])
+
     def test_running_cancel_cannot_cross_next_job_or_resume_after_restart(self):
         first=self.submit(name="Cancel current")
         second=self.submit(name="Keep second")

@@ -187,6 +187,21 @@ attempts ran (seven after the ceiling); the corrected path makes one attempt,
 retains that completed clip, and reports incomplete verified coverage and the
 time ceiling. The clock/provider/transport are mocked; this does not establish
 a real provider latency guarantee.
+The private Bot now shares this per-subject deadline with optional symbolic
+B-roll discovery and section attempts. If the primary acquisition budget is
+spent, B-roll cannot restart it. When a B-roll request was already in flight,
+its completed verified receipt remains usable. A mocked elapsed-clock Bot
+handoff with one actual 8-second silent clip previously made three extra
+B-roll queries after the ceiling and lost the final coverage reason when
+rendering advanced; the corrected run makes zero such queries and retains that
+reason in the actual active job's `/status` and heartbeat. The existing
+successful-preview feedback message also retains the latest completed subject
+acquisition summary without displacing creative-review details in the limited
+preview caption or requiring an extra Telegram request. This is transient
+reporting for the exact active job, not proof of final editorial quality or a
+durable historical receipt; another job cannot inherit it. In-flight provider
+work still needs to finish or time out, and earlier discovery/reference/preview
+substeps have their own bounds rather than an exact wall-clock guarantee.
  A separate
 strictly local silent fixture on 127.0.0.1 with installed yt-dlp 2026.12.12 and
 FFmpeg 7.1.6 produced both requested 2–6s and 7–11s after-move receipts; both

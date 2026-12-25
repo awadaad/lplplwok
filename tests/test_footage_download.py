@@ -401,6 +401,40 @@ class SectionDownload(unittest.TestCase):
         self.assertEqual([meta['vid'] for _,meta in out],['broll_fixtureID','broll_secondID'])
         self.assertTrue(all(meta['sha256']==hashlib.sha256(Path(path).read_bytes()).hexdigest() for path,meta in out))
 
+    def test_broll_deadline_keeps_inflight_verified_receipt_but_launches_no_next_query(self):
+        video=self.clip('valid.mp4',5);clock=[0.]
+        row=dict(id='fixtureID',title='Symbolic fixture',duration=60)
+        def native(cmd,**kw):
+            if cmd[0]!='mock-yt-dlp':return self.real_sh(cmd,**kw)
+            self.attempts.append((cmd,kw));lo,hi=map(float,self.requested(cmd)[0][1:].split('-'))
+            self.section(cmd,'fixtureID',lo,hi,video);clock[0]=11.
+            return self.result(1,b'fixture completed before next request')
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_search',return_value=[row]) as search, \
+             patch.object(e,'_ytdlp',return_value=['mock-yt-dlp','--ignore-config']),patch.object(e,'sh',side_effect=native):
+            out=e.gather_broll(self.dest,n=3,clip_len=5,rng=random.Random(9),category='gym',deadline=10.)
+        search.assert_called_once();self.assertEqual(search.call_args.kwargs['deadline'],10.)
+        self.assertEqual(len(self.attempts),1);self.assertEqual(len(out),1)
+        self.assertEqual(out[0][1]['sha256'],hashlib.sha256(Path(out[0][0]).read_bytes()).hexdigest())
+
+    def test_broll_deadline_expiring_in_discovery_never_starts_native_transfer(self):
+        clock=[0.];row=dict(id='fixtureID',title='Symbolic fixture',duration=60)
+        def search(*args,**kw):clock[0]=11.;return [row]
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_search',side_effect=search) as queried, \
+             patch.object(e,'sh',side_effect=AssertionError('transfer after discovery consumed ceiling')):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(9),category='gym',deadline=10.),[])
+        queried.assert_called_once()
+
+    def test_broll_discovery_does_not_launch_search_after_local_setup_consumes_deadline(self):
+        clock=[0.]
+        def setup():clock[0]=11.;return ['mock-yt-dlp']
+        with patch.object(e.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(e,'_ytdlp',side_effect=setup) as prepared, \
+             patch.object(e,'sh',side_effect=AssertionError('search after local setup consumed ceiling')):
+            self.assertEqual(e.gather_broll(self.dest,n=3,rng=random.Random(9),category='gym',deadline=10.),[])
+        prepared.assert_called_once()
+
     def test_soft_deadline_retains_inflight_partial_receipt_no_later_source_or_retry(self):
         video=self.clip('valid.mp4',8);clock=[0.]
         def transport(cmd,**kw):

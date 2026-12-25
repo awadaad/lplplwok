@@ -498,6 +498,93 @@ class CommandAuditTests(unittest.TestCase):
         self.assertEqual(job['paths'],[str(latest)])
         self.assertEqual(job['text'],'10s fast')
 
+    def test_expired_subject_acquisition_skips_optional_remote_broll_and_keeps_status(self):
+        import hashlib,subprocess,threading
+        from pathlib import Path
+        from contextlib import ExitStack
+        e=self.e;clock=[0.];observed=[]
+        self.b.cancel_flag=threading.Event();self.b.edit=Mock(return_value=True)
+        inbox=self.folder/'input';inbox.mkdir()
+        e.CANCEL.clear();self.addCleanup(e.CANCEL.clear)
+        self.c['ai']=False
+        self.message('Ava Star');job=self.b.jobs.get_nowait();self.b.current=job
+        terminal='Acquisition verified coverage incomplete/unavailable; retaining candidates · 0.0/60.0s verified (0/3 source IDs), 1 candidate clips. Stop: acquisition time safety ceiling.'
+        def gather(name,dest,progress,**kw):
+            clock[0]=11.
+            path=Path(dest)/'verified.mp4'
+            subprocess.run([e.FFMPEG,'-v','error','-y','-f','lavfi','-i','testsrc2=size=128x72:rate=15',
+                            '-t','8','-an','-c:v','libx264','-pix_fmt','yuv420p',str(path)],
+                           check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=20)
+            self.assertEqual(kw['deadline'],10.)
+            kw['outcome']['coverage_summary']=terminal
+            progress(terminal,stage=True)
+            return [(str(path),dict(vid='fixture',video_only_verified=True,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))]
+        def render(paths,opts,progress,wd,**kw):
+            self.assertEqual(len(paths),1);self.assertFalse(e.media_info(paths[0])['has_audio'])
+            progress('Rendering next stage',stage=True)
+            self.assertEqual(self.b.acquisition_note({'chat':1}),'')  # different job, same owner
+            self.message('/status');observed.append(self.b.send.call_args.args[1])
+            raise e.UserError('controlled stop before rendering')
+        with ExitStack() as stack:
+            stack.enter_context(patch.multiple(e,WORK=self.folder/'work',LAST=self.folder/'last',INBOX=inbox,
+                                              LIBRARY_DIR=self.folder/'library',OUT_DIR=self.folder/'out',
+                                              RUNNING_JOB=self.folder/'running.json',AI_MODE='off'))
+            stack.enter_context(patch.object(e.time,'monotonic',side_effect=lambda:clock[0]))
+            stack.enter_context(patch.object(e.acquisition,'SOFT_DEADLINE_S',10.))
+            stack.enter_context(patch.object(e,'library_load',return_value=[]))
+            stack.enter_context(patch.object(e,'gather_footage',side_effect=gather))
+            stack.enter_context(patch.object(e,'make_edit',side_effect=render))
+            stack.enter_context(patch.dict(e.YT_BLOCK,bot=False,login=False))
+            search=stack.enter_context(patch.object(e,'_search',return_value=[]))
+            self.b.run_job(job)
+            search_count=search.call_count
+        self.assertIn('Rendering next stage',observed[0])
+        self.assertEqual((search_count,terminal in observed[0]),(0,True),
+                         'actual Bot optional queries after ceiling / terminal coverage visible from /status')
+        self.assertEqual(self.b.acquisition_note(job),'')  # completion/cancellation does not retain previous job's state
+
+    def test_nonexpired_subject_handoff_reuses_deadline_and_retains_milestone_on_completion(self):
+        import threading
+        from pathlib import Path
+        from contextlib import ExitStack
+        e=self.e;clock=[0.];inbox=self.folder/'input';inbox.mkdir();out=self.folder/'out';out.mkdir()
+        self.b.cancel_flag=threading.Event();self.b.edit=Mock(return_value=True);self.b.hq=None
+        self.b.outbox=Mock();self.b.outbox.contains_master.return_value=False
+        self.b.send_preview=Mock(return_value=True);self.c['ai']=False
+        self.message('Ava Star');job=self.b.jobs.get_nowait();self.b.current=job
+        terminal='Acquisition verified coverage target reached · 12.0/12.0s verified (2/2 source IDs), 3 candidate clips. Stop: verified usable coverage target reached.'
+        # The renderer and acquired-input evidence are mocked here; this is
+        # only a control for actual Bot completion/status routing, not render QC.
+        def gather(name,dest,progress,**kw):
+            self.assertEqual(kw['deadline'],10.);clock[0]=5.
+            kw['outcome']['coverage_summary']=terminal;progress(terminal,stage=True)
+            path=Path(dest)/'fixture.mp4';path.write_bytes(b'local synthetic source marker')
+            return [(str(path),dict(vid='fixture',title='fixture'))]
+        def render(paths,opts,progress,wd,**kw):
+            progress('Rendering next stage',stage=True)
+            master=out/'master.mp4';master.write_bytes(b'mocked output marker');preview=wd/'preview.mp4';preview.write_bytes(b'mocked preview marker')
+            return dict(path=str(master),preview=str(preview),title='fixture',hashtags=[],mode='montage',duration=10,shots=4,
+                        music=False,competition=dict(winner=0,trials=1,metrics=dict(silent=True),job='trial'),degraded=False)
+        with ExitStack() as stack:
+            stack.enter_context(patch.multiple(e,WORK=self.folder/'work',LAST=self.folder/'last',INBOX=inbox,
+                                              LIBRARY_DIR=self.folder/'library',OUT_DIR=out,
+                                              RUNNING_JOB=self.folder/'running.json',AI_MODE='off'))
+            stack.enter_context(patch.object(e.time,'monotonic',side_effect=lambda:clock[0]))
+            stack.enter_context(patch.object(e.acquisition,'SOFT_DEADLINE_S',10.))
+            stack.enter_context(patch.object(e,'library_load',return_value=[]))
+            stack.enter_context(patch.object(e,'gather_footage',side_effect=gather))
+            broll=stack.enter_context(patch.object(e,'gather_broll',return_value=[]))
+            stack.enter_context(patch.object(e,'make_edit',side_effect=render))
+            stack.enter_context(patch.object(e,'feedback_record'))
+            stack.enter_context(patch.dict(e.YT_BLOCK,bot=False,login=False))
+            self.b.run_job(job)
+        broll.assert_called_once();self.assertEqual(broll.call_args.kwargs['deadline'],10.)
+        self.b.send_preview.assert_called_once()
+        self.assertNotIn(terminal,self.b.send_preview.call_args.args[2])
+        delivered=[call.args[1] for call in self.b.send.call_args_list if 'How good is this edit?' in call.args[1]]
+        self.assertEqual(len(delivered),1);self.assertIn(terminal,delivered[0])
+        self.assertEqual(self.b.acquisition_note(job),'')
+
     def test_delivery_binds_only_current_saved_sources(self):
         import threading
         work=self.folder/'work';work.mkdir()

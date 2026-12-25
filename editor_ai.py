@@ -2547,7 +2547,9 @@ def _dl_error(stderr):
         log("download error:", lines[-1].strip()[:220])
 
 
-def _search(query, n=20, site="yt"):
+def _search(query, n=20, site="yt", *, deadline=None):
+    if _remote_deadline_expired(deadline):
+        return []
     if site == "tiktok":
         tag = re.sub(r"[^a-z0-9]", "", query.lower())
         target = f"https://www.tiktok.com/tag/{tag}"
@@ -2556,8 +2558,15 @@ def _search(query, n=20, site="yt"):
         target = f"ytsearch{n}:{query}"
         extra = []
     try:
-        p = sh(_ytdlp() + ["--flat-playlist", "-J", *extra, target], timeout=120)
+        prefix=_ytdlp()
+        if deadline is not None:
+            _remote_cancel_check()
+            if _remote_deadline_expired(deadline):
+                return []  # Local setup consumed the remaining acquisition budget.
+        p = sh(prefix + ["--flat-playlist", "-J", *extra, target], timeout=120)
         j = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
+    except Cancelled:
+        raise
     except Exception:
         return []
     if not isinstance(j, dict):
@@ -18328,6 +18337,9 @@ class Bot:
                          else "Finalizing" if cur and getattr(self,"_job_finalizing",None) is cur else "Working")
                 activity = (f"⏳ {state} {elapsed//60}:{elapsed%60:02d} · {cur.get('stage', 'Starting')}"
                             if cur else "💤 No active job of yours.")
+                acquisition_note=self.acquisition_note(cur) if cur else ""
+                if acquisition_note:
+                    activity+="\n"+acquisition_note
                 waiting=self.local_ai_wait(cur) if cur else ""
                 if waiting:
                     activity+="\n"+waiting
@@ -18461,6 +18473,11 @@ class Bot:
                 # before DELETE commits leaves the verified workspace intact.
                 if checkpoints.valid_id(job_id):
                     shutil.rmtree(WORK/("job_"+job_id),ignore_errors=True)
+
+    def acquisition_note(self, job):
+        """Transient, exact current-job coverage milestone; never another job's."""
+        rec=getattr(self,"_acquisition_milestone",None)
+        return rec[1] if rec and rec[0] is job else ""
 
     def mark_running(self, job, stage):
         """A marker on disk while an edit runs. If the whole program dies (a crash inside a native library, out of
@@ -18682,18 +18699,19 @@ class Bot:
                     waiting+="\nWaiting for the in-flight model request to return or time out; no retry will start."
                 # The request identity changes the heartbeat, but its elapsed
                 # clock alone must not trigger a message every four seconds.
-                signature=(label,waiting.partition(" · waited ")[0])
+                acquisition_note=self.acquisition_note(job)
+                signature=(label,waiting.partition(" · waited ")[0],acquisition_note)
                 if signature == last and now-sent < 20:
                     continue
                 elapsed = int(time.time()-t_start)
-                message = label+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
+                message = label+("\n"+acquisition_note if acquisition_note else "")+("\n"+waiting if waiting else "")+f"\nElapsed {elapsed//60}:{elapsed%60:02d} · /status · /cancel"
                 last, sent = signature, now
                 if mid and self.edit(chat,mid,message):
                     failures = 0
                 else:
                     failures += 1
                     if failures == 2 and not stop.is_set():
-                        self.send(chat,"Live updates unavailable. Use /status. Last step: "+label)
+                        self.send(chat,"Live updates unavailable. Use /status. Last step: "+label+("\n"+acquisition_note if acquisition_note else ""))
 
         reporter = threading.Thread(target=report,daemon=True)
 
@@ -18797,24 +18815,33 @@ class Bot:
                         library_sources=[(x["path"], {"vid":x.get("vid"),"title":x.get("title",""),"channel":x.get("channel",""),
                                                      "official":False,"library":True,"legacy_channel_hint":bool(x.get("official"))})
                                          for x in lib_]
+                        # Optional symbolic B-roll shares this subject's soft
+                        # acquisition budget; it must not restart remote work.
+                        acquisition_deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
+                        acquisition_outcome={}
                         try:
                             got = gather_footage(it["name"], wd / "src", progress,
                                 n_videos=max(4, 8-min(4,len(lib_vids))), exclude=lib_vids,
                                 brief=it.get("brief") or job.get("text") or it["name"],
                                 target_length=source_opts.get("length",prefs.get("length",DEFAULTS["length"])),
-                                pace=source_opts.get("pace",prefs.get("pace","auto")),existing=library_sources,analysis_memo=acquisition_memo)
+                                pace=source_opts.get("pace",prefs.get("pace","auto")),existing=library_sources,analysis_memo=acquisition_memo,
+                                deadline=acquisition_deadline,outcome=acquisition_outcome)
                         except UserError:
                             if not lib_:
                                 raise
                             progress("No new footage available. Using the verified local collection.")
                             got = []
+                        coverage_note=acquisition_outcome.get("coverage_summary")
+                        if isinstance(coverage_note,str) and coverage_note:
+                            self._acquisition_milestone=(job,f"Source request {i+1}/{len(job['items'])}: {coverage_note[:300]}")
                         got = library_sources + got
-                        if got and not YT_BLOCK["bot"] and not re.search(r"(?i)\bnobroll\b", job["text"] or ""):
+                        if (got and not YT_BLOCK["bot"] and not _remote_deadline_expired(acquisition_deadline)
+                                and not re.search(r"(?i)\bnobroll\b", job["text"] or "")):
                             cat_ = subject_category({"name": it["name"], "topic": job.get("text")},
                                                     [g[1].get("title", "") for g in got if isinstance(g[1], dict)])
                             log(f"subject world: {cat_}")
                             got += gather_broll(wd / "src" / "broll", progress, rng=random.Random(job["seed"]),
-                                                category=cat_)
+                                                category=cat_,deadline=acquisition_deadline)
                         paths += [g[0] for g in got]
                         job.setdefault("src_meta", {}).update({g[0]: g[1] for g in got})
                         title = it["name"]
@@ -19108,7 +19135,9 @@ class Bot:
                 c["rate_edit"] = eid
                 save_cfg(self.cfg)
                 if sent_now:
-                    self.send(chat, "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
+                    acquisition_note=self.acquisition_note(job)
+                    self.send(chat, (acquisition_note+"\n\n" if acquisition_note else "")+
+                                    "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
                                     "(e.g. “3 too slow”, “5 great transitions”, “2 wrong person”).")
             except Exception as e_fb:
                 log("feedback:", e_fb)
@@ -19146,6 +19175,8 @@ class Bot:
         finally:
             if acquisition_memo is not None:acquisition_memo.clear()
             stop.set()
+            if self.acquisition_note(job):
+                self._acquisition_milestone=None
             # The worker owns durable workspace disposal after journal.finish.
             # A local/non-journal replay still owns its temporary workspace.
             if not checkpoints.valid_id(durable_id):
@@ -19333,7 +19364,7 @@ BROLL_QUERIES = {   # symbolic inserts seen in the reference edits (never other 
 }
 
 
-def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=None):
+def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=None, *, deadline=None):
     """A few short symbolic shots (animal / luxury object / night city) like the reference edits cut in.
     Short, few, and never on the drop: the edit stays about the person. The shots fit the subject's world: a gym
     creator gets barbells and chalk, not gold grillz."""
@@ -19349,15 +19380,20 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
     out=[];seen=set()
     for q in qs:
         _remote_cancel_check()
-        if YT_BLOCK["bot"]:
+        if YT_BLOCK["bot"] or _remote_deadline_expired(deadline):
             break
         try:
             if progress:
                 progress(f"🎞 Getting a symbolic shot: “{q}”…")
             _remote_cancel_check()
-            res=[e for e in _search(q,6,"yt") if 20<=(e["duration"] or 0)<=900
+            if _remote_deadline_expired(deadline):
+                break
+            found=_search(q,6,"yt",deadline=deadline) if deadline is not None else _search(q,6,"yt")
+            res=[e for e in found if 20<=(e["duration"] or 0)<=900
                  and not re.search(r"(?i)compilation|#shorts|tutorial|edit",e["title"])]
             _remote_cancel_check()
+            if _remote_deadline_expired(deadline):
+                break
             if not res:
                 continue
             # Keep the query's ranking and take the first valid unused result;
@@ -19375,11 +19411,11 @@ def gather_broll(dest_dir, progress=None, n=3, clip_len=5.0, rng=None, category=
             url=f"https://www.youtube.com/watch?v={ident}"
             for attempt in range(2):
                 _remote_cancel_check()
-                if YT_BLOCK["bot"]:
+                if YT_BLOCK["bot"] or _remote_deadline_expired(deadline):
                     break
                 with tempfile.TemporaryDirectory(prefix=".footage-broll-",dir=dest_dir.resolve(),ignore_cleanup_errors=True) as folder:
                     stage=Path(folder)
-                    terminal=_remote_video_attempt(stage,url,{a:b},min(300,max(90,60+int(5*(b-a)))))
+                    terminal=_remote_video_attempt(stage,url,{a:b},min(300,max(90,60+int(5*(b-a)))),deadline=deadline)
                     path=_remote_receipts(stage,ident,{a:b}).get(a)
                     proof=_remote_clip_proof(path,b-a) if path is not None else None
                     committed=_remote_clip_commit(path,dest_dir.resolve(),"broll_"+ident,a,proof) if proof else None
@@ -19923,14 +19959,15 @@ def review_acquired_footage(rows, name, ref, human, name_only, progress=None, de
 
 
 def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_len=8.0, exclude=(),
-                   *, brief="",target_length=30.,pace=None,existing=(),analysis_memo=None):
+                   *, brief="",target_length=30.,pace=None,existing=(),analysis_memo=None,deadline=None,outcome=None):
     """Adaptive acquisition of subject footage. Stop only on verified usable
     coverage, actual no-improvement/exhaustion, restricted source, or explicit
     work/time ceiling. Metadata and preview hints never prove identity.
     Every acquired candidate remains available for final source review."""
     dest_dir=Path(dest_dir);dest_dir.mkdir(parents=True,exist_ok=True)
     DL_ERRORS.clear();YT_BLOCK.update(bot=False,login=False)
-    deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
+    if deadline is None:
+        deadline=time.monotonic()+acquisition.SOFT_DEADLINE_S
     notify=progress or (lambda *a,**k:None)
     notify(f"Checking public subject information for {name}…",stage=True)
     subject=acquisition_subject_context(name)
@@ -20172,7 +20209,10 @@ def gather_footage(name, dest_dir, progress=None, n_videos=8, per_video=3, clip_
         elif _YT_SETUP.get("note"):hint=" "+_YT_SETUP["note"]
         raise UserError(f"I couldn't acquire usable video sources for {name}. Reason: {why}. {stop_reason}.{hint} You can also send authorized links or videos.")
     status="verified coverage target reached" if coverage["met"] else "verified coverage incomplete/unavailable; retaining candidates"
-    notify(f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}.",stage=True)
+    summary=f"Acquisition {status} · {coverage['seconds']:.1f}/{coverage['target_seconds']:.1f}s verified ({coverage['sources']}/{coverage['target_sources']} source IDs), {len(out)} candidate clips. Stop: {stop_reason}."
+    if outcome is not None:
+        outcome["coverage_summary"]=summary
+    notify(summary,stage=True)
     log(f"footage of {name}: {len(out)} clips from {len(done_ids)} videos; {status}; {stop_reason}")
     return out
 

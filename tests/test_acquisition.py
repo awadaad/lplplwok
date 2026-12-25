@@ -206,7 +206,9 @@ class RealGatherRoutingTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(e,'prescreen',side_effect=screen))
             # Unreviewed material does not count towards verified usable coverage.
             stack.enter_context(mock.patch.object(e,'review_acquired_footage',return_value=[]))
-            result=e.gather_footage('Ava Star',dest,lambda text=None,**kw:messages.append(text),n_videos=8,target_length=30)
+            outcome={}
+            result=e.gather_footage('Ava Star',dest,lambda text=None,**kw:messages.append(text),n_videos=8,target_length=30,deadline=10.,outcome=outcome)
+            self.assertEqual(outcome['coverage_summary'],messages[-1])
             self.assertEqual(len(attempts),1,'adaptive batch launched a new source/retry after soft ceiling')
             self.assertEqual(len(result),1)
             self.assertEqual(result[0][1]['sha256'],hashlib.sha256(Path(result[0][0]).read_bytes()).hexdigest())

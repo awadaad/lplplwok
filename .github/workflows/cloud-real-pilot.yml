@@ -1,4 +1,4 @@
-name: Diagnose narrative card coverage and model rejection
+name: Closing-picture evidence: exact NASA and narrative pilots
 on:
   push:
     branches:
@@ -28,9 +28,167 @@ jobs:
       - name: Extract exact public source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/15c61de4be12bbf6ac877c166d0a31edaaa03874.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/c4268b399c7b77d7b4d71514137d3dc03e7c63b4.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-15c61de4be12bbf6ac877c166d0a31edaaa03874" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-c4268b399c7b77d7b4d71514137d3dc03e7c63b4" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Dependencies and Linux regression suite
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/test-data"
+          export EDITOR_AI=off
+          python -m unittest discover -s tests -q
+      - name: Actual seed bootstrap and relevance without media or model
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          export EDITOR_DATA="$RUNNER_TEMP/seed-only-data" EDITOR_AI=off EDITOR_REFERENCE_LIBRARY="$RUNNER_TEMP/nonexistent"
+          python -u - <<'PY'
+          import json, editor_ai as e
+          from studio import references
+          e._search=lambda *args,**kwargs: []
+          def reject(*args,**kwargs):
+              raise AssertionError("Raw media or model access is unnecessary")
+          e.measure_clip=reject
+          e.ai_json=reject
+          assert e.bootstrap_reference_knowledge()==22
+          assert e.bootstrap_reference_knowledge()==0
+          with references.Index(e.CACHE/"reference_index.sqlite3") as index:
+              assert index.stats()==dict(indexed=22,measured=22)
+              assert not index.db.execute("SELECT COUNT(*) FROM local_files").fetchone()[0]
+          prior=dict(shot=2.,palette="mono",hits=.4)
+          results={}
+          for query in ("DreamDuo Films 2 Weeks in Italy","Bright Side Network showreel","SETHLUI Bangkok street food","Amit Haware Everest","Dhilung Kirat After Storm","Lucas Brunelle Great Wall biking","RoutineRebel Yellow eyed penguins","planetary Mars Jupiter","Guadeloupe fortress architecture","Aberfeldy sheep","football penalty"):
+              found=e.find_inspiration(query,e.CACHE,None,topic=query,deep=0)
+              results[query]=dict(watched=found["watched"],profiles=found["reference_profiles"],prior=e.reference_style(prior,found))
+          print("SEED VERIFIED "+json.dumps(results,ensure_ascii=True))
+          for query in list(results)[:7]:
+              found=results[query]
+              assert found["watched"]==1,found
+              row=found["profiles"][0]
+              origin=row["provenance"]["seed_provenance"]
+              assert origin["validation_run"]==51696226720 and origin["model"]=="qwen3-vl:4b-instruct"
+              assert origin["observation_run"]==51696226720
+              assert set(row["techniques"]["ai"])=={"content"}
+              assert "shot" not in row["techniques"] and "bpm" not in row["techniques"]
+              assert found["prior"]["shot"]==2.
+          assert results["planetary Mars Jupiter"]["watched"]==1
+          assert results["Guadeloupe fortress architecture"]["watched"]==1
+          assert results["Aberfeldy sheep"]["watched"]==1 and abs(results["Aberfeldy sheep"]["prior"]["shot"]-2.325)<1e-6
+          assert results["football penalty"]["watched"]==0 and results["football penalty"]["prior"]==prior
+          assert not any(p.suffix in {".mp4",".webm",".wav",".jpg",".png"} for p in e.DATA.rglob("*"))
+          PY
+      - name: Prepare explicitly silent NASA visual test footage
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Official original source pages identify these files as silent:
+          # https://science.nasa.gov/svs/nccs-video-files/
+          # https://science.nasa.gov/svs/integrating-the-nancy-grace-roman-space-telescopes-two-halves/
+          # No copyrighted music, private files, public media artifacts or live Telegram.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_supercomputer-ipod_sm.m4v' -o nasa-supercomputer.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 10000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a010500/a010568/broll_vis_wall-ipod_sm.m4v' -o nasa-hyperwall.m4v
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 100000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Footage_-_Roman_Integration_Mezzinine_View_-_no_audio.webm' -o nasa-roman.webm
+          curl -fsSL --retry 2 --max-time 300 --max-filesize 360000000 'https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a014900/a014948/Timelapse_-_Roman_Integration_-_Upper_Balcony_8k.webm' -o nasa-timelapse-upper.webm
+          # Original NCCS encodes include a near-silent track; discard it.
+          ffmpeg -y -v error -i nasa-supercomputer.m4v -ss 2 -t 25 -an -c:v libx264 -preset fast 'references/technology supercomputer montage.mp4'
+          ffmpeg -y -v error -i nasa-hyperwall.m4v -ss 2 -t 30 -an -c:v libx264 -preset fast 'references/technology visualization lab montage.mp4'
+          ffmpeg -y -v error -threads 3 -ss 5 -i nasa-roman.webm -t 12 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/01-wide-setup.mp4
+          ffmpeg -y -v error -threads 3 -ss 113 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/02-telescope-lift.mp4
+          ffmpeg -y -v error -threads 3 -ss 175 -i nasa-roman.webm -t 15 -an -vf 'scale=854:480,fps=30' -c:v libx264 -preset ultrafast sources/03-alignment.mp4
+          ffmpeg -y -v error -threads 3 -ss 140 -i nasa-timelapse-upper.webm -t 12 -an -vf 'scale=854:570,fps=30' -c:v libx264 -preset ultrafast sources/04-alternative-angle.mp4
+          for p in references/*.mp4 sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          rm nasa-supercomputer.m4v nasa-hyperwall.m4v nasa-roman.webm nasa-timelapse-upper.webm
+      - name: Actual source-quality and paired resolution controls
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          python -u evaluation/source_quality_probe.py "$PILOT_ROOT"
+      - name: Controlled same-source fit-motion replay
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          python -u evaluation/fit_motion_probe.py "$PILOT_ROOT"
+      - name: Verify actual rendered source-time order on three silent works
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/sources"
+          # Exact rights-reviewed video-only editions, no soundtrack variants.
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f4/Makeup_demonstration_-_Time_Lapse.webm' -o makeup.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/f/f7/Millie_Alexandra_-_Sign_Me_Up%21.webm' -o sign.webm
+          for p in pregnancy.webm makeup.webm sign.webm; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+          cd "$PILOT_REPO"
+          mkdir -p "$PILOT_ROOT/tail-control"
+          ffmpeg -y -v error -ss 25 -i "$PILOT_ROOT/sources/pregnancy.webm" -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast "$PILOT_ROOT/tail-control/a.mp4"
+          python -u evaluation/source_tail_probe.py "$PILOT_ROOT/tail-control/a.mp4"
+          rm -rf "$PILOT_ROOT/tail-control"
+          python -u evaluation/story_order_probe.py "$PILOT_ROOT"
+          rm "$PILOT_ROOT/sources/pregnancy.webm" "$PILOT_ROOT/sources/makeup.webm" "$PILOT_ROOT/sources/sign.webm"
+          rm -rf "$PILOT_ROOT/story-order-replay" "$PILOT_ROOT/story-order-data"
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Run genuine Qwen model and independently decoded candidate renders
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          python -u evaluation/cloud_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct --require-clean-opener
+      - name: Record reference and render gate status, not media
+        if: always()
+        run: |
+          set -eu
+          for f in reference-result.json model-calls.json render-result.json gate-result.json; do
+            if test -f "$PILOT_ROOT/$f"; then echo "$f recorded"; else echo "$f unavailable"; fi
+          done
+          echo 'No private source content, model blobs, audio, video or images uploaded.'
+  family-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/c4268b399c7b77d7b4d71514137d3dc03e7c63b4.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-c4268b399c7b77d7b4d71514137d3dc03e7c63b4" >> "$GITHUB_ENV"
           echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
       - name: Dependencies and Linux regression suite
         run: |
@@ -170,27 +328,6 @@ jobs:
                   return planner(*args,**kwargs)
               editor.plan_by_roles=inspect_pool
               result=editor.make_edit(srcs,opts,log,root/"render-work",seed=919,out_path=root/"family-editorai.mp4")
-              # Independent single-frame factual descriptions, no answer in prompt.
-              import requests
-              observations=[]
-              for i,t in ((0,8.582),(1,5.535),(2,6.452)):
-                  frame=editor.grab_frame(srcs[i],t)
-                  assert frame is not None
-                  body=dict(model=model,messages=[dict(role="user",content="Describe only the people, important visible objects and visible actions in this one image. Do not infer identity or unseen events. Return JSON with exactly description, one concise factual sentence.",images=[editor.grid_jpeg([frame],cols=1,tw=640,annotate=False)])],stream=False,think=False,format={"type":"object","properties":{"description":{"type":"string"}},"required":["description"],"additionalProperties":False},options=dict(temperature=0,num_ctx=4096,num_predict=180),keep_alive="15m")
-                  try:
-                      resp=requests.post(editor.OLLAMA+"/api/chat",json=body,timeout=180,allow_redirects=False)
-                      resp.raise_for_status()
-                      answer=editor._json_from(resp.json().get("message",{}).get("content"))
-                  except Exception as exc:
-                      answer=None
-                  observations.append(dict(input=i,at=t,reply=answer))
-              log("INDEPENDENT FRAME OBSERVATIONS "+json.dumps(observations,ensure_ascii=True))
-              # Same three facts, separate text-only reasoning, IDs shuffled.
-              if all(isinstance(x["reply"],dict) and isinstance(x["reply"].get("description"),str) for x in observations):
-                  facts=[dict(id=x["input"]+1,description=x["reply"]["description"]) for x in observations]
-                  request="Arrange three observed images for this brief: early pregnancy, progressing pregnancy and ending with parents holding their newborn. Use only visible observations, not the IDs. Return exactly JSON keys hook, payoff, resolution with distinct integer IDs from data, or -1 if not supported. Data: "+json.dumps(facts)
-                  answer=actual(request)
-                  log("INDEPENDENT TEXT ORDER "+json.dumps(dict(facts=facts,reply=answer),ensure_ascii=True))
               metrics=result["competition"]["metrics"]
               with closing(sqlite3.connect(editor.CACHE/"trials.sqlite3")) as db:
                   records=db.execute("select report,chosen from trials where job=? order by trial",

@@ -25,6 +25,7 @@ What it does for every edit
 """
 import os, sys, re, json, tempfile, time, math, wave, random, shutil, threading, subprocess, traceback, queue, argparse, glob, hashlib
 from pathlib import Path
+from functools import lru_cache
 
 if hasattr(sys.stdout,"reconfigure"):
     sys.stdout.reconfigure(errors="backslashreplace")
@@ -7966,7 +7967,21 @@ def camera(p, t, T, pi):
 
 
 _DIS = None
-_GRID = {}
+
+
+@lru_cache(maxsize=16)
+def _flow_axes(w, h):
+    """Broadcast exact float32 pixel coordinates, not two persistent full grids.
+
+    Remap expressions add/subtract dense flow and still produce the same
+    dense maps. Arbitrary decoded source sizes cannot accumulate full-frame
+    coordinate buffers across shots, candidates or jobs.
+    """
+    gx = np.arange(w, dtype=np.float32)[None, :]
+    gy = np.arange(h, dtype=np.float32)[:, None]
+    gx.flags.writeable = False
+    gy.flags.writeable = False
+    return gx, gy
 
 
 def _same_temporal_scene(a, b):
@@ -8018,10 +8033,7 @@ def flow_interp(a, b, alpha, holder):
             fba = cv2.resize(fba, (w, h)) / sc
         holder["flow"] = (fab, fba)
     fab, fba = holder["flow"]
-    if (w, h) not in _GRID:
-        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-        _GRID[(w, h)] = (gx, gy)
-    gx, gy = _GRID[(w, h)]
+    gx, gy = _flow_axes(w, h)
     wa = cv2.remap(a, gx - alpha * fab[..., 0], gy - alpha * fab[..., 1], cv2.INTER_LINEAR,
                    borderMode=cv2.BORDER_REPLICATE)
     wb = cv2.remap(b, gx - (1 - alpha) * fba[..., 0], gy - (1 - alpha) * fba[..., 1], cv2.INTER_LINEAR,
@@ -8557,7 +8569,7 @@ def flow_interp2(a, b, alpha, holder):
         f01 = _DIS2.calc(ga, gb, None)
         f10 = _DIS2.calc(gb, ga, None)
         hh, ww = ga.shape
-        gx, gy = np.meshgrid(np.arange(ww, dtype=np.float32), np.arange(hh, dtype=np.float32))
+        gx, gy = _flow_axes(ww, hh)
         # consistency: following f01 then f10 should come back to the start
         back = cv2.remap(f10, gx + f01[..., 0], gy + f01[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         e0 = np.linalg.norm(f01 + back, axis=2)
@@ -8574,10 +8586,7 @@ def flow_interp2(a, b, alpha, holder):
             v1 = cv2.resize(v1, (w, h))
         holder["flow2"] = (f01, f10, v0, v1)
     f01, f10, v0, v1 = holder["flow2"]
-    if (w, h) not in _GRID:
-        gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-        _GRID[(w, h)] = (gx, gy)
-    gx, gy = _GRID[(w, h)]
+    gx, gy = _flow_axes(w, h)
     t = float(alpha)
     ft0 = -(1 - t) * t * f01 + t * t * f10                 # flow from the in-between frame to a / to b
     ft1 = (1 - t) * (1 - t) * f01 - t * (1 - t) * f10

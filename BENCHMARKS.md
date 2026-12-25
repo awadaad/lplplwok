@@ -4067,3 +4067,50 @@ These tests used synthetic silent/visual inputs only; no model,
 recording, external footage or non-silent audio was acquired.
 Memory measurements describe the isolated local process, not the
 owner's machine or universal editing quality.
+
+### Process-lifetime optical-flow coordinate retention (visual-only)
+
+The original flow interpolators retained two dense float32 coordinate arrays
+for every decoded source geometry in a global, unbounded dictionary. The
+renderer derives decode dimensions from each input crop, not just the two
+output formats. A single 3840×2160 pair occupies 63.28 MiB and remains live
+between shots, candidate renders and jobs. Both interpolation methods now
+cache at most 16 immutable pairs of broadcast row/column coordinates. For the
+same 3840×2160 shape this is exactly 24,000 bytes. The coordinate arithmetic
+against dense flow still yields the same dense float32 remap maps; each actual
+optical-flow, occlusion consistency, image sampler, alpha and resolution is
+unchanged. The reduced-resolution consistency calculation uses these same
+axes rather than allocating another dense coordinate pair.
+
+Measured two independent Linux CPU processes using NumPy 2.2.6, OpenCV 4.12.0,
+1 OpenCV/OMP/BLAS thread and deterministic visual-only images. For each of
+1280×720, 1920×1080, 1080×1920, 1600×900, 3840×2160 and 1440×1080, a seeded
+low-resolution texture is bilinearly resized, given a colored rectangle and
+translated (+3.2, −1.7 pixels) with a replicated border. Both production
+interpolators compute actual DIS flow and remap at alpha .29 and .68, retaining
+only the live application's caches between shapes. All 24 full RGB SHA-256
+results are identical (same shapes and uint8 dtype); no scene-change fallback
+was used. Python GC and Linux `malloc_trim(0)` separate live retention from
+allocator reserve after each geometry; RSS was sampled from `/proc/self/status`,
+and the process high-water mark was read from `getrusage`:
+
+| Local control | Prior dense cache | Broadcast bounded cache |
+|---|---:|---:|
+| Exact live coordinate arrays across the measured dimensions | 124.80469 MiB | 0.09644 MiB |
+| Initial RSS | 57.04 MiB | 57.04 MiB |
+| Final retained RSS after collection/trim | 197.48 MiB | 72.54 MiB |
+| Process peak RSS | 1217.38 MiB | 1085.46 MiB |
+| Actual flow/remap/digest time (single run, same operations) | 3.664 s | 2.622 s |
+
+Regression controls compare all actual flow intermediates and remapped output
+pixels for both methods on three smaller aspect ratios and three interpolation
+fractions; the full-size axes test also proves eviction, immutability and exact
+float32 map arithmetic. This is measured process/cache behavior, not a claim of
+Windows allocator behavior, model RAM, total PC RAM, or improved creative
+quality. In particular, Ollama's 15-minute keepalive is deliberate model reuse,
+managed Windows Whisper runs in an isolated child that exits, optional vision
+and ONNX/MediaPipe models are lazily retained for reuse, and per-render RVM
+recurrence resets per shot. YuNet is currently cached per input dimension;
+actual model weights are not provisioned in this control, so no measured model
+RAM savings or detector replacement is claimed. No protected media, actual
+music, generated non-silent audio or optional model downloads were used.

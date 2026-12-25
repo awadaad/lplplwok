@@ -4880,83 +4880,132 @@ def _story_file_digest(path):
     return h.hexdigest()
 
 
-def _story_frame_index(path, duration):
-    """Ordinal and actual decoded presentation ticks, never FPS estimates.
+def _story_frame_index(path, duration, diagnostics=None):
+    """Decoded ordinal/absolute PTS; positive origin only with exact clock agreement.
 
-    This bounded experimental route supports zero-origin sources with strictly
-    increasing decoded PTS. Other sources remain eligible for ordinary editing.
+    FFmpeg's normal input seek is relative to the container start. Admit an
+    initially offset video only if stream start, first actual decoded PTS,
+    and container start agree within the representation's half-microsecond
+    rounding. Exact sample decoding must separately prove relative seek.
     """
     from fractions import Fraction
-    if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
+    def fail(reason):
+        if diagnostics is not None:diagnostics.update(reason=reason)
         return None
-    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams',
-             '-show_entries','stream=time_base,start_pts:frame=best_effort_timestamp',
+    if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
+        return fail('source_duration_out_of_bounds')
+    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams','-show_format',
+             '-show_entries','stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp',
              '-of','json',str(path)], timeout=25)
     if proc.returncode or len(proc.stdout)>2*1024*1024:
-        return None
+        return fail('frame_index_probe_failed_or_oversized')
     info=json.loads(proc.stdout)
     streams=info.get('streams',[])
     ticks=[f.get('best_effort_timestamp') for f in info.get('frames',[])]
     if len(streams)!=1 or not 1<=len(ticks)<=7200 or any(type(t) is not int for t in ticks):
-        return None
-    if streams[0].get('start_pts')!=0 or ticks[0]!=0 or any(b<=a for a,b in zip(ticks,ticks[1:])):
-        return None
-    tb=Fraction(streams[0]['time_base'])
-    if tb<=0 or tb>1 or float(tb*ticks[-1])>120.1:
-        return None
+        return fail('missing_or_invalid_decoded_pts')
+    origin=streams[0].get('start_pts')
+    if type(origin) is not int or origin<0 or ticks[0]!=origin or any(b<=a for a,b in zip(ticks,ticks[1:])):
+        return fail('negative_inconsistent_or_nonmonotonic_stream_origin')
+    try:
+        tb=Fraction(streams[0]['time_base'])
+        fmt=Fraction(info['format']['start_time'])
+    except (ValueError,TypeError,KeyError,ZeroDivisionError):
+        return fail('missing_or_invalid_container_origin')
+    if tb<=0 or tb>1 or float(tb*origin)>120. or float(tb*(ticks[-1]-origin))>120.1:
+        return fail('source_clock_out_of_bounds')
+    if abs(fmt-tb*origin)>Fraction(1,2000000):
+        return fail('container_stream_origin_disagreement')
     return tb,ticks
 
 
-def _story_exact_jpeg(path, frame, tick, time_base):
-    """Decode the indexed frame and independently match actual FFmpeg PTS."""
+def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
+    """Decode the indexed frame and match actual absolute FFmpeg PTS.
+
+    Positive-offset support additionally performs an independent, ordinary
+    input-relative seek just before the target, preserving absolute PTS via
+    copyts. Both decodes must produce the exact same JPEG and PTS. Thus the
+    renderer's relative clock is verified rather than presumed from FPS.
+    """
     import base64
     from fractions import Fraction
+    def fail(reason):
+        if diagnostics is not None:diagnostics.update(reason=reason)
+        return None
     width=320
     height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({width}/dar/2)*2),-2)"
-    vf=f"select=eq(n\\,{frame}),showinfo,scale={width}:'{height}',setsar=1"
-    proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
-             '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
-             '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
-             '-f','image2pipe','-'],timeout=25)
-    raw=proc.stdout
-    if proc.returncode or not 4<=len(raw)<=1024*1024 or not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
-        return None
-    stderr=proc.stderr.decode('utf-8',errors='replace')
-    bases=re.findall(r'config in time_base:\s*(\d+/\d+)',stderr)
-    found=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',stderr)
-    if len(bases)!=1 or Fraction(bases[0])!=time_base or found!=[str(tick)]:
-        return None
+    scaling=f"scale={width}:'{height}',setsar=1"
+    if type(origin) is not int or not 0<=origin<=tick or type(frame) is not int or frame<0:
+        return fail('invalid_sample_clock')
+    def decode(relative=False):
+        prefix=[FFMPEG,'-hide_banner','-v','info']
+        if relative:
+            # Seek no later than the exact target in integer microseconds.
+            # One extra microsecond covers container start_time rounding;
+            # the observed absolute PTS must still equal the indexed tick.
+            seek_us=max(0,int(time_base*(tick-origin)*1000000)-1)
+            prefix+=['-ss',f'{seek_us//1000000}.{seek_us%1000000:06d}']
+        vf=f"showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
+        proc=sh(prefix+['-copyts','-i',str(path),'-map','0:v:0',
+                 '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
+                 '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
+                 '-f','image2pipe','-'],timeout=25)
+        raw=proc.stdout
+        if proc.returncode or not 4<=len(raw)<=1024*1024 or not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
+            return fail('relative_seek_jpeg_failed' if relative else 'indexed_jpeg_failed')
+        stderr=proc.stderr.decode('utf-8',errors='replace')
+        bases=re.findall(r'config in time_base:\s*(\d+/\d+)',stderr)
+        found=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',stderr)
+        if len(bases)!=1 or Fraction(bases[0])!=time_base or found!=[str(tick)]:
+            return fail('relative_seek_pts_mismatch' if relative else 'indexed_pts_mismatch')
+        return raw
+    raw=decode()
+    if raw is None:return None
+    if origin:
+        proof=decode(relative=True)
+        if proof is None:return None
+        if proof!=raw:return fail('relative_seek_jpeg_mismatch')
     return base64.b64encode(raw).decode('ascii'),hashlib.sha256(raw).hexdigest()
 
 
-def _decode_story_cards(cards, srcs, durations, fits_at):
-    """Keep every shortlisted card or abstain; re-check the real sample window."""
+def _decode_story_cards(cards, srcs, durations, fits_at, diagnostics=None):
+    """Keep every shortlisted card or abstain; verify all actual sample clocks."""
     from studio import factual_constraints as fc, story_facts
+    diag=diagnostics if diagnostics is not None else {}
+    def fail(reason,**kw):
+        diag.update(reason=reason,**kw);return None
     if not 3<=len(cards)<=story_facts.MAX_CARDS:
-        return None
+        return fail('card_budget_or_missing_cards',card_count=len(cards))
     by_source={}; actual=[]; candidates=[]
     for c in cards:
         si=c['source']
         if si not in by_source:
-            if not 0<=si<len(srcs):return None
-            digest=_story_file_digest(srcs[si]); frame_index=_story_frame_index(srcs[si],durations[si])
-            if not digest or frame_index is None:return None
+            if not 0<=si<len(srcs):return fail('invalid_source_index',source=si)
+            digest=_story_file_digest(srcs[si]); info_diag={}
+            frame_index=_story_frame_index(srcs[si],durations[si],info_diag)
+            if not digest:return fail('source_digest_unavailable',source=si)
+            if frame_index is None:return fail(info_diag.get('reason','frame_index_unavailable'),source=si)
             by_source[si]=(digest,frame_index)
-        digest,(tb,ticks)=by_source[si]
-        frame=min(range(len(ticks)),key=lambda i:abs(float(tb*ticks[i])-c['at']))
-        us=round(tb*ticks[frame]*1000000); at=us/1000000
-        if abs(at-c['at'])>.075:return None
-        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb)
-        if not image:return None
+        digest,(tb,ticks)=by_source[si];origin=ticks[0]
+        frame=min(range(len(ticks)),key=lambda i:abs(float(tb*(ticks[i]-origin))-c['at']))
+        us=round(tb*(ticks[frame]-origin)*1000000); at=us/1000000
+        if abs(at-c['at'])>.075:return fail('sample_too_far_from_requested_time',source=si,card_id=c['n'])
+        image_diag={}
+        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb,origin,image_diag)
+        if not image:return fail(image_diag.get('reason','exact_image_unavailable'),source=si,card_id=c['n'])
         b64,image_digest=image
         phases=[phase for phase in director.STORY_PHASES if fits_at(c['n'],phase,at)]
         sample=fc.Sample(c['n'],digest,frame,us,image_digest)
         candidates.append((fc.Card(sample,tuple(director.STORY_PHASES.index(phase)+1 for phase in phases)),b64))
         row=dict(c,at=at,fits=phases,source_sha256=digest,source_frame=frame,
-                 source_time_us=us,image_sha256=image_digest)
+                 source_time_us=us,image_sha256=image_digest,source_pts=ticks[frame],
+                 source_origin_pts=origin,source_time_base=str(tb),
+                 source_origin_us=round(tb*origin*1000000),
+                 source_clock_verified='indexed_and_relative_seek' if origin else 'zero_origin_indexed')
         if abs(at-c['at'])>1e-6:row['temporal']=None
         actual.append(row)
-    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return None
+    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return fail('source_changed_during_decode')
+    diag.update(reason='exact_source_clocks_verified',card_count=len(actual))
     return tuple(candidates),actual,{si:digest for si,(digest,_) in by_source.items()}
 
 
@@ -4971,10 +5020,17 @@ def _factual_story_treatment(cards, context, srcs, durations, fits_at, coverage,
     if not model:
         audit['reason']='unverified_model';return None
     try:
-        decoded=_decode_story_cards(cards,srcs,durations,fits_at)
+        decoder={}
+        audit['decoder']=decoder
+        decoded=_decode_story_cards(cards,srcs,durations,fits_at,decoder)
         if decoded is None:
             audit['reason']='exact_sample_provenance_unavailable';return None
         candidates,actual,digests=decoded
+        # Keep absolute decoded clock and verified origin mapping alongside
+        # the source-relative Sample used by the existing legality solver.
+        audit['source_clocks']=[{key:c[key] for key in ('n','source_sha256','source_frame',
+            'source_pts','source_origin_pts','source_time_base','source_origin_us',
+            'source_time_us','source_clock_verified','image_sha256')} for c in actual]
         def ask(prompt,images,schema,accept,timeout):
             # Both calls use the SAME pinned weights, but are independently
             # issued without the other reply. No imaginary second model.

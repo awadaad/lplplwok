@@ -60,7 +60,7 @@ class Sample:
     card_id: int
     source_sha256: str
     source_frame: int
-    source_time_us: int  # independently decoded presentation time, not estimated FPS
+    source_time_us: int  # source-relative decoded presentation time; independently verified origin, not FPS
     image_sha256: str    # exact image supplied for this observation
 
 

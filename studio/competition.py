@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import uuid
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -86,17 +87,58 @@ def review_display_aspect(path):
     return 1/ratio if parity=={1} else ratio
 
 
+def decode_audio(path):
+    """The selected first audio stream on the same 48 kHz stereo grid."""
+    raw = subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(path),
+            '-map','0:a:0','-ar','48000','-ac','2','-f','f32le','-'], timeout=1800)
+    if not raw or len(raw) % 8 or not np.isfinite(np.frombuffer(raw, '<f4')).all():
+        raise ValueError('Invalid audio')
+    return raw
+
+
+def stream_clock(path):
+    """Exact container audio-to-picture start offset and both durations."""
+    raw = subprocess.check_output(['ffprobe','-v','error','-show_entries',
+        'stream=codec_type,start_pts,duration_ts,time_base','-of','json',str(path)], timeout=15)
+    rows = json.loads(raw)['streams']
+    def clock(kind):
+        stream, = [s for s in rows if s.get('codec_type') == kind]
+        base = Fraction(stream['time_base'])
+        start, duration = int(stream['start_pts'])*base, int(stream['duration_ts'])*base
+        if base <= 0 or duration <= 0:
+            raise ValueError('Invalid preview stream clock')
+        return start, duration
+    vs, vd = clock('video')
+    aus, ad = clock('audio')
+    return aus-vs, ad, vd
+
+
+def verify_preview(master, preview, expected):
+    """The Telegram-bound copy cannot inherit an untested HQ audio result."""
+    if hashlib.sha256(decode_audio(preview)).hexdigest() != expected['audio_hash']:
+        raise ValueError('Preview decoded audio differs from the selected master')
+    if len(decode_video(str(preview))) != expected['frames']*96*54:
+        raise ValueError('Preview frame count differs from the selected master')
+    before, after = stream_clock(master), stream_clock(preview)
+    if any(abs(a-b) > Fraction(1,48000) for a,b in zip(before,after)):
+        raise ValueError('Preview stream clock differs from the selected master')
+
+
+PREVIEW_SAFE_BYTES = 45 * 1024 * 1024
+
+
+class PreviewUnavailable(Exception):
+    """The selected HQ is saved; no unverified preview can be delivered."""
+
+
 def inspect_render(result):
     path = str(Path(result['path']).resolve())
     data = decode_video(path)
     frames = np.frombuffer(data, np.uint8).reshape(-1,54,96)
     if len(frames) < 2:
         raise ValueError('Incomplete video')
-    audio = subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',path,
-            '-map','0:a:0','-ar','48000','-ac','2','-f','f32le','-'], timeout=1800)
+    audio = decode_audio(path)
     samples = np.frombuffer(audio, '<f4')
-    if not samples.size or not np.isfinite(samples).all():
-        raise ValueError('Invalid audio')
     fps = result['fps']
     duration = len(frames)/fps
     delta = abs(duration - samples.size/96000)
@@ -381,12 +423,8 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
             weak=max(choices,key=lambda j:j["cost"],default=None)
         if best['degraded'] and progress:
             progress("Degraded result: no verified soundtrack in the final mix.")
-        if opts.get("preview", True):
-            if progress:
-                progress("Making the selected Telegram preview…", stage=True)
-            best["preview"] = str(best["_preview"](best["path"]))
-        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet'):
-            best.pop(key,None)
+        # Save the selected HQ before the optional Telegram encode; a
+        # broken preview must not destroy the completed edit.
         dest = Path(out_path) if out_path else out_dir/f'edit_{job[:12]}.mp4'
         dest.parent.mkdir(parents=True,exist_ok=True)
         temp = dest.with_name('.'+job+'.tmp')
@@ -394,9 +432,43 @@ def compete(render, ask, cache, out_dir, srcs, opts, progress, wd, seed=0,
         os.replace(temp,dest)
         with db:
             db.execute('UPDATE trials SET chosen=1 WHERE job=? AND trial=?',(job,winner))
+        if opts.get("preview", True):
+            if progress:
+                progress("Making the selected Telegram preview…", stage=True)
+            try:
+                preview = best["_preview"](best["path"])
+                verify_preview(dest, preview, old)
+                best["preview"] = str(preview)
+                info["preview_delivery"] = dict(status="preserved selected HQ audio and clock")
+            except Cancelled:
+                raise
+            except Exception as error:
+                info["preview_delivery"] = dict(status="preview rejected",error_type=type(error).__name__)
+                # Sending the unchanged master is safe only within the
+                # delivery budget and after checking its copied bytes.
+                try:
+                    if dest.stat().st_size > PREVIEW_SAFE_BYTES:
+                        raise ValueError('HQ exceeds preview size budget')
+                    verify_preview(dest, dest, old)
+                    best["preview"] = str(dest)
+                    info["preview_delivery"]["status"] = "verified HQ fallback"
+                    if progress:
+                        progress("Preview verification failed. Sending the unchanged verified HQ instead.")
+                except Cancelled:
+                    raise
+                except Exception:
+                    with db:
+                        db.execute("UPDATE trials SET report=? WHERE job=? AND trial=?",(json.dumps(info,default=float),job,winner))
+                    raise PreviewUnavailable(f"Telegram preview failed verification. HQ edit saved locally: {dest}") from None
+            with db:
+                db.execute("UPDATE trials SET report=? WHERE job=? AND trial=?",(json.dumps(info,default=float),job,winner))
+        for key in ('_reference','_revise','_preview','_music_path','_direction_attempted','_text_attempted','_text_suggestion','_motion_sheet'):
+            best.pop(key,None)
         best.update(path=str(dest), competition=dict(job=job,winner=winner,trials=len(report),
                     metrics=report[winner]['metrics'], failed_trial=failed_trials[-1] if failed_trials else None,
                     failed_trials=failed_trials,resumed_trials=resumed_trials))
+        if "preview_delivery" in info:
+            best["competition"]["preview_delivery"] = info["preview_delivery"]
         if winner in resumed_trials and weak:
             best["competition"]["repair_deferred"]="restored master; live repair plan unavailable"
         if 'repair' in info:

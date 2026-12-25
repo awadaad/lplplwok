@@ -5795,7 +5795,8 @@ AUDIO_EXTRAS = {"sfx": False, "bed": False}
 
 
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
-    N = int(round(total * SR)) + SR // 5
+    end = round(total * SR)
+    N = end + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
     for p in plan:
@@ -5831,7 +5832,10 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
     mix = voice.copy()
     if music is not None:
         ms = round(music["start"] * SR)
-        m = music["audio"][ms: ms + N]
+        # Read exactly the excerpt that will be delivered and hashed. The
+        # processing tail is silence, not unselected recording samples that
+        # could change peak normalization of the real excerpt.
+        m = music["audio"][ms: ms + end]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
         has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
@@ -5854,7 +5858,6 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             m = m * g.astype(np.float32)[:, None]
         fi = int(0.03 * SR)
         m[:fi] *= np.linspace(0, 1, fi)[:, None]
-        end = int(total * SR)
         drop_t = next((p["t0"] for p in plan if p.get("is_drop")), None) if drop_fx else None
         if drop_t is not None and drop_t > 1.2 and mode != "talk":
             gap0 = next((a_ for a_, b_ in breaks if abs(b_ - drop_t) < 0.05), drop_t)
@@ -5912,7 +5915,7 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = min(len(fx), N - a0)
         if m > 0:
             mix[a0:a0 + m] += fx[:m] * gain
-    mix = mix[: int(round(total * SR))]
+    mix = mix[:end]
     peak = np.abs(mix).max()
     if peak > 0.98:
         mix *= 0.98 / peak
@@ -5949,14 +5952,18 @@ def _mapped_words(plan, ans, only_dialogue):
         words = ans[p["src"]].get("words") or []
         s0 = p["s"]
         s1 = s0 + p["span"]
+        first, last = p["t0"], p["t0"] + p["dur"]
         k = p["dur"] / max(1e-6, p["span"])
         for w in words:
-            if s0 - 0.02 <= w["s"] < s1 - 0.04 and not is_filler(w):
-                a = p["t0"] + (w["s"] - s0) * k
-                b = min(p["t0"] + p["dur"], p["t0"] + (w["e"] - s0) * k)
+            if s0 - 0.02 <= w["s"] < s1 - 0.04 and w["e"] > s0 and not is_filler(w):
+                # Match the linear audio resample, then intersect with the
+                # audible shot. ASR tolerances/display floors cannot expose
+                # a removed word or carry it into unrelated source footage.
+                a = max(first, first + (w["s"] - s0) * k)
+                b = min(last, first + (w["e"] - s0) * k)
                 txt = re.sub(r"[^\w'’?!%$€&.,-]", "", w["w"], flags=re.U)
-                if txt.strip(".,"):
-                    mapped.append([a, max(b, a + 0.08), txt.upper(), p])
+                if b > a and txt.strip(".,"):
+                    mapped.append([a, min(last, max(b, a + 0.08)), txt.upper(), p])
     mapped.sort(key=lambda x: x[0])
     return mapped
 
@@ -6446,6 +6453,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return bool(ev)
 
 
+def _caption_bounds(p, start, end):
+    """ASS uses centiseconds: round shot boundaries inward, not across cuts."""
+    first = math.ceil(p["t0"] * 100 - 1e-7) / 100
+    last = math.floor((p["t0"] + p["dur"]) * 100 + 1e-7) / 100
+    return max(first, start), min(last, end)
+
+
 def kinetic_events(mapped, land, size, red):
     """Movie-edit captions: phrase stacked next to the subject, words pop in when spoken, key word big and red."""
     ev = []
@@ -6464,7 +6478,13 @@ def kinetic_events(mapped, land, size, red):
         end = ph[-1][1] + 0.55
         if pi + 1 < len(phrases):
             end = min(end, phrases[pi + 1][0][0] - 0.02)
-        if end - start < 0.15:
+        p = ph[0][3]
+        hold_end = end
+        start, end = _caption_bounds(p, start, end)
+        boundary_limited = end < hold_end - 1e-7
+        # A clipped tail may be brief but should not need a following shot
+        # to be readable. Retain representable short boundary-limited cues.
+        if end - start < (0.03 if boundary_limited else 0.15):
             continue
         words = [re.sub(r"[.,]+$", "", w[2]) or w[2] for w in ph]
         cand = [i for i, w in enumerate(words) if len(w.strip("?!'")) >= 4]
@@ -6490,16 +6510,18 @@ def kinetic_events(mapped, land, size, red):
                 ms = int(max(0.0, ph[i][0] - start) * 1000)
                 fs = int(size * (1.45 if i == emph else (0.62 if len(words[i]) <= 3 else 1.0)))
                 col = f"\\1c{red}" if i == emph else "\\1c&H00FFFFFF&"
-                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{ms + 50},\\alpha&H00&)}}{ass_escape(words[i])}")
+                reveal_end = (min(ms + 50, max(ms + 1, int((end - start) * 1000)))
+                              if boundary_limited else ms + 50)
+                seg.append(f"{{\\alpha&HFF&\\fs{fs}{col}\\t({ms},{reveal_end},\\alpha&H00&)}}{ass_escape(words[i])}")
             parts.append(" ".join(seg))
-        p = ph[0][3]
         if land:
             x = int(W * (0.73 if p.get("cx", 0.5) < 0.5 else 0.27))
             y = int(H * 0.58)
         else:
             x, y = W // 2, int(H * 0.66)
+        fade = min(120, max(0, int((end - ph[-1][0]) * 500))) if boundary_limited else 120
         ev.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Kin,,0,0,0,,"
-                  f"{{\\an5\\pos({x},{y})\\fad(0,120)\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
+                  f"{{\\an5\\pos({x},{y})\\fad(0,{fade})\\fscx96\\fscy96\\t(0,{int((end - start) * 1000)},\\fscx100\\fscy100)}}"
                   + "\\N".join(parts))
     return ev
 
@@ -6510,7 +6532,8 @@ def classic_events(mapped):
     groups, cur = [], []
     for m in mapped:
         if cur and (len(cur) >= 3 or len(" ".join(x[2] for x in cur)) + len(m[2]) > 16
-                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])):
+                    or m[0] - cur[-1][1] > 0.45 or re.search(r"[.?!,]$", cur[-1][2])
+                    or m[3] is not cur[-1][3]):
             groups.append(cur)
             cur = []
         cur.append(m)
@@ -6524,6 +6547,7 @@ def classic_events(mapped):
         for j, m in enumerate(g):
             a = m[0]
             end = g[j + 1][0] if j + 1 < len(g) else g_end
+            a, end = _caption_bounds(m[3], a, end)
             if end - a < 0.03:
                 continue
             parts = []
@@ -10133,11 +10157,14 @@ def replace_moment(p, ans, plan, avoid_extra=(), avoid_src=(), prefer_motion=Fal
 def make_preview(master, out, total, max_mb=45, size=None):
     """Smaller copy for Telegram (bots can send at most 50 MB)."""
     width, height = size or (W, H)
-    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 180, 700, 7000))
-    sh([FFMPEG, "-y", "-v", "error", "-i", master, "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
+    # HQ already contains mastered AAC at up to 320 kbps. Copy that exact
+    # verified stream, including its sample clock; only re-encode picture.
+    kbps = int(clamp((max_mb * 8 * 1024) / max(total, 1) - 340, 700, 7000))
+    r = sh([FFMPEG, "-y", "-v", "error", "-i", master, "-map", "0:v:0", "-map", "0:a:0",
+        "-vf", f"scale={even(width * 2 / 3)}:{even(height * 2 / 3)}:flags=lanczos", "-c:v", "libx264",
         "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.3)}k", "-bufsize", f"{kbps * 2}k",
-        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
-    if not Path(out).exists() or Path(out).stat().st_size == 0:
+        "-c:a", "copy", "-movflags", "+faststart", out])
+    if r.returncode != 0 or not Path(out).exists() or Path(out).stat().st_size == 0:
         raise RuntimeError("could not make the Telegram preview")
     return out
 
@@ -12658,17 +12685,36 @@ def song_sections(mus, L, prefer_start=0.0):
     ph = np.asarray(mus.get("phrases_abs", []), float)
     drop = mus.get("drop_abs")
     cands = {0.0}
+    # Score the actual legal sample-grid offset. A fractional final start
+    # must round into, not beyond, the full remaining recording window.
+    last_start = dur - L
+    last_sample = math.floor(last_start * SR + 1e-6)
+
+    def legal_start(t):
+        t = float(t)
+        if math.isfinite(t) and -1e-9 <= t <= last_start + 1e-9:
+            return min(last_sample, max(0, round(t * SR))) / SR
+        return None
+
     context = mus.get("context")
+    candidates = list(ph) + list(db)
     if context:
-        cands.update(x for x in context["refs"] + context["lines"] if 0 <= x <= dur-L)
-    cands.update(float(x) for x in ph if x + L <= dur)
-    cands.update(float(x) for x in db if x + L <= dur)
+        candidates += context["refs"] + context["lines"]
+    for t in candidates:
+        start = legal_start(t)
+        if start is not None:
+            cands.add(start)
     if drop is not None:
         per = float(np.median(np.diff(b))) if len(b) > 2 else 0.5
         for k in (4, 8, 12, 16):                              # 1-4 bars before the drop
             x = drop - k * per
-            if x >= 0 and x + L <= dur:
-                cands.add(float(db[np.argmin(np.abs(db - x))]) if len(db) else x)
+            start = legal_start(x)
+            if start is not None:
+                snapped = legal_start(db[np.argmin(np.abs(db - x))]) if len(db) else None
+                # Variable local tempo can move the closest downbeat beyond
+                # the last legal start. Retain the legal pre-drop estimate
+                # instead of ranking a truncated (or later clamped) section.
+                cands.add(start if snapped is None else snapped)
     en, voc, pa = acc["energy"], acc["vocal"], acc["pause"]
     hz = AM_HZ
 
@@ -13475,12 +13521,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
     if tmpl and not Path(str(tmpl["source"])).exists() and (TEMPLATES_DIR / f"{tmpl['name']}.mp4").exists():
         tmpl["source"] = str(TEMPLATES_DIR / f"{tmpl['name']}.mp4")
     if tmpl and not named and not o.get("song") and not music_path and Path(str(tmpl["source"])).exists():
-        progress("🎵 Using the reference edit's own sound…", stage=True)
         L = float(tmpl["dur"]) if not o.get("length_set") else min(L, float(tmpl["dur"]))
-        music = prepare_music(tmpl["source"], L)
-        if music:
-            set_music_window(music, L, 0, start=0.0)
-        sound = {"title": tmpl["name"], "source": "template"}
+        # A visual template remains usable with source-only sound. Its
+        # recording is not a fallback when the brief rejects added music.
+        if not o.get("original"):
+            progress("🎵 Using the reference edit's own sound…", stage=True)
+            music = prepare_music(tmpl["source"], L)
+            if music:
+                set_music_window(music, L, 0, start=0.0)
+            sound = {"title": tmpl["name"], "source": "template"}
     elif named:
         progress("🎵 Finding the beat in your song…", stage=True)
         music = prepare_music(named["path"], L)
@@ -14284,6 +14333,15 @@ def parse_opts(text):
         t = t.replace(m.group(0), " ")
     t = re.sub(r"https?://\S+", " ", t)
     low = re.sub(r"\bno\s+captions?\b", "nocaptions", t, flags=re.I)
+    # Song names and quoted hooks have already been isolated; this phrase
+    # is the ordinary-language equivalent of the source-only `nomusic`.
+    low = re.sub(r"\b(?:no|without)\s+(?:background\s+)?music\b", "nomusic", low, flags=re.I)
+    # Isolate explicit sound-effect exclusions before individual positive
+    # tokens. The song/title and quoted hook have already been separated.
+    no_sfx = re.compile(r"(?i)\b(?:(?:no|without|not|zonder)\s+(?:sfx|whoosh(?:es)?|sound\s+effects?|effects-sound)"
+                        r"|sfx\s*(?::|=)?\s*(?:off|false)|nosfx)\b")
+    disable_sfx = bool(no_sfx.search(low))
+    low = no_sfx.sub(" ", low)
     low = re.sub(r"(?i)\b(?:preset|style)\s*[:=]\s*([\w-]+)", lambda m_: "preset:" + m_.group(1).lower().replace("-", ""), low)
     low = re.sub(r"\bno\s+inspo|no\s+inspiration\b", "noinspo", low, flags=re.I)
     low = re.sub(r"(?i)\buse\s+(?:the\s+)?(?:clip|clips|video)(?:'?s)?\s+music\b", "clipmusic", low)
@@ -14360,6 +14418,10 @@ def parse_opts(text):
             o["inspire"] = False
         else:
             rest.append(tok)
+    if disable_sfx:
+        # The existing single SFX gate is opt-in. An explicit exclusion
+        # always wins over another visual/style token that mentions effects.
+        o["sfx"] = False
     if o.get("no_flash"):
         o["flicker"] = False
     if o.get("no_glow"):
@@ -14377,7 +14439,7 @@ Send a subject or brief, e.g. `Tupac dark cinematic edit 20s`. For unusual names
 Send an authorized video, album or video link with a caption like `montage 20s fast vertical no flashes`, `talk 45s`, `fit`, `no captions`, or a quoted hook. Put style options before `song: Artist - Title`.
 I search relevant footage and research, plan, render and compare alternatives when the needed inputs and models are available. Review the finished edit and any identity or degraded-quality warning. Discovery does not clear rights.
 
-🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` keeps source sound if available. /nomusic clears saved music; /automusic off disables automatic selection.
+🎵 Automatic music selects existing authorized local recordings; no new song is downloaded or generated. Upload an authorized audio recording first, or use `song: Artist - Title from 1:05.125` to select an existing library recording. `original` or `no music` keeps source sound only (not mute). /nomusic clears saved music; /automusic off disables automatic selection.
 📚 Send an authorized edit with caption `ref` to study its style, or `template NAME` to learn its timeline. Other ordinary video captions are edit instructions. /learn links indexes permitted metadata and, where allowed, measured visual profiles. /study maintains compact research reports.
 🪪 Send a clear face photo with the person's name as caption, or specify `focus: Name` on your own footage. Identity matching is not a guarantee.
 💾 HQ masters stay in the PC's edits folder; previews appear here. Send HQ file works only within Telegram's size limit. Private download links require explicit server configuration and are off by default. /again remakes the latest saved sources; older sources may no longer be available.
@@ -14931,7 +14993,7 @@ class Bot:
                     job["album_split"]=group["split"]
                     saved=self.journal.album_promote(self.bot_key,group,job)
                     if saved is not None:
-                        if not action and not error:
+                        if not action and not error and not parse_opts(text).get("original"):
                             self.pending_opts.pop(chat,None)
                         self.jobs.put(saved)
                         if self.is_allowed(chat,chat,""):
@@ -14990,7 +15052,9 @@ class Bot:
         # Album promotion consumes one-off settings only after its transaction.
         pend=self.pending_opts.get(chat) if use_pending else None
         current=parse_opts(text)
-        if pend and time.time()-pend[1]<1800:
+        # A source-only edit must neither inherit nor consume a previously
+        # queued song/timestamp intended for a later music-backed edit.
+        if pend and time.time()-pend[1]<1800 and not current.get("original"):
             saved=pend[0]
             if current.get("song_from"):
                 saved=re.sub(SECTION_WORDS," ",song_at(saved)[1])
@@ -15012,7 +15076,8 @@ class Bot:
         pos=self.jobs.qsize()+(1 if self.current else 0)
         if self.submit_job(job) is None:
             return
-        self.pending_opts.pop(chat,None)
+        if not parse_opts(text).get("original"):
+            self.pending_opts.pop(chat,None)
         if pos:
             self.send(chat,f"📥 Added to the queue (position {pos+1}).")
 
@@ -16507,7 +16572,7 @@ class Bot:
                 self.call("deleteMessage", chat_id=chat, message_id=mid)
         except Cancelled:
             self.send(chat, "🛑 Edit cancelled.")
-        except UserError as e:
+        except (UserError, competition.PreviewUnavailable) as e:
             self.send(chat, f"❌ {e}")
         except Exception as e:
             log("edit failed:\n" + traceback.format_exc())
@@ -17641,7 +17706,7 @@ def main():
             opts.update(song_from="time",song_at=a.song_start)
         res = make_edit(srcs, opts, progress, wd, seed=a.seed, meta_title=Path(srcs[0]).stem,
                         music_path=a.music, out_path=a.out)
-    except UserError as e:
+    except (UserError, competition.PreviewUnavailable) as e:
         print("Error:", e)
         return 1
     finally:

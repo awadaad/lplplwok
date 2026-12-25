@@ -85,3 +85,109 @@ class RecoveryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PreviewAudioBoundaryTests(unittest.TestCase):
+    """All-zero decoder fixtures and metadata only; no musical audio."""
+
+    def scenario(self, root, defect):
+        import hashlib
+        from fractions import Fraction
+        import subprocess
+        audio = bytes(48000*2*4)
+        frames = bytes(30*96*54)
+        selected = dict(metrics(), audio_hash=hashlib.sha256(audio).hexdigest(),frames=30,
+                        soundtrack=dict(verified=False),silent=True,intentional_silence=True)
+        def render(srcs,settings,progress,work,**kw):
+            work.mkdir()
+            kw['out_path'].write_bytes(b'verified HQ fixture')
+            def preview(path):
+                out = work/'preview.mp4'; out.write_bytes(b'preview fixture')
+                return out
+            return dict(path=kw['out_path'],mode='montage',timeline=[],excerpt={},music=False,
+                        pace=.5,_preview=preview)
+        def decode_audio(path):
+            if Path(path).name == 'preview.mp4':
+                if defect=='missing audio':
+                    raise subprocess.CalledProcessError(1,'mock decoder')
+                if defect=='short audio':
+                    return audio[:-8]
+            return audio
+        def decode_video(path):
+            if defect=='short video' and Path(path).name=='preview.mp4':
+                return frames[:-96*54]
+            return frames
+        def clock(path):
+            if defect=='shifted clock' and Path(path).name=='preview.mp4':
+                return Fraction(1,20), Fraction(1), Fraction(1)
+            if defect=='long audio clock' and Path(path).name=='preview.mp4':
+                return Fraction(0), Fraction(1015,1000), Fraction(1)
+            return Fraction(0), Fraction(1), Fraction(1)
+        stack = self.enterContext(__import__('contextlib').ExitStack())
+        stack.enter_context(mock.patch.dict(os.environ,EDITOR_CANDIDATES='1',EDITOR_REPAIR='0'))
+        stack.enter_context(mock.patch.object(competition,'refresh'))
+        stack.enter_context(mock.patch.object(competition,'inspect_render',return_value=selected))
+        stack.enter_context(mock.patch.object(competition,'decode_audio',side_effect=decode_audio,create=True))
+        stack.enter_context(mock.patch.object(competition,'decode_video',side_effect=decode_video))
+        stack.enter_context(mock.patch.object(competition,'stream_clock',side_effect=clock,create=True))
+        return render
+
+    def test_bad_telegram_preview_cannot_inherit_master_audio_verification(self):
+        for defect in ('missing audio','short audio','short video','shifted clock','long audio clock'):
+            with self.subTest(defect=defect), tempfile.TemporaryDirectory() as td:
+                root=Path(td)
+                render=self.scenario(root,defect)
+                result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast',original=True),None,root)
+                self.assertTrue(os.path.samefile(result['preview'],result['path']))
+                self.assertEqual(Path(result['path']).read_bytes(),b'verified HQ fixture')
+                self.assertTrue(result['competition']['metrics']['intentional_silence'])
+                self.assertEqual(result['competition']['preview_delivery']['status'],'verified HQ fallback')
+                self.assertFalse(result['degraded'])
+
+    def test_verified_silent_preview_stays_the_preview_not_hq_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            render=self.scenario(root,'none')
+            result=competition.compete(render,None,root,root,[],dict(ai=False,pace='fast',original=True),None,root)
+            self.assertEqual(Path(result['preview']).name,'preview.mp4')
+            self.assertEqual(Path(result['preview']).read_bytes(),b'preview fixture')
+            self.assertEqual(result['competition']['preview_delivery']['status'],'preserved selected HQ audio and clock')
+            self.assertFalse(result['degraded'])
+
+    def test_over_limit_hq_is_preserved_when_invalid_preview_cannot_be_sent(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            render=self.scenario(root,'missing audio')
+            destination=root/'selected.mp4'
+            with mock.patch.object(competition,'PREVIEW_SAFE_BYTES',1,create=True):
+                with self.assertRaisesRegex(Exception,'HQ.*saved'):
+                    competition.compete(render,None,root,root,[],dict(ai=False,pace='fast',original=True),None,root,out_path=destination)
+            self.assertEqual(destination.read_bytes(),b'verified HQ fixture')
+
+    def test_silent_real_preview_preserves_audio_stream_clock_and_count(self):
+        import hashlib,json,subprocess
+        import numpy as np
+        from fractions import Fraction
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td); master=root/'master.mp4'; preview=root/'preview.mp4'
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-f','lavfi','-i','color=c=black:s=96x64:r=30:d=1.03',
+                '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','1.03','-c:v','libx264',
+                '-c:a','aac','-b:a','320k',str(master)],check=True)
+            editor.make_preview(str(master),str(preview),1.03,size=(96,64))
+            def measured(path):
+                audio=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',str(path),
+                    '-map','0:a:0','-ar','48000','-ac','2','-f','f32le','-'])
+                self.assertLessEqual(float(np.abs(np.frombuffer(audio,'<f4')).max()),1e-8)
+                data=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries',
+                    'stream=codec_type,start_pts,duration_ts,time_base','-of','json',str(path)]))
+                streams={s['codec_type']:s for s in data['streams']}
+                v,a=streams['video'],streams['audio']
+                base=lambda s:Fraction(s['time_base'])
+                clock=(int(a['start_pts'])*base(a)-int(v['start_pts'])*base(v),
+                       int(a['duration_ts'])*base(a),int(v['duration_ts'])*base(v))
+                return (len(audio)//8,hashlib.sha256(audio).hexdigest(),clock,
+                        len(competition.decode_video(str(path)))//(96*54))
+            expected=measured(master)
+            self.assertEqual(expected,measured(preview))
+            competition.verify_preview(master,preview,dict(audio_hash=expected[1],frames=expected[3]))

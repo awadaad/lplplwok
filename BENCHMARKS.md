@@ -1568,3 +1568,155 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Whole-recording tail bound for scored song windows
+
+A numeric 12 s analyzer fixture with an 8 s requested excerpt has a
+last legal start of 4.0 s, a median beat interval of 0.55 s and a
+measured drop at source 6.1 s. The valid 3.9 s pre-drop estimate snapped
+forward to 4.2 s on runtime 5263a74. The invalid window ranked highest
+using truncated features, emitted an empty-slice warning, and a named
+best-part request reported 4.2 s before silently clamping to 4.0 s
+(200 ms / 9,600 samples). Automatic audition discarded that invalid
+window and chose source 2.3 s. The corrected scorer retains the valid
+3.9 s estimate, scores the full window at its actual sample-grid offset,
+and both named best-part and automatic selection use 3.9 s; the
+edit-clock drop is 2.2 s. A 7.5 s request still uses the valid 4.2 s
+downbeat, and an explicit timestamp at the exact 4.0 s limit stays fixed.
+An additional fractional-sample tail control verifies offsets are rounded
+into the legal source interval rather than beyond the end. Four focused
+numeric tests exercise these boundaries and matching relative strength and
+beat metadata. No waveform, recording, music generation, external media
+or audio decode was used; this does not evaluate musical taste or accuracy
+of the underlying beat/drop detector.
+
+### Exact soundtrack mix window and gain-reference regression
+
+The 5263a74 mixer used a 200 ms processing tail as extra source samples
+when measuring the soundtrack peak, although those samples were discarded
+before delivery. A silent spy recording showed that the mixer requested
+9,600 more source samples than `score.excerpt` recorded in the provenance.
+A separate mocked **peak-feature** control gives the wanted excerpt a
+numeric peak of 0.10 and the unrelated discarded tail a peak of 0.80.
+The old normalization queried the 0.80 peak (nominal gain 1.125);
+the corrected mixer queries only the selected interval (nominal gain
+9.0), removing a possible 18.06 dB pre-master soundtrack gain error.
+This does not predict final decoded loudness. The actual controls remain
+all-zero PCM, not generated musical/audio content. The mixer now reads
+exactly the same rounded sample count as excerpt provenance and uses
+zero padding for its existing processing buffer. It preserves exact
+endpoints in both montage and talk modes, plus silence when the recording
+is shorter, without changing ducking, fades, or mastering filters.
+Three focused regressions failed before the correction and pass after it;
+the existing no-music silent-source check also passes. No recording was
+opened, music generated, or non-silent audio encoded; musical quality
+and real decoded loudness remain untested here.
+
+### Retimed speech-caption source-clock boundaries
+
+A numeric dialogue shot occupies edit time 0.40–1.90 s and resamples one
+second of source time into 1.5 s. On 5263a74, a word wholly removed by the
+source trim was captioned, the tolerated partial first word began before
+the shot, and the 80 ms word-display floor plus caption holds could cross
+its end. Actual generated ASS metadata recorded cinematic caption
+0.38–2.47 s and classic final caption 1.84–2.17 s, including unrelated
+montage frames; the cinematic text included the removed word. Another
+control showed a classic caption group containing a word from the next
+source shot before that shot began. The corrected word mapping intersects
+its linear audio-resample interval with the audible shot, retains the
+three actually accepted words and leaves input text unchanged. Both
+caption styles now end by 1.90 s and start no earlier than 0.40 s; groups
+never carry different-shot words. ASS centisecond boundaries round
+inward (0.4049–0.9059 s becomes 0.41–0.90 s), and an accepted short
+boundary-limited tail cue remains scheduled without requiring another
+shot; its animation is bounded accordingly. Four focused authored-text
+and numeric-timestamp tests failed before and pass after. No recording,
+protected lyric, speech model, audio generation or visual render was
+used in these controls; these checks establish emitted caption timing,
+not ASR accuracy, perceived legibility or aesthetic preference.
+
+### Explicit source-only soundtrack precedence
+
+On 5263a74, `original`, `nomusic` and `ownsound` set the source-sound
+option but the Telegram worker still supplied an earlier uploaded song
+path to the renderer. The ordinary phrasing `no music` or `without music`
+also failed to set that option. Queuing a source-only edit could append
+and consume a pending song or exact timestamp, and a visual template
+could introduce its own recording despite the explicit source-only brief.
+Five mocked entry-point regressions exposed these paths. The correction
+suppresses the saved uploaded path only for the explicit source-only
+job, preserves the saved preference for later eligible jobs, and leaves
+one-off pending music choices/timestamps intact through single-job and
+durable album admission. `no music` uses the existing source-only policy
+without reinterpreting a quoted hook or explicit song title. An explicit
+named song still overrides a saved upload. The visual template retains its
+8 s duration in the source-only control but its soundtrack is not loaded;
+ordinary template-sound use is unchanged. Source-only means retaining the
+source's available audio, not muting it. All five focused tests pass after
+the correction, with fake file metadata, mock render calls and numeric
+analysis data only. No recording, protected track or lyric, model,
+non-silent audio generation or media retrieval was used. This is request
+precedence verification, not audible/rendered quality evidence.
+
+### Final Telegram preview preserves the selected master audio and clock
+
+The 5263a74 competition verified the selected HQ master, then accepted the
+Telegram preview without independently checking its audio or timeline. A
+silent/black 1.03 s control encoded 31 picture frames and decoded 50,176
+stereo samples from both files. The old preview's second AAC encode
+changed its declared audio duration from 1.030 to 1.045 s (15 ms), even
+though decoded all-zero PCM bytes coincidentally matched. Explicit first
+video/audio stream mapping and AAC stream copy preserve the original
+clock, 31 frames and exact decoded sample hash and count. The preview
+reserves the already-mastered audio bitrate rather than cheaply
+re-encoding it. Before delivery, an independent decoder and container
+clock check now compare the actual preview with the selected HQ: decoded
+audio hash (including sample length), picture frame count, relative
+audio-video start and both declared durations. Clock tolerance is one
+48 kHz sample. Mock negative controls for missing/short audio, truncated
+picture, a 50 ms audio start shift and 15 ms duration drift previously
+inherited successful master status; none can be delivered now. A failed
+preview retains the selected HQ before the optional encode. If it is
+within a conservative 45 MiB delivery budget and independently passes the
+same checks, send that unchanged HQ; otherwise report that the HQ remains
+saved without delivering unchecked preview bytes. Intentional silence is
+accepted when present on both verified streams, not when the stream is
+missing. Four focused cases and the existing winner-only preview test
+pass. The only actual encoded control is silence and black picture; no
+non-silent audio, song, recording, protected media or model was used.
+This establishes transport integrity, not real song alignment accuracy or
+creative/human preference superiority.
+
+### Explicit sound-effect opt-out takes precedence
+
+On 5263a74, `original 8s no sfx`, `without whoosh` and `sfx off` each set
+`sfx=True` and triggered the hit, whoosh, riser and sub-effect functions in
+a controlled mix. The leftover negative word could even alter a subject
+(`Driver edit without whoosh` became `Driver without`). The corrected
+parser isolates explicit exclusions after song names and quoted hooks,
+sets the existing single SFX gate to false, and prevents a contradictory
+positive effect token from re-enabling it. Ten negative phrases and four
+conflicting-token controls now invoke zero effect functions with or without
+selected music. The three ordinary opt-in controls retain their existing
+mock effect calls. Quoted and literal song text, source-only options and
+subject identity remain unchanged. The effect mocks output only zeros and
+all mix controls remain silent; no actual effect generation, non-silent
+audio, recording or model was used. Three focused regressions (15 failing
+base subcases) and the existing silent-source SFX-disabled test pass.
+This verifies user intent and invocation boundaries, not perceived mix
+quality or creative superiority.
+
+### Combined sound lane on the 61-reference checkpoint
+
+The six independent tail-bound, mix-window, speech-caption, original-sound,
+preview-clock and SFX fixes were integrated onto 0041a113 without replacing
+its already verified beat corroboration or source-excerpt selection. The
+admission snapshot's existing worker precedence and fingerprint validation
+remain authoritative: a source-only queued edit bypasses the admitted
+recording without consuming its pending timestamp, a subsequent music job
+uses its original admitted file and exact timestamp despite later preference
+changes, and a new job uses the newly selected file. The combined regression
+asserts these boundaries using dummy file metadata and real admission/worker
+methods. Existing 61-reference and typography tests are retained. Individual
+numeric, silent and mock controls remain separate from any real musical or
+human preference evidence.

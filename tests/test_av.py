@@ -532,3 +532,238 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class MixWindowGainTests(unittest.TestCase):
+    """Silent sample controls and numeric peak features; no sound generated."""
+
+    class SilentRecording:
+        def __init__(self, samples):
+            self.samples = samples
+            self.reads = []
+
+        def __getitem__(self, interval):
+            self.reads.append((interval.start, interval.stop))
+            n = max(0, min(self.samples, interval.stop)-interval.start)
+            return np.zeros((n, 2), dtype=np.float32)
+
+    def mix(self, recording, start, duration, mode='montage'):
+        from unittest.mock import patch
+        import editor_ai as editor
+        plan = [dict(src=0, t0=0., s=0., dur=duration, span=duration, sfx='hit')]
+        with patch.dict(editor.AUDIO_EXTRAS, {'sfx':False, 'bed':False}), \
+             patch.object(editor, 'load_audio', side_effect=AssertionError('unexpected source sound')), \
+             patch.object(editor, 'synth_hit', side_effect=AssertionError('unexpected generated effect')):
+            return editor.build_audio(plan, ['silent.mp4'], [dict(has_audio=False)],
+                dict(start=start, audio=recording), mode, duration, np.random.default_rng(7), outro=False)
+
+    def test_mix_reads_exact_same_source_interval_as_provenance(self):
+        import editor_ai as editor
+        from studio import score
+        # A fractional-frame edit duration must use the same rounded sample
+        # count for mixing, fade endpoint, returned file, and provenance.
+        start = 2.123
+        duration = 1. + .75/editor.SR
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        for mode in ('montage', 'talk'):
+            with self.subTest(mode=mode):
+                recording = self.SilentRecording(first+count+editor.SR)
+                mix = self.mix(recording, start, duration, mode)
+                audio, provenance = score.excerpt(dict(start=start, audio=recording), duration, {})
+                self.assertEqual(recording.reads, [(first, first+count), (first, first+count)])
+                self.assertEqual((provenance['start_sample'], provenance['samples']), (first, count))
+                self.assertEqual(mix.shape, audio.shape)
+                self.assertFalse(np.any(mix))
+
+    def test_discarded_tail_cannot_attenuate_the_selected_excerpt_peak(self):
+        from unittest.mock import patch
+        import editor_ai as editor
+        start, duration = .75, 2.
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        recording = self.SilentRecording(first+count+editor.SR)
+        # Hypothetical peak *measurements*, not PCM: the selected interval
+        # peaks at .10 and an unrelated discarded 200 ms tail peaks at .80.
+        # The real mix stays all-zero; substitute only its first measurement.
+        old_abs = np.abs
+        observed = []
+        def abs_features(values):
+            if not observed:
+                peak = .80 if recording.reads[-1][1] > first+count else .10
+                observed.append(peak)
+                return np.array([peak])
+            return old_abs(values)
+        with patch.object(editor.np, 'abs', side_effect=abs_features):
+            mix = self.mix(recording, start, duration)
+        self.assertFalse(np.any(mix))
+        self.assertEqual(observed, [.10])
+        self.assertAlmostEqual(.9/(observed[0]+1e-9), 9., places=6)
+
+    def test_short_selected_recording_still_pads_with_silence_only(self):
+        import editor_ai as editor
+        start, duration = 1., 2.
+        first, count = round(start*editor.SR), round(duration*editor.SR)
+        recording = self.SilentRecording(first+count-333)
+        mix = self.mix(recording, start, duration)
+        self.assertEqual(recording.reads, [(first, first+count)])
+        self.assertEqual(mix.shape, (count, 2))
+        self.assertFalse(np.any(mix))
+
+
+class DialogueCaptionClockTests(unittest.TestCase):
+    """Authored placeholder words and numeric timelines; no audio or ASR."""
+
+    def scenario(self):
+        plan = [dict(src=0, s=0., span=.4, dur=.4, t0=0.),
+                dict(src=1, s=10., span=1., dur=1.5, t0=.4, dialogue=True),
+                dict(src=2, s=0., span=.6, dur=.6, t0=1.9)]
+        ans = [dict(words=[dict(s=.1, e=.2, w='unused')]),
+               dict(words=[dict(s=9.985, e=9.995, w='trimmed'),
+                           dict(s=9.985, e=10.25, w='alpha'),
+                           dict(s=10.30, e=10.65, w='bravo'),
+                           dict(s=10.959, e=11.05, w='gamma')]),
+               dict(words=[dict(s=.05, e=.3, w='unused')])]
+        return plan, ans
+
+    def seconds(self, value):
+        h, m, s = value.split(':')
+        return 3600*int(h)+60*int(m)+float(s)
+
+    def dialogue_events(self, editor, plan, ans, style, mode='montage'):
+        import re
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/'captions.ass'
+            editor.build_ass(path, plan, ans, '', True, sum(p['dur'] for p in plan), mode=mode, cap_style=style)
+            events = []
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if line.startswith('Dialogue:'):
+                    fields = line.split(',', 9)
+                    text = re.sub(r'\{[^}]*\}', '', fields[9]).replace('\\N', ' ')
+                    events.append((self.seconds(fields[1]), self.seconds(fields[2]), text))
+            return events
+
+    def test_retimed_words_cannot_leak_before_or_after_their_audible_shot(self):
+        import editor_ai as editor
+        plan, ans = self.scenario()
+        original = [dict(w) for w in ans[1]['words']]
+        mapped = editor._mapped_words(plan, ans, only_dialogue=True)
+        self.assertEqual([x[2] for x in mapped], ['ALPHA', 'BRAVO', 'GAMMA'])
+        self.assertEqual(mapped[0][0], .4)
+        self.assertAlmostEqual(mapped[1][0], .4+(.30*1.5))
+        self.assertAlmostEqual(mapped[1][1], .4+(.65*1.5))
+        self.assertAlmostEqual(mapped[-1][1], 1.9)
+        self.assertTrue(all(.4 <= a < b <= 1.9 for a,b,_,_ in mapped))
+        self.assertEqual(ans[1]['words'], original)
+        # Fast linear retiming must likewise stay within the same shot;
+        # neither the 20 ms trim tolerance nor the 80 ms display floor may
+        # leak into the preceding or following source interval.
+        plan[1].update(dur=.5)
+        fast = editor._mapped_words(plan, ans, only_dialogue=True)
+        self.assertEqual([x[2] for x in fast], ['ALPHA', 'BRAVO', 'GAMMA'])
+        self.assertTrue(all(.4 <= a < b <= .9 for a,b,_,_ in fast))
+        self.assertAlmostEqual(fast[1][0], .4+.30*.5)
+
+    def test_both_caption_styles_keep_the_text_inside_dialogue_not_montage(self):
+        import editor_ai as editor
+        plan, ans = self.scenario()
+        for style in ('cinematic', 'classic'):
+            with self.subTest(style=style):
+                events = self.dialogue_events(editor, plan, ans, style)
+                self.assertTrue(events)
+                self.assertTrue(all(.4 <= a < b <= 1.9 for a,b,_ in events), events)
+                content = ' '.join(x[2] for x in events)
+                for word in ('ALPHA', 'BRAVO', 'GAMMA'):
+                    self.assertIn(word, content)
+                self.assertNotIn('TRIMMED', content)
+                self.assertNotIn('UNUSED', content)
+
+    def test_classic_groups_cannot_preannounce_other_shots_words(self):
+        import editor_ai as editor
+        plan = [dict(src=0, s=4., span=1., dur=1., t0=0., dialogue=True),
+                dict(src=1, s=8., span=.6, dur=.6, t0=1., dialogue=True)]
+        ans = [dict(words=[dict(s=4.7,e=4.95,w='first')]),
+               dict(words=[dict(s=8.02,e=8.24,w='second')])]
+        events = self.dialogue_events(editor, plan, ans, 'classic', mode='talk')
+        self.assertEqual(len(events), 2)
+        self.assertIn('FIRST', events[0][2])
+        self.assertNotIn('SECOND', events[0][2])
+        self.assertLessEqual(events[0][1], 1.)
+        self.assertIn('SECOND', events[1][2])
+        self.assertNotIn('FIRST', events[1][2])
+        self.assertGreaterEqual(events[1][0], 1.)
+        self.assertLessEqual(events[1][1], 1.6)
+
+    def test_fractional_ass_bounds_and_short_tail_word_remain_scheduled(self):
+        import editor_ai as editor
+        first, dur = .4049, .501
+        plan = [dict(src=0, s=0., span=first, dur=first, t0=0.),
+                dict(src=1, s=2., span=dur, dur=dur, t0=first, dialogue=True),
+                dict(src=2, s=0., span=.3, dur=.3, t0=first+dur)]
+        for words in ([dict(s=1.99,e=2.2,w='alpha'), dict(s=2.43,e=2.6,w='gamma')],
+                      [dict(s=2.43,e=2.6,w='gamma')]):
+            ans = [dict(words=[]), dict(words=words), dict(words=[])]
+            for style in ('cinematic', 'classic'):
+                with self.subTest(style=style, word_count=len(words)):
+                    events = self.dialogue_events(editor, plan, ans, style)
+                    self.assertTrue(events)
+                    self.assertTrue(all(.41 <= a < b <= .90 for a,b,_ in events), events)
+                    self.assertIn('GAMMA', ' '.join(text for _,_,text in events))
+                    if len(words)==2:
+                        self.assertEqual(events[0][0], .41)
+
+
+class SoundEffectOptOutTests(unittest.TestCase):
+    """Numeric options and silent effect mocks, never actual generated sound."""
+
+    def mix(self, phrase, with_music):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        import editor_ai as editor
+        opts = editor.parse_opts(phrase)
+        duration = 2.
+        plan = [dict(src=0,t0=0.,s=0.,dur=1.5,span=1.5,sfx='hit'),
+                dict(src=0,t0=1.5,s=1.5,dur=.5,span=.5,sfx='whoosh',is_drop=True)]
+        music = (dict(start=0., audio=np.zeros((round(duration*editor.SR),2),np.float32))
+                 if with_music else None)
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(editor.AUDIO_EXTRAS,{'sfx':bool(opts.get('sfx')),'bed':False}))
+            effects = [stack.enter_context(patch.object(editor,name,return_value=np.zeros((480,2),np.float32)))
+                       for name in ('synth_hit','synth_whoosh','synth_riser','synth_sub')]
+            mix = editor.build_audio(plan,['silent.mp4'],[dict(has_audio=False)],music,'montage',duration,
+                                     np.random.default_rng(42),outro=False,drop_fx=True)
+        self.assertEqual(mix.shape,(round(duration*editor.SR),2))
+        self.assertFalse(np.any(mix))
+        return opts, [x.call_count for x in effects]
+
+    def test_explicit_no_sfx_never_enables_any_effect_even_on_drop(self):
+        for phrase in ('no sfx','without sfx','no whoosh','without whooshes','no sound effects',
+                       'without sound effects','no effects-sound','sfx off','sfx=false','nosfx'):
+            with self.subTest(phrase=phrase):
+                for with_music in (False,True):
+                    opts, calls = self.mix('original 8s '+phrase, with_music)
+                    self.assertIs(opts.get('sfx'),False)
+                    self.assertTrue(opts.get('original'))
+                    self.assertEqual(calls,[0,0,0,0])
+                    self.assertNotIn('topic',opts)
+
+    def test_explicit_negative_can_never_be_reenabled_by_positive_effect_token(self):
+        for phrase in ('no sfx sfx','sfx no sfx','whoosh without sound effects','sfx off whoosh'):
+            with self.subTest(phrase=phrase):
+                opts, calls = self.mix('8s '+phrase, True)
+                self.assertIs(opts.get('sfx'),False)
+                self.assertEqual(calls,[0,0,0,0])
+
+    def test_positive_opt_in_and_artist_or_hook_text_not_reinterpreted(self):
+        import editor_ai as editor
+        for phrase in ('sfx','whoosh','effects-sound'):
+            opts,calls = self.mix('8s '+phrase,True)
+            self.assertIs(opts.get('sfx'),True)
+            self.assertEqual(calls,[1,1,1,1])
+        opts = editor.parse_opts('8s song: Artist - No SFX')
+        self.assertEqual(opts['song'],'Artist - No SFX')
+        self.assertNotIn('sfx',opts)
+        opts = editor.parse_opts('8s "no sfx"')
+        self.assertEqual(opts['hook'],'no sfx')
+        self.assertNotIn('sfx',opts)
+        name,rest = editor.person_from_text('Driver edit without whoosh 8s')
+        self.assertEqual(name,'Driver')
+        self.assertIs(editor.parse_opts(rest)['sfx'],False)

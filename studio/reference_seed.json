@@ -3679,6 +3679,126 @@
         "source_sha1": "df880e6d783d501e1dcb8384f4334de30cb4829b", "source_sha256": "48d730c158d97bc20996a9bd7e6c4d67d804d83e64b9200a59be7ecde8496199", "source_hash_note": "public source digests; pragma: allowlist secret",
         "assessment": "Original short film explicit camera/edit credits; Vimeo review 2019-12-13."
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Caravan_Palace_-_Lone_Digger_(Official_Music_Video)_(silent).webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "Caravan Palace - Lone Digger (official animated music video, silent)",
+        "credit": "Agence Cumulus / Double Ninja; editor Thomas Vernay; Caravan Palace",
+        "license": "CC BY-SA 3.0; production company creator-published source and human-reviewed archived grant; exact silent edition",
+        "site": "curated",
+        "source_duration": 169.883,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            78.942,
+            90.942
+          ],
+          [
+            157.883,
+            169.883
+          ]
+        ],
+        "tags": [
+          "animated music video",
+          "cinematic",
+          "artist edit",
+          "motion narrative"
+        ],
+        "sha256": "0649123c96fd580e0057f499695e93487a42f557b5dea2e60d53a4f755034d45", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0,
+        "lum": 56.93777,
+        "sat": 195.49181,
+        "hue": 131.90265,
+        "aspect": 1.77778,
+        "pace_shots": 3,
+        "pace_coverage": 0.22778,
+        "observed_hold_max": 12,
+        "cut_density": 0.13889,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51732073820,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass, no model observation or audio analysis; no virality or creative-quality claim",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Caravan_Palace_-_Lone_Digger_%28Official_Music_Video%29_%28silent%29.webm",
+        "source_sha1": "3f85a284f394004d99bff14c95e1d25b4de63025", "source_sha256": "0649123c96fd580e0057f499695e93487a42f557b5dea2e60d53a4f755034d45", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Original producer Agence Cumulus, archived license independently reviewed by INeverCry 2016-02-11. Exact 2025-09-10 silent revision with no audio stream. Animated electro-swing video, not rap or real performer portrait."
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Alto%27s_Adventure_trailer.webm",
+        "rights_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "title": "Alto's Adventure gameplay trailer",
+        "credit": "Ryan Cash of Snowman",
+        "license": "CC BY-SA 3.0; copyright-holder permission independently confirmed by Wikimedia VRT; exact visual-only edition",
+        "site": "curated",
+        "source_duration": 104.333,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            46.166,
+            58.166
+          ],
+          [
+            92.333,
+            104.333
+          ]
+        ],
+        "tags": [
+          "gaming",
+          "official game trailer",
+          "indie game",
+          "cinematic"
+        ],
+        "sha256": "d26af15dbdca843fa7366ff28cdf7acbd46b33c3de46de3a8f7d01ed8da3b31e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 17,
+        "bw": 0.375,
+        "lum": 73.28697,
+        "sat": 42.36223,
+        "hue": 99.28303,
+        "aspect": 1.78218,
+        "pace_shots": 9,
+        "pace_coverage": 0.24722,
+        "observed_hold_max": 9.4,
+        "cut_density": 0.47222,
+        "palette": "violet",
+        "format": "landscape"
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": null,
+        "validation_run": 51732073820,
+        "source_commit": "93d91f1542e44298d590013483ea82185b774c3f", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass, no model observation or audio analysis; no virality or creative-quality claim",
+        "observation_run": null,
+        "observation_commit": null,
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Alto%27s_Adventure_trailer.webm",
+        "source_sha1": "a795bdfdc3cec8a6479bf7a849c3a1829715d733", "source_sha256": "d26af15dbdca843fa7366ff28cdf7acbd46b33c3de46de3a8f7d01ed8da3b31e", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "VRT 2015032510006039 copyright holder directly authorized the visual material; exact 2015 edition explicitly stripped separately licensed audio. Publisher metadata VP8 1076x606 30fps, no audio."
+      }
     }
   ]
 }

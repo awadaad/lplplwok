@@ -29,6 +29,17 @@ class CheckpointTests(unittest.TestCase):
         f.write_bytes(b"INPUT")
         self.assertIsNone(self.cp.load("sources",self.key,roots=(self.home,)))
 
+    def test_request_key_binds_snapshot_and_origin_without_changing_legacy_key(self):
+        legacy_payload={k:self.job.get(k) for k in ("_queue_id","chat","text","items","paths","seed")}
+        old=hashlib.sha256(json.dumps(legacy_payload,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+        self.assertEqual(self.key,old)
+        job=dict(self.job,settings_snapshot=dict(v=1,length=12),
+                 remake_context=dict(title="Original",name="A"))
+        frozen=checkpoints.request_key(job)
+        self.assertNotEqual(frozen,self.key)
+        self.assertNotEqual(frozen,checkpoints.request_key(dict(job,settings_snapshot=dict(v=1,length=40))))
+        self.assertNotEqual(frozen,checkpoints.request_key(dict(job,remake_context=dict(title="Other",name="B"))))
+
     def test_render_metadata_cannot_reference_unverified_file(self):
         master=self.home/"master.mp4";preview=self.home/"preview.mp4"
         master.write_bytes(b"master");preview.write_bytes(b"preview")
@@ -108,6 +119,44 @@ class CheckpointTests(unittest.TestCase):
              mock.patch.object(e,"save_cfg"):
             bot.run_job(job)
         bot.send_preview.assert_called_once()
+
+    def test_rendered_snapshot_can_deliver_even_if_saved_upload_disappears(self):
+        import editor_ai as e
+        data=self.home/"data"; data.mkdir()
+        work=data/"work";work.mkdir();out=data/"edits";out.mkdir()
+        inbox=data/"input";inbox.mkdir();last=data/"last";last.mkdir()
+        durable=JobJournal(data/"jobs.sqlite3")
+        # A completed verified render should not need its original soundtrack
+        # file again. These byte markers are never decoded as media.
+        snapshot=dict(e.DEFAULTS,v=1,ai=False,music_upload="music_1_0123456789abcdef.ogg",
+                      music_upload_sha256="a"*64,music_unavailable=False)
+        job=durable.add(dict(chat=1,text="6s",items=[],seed=2,settings_snapshot=snapshot))
+        wd=work/("job_"+job["_queue_id"]);wd.mkdir()
+        manifest=e.HERE/"SHA256SUMS"
+        engine=e.VERSION+":"+hashlib.sha256(manifest.read_bytes()).hexdigest()
+        cp=checkpoints.Checkpoint(wd/"checkpoints",job["_queue_id"],engine)
+        master=out/"master.mp4";master.write_bytes(b"master")
+        preview=wd/"preview.mp4";preview.write_bytes(b"preview")
+        result=dict(path=str(master),preview=str(preview),title="Test",hashtags=[],mode="montage",duration=6,shots=3,
+                    music=False,sound=None,research=dict(shot=.6,bpm=None,bw=None,song="metadata only"),
+                    competition=dict(winner=0,trials=2,metrics=dict(silent=True),job="trial"),degraded=True)
+        cp.save("rendered",checkpoints.request_key(job),dict(title="Test",result=result),[master,preview],roots=(out,wd))
+        bot=e.Bot.__new__(e.Bot)
+        bot.cfg={"chats":{}}
+        bot.cancel_flag=threading.Event()
+        bot.send=mock.Mock(return_value=None);bot.call=mock.Mock();bot.mark_running=mock.Mock()
+        bot.hq=None;bot.is_allowed=lambda *a:True;bot.outbox=mock.Mock();bot.outbox.contains_master.return_value=False
+        def delivery(chat, source, *args):
+            self.assertTrue(preview.samefile(source))
+            return True
+        bot.send_preview=mock.Mock(side_effect=delivery)
+        bot.journal=durable
+        with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=data,LIBRARY_DIR=data/"library"), \
+             mock.patch.object(e,"make_edit",side_effect=AssertionError("unexpected rerender")), \
+             mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+            bot.run_job(job)
+        bot.send_preview.assert_called_once()
+        self.assertTrue(master.exists())
 
     def test_source_stage_resume_reuses_verified_download_and_preserves_input(self):
         import editor_ai as e

@@ -344,3 +344,15 @@ and does not maintain or validate a persistent vector cache yet.
 ## Additional video-only source coverage limits
 
 The numeric-only batch covers a limited set of reviewed product, craft, sports, fashion, travel and cooking visual works. It does not establish a viral-performance or dialogue/narrative benchmark. Four measured files with no detectable internal cut in their sampled windows were held outside the seed. Numerical scene changes are not a guarantee of edit intention; no model or soundtrack analysis was performed. Two related Mahema works share an explicit cohort and never provide repeated style votes.
+
+### Sparse reference observation scope
+
+Reference still selection now covers the measured window, but sampled stills
+cannot establish continuous motion, audio, transition intensity, exact
+source-frame PTS, or overall editing quality. Content descriptions, static
+text/colour and perceived visible strengths remain advisory observations;
+legacy search terms can misclassify content and are not identity validation.
+Time coordinates identify the selected decoder-grid samples. The original
+seed and existing indexed observations remain for audit/retrieval, while
+unobservable motion/effect guesses are excluded from director advice. No
+actual model quality gain or human preference has been demonstrated.

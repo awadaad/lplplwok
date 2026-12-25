@@ -140,6 +140,107 @@ class ReferenceIndexTests(unittest.TestCase):
         self.assertNotIn("popular short-form edit",prompt)
         self.assertIn("visible strengths or weaknesses",prompt)
 
+    def test_reference_observation_covers_late_pixels_and_blinds_metadata(self):
+        import numpy as np
+        import subprocess
+        import editor_ai as e
+        path=self.home/"silent coverage control.mp4"
+        frames=np.empty((200,90,160,3),np.uint8)
+        for i in range(len(frames)):
+            # Rapid monochrome cuts occupy the first two seconds. Green middle
+            # and blue ending are held deliberately, not more detected cuts.
+            frames[i]=([(30,30,30),(245,245,245)][(i//2)%2] if i<20 else
+                       (0,255,0) if i<100 else (255,0,0))
+        subprocess.run(["ffmpeg","-v","error","-f","rawvideo","-pix_fmt","bgr24",
+                        "-s","160x90","-r","10","-i","-","-an","-c:v","libx264",
+                        "-pix_fmt","yuv420p",str(path)],input=frames.tobytes(),check=True)
+        st=e.measure_clip(path,visual_only=True,thumbs=True)
+        # Reproduce the prior selector on exactly the same decoded evidence.
+        n=len(st["_thumbs"])
+        before=sorted({min(n-1,max(0,int((cut+.15)*4))) for cut in st["_cuts"][:7]})[:9]
+        self.assertGreaterEqual(len(st["_cuts"]),9)
+        self.assertLess(max(before)/4,2.)
+        reply=dict(content="three changing colors",color="green and blue",why_good="color contrast",
+                   zoom=.9,flash=1.,speedramps=.8,transitions=["whip"],structure="dramatic sequence",sample_times=[999.])
+        with mock.patch.object(e,"grid_jpeg",wraps=e.grid_jpeg) as grid, \
+             mock.patch.object(e,"ai_json",return_value=reply) as ask:
+            a=e.ai_look_at_edit(st,dict(title="FAMOUS WORLD CHAMPION",views=100000000))
+            args_a=ask.call_args.args
+            tiles=grid.call_args.args[0]
+            b=e.ai_look_at_edit(st,dict(title="unknown test footage",views=0))
+            args_b=ask.call_args.args
+        self.assertEqual(args_a,args_b)
+        self.assertEqual(a,b)
+        self.assertNotIn("WORLD CHAMPION",args_a[0])
+        self.assertNotIn("reported_views",args_a[0])
+        self.assertEqual(len(tiles),9)
+        means=[f.mean((0,1)) for f in tiles]
+        self.assertTrue(any(g>180 and r<20 and b<20 for b,g,r in means))
+        self.assertTrue(any(b>180 and r<20 and g<20 for b,g,r in means))
+        self.assertEqual(a["sample_times"][0],0.)
+        self.assertGreaterEqual(a["sample_times"][-1],19.5)
+        self.assertEqual(len(a["sample_times"]),len(tiles))
+        self.assertEqual(set(a),{"content","color","why_good","sample_times"})
+        # Independent numerical measurements and matched style retrieval survive.
+        self.assertTrue(self.index.register_local(path,dict(st,ai=a)))
+        profile=self.index.retrieve("changing colors",measured=True)[0]["profile"]
+        self.assertEqual(profile["ai"]["sample_times"],a["sample_times"])
+        self.assertAlmostEqual(profile["shot"],st["shot"],places=5)
+        self.assertNotIn("_thumbs",profile)
+        self.assertNotIn("_sample_start",profile)
+
+    def test_sparse_observation_abstains_on_malformed_coordinates(self):
+        import numpy as np
+        import editor_ai as e
+        frames=np.zeros((3,8,8,3),np.uint8)
+        for invalid in ([1.,2.],[1.,1.,2.],[1.,float("nan"),2.],[-1.,1.,2.],[1.,2.,86401.],None):
+            st=dict(_thumbs=frames,_sample_times=invalid,shot=.8,bw=0.)
+            with mock.patch.object(e,"ai_json",side_effect=AssertionError("ambiguous sample")):
+                self.assertIsNone(e.ai_look_at_edit(st,{}))
+        with mock.patch.object(e,"ai_json",side_effect=AssertionError("empty sample")):
+            self.assertIsNone(e.ai_look_at_edit(dict(_thumbs=[],shot=.8,bw=0.),{}))
+        st=dict(_thumbs=frames,_sample_times=[1.,51.25,99.5],shot=.8,bw=0.)
+        with mock.patch.object(e,"ai_json",return_value=dict(speedramps=1.,transitions=["whip"])):
+            self.assertIsNone(e.ai_look_at_edit(st,{}))
+        compact=references.compact_profile(dict(shot=.8,ai=dict(content="uncertain",sample_times=[1.,1.])))
+        self.assertEqual(compact,dict(shot=.8))
+        self.assertEqual(references.valid_sample_times([1.,1.0001]),None)
+        p=self.home/"curated.webm";p.write_bytes(b"curated visual fixture")
+        source=dict(approved_visual_only=True,url="https://example.org/ref",rights_url="https://example.org/rights",
+                    title="curated",credit="editor",license="CC0",source_duration=100.,sample_windows=[[0.,12.],[88.,100.]])
+        style=dict(dur=24.,shot=.8,ai=dict(content="invalid gap observation",sample_times=[1.,51.25,99.5]))
+        self.assertTrue(self.index.register_curated_visual(p,source,style))
+        stored=self.index.retrieve("curated",measured=True)[0]["profile"]
+        self.assertNotIn("ai",stored)
+        self.assertEqual(stored["dur"],24.)
+
+    def test_still_advice_does_not_present_legacy_motion_guesses_as_measurements(self):
+        import editor_ai as e
+        p=self.home/"legacy.mp4";p.write_bytes(b"fixture")
+        legacy=dict(content="dancer",color="gold",text="none",why_good="visible contrast",
+                    structure="contact sheet grid",sample_progression=["entry","pose","exit"],
+                    zoom=.9,shake=.7,flash=.8,glow=.6,transitions=["whip"],effects=["speed ramp"])
+        self.assertTrue(self.index.register_local(p,dict(shot=.6,hits=.2,palette="film",ai=legacy)))
+        original=self.index.retrieve("dancer",measured=True)[0]["profile"]
+        projected=references.still_advice_profile(original)
+        self.assertEqual(projected["shot"],original["shot"])
+        self.assertEqual(projected["hits"],original["hits"])
+        self.assertEqual(projected["ai"]["content"],"dancer")
+        self.assertEqual(projected["ai"]["sample_progression"],legacy["sample_progression"])
+        self.assertTrue(set(projected["ai"]).isdisjoint({"zoom","shake","flash","glow","transitions","effects","structure"}))
+        # The old indexed record is unchanged, and the actual director advice
+        # receives a machine-readable distinction between metrics and stills.
+        self.assertEqual(self.index.retrieve("dancer",measured=True)[0]["profile"],original)
+        with mock.patch.object(e,"CACHE",self.home),mock.patch.object(e,"_search",return_value=[]), \
+             mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(self.home/"empty")}):
+            # find_inspiration expects the database under its normal name.
+            with references.Index(self.home/"reference_index.sqlite3") as index:
+                index.register_local(p,dict(shot=.6,hits=.2,palette="film",ai=legacy))
+            data=e.find_inspiration("dancer",self.home,None,topic="dancer",deep=0)
+        self.assertEqual(data["reference_profiles"][0]["techniques"],projected)
+        self.assertIn("not verified identity",data["reference_profiles"][0]["observation_scope"])
+        self.assertEqual(data["watched"],1)
+
     def test_paused_model_does_not_repeat_existing_reference_decodes(self):
         import time
         import editor_ai as e
@@ -396,10 +497,10 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:117f02b301e6e90e6a07dc1785f0a737e8d118062ade8a6f1393ca1cb4510c71",))  # pragma: allowlist secret
                 old_rows=[tuple(row) for row in index.db.execute("SELECT * FROM refs ORDER BY key")]
-            for expected in (55,0):
+            for expected in (57,0):
                 with references.Index(root/"reference_index.sqlite3") as index:
                     self.assertEqual(index.bootstrap_seed(),expected)
-                    self.assertEqual(index.stats(),dict(indexed=59,measured=59))
+                    self.assertEqual(index.stats(),dict(indexed=61,measured=61))
                     matched=index.retrieve("planetary Mars Jupiter",measured=True)
                     self.assertEqual(len(matched),1)
                     self.assertNotIn("shot",matched[0]["profile"])
@@ -444,12 +545,12 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),59)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),61)
                 self.assertEqual(editor.bootstrap_reference_knowledge(),0)
                 for topic in ("planetary Mars Jupiter","Guadeloupe fortress architecture"):
                     found=editor.find_inspiration(topic,root,None,topic=topic,deep=0)
                     self.assertEqual(found["watched"],1)
-                    self.assertEqual(found["measured_library"],59)
+                    self.assertEqual(found["measured_library"],61)
                     matched=found["reference_profiles"][0]
                     self.assertEqual(matched["mode"],"curated-visual-only")
                     self.assertEqual(matched["provenance"]["seed_provenance"]["validation_run"],51641779304)
@@ -514,12 +615,12 @@ class CuratedReferencesTests(unittest.TestCase):
                     index._put(key,data,data["credit"],0.)
                     index.db.execute("UPDATE refs SET profile=?,mode=? WHERE key=?",
                                      (json.dumps(style),"curated-visual-only",key))
-                self.assertEqual(index.bootstrap_seed(),58)
+                self.assertEqual(index.bootstrap_seed(),60)
                 self.assertEqual(index.bootstrap_seed(),0)
                 saved=index.db.execute("SELECT payload,profile FROM refs WHERE key=?",(key,)).fetchone()
                 self.assertEqual(json.loads(saved["payload"]),data)
                 self.assertEqual(json.loads(saved["profile"]),style)
-                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
+                self.assertEqual(index.stats(),dict(indexed=61,measured=61))
 
 
     def test_seed_upgrade_from_eight_preserves_all_existing_rows(self):
@@ -540,9 +641,9 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:1c2dac6bb0d017c46f1097b4d056b43f2b1cc81c6a5d952554ec1e09f63c1b83",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),51)
+                self.assertEqual(index.bootstrap_seed(),53)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
+                self.assertEqual(index.stats(),dict(indexed=61,measured=61))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
 
@@ -554,7 +655,7 @@ class CuratedReferencesTests(unittest.TestCase):
             with mock.patch.object(editor,"CACHE",root), mock.patch.object(editor,"_search",return_value=[]), \
                  mock.patch.dict(os.environ,{"EDITOR_REFERENCE_LIBRARY":str(root/"empty")}), \
                  mock.patch.object(editor,"measure_clip",side_effect=AssertionError("must not decode")):
-                self.assertEqual(editor.bootstrap_reference_knowledge(),59)
+                self.assertEqual(editor.bootstrap_reference_knowledge(),61)
                 prior=dict(shot=2.,palette="mono",hits=.4)
                 for topic, title in (
                     ("DreamDuo Films 2 Weeks in Italy", "2 Weeks In Italy"),
@@ -599,9 +700,9 @@ class CuratedReferencesTests(unittest.TestCase):
                     index.db.execute("INSERT INTO state VALUES(?,1)",(
                         "reference-seed:118d6c41a46709d55ca4792016174d697d7838cfe7ea7b19302fbdb603fd4048",))  # pragma: allowlist secret
                 before={r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")}
-                self.assertEqual(index.bootstrap_seed(),44)
+                self.assertEqual(index.bootstrap_seed(),46)
                 self.assertEqual(index.bootstrap_seed(),0)
-                self.assertEqual(index.stats(),dict(indexed=59,measured=59))
+                self.assertEqual(index.stats(),dict(indexed=61,measured=61))
                 self.assertEqual({r["key"]:tuple(r) for r in index.db.execute("SELECT * FROM refs")
                                   if r["key"] in before},before)
 
@@ -610,10 +711,10 @@ class CuratedReferencesTests(unittest.TestCase):
         import json
         from studio import references
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
-        self.assertEqual(len(manifest["records"]),59)
+        self.assertEqual(len(manifest["records"]),61)
         with tempfile.TemporaryDirectory() as td:
             with references.Index(Path(td)/"index.sqlite3") as index:
-                self.assertEqual(index.bootstrap_seed(),59)
+                self.assertEqual(index.bootstrap_seed(),61)
                 self.assertEqual(index.bootstrap_seed(),0)
                 for record in manifest["records"][22:29]:
                     data,profile=record["payload"],record["profile"]
@@ -792,9 +893,9 @@ class ReferenceCohortTests(unittest.TestCase):
         self.assertEqual(p["seed_provenance"]["validation_run"],records[1]["origin"]["validation_run"])
 
     def test_actual_warrior_games_seed_has_one_style_vote(self):
-        self.assertEqual(self.index.bootstrap_seed(),59)
+        self.assertEqual(self.index.bootstrap_seed(),61)
         self.assertEqual(self.index.cohort_stats(),
-            dict(groups=2,grouped_works=6,ungrouped_works=53,vote_units=55))
+            dict(groups=2,grouped_works=6,ungrouped_works=55,vote_units=57))
         query="Team Navy DoD Warrior Games highlights"
         group="warrior-games-2017-navy"
         measured=self.index.retrieve(query,measured=True)
@@ -807,7 +908,7 @@ class ReferenceCohortTests(unittest.TestCase):
     def test_sixteen_additional_creator_works_preserve_exact_profiles(self):
         import json
         manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
-        self.assertEqual(self.index.bootstrap_seed(),59)
+        self.assertEqual(self.index.bootstrap_seed(),61)
         batch=manifest["records"][33:49]
         self.assertEqual(len(batch),16)
         self.assertEqual(len({r["payload"]["sha256"] for r in batch}),16)
@@ -829,7 +930,7 @@ class ReferenceCohortTests(unittest.TestCase):
         old=manifest["records"][:49]
         self.assertEqual(hashlib.sha256(json.dumps(old,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()).hexdigest(),
                          "6b70b39edd2c053d6b8025bb74b255a13b82a999b7423b765468bd2cdefa30d2")  # pragma: allowlist secret
-        batch=manifest["records"][49:]
+        batch=manifest["records"][49:59]
         expected={
             "Lowrider film Giveitup 51 japan":(1,None),
             "Using a Power Rack in bodybuilding, powerlifting, strength training, resistance exercise":(6,None),
@@ -844,14 +945,14 @@ class ReferenceCohortTests(unittest.TestCase):
         }
         self.assertEqual({r["payload"]["title"] for r in batch},set(expected))
         self.assertEqual(len(batch),10)
-        self.assertEqual(len({r["payload"]["sha256"] for r in manifest["records"]}),59)
+        self.assertEqual(len({r["payload"]["sha256"] for r in manifest["records"]}),61)
         self.assertEqual(sum(bool(r["origin"]["model"]) for r in manifest["records"]),39)
         self.assertEqual(sum("shot" in r["profile"] for r in manifest["records"]),10)
         self.assertTrue({"Speed City KL - Saturday Night Drift Assault","Reisbrennen Event Germany",
                          "In the West of London","ABU RAMI"}.isdisjoint(
                              {r["payload"]["title"] for r in manifest["records"]}))
-        self.assertEqual(self.index.bootstrap_seed(),59)
-        self.assertEqual(self.index.cohort_stats(),dict(groups=2,grouped_works=6,ungrouped_works=53,vote_units=55))
+        self.assertEqual(self.index.bootstrap_seed(),61)
+        self.assertEqual(self.index.cohort_stats(),dict(groups=2,grouped_works=6,ungrouped_works=55,vote_units=57))
         for record in batch:
             data,profile,origin=record["payload"],record["profile"],record["origin"]
             self.assertEqual((profile["cuts"],profile.get("shot")),expected[data["title"]])
@@ -870,3 +971,24 @@ class ReferenceCohortTests(unittest.TestCase):
         self.assertEqual(sum(r.get("source_group")=="mahema-productions" for r in mahema),1)
         self.assertEqual(self.index.retrieve("football penalty",measured=True),[])
         self.assertEqual(self.index.retrieve("rap Tupac",measured=True),[])
+
+    def test_numeric_gaming_and_animated_artist_references(self):
+        import json
+        manifest=json.loads(Path(references.__file__).with_name("reference_seed.json").read_text())
+        self.assertEqual(self.index.bootstrap_seed(),61)
+        batch=manifest["records"][59:61]
+        self.assertEqual({r["payload"]["title"] for r in batch},
+            {"Alto's Adventure gameplay trailer","Caravan Palace - Lone Digger (official animated music video, silent)"})
+        for row in batch:
+            data,profile,origin=row["payload"],row["profile"],row["origin"]
+            self.assertEqual(origin["validation_run"],51732073820)
+            self.assertIsNone(origin["model"])
+            self.assertIsNone(origin["observation_run"])
+            self.assertNotIn("ai",profile)
+            self.assertNotIn("shot",profile)
+            self.assertNotIn("bpm",profile)
+            self.assertGreater(profile["cuts"],0)
+            matches=self.index.retrieve(data["title"],measured=True,diverse=False)
+            self.assertEqual(matches[0]["title"],data["title"])
+        self.assertNotIn("VOGUE DANCE SHOW - GOOD FOOT STUDIO 2016",
+            {r["payload"]["title"] for r in manifest["records"]})

@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
+GENRE_RETRIEVAL_HOLDOUT.md evaluation/genre_retrieval.py evaluation/genre_retrieval_holdout.json tests/test_genre_retrieval.py
+tests/test_typography_bounds.py
+tests/test_review_sheet.py
 studio/semantic_retrieval.py evaluation/semantic_retrieval.py tests/test_semantic_retrieval.py
 studio/gpu_compositor.py evaluation/gpu_compositor_probe.py tests/test_gpu_compositor.py
 RIFE_VALIDATION.md evaluation/interpolation.py tests/test_rife.py
@@ -63,6 +66,7 @@ def scan(folder):
 # Exact range endpoints bind every intervening first-parent commit. Before a
 # release, the integrator records the actual verified main checkpoint here.
 DEV_RANGES = {
+    '93d91f1542e44298d590013483ea82185b774c3f': '5263a74cd838116dc3219e47c735fb1e36d50fbf',  # pragma: allowlist secret
     'c4268b399c7b77d7b4d71514137d3dc03e7c63b4': '93d91f1542e44298d590013483ea82185b774c3f',  # pragma: allowlist secret
     '15c61de4be12bbf6ac877c166d0a31edaaa03874': 'c4268b399c7b77d7b4d71514137d3dc03e7c63b4',  # pragma: allowlist secret
     '31f7fba7ba7267830fa02fcfeaa47edbb4549e90': '15c61de4be12bbf6ac877c166d0a31edaaa03874',  # pragma: allowlist secret

@@ -20,6 +20,11 @@ def valid_id(value):
 
 def request_key(job):
     payload={k:job.get(k) for k in ("_queue_id","chat","text","items","paths","seed")}
+    # Preserve the old key for jobs queued by pre-snapshot releases. New
+    # renders must never reuse checkpoints made for different saved settings.
+    for key in ("settings_snapshot","remake_context"):
+        if key in job:
+            payload[key]=job[key]
     return hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
 
 

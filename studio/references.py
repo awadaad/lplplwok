@@ -19,9 +19,39 @@ PROFILE_NUMBERS = ("dur","shot","shot_main","shot_intro","hits","cuts","bw","lum
                    "bpm","drop","loud","on_beat","pace_shots","pace_coverage","observed_hold_max","cut_density")
 TECHNIQUE_TEXT = ("structure","why_good","text","text_style","color","content")
 TECHNIQUE_NUMBERS = ("zoom","flash","shake","rgb","transitions_amount","speedramps","glow")
+STILL_OBSERVATION_TEXT = ("why_good", "text", "text_style", "color", "content")
+
+
+def valid_sample_times(value):
+    """Exact bounded source-second coordinates, never supplied by the model."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 9:
+        return None
+    if not all(type(x) in (int, float) and math.isfinite(x) and 0 <= x <= 86400 for x in value):
+        return None
+    times = [round(float(x), 3) for x in value]
+    return times if all(a < b for a, b in zip(times, times[1:])) else None
+
+
+def still_advice_profile(profile):
+    """Use measured metrics plus advisory visible observations, not guessed motion.
+
+    Keep historical observations in the index/seed for audit and retrieval.
+    Sparse stills do not establish transition/effect intensity, authored
+    temporal techniques or full-work structure. Do not feed those legacy
+    model claims to the director as evidence; never replace by invented zeros.
+    """
+    result = dict(profile)
+    ai = profile.get("ai")
+    if isinstance(ai, dict):
+        safe = {k: ai[k] for k in STILL_OBSERVATION_TEXT + ("sample_progression", "sample_times") if k in ai}
+        if safe:
+            result["ai"] = safe
+        else:
+            result.pop("ai", None)
+    return result
 
 MEASURED_MODES = frozenset(("local-authorized","licensed-visual-only","curated-visual-only"))
-BUNDLED_REFERENCE_SHA256 = "f7d655c8f568329e677a51603407f30caf9a77ca14dfa96f2d3d9ec23b52848f"  # pragma: allowlist secret
+BUNDLED_REFERENCE_SHA256 = "a2130830b79f84e297cf661315b9f1ff936736e9853b0844f6f7b1e79c3a3c24"  # pragma: allowlist secret
 
 
 def valid_source_group(value):
@@ -82,6 +112,14 @@ def compact_profile(style, audio_allowed=False):
         for k in ("effects","transitions"):
             if isinstance(ai.get(k),list):
                 result["ai"][k]=[v[:60] for v in ai[k][:12] if isinstance(v,str)]
+        if "sample_times" in ai:
+            times=valid_sample_times(ai["sample_times"])
+            if times is None:
+                # Preserve independent numeric evidence; ambiguous coordinates
+                # cannot be presented as a grounded visual observation.
+                result.pop("ai",None)
+            else:
+                result["ai"]["sample_times"]=times
     if "pace_shots" in result:
         if not (result.get("dur",0)>0 and result["pace_shots"]>=0 and
                 0<=result.get("pace_coverage",-1)<=1 and
@@ -233,6 +271,9 @@ class Index:
         compact=compact_profile(style,False)
         if not compact or abs(compact.get("dur",0)-sum(b-a for a,b in windows))>.25:
             return False
+        times=compact.get("ai",{}).get("sample_times")
+        if times and any(not any(a-.001 <= t <= b+.001 for a,b in windows) for t in times):
+            compact.pop("ai",None)  # numeric windows survive; visual observation abstains
         path=Path(path)
         if not path.is_file() or path.is_symlink(): return False
         with path.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()

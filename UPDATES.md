@@ -174,3 +174,31 @@ age cleanup now uses the journal-aware job-directory pruner, retaining aged
 queued/running source files and checkpoint directories. This is simulated
 transport and local process-termination evidence, not a live Telegram or
 native-Windows validation.
+
+## Development admission snapshots
+
+Each newly accepted editing job freezes the saved creative defaults, AI
+setting, named song and timing, style selection, watermark and learned
+reference-style values at admission. A multi-file Telegram album receives
+its snapshot when it is durably promoted to the editing queue. Later
+settings changes apply to new requests, not already queued ones. Explicit
+instructions in an individual brief still take precedence. /again and
+the preview's Another version action also bind the original saved
+subject/title to the selected source paths, even if a different edit
+finishes before the remake runs.
+
+A saved Telegram recording is bound by its editor-cache basename and file
+digest, not an absolute path or a copied soundtrack. If it is missing or
+changed before a new render, the editor explains the issue instead of
+substituting another uploaded recording. A verified completed render can
+still resume delivery without re-acquiring the recording. Only the normal
+authorized local music policy applies; no new audio retrieval is enabled.
+
+Admission snapshots are part of the checkpoint request identity. Jobs
+queued before this development change keep the historical live-default
+fallback and their previous checkpoint key. Result history and automatic
+variety, source eligibility, library contents, models and external
+template/style asset files remain live; their contents are not duplicated
+in the job journal. Complete learning before admitting a new job if you
+want that lesson's saved creative defaults included. Cancel and resubmit
+an existing queued job if you need different preferences.

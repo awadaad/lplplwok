@@ -1344,3 +1344,219 @@ The four held-out measurements below are the actual logged numeric profiles and 
 {"title":"In the West of London","source_duration":151.48,"sample_windows":[[0,12],[69.74,81.74],[139.48,151.48]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.7,"lum":28.01871,"sat":63.50935,"hue":15.56114,"aspect":1.33333,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"gold","format":"landscape"},"assessment":"Original film school commission responding to silent archive films; Vimeo reviewed 2019-12-09.","source_page":"https://commons.wikimedia.org/wiki/File:In_the_West_of_London.webm","source_sha1":"81d63267229445d734696705c82bd09f09692c79","source_sha256":"b56603aba64be6cef7444195f9dc32eb40919e0b68078c3e0b3f7e2ecf6a820a","hash_note":"public source digests; pragma: allowlist secret"}
 {"title":"ABU RAMI","source_duration":1054.76,"sample_windows":[[0,12],[521.38,533.38],[1042.76,1054.76]],"profile":{"dur":36,"hits":0,"cuts":0,"bw":0.3,"lum":38.7351,"sat":52.50526,"hue":81.7701,"aspect":1.77778,"pace_shots":0,"pace_coverage":0,"observed_hold_max":12,"cut_density":0,"palette":"violet","format":"landscape"},"assessment":"Independent Lebanese narrative short, review of creator Vimeo grant; visual-only edition, missing dialogue limits narrative evidence.","source_page":"https://commons.wikimedia.org/wiki/File:ABU_RAMI.webm","source_sha1":"f3ab233be15b6e5e9b3667127256ff8098593a5a","source_sha256":"e41e11f280ce10934bbb4a4debc8e8ee58c974c04fb05e5df9ddc0142eacac6e","hash_note":"public source digests; pragma: allowlist secret"}
 ```
+
+### Cut-accent corroboration regression
+
+A feature-only four-second cut planner fixture at source offset 10 s
+contains four measured kick/snare attacks (excerpt times 0.50, 1.00,
+1.50 and 2.00 s) and uncorroborated vocal/bass cues at 0.63 and 1.13 s.
+On runtime 5263a74, those inferred cues certified themselves as strong
+hits. Two cuts moved 130 ms from the measured attacks; the reported 4/7
+hit count actually included only 2/7 cuts within one 60 fps frame of a
+measured percussion hit. The correction retains all four measured
+attack timestamps and reports 4/7. The remaining grid-based cuts are
+not counted as measured hits. Within-60-ms cues still reinforce existing
+strong percussion; weak, absent or hi-hat-only percussion cannot be
+promoted by an inferred cue. The regression uses only numeric analyzer
+features, no waveform, music, generated sound or audio decoding. It does
+not establish musical taste, detector accuracy or perceptual quality.
+
+
+### Independent visual-model feasibility (permissive inputs; no deployment)
+
+Evidence below is recovered from the completed, checksum-verified CPU model
+experiments and their contemporaneous numeric results. The temporary cloud
+workspace containing original experiment artifacts is no longer available;
+this documentation records the observed results, not a new rerun. No source
+images, derived masks, models, dataset archives, rendered footage or profiles
+are included. These are engineering feasibility tests, not human preference
+results or guaranteed-unseen model training data.
+
+#### SAM2.1 Hiera-Tiny paired instance masks
+
+[Open Images validation dataset](https://storage.googleapis.com/openimages/web/download.html)
+and its [CC BY 4.0 Google annotations](https://storage.googleapis.com/openimages/web/factsfigures.html)
+supply independent single-person instance masks. The three photos below
+are individually Flickr-license-reviewed on Wikimedia Commons, CC BY 2.0.
+Exact original bytes matched both Commons' SHA-1 and Open Images' original
+MD5/size, and spatial alignment was reviewed before inference.
+
+| Validation ID / original source | Credit |
+|---|---|
+| `06a750ab18d6c617` [Naval Service Dive Team](https://commons.wikimedia.org/wiki/File:Naval_Service_Dive_Team_(13062306065).jpg) | Irish Defence Forces |
+| `7571f21c28d4f46d` [Paralympics 2012 - 42](https://commons.wikimedia.org/wiki/File:Paralympics_2012_-_42_(8006348798).jpg) | Garry Knight |
+| `ceacbb1603b960ec` [Flyball race at Bark in the Park](https://commons.wikimedia.org/wiki/File:Flyball_race_at_%22Bark_in_the_Park%22.jpg) | Don DeBold |
+
+Photo SHA-1s in the above order: `72f16dbfbc64da6da893b1f59a9da185b7ccfc8f`, `8d7e3a8fb437cc896af1c6dec941a89e53241c04`, `f9b8a6931a6b067fd526dffa9e0606eb622b1c12`. <!-- pragma: allowlist secret -->
+Model provenance in MODEL_REGISTRY.md. Three CPU threads, image/annotation
+max side 960 px (960×800, 960×539, 960×638); annotation nearest-neighbor
+resize. Use PP threshold 0.5 and one SAM2 image-predictor mask per prompt,
+never annotation pixels as inference prompts. Give both known-target methods
+the same coarse image-observed rectangle fixed before model output:
+PP clipped to rectangle, SAM2 box-conditioned. Automatic control uses
+center-prior connected component of the baseline as the first SAM2 box.
+Measure intersection/union J, foreground recall and boundary F using four-pixel
+matching tolerance, not an official leaderboard metric.
+
+| Source case | PP→SAM2 J, known target | PP→SAM2 foreground recall | PP→SAM2 boundary F (4 px) | Automatic PP→SAM2 J |
+|---|---:|---:|---:|---:|
+| Dive team | .696 → .914 | .728 → .921 | .469 → .755 | .000 → .000 |
+| Paralympics | .000 → .674 | .000 → .942 | .000 → .683 | .000 → .000 |
+| Flyball | .685 → .700 | **.944 → .700** | .280 → .312 | .429 → .431 |
+
+Two controlled transformations per image (±12 px horizontal, ±6 px vertical,
+exposure factors 0.86 and 1.12) tested agreement after inverse warping over
+common support. Known-target SAM2 boundary agreement .822–.895 compared to
+PP .669–.763 on its two nonempty baseline cases. A stable wrong mask is not
+success; these transformed stills do not establish true video stability.
+Original PP inference 22–30 ms, SAM2 encoding plus two prompts 1.71–2.25 s,
+model build 1.04 s, sampled total process RSS peak 1,154.9 MiB. No GPU or
+Windows performance was measured. Separate noncommercial research-only motion
+sanity check also found a foreground-loss regression; not product evidence.
+**Reject default adoption**: flyball lost 24.4 percentage points of foreground
+recall despite improved IoU, and automatic centering missed two off-center
+targets. Next prove identity-grounded prompts and complete real moving-subject
+recall/edge stability against PP, MediaPipe and RVM.
+
+#### Depth Anything V2 Small relative order from real sensor-aligned frames
+
+[Sturm et al., TUM RGB-D benchmark](https://www.cvg.cit.tum.de/_media/spezial/bib/sturm12iros_ws.pdf)
+describes the CC BY 3.0 color/depth captures. Two official image/measurement-only
+archives, not their audiovisual variants:
+- [freiburg1_xyz](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg1/rgbd_dataset_freiburg1_xyz.tgz), desk with camera translation, observed archive SHA-256 `a0236d97b8c30cd93b653656d2b6c293ff7c982a4130ef2a1a8beecdb124ef98`. <!-- pragma: allowlist secret -->
+- [freiburg3_sitting_static](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg3/rgbd_dataset_freiburg3_sitting_static.tgz), seated people with intermittent motion, observed archive SHA-256 `6239d4b7f6edcab719b51c76434acdc238d03dad666758b51e6046992a7c3914`. <!-- pragma: allowlist secret -->
+
+Model provenance above. Three preselected windows near 10/50/90% of each
+sequence, two actual 640×480 images three capture frames apart (~0.1 s);
+12 real images total. Nearest sensor timestamps differed at most 12.15 ms
+and 0.46 ms respectively. TUM 16-bit measured depth (5,000 units per meter)
+defines reference order only; no model metric conversion or calibration.
+7×7 patches required >=95% valid measured pixels, median 0.35–6 m and small
+interquartile spread. Sample 1,800 unique unordered patch pairs per frame.
+Separated measured orders >=max(0.12 m, 15% nearer range); ambiguous
+<=max(0.06 m, 5% nearer range); intermediate not scored in this contrast.
+Normalize predicted order within the frame using 5th–95th percentiles;
+prototype eligibility requires >=0.08 relative margin, locally coherent
+predictions and >=95% near/far pixel classification by the midpoint split.
+For temporal control, RGB forward/backward optical flow links real points
+and rejects inconsistent track/depth observations; compare sensor-confirmed
+stable order and require candidate agreement in both frames. Thresholds set
+before inference. Pair counts are correlated patch diagnostics, not
+independent subjects or creative comparisons.
+
+| Sequence (six frames each) | Relative orders correct / separated | Single-frame confident correct / wrong | Ambiguous falsely eligible / all ambiguous |
+|---|---:|---:|---:|
+| Desk translation | 7998/8060 | 7339 / 7 | 202/1199 |
+| Seated people | 6880/6942 | 5823 / 4 | 126/1640 |
+
+| Sequence (three actual temporal pairs each) | Order correct in both / stable separated | Raw sign flips | Confident stable correct / wrong or flip | Stable ambiguous falsely eligible / ambiguous |
+|---|---:|---:|---:|---:|
+| Desk translation | 3439/3460 | 6 | 3175 / 0 | 40/644 |
+| Seated people | 3575/3654 | 45 | 2881 / 0 | 69/776 |
+
+Inference 1.06–1.31 s/image on three CPU threads, model load 0.75 s, sample
+total process RSS peak 739.1 MiB, no GPU. Combined raw relative rank was
+14,878/15,002 correct (~99.2%) on separated patches; 11 single-frame confident
+reversals and 328/2839 ambiguous false enables persisted. Two-frame gate
+removed observed confident reversals on surviving tracks but still falsely
+enabled 109/1420 near-equal pairs. Difficult tracks, invalid sensor depths and
+large motion were excluded, limiting generalization. Clean/no-depth baseline
+abstains on every comparison and cannot corrupt foreground; candidate enables
+some genuine orders but also wrong or ambiguous occlusions. **Do not activate
+depth compositing from depth rank/margin or two-frame stability alone.** Next
+gate independently annotated moving-subject occlusion edges vs actual rendered
+clean treatment, reliable identity/mask support, and target GPU resources.
+No claim of metric depth, deployment or human creative superiority follows.
+
+### Additional gaming and animated artist visual evidence
+
+Run 51732073820 verified exact SHA-1, source byte count, source duration and
+video-only streams for three separately reviewed editions. Its conditional
+dance control (Good Foot Studio Vogue) had no detected cuts in the three
+bounded windows and is held outside the measured edit bundle, not presumed
+unedited across its complete duration. Alto's Adventure official game
+trailer (17 observed cuts, bounded coverage .24722) and the explicitly
+silent Caravan Palace animated video (5 cuts, .22778 coverage) contribute
+visual color/cut metadata only. Neither has sufficient bounded-shot
+coverage for a pace prior, no music was fetched or analyzed, and no
+actual model content description was produced. Total: 61 measured works,
+39 described, 57 independent potential style votes, 10 supported paces.
+
+### Reference still observation coverage and evidence boundaries
+
+A matched 20-second silent visual control has ten rapid source color changes
+in its first two seconds, then a held green middle and blue ending. The
+actual baseline decoder at the verified runtime produced 11 histogram change
+events, but the original reference selector showed only six monochrome
+frames from 0.25–1.5 s. It omitted both later colors. The revised selector
+reserves five timeline coverage anchors and fills up to four additional
+cut-adjacent positions, or the largest remaining gaps. The same decoded
+control now supplies nine stills spanning 0–19.75 s, including the green and
+blue regions. Existing curated window samples retain their supplied offsets.
+Invalid timestamp coordinates or ambiguous model results abstain; the
+numeric visual profile survives.
+
+The identical visual/numeric input with conflicting title and view metadata
+produces byte-identical model request data. Model-generated coordinates,
+transition and effect intensity numbers cannot enter new observations; the
+selected decoder-grid timestamps are retained as bounded source-second
+coordinates, not claims about exact original PTS. Historical indexed/seed
+observations remain intact; the director's reference advice receives measured
+metrics and advisory still descriptions without guessed motion/transition
+values or fabricated zeroes. This does not change numeric style priors or
+reference retrieval. Three focused regression tests exercise real silent
+pixels, metadata independence, scope validation and legacy advice projection.
+No model inference, media acquisition, new dependencies or human-preference
+result; independent real-model validation and matching remain necessary.
+
+### Winning source-soundtrack excerpt regression
+
+`choose_music` is the candidate selector for explicitly requested music
+from local source footage. On runtime 5263a74 it discarded the target-aware
+winning section and returned the preparer's earlier default timing. A
+feature-only 16 s recording and 6 s edit fixture had a drop at source 2 s.
+The intrinsic start was 2 s; target-aware scoring selected 0 s, retaining
+the two-second build and the drop at 33% of the edit. The old return
+incorrectly kept source 2 s (no interior edit-clock drop). The corrected
+return commits source 0 s and edit-clock drop 2 s, and records the selected
+section reason. A separate 12 s / 4 s fixture chose source 4 s instead of
+the intrinsic source 0 s: the old return offset was wrong by 192,000
+samples (4 s at 48 kHz), now exactly aligned to the selected source window.
+Both fixtures verify relative beat/strength data; the second also verifies
+beat kinds, phrase and downbeat timestamps. Later lead recalculation cannot
+replace the committed excerpt. These are numeric analyzer fixtures only;
+no sound, waveform, song download, authorized recording playback or audio
+decode. They establish the correct selected time base, not music detector
+accuracy, subjective fit, or human-editor superiority.
+
+### Integrated 61-work and output-quality checkpoint
+
+The preceding 33-work published runtime passed both real Qwen visual
+pilots: all four candidate videos decoded 360 silent frames with no
+reported freeze, black-frame, flashcut, softness or repeat faults. The
+family winner retained all three distinct story anchors, complete source
+order [1,2,0,0,0], and the newborn sample at source 8.619469 s. NASA
+selected three ordered source-time anchors and 17/17 valid model calls.
+The exact corrected Windows fixture snapshot passed 446 eligible checks
+(including two optional skips), installation and health.
+
+The new integrated 61-work snapshot has 61 distinct measured works,
+39 model-described, 57 potential independent votes and 10 supported
+pace profiles. It passed 476 of 478 eligible offline checks (two
+intentional optional Librosa/ModernGL skips, seven historical
+non-silent-audio-generating fixtures excluded). This includes full-picture
+review sheets, vertical typography visibility, independent hit
+corroboration, exact winning source excerpt offsets, deterministic
+queued preferences/remake identity, bounded title-independent still
+observation, and independently reviewed numeric-only seed expansion.
+
+The original 22-work semantic and separately preregistered 49-work
+genre holdouts remain frozen. The latter exposed a serious lexical
+relevance gap: 16/28 positives correct-first, 19/28 top-three, 10/12
+absent cases falsely admitted. It remains a failed creative relevance
+gate to improve, not evidence of human superiority or a tuned threshold.
+Re-isolation of the exact 49-record prefix reproduces its original
+metrics; no added works alter its labels. Real hosted render and Windows
+validation of this new snapshot remain required. No livestream, owner
+PC, actual authorized audio recording, or human preference has been
+verified by these offline controls.

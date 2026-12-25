@@ -217,3 +217,46 @@ the editor's GPU package. Windows binary-wheel availability verified for
 the pinned evaluation packages only; require native startup, peak RAM/VRAM
 with Ollama unloaded or sequentially scheduled, and no loss of CPU/GPU
 rendering reliability before any automatic integration.
+
+
+## Visual model feasibility: verified CPU pilots, optional research only
+
+**SAM 2.1 Hiera-Tiny.** Native [Meta source](https://github.com/facebookresearch/sam2/tree/2b90b9f5ceec907a1c18123530e92e794ad901a4), commit `2b90b9f5ceec907a1c18123530e92e794ad901a4`. <!-- pragma: allowlist secret -->
+Official [Apache-2.0 checkpoint revision](https://huggingface.co/facebook/sam2.1-hiera-tiny/blob/ad429d648aafb089fac35b0acc4c0390207e8189/sam2.1_hiera_tiny.pt), 38.9M parameters, 156,008,466 bytes; the publisher's SHA-256 `7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69` matched. <!-- pragma: allowlist secret -->
+Native loader uses weights-only deserialization. CPU test environment: Python
+3.12.16, Torch 2.6.0+cpu, torchvision 0.21.0+cpu, NumPy 2.2.6, OpenCV
+4.12.0.88, hydra-core 1.3.2, iopath 0.1.10, three Torch/OpenCV threads;
+`SAM2_BUILD_CUDA=0`. The current managed Windows Torch/CUDA versions meet the
+upstream numerical prerequisites (Python >=3.10, Torch >=2.5.1, torchvision
+>=0.20.1), not a demonstrated native Windows install. Meta's instructions
+recommend WSL on Windows. Do not silently add WSL or another heavy runtime.
+
+Baseline: [OpenCV Zoo PP-HumanSeg, Apache-2.0](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg),
+`human_segmentation_pphumanseg_2023mar.onnx`, 6,163,938 bytes; published LFS
+SHA-256 `552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24` matched. <!-- pragma: allowlist secret -->
+Baseline mirrors the existing RGB resize to 192×192, [-1,1] normalization,
+OpenCV DNN, softmax and resize. This ONNX emits two normalized probabilities;
+the existing extra softmax remaps confidence but preserves its 0.5 decision
+threshold. RVM and MediaPipe were not tested.
+
+**Depth Anything V2 Small.** Exact [native source](https://github.com/DepthAnything/Depth-Anything-V2/tree/a561b849ebae10a6f5ef49e26c83cbbcd36c71bf) at commit `a561b849ebae10a6f5ef49e26c83cbbcd36c71bf`; [official checkpoint revision](https://huggingface.co/depth-anything/Depth-Anything-V2-Small/blob/14cf9f3d82acd6b6c9b43fa50b79a639a4e69c8d/depth_anything_v2_vits.pth). <!-- pragma: allowlist secret -->
+24,785,089 parameters, 99,218,434 bytes, publisher SHA-256
+`715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378` matched. <!-- pragma: allowlist secret -->
+Only Small in the official relative-depth V2 weight family is Apache-2.0;
+larger relative models are CC BY-NC 4.0. CPU Python 3.12.16, Torch 2.6.0+cpu,
+torchvision 0.21.0+cpu, OpenCV 4.12.0.88, three CPU threads, no xFormers;
+weights-only local load, default input size 518. Outputs are relative inverse
+depth (larger means nearer), not meters, object identities or confidence guarantees.
+
+**Decision:** Neither model is deployed or promoted to an automatic effect
+backend. SAM2 can improve known-target boundaries, but misses off-center
+targets with naive prompts and can discard foreground. Depth Small has
+promising rankings but confidently permits ambiguous or incorrect occlusion
+orders. The permissive, independent-ground-truth pilot evidence is recorded
+in BENCHMARKS.md. A research-only motion sanity check also exposed SAM2
+foreground-recall regression; its noncommercial source data are excluded.
+No model dependencies, weights, media or new effect paths ship with these
+docs. Before integration, prove identity-grounded prompting, subject recall,
+occlusion/temporal consistency and rendered visual quality on new authorized
+moving inputs, then separately validate the 3080 Ti/16 GB Windows pilot,
+peak VRAM/RAM, time limits, cancellation and clean fallback.

@@ -427,3 +427,103 @@ Output is a JSON candidate with provenance or explicit abstention/unavailable,
 not a new edit instruction. Inspect it before using it. It reads a closed
 SQLite index without writing to it; do not send its output from a private
 index to third parties. This tool is not invoked by normal planner operation.
+
+### Preserve actual picture pixels in the color review sheet
+
+The old color midpoint sheet painted a black 34-pixel metadata rectangle
+(with an inclusive OpenCV endpoint, 35 pixel rows) directly on top of each
+real picture. In a 384 × 216 landscape tile that hid roughly one sixth of
+the original frame; top captions or subjects could disappear before the
+vision critic even saw the edit. The color sheet also filled unused grid
+slots with unlabeled black tiles. The color midpoint/temporal review is
+diagnostic imagery, not the video itself.
+
+Run `python -m tests.test_review_sheet --probe` and
+`python -m unittest tests.test_review_sheet`. The control encodes three
+ephemeral, intentionally silent two-second masters with white top-picture
+marks and an asymmetric moving marker. It uses the same actual decoded
+midpoint sampling, 384-pixel real-picture width, aspect and JPEG quality in
+the previous in-picture-label layout and the corrected external-header
+layout. No reference footage, audio, model or identity inference is used.
+The local Linux paired results were:
+
+| Native format | Picture pixels under metadata bar | Legacy white-mark recall | Corrected white-mark recall | Top-row MAE before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 180×320 portrait | 8160 | 0% | 99.877% | 85.59852 → 1.43317 |
+| 180×180 square | 4488 | 0% | 100% | 76.22847 → 1.28124 |
+| 320×180 landscape | 2604 | 0% | 99.232% | 70.06318 → 1.22263 |
+
+Picture rasters remain 384 × 682, 384 × 384 and 384 × 216 respectively.
+The largest measured movement-marker center error was under 0.08 pixels.
+Labels remain in a separate 34-pixel header; the unused image slots are
+neutral gray with a marked NO FRAME header. The comparison and repair
+prompts explicitly exclude diagnostic labels/grid/unused slots from
+their visual judgment. The exact revised JPEG reaches the comparison
+mock. This measures evidence preservation at the actual model-input
+boundary, not a change in real model decisions or human preferences.
+
+The image raster is not downsampled further: only the external label
+header adds space (68 extra rows in the six-picture/two-row controls).
+Sheets with fewer than five pictures no longer contain unnecessary
+empty columns. Maximum is still 40 sampled pictures and five columns,
+bounded to picture width 384 and height at most 768 plus header;
+out-of-range decoded aspect omits this optional sheet. There is no
+claim about model-side resizing, token/latency cost or whether Qwen
+can recognize a particular font from the sheet. Ending/card selection
+and the 40-picture limit are unchanged; long edits may have unsampled
+ending information. Temporal sheet, numerical QC, ranking and master
+render contents are unchanged.
+
+### Reference typography: keep the complete text block visible
+
+The actual TypeLayer renderer previously constrained horizontal width but
+allowed reference-derived line centers to extend beyond the picture after
+wrapping or adapting the same text to another aspect. This could truncate
+entire words, even though the underlying video and timings were correct.
+
+Run `python -m tests.test_typography_bounds --probe` and
+`python -m unittest tests.test_typography_bounds`. The control executes the
+production TypeLayer class and its exact font/animation helpers with the
+built-in Pillow font, a plain constructed picture, and three independently
+colored generic words. A legacy control bypasses only the new vertical fit.
+The centered control has the same font size, words, reveal timing and
+styling. Frames are encoded and decoded as ephemeral silent H.264 masters.
+Color masks count visible glyph cores per word rather than trusting a
+planned text position, artistic score or OCR result. The lower-aligned
+three-line block at normalized center 0.86 loses the last word as follows:
+
+| Native format | Font size (unchanged) | Final word peak core pixels, old → new | Minimum decoded word retention, old → new |
+| --- | ---: | ---: | ---: |
+| 180×320 portrait | 46 | 956 → 1410 | 67.80% → 100.00% |
+| 240×240 square | 62 | 260 → 2358 | 11.03% → 100.04% |
+| 320×180 landscape | 46 | 201 → 1471 | 13.65% → 99.93% |
+
+Retention is relative to the fully visible centered reference of the
+same text/font and may slightly exceed 100% due to decoded codec/color
+threshold variation. The already-safe centered raw output is
+byte-identical. Exact reveal timestamps, relative integer line spacings,
+font size and order are unchanged for these measured controls. Actual
+scaled glyph envelopes at five animation instants are in frame and
+disjoint. An additional raw-output 1080×1920 control verifies safe
+byte-identity and complete, disjoint upper/lower-aligned glyph bands.
+
+The correction fits the whole block vertically using actual nonzero
+glyph-ink extents, the existing maximum pop scale, and a small rounding
+guard. If possible it only translates the block, not individual lines.
+If it is physically too tall, font size is reduced only as required
+within the existing minimum-size constraint; at the floor, excessive
+line spacing may be compacted without overlap. Tiny-frame controls
+verify complete disjoint ink at the floor and explicitly reject an
+impossible block before any frame is produced, including repeated
+preflight. Optional reference lyric styling preflights before replacing
+the existing subtitle fallback; on a layout failure those selected
+lyrics stay in the subtitle lane. Automatically generated optional
+template name/topic typography may be omitted with a progress warning,
+while explicitly requested hook/reference text fails with a clear
+UserError rather than being silently clipped or removed. No new font,
+music, model, protected media, or mandatory dependency is used.
+
+This is a specific actual-output correctness improvement; it is not
+evidence of chosen typography taste, general subtitle readability,
+safe social-media UI overlay zones, or human preference. Horizontal
+line behavior outside this vertical-fit defect remains unchanged.

@@ -203,3 +203,49 @@ class RhythmContrastTests(unittest.TestCase):
         strength=[.5]*16;strength[7]=1.
         new,_,_=shape_rhythm(cuts,strength,.5,[(0,8,"high")])
         self.assertIn(3.5,new)
+
+
+class CutAccentEvidenceTests(unittest.TestCase):
+    """Numeric analyzer output only; no waveform or recording is created."""
+
+    def cuts(self, moments=None, strength=.60, events=None):
+        import random
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import editor_ai as editor
+        actual = [(10.5, 'kick', strength), (11., 'snare', strength),
+                  (11.5, 'kick', strength), (12., 'snare', strength)]
+        music = dict(start=10., period=.5, rms=np.full(28, -18.),
+                     beats=np.arange(.5, 4., .5), strength=np.full(7, .35),
+                     acc=dict(events=actual if events is None else events),
+                     moments=moments or {})
+        style = dict(shot=.5)
+        with patch.object(editor, 'load_ref_db', return_value=SimpleNamespace(ok=False)):
+            cuts, strengths = editor.montage_cuts(4., style, music, random.Random(1))
+        return cuts, strengths, style['_cut_on_hit']
+
+    def test_isolated_vocal_and_bass_labels_cannot_confirm_themselves(self):
+        # 130 ms away from the actual kick/snare. The labels used to move
+        # both cuts onto themselves and falsely count them as measured hits.
+        cuts, strengths, report = self.cuts(dict(vocal_entries=[10.63], bass_hits=[11.13]))
+        base_cuts, base_strengths, base_report = self.cuts()
+        self.assertEqual((cuts, strengths, report), (base_cuts, base_strengths, base_report))
+        self.assertEqual(cuts[1:5], [.5, 1., 1.5, 2.])
+        self.assertEqual(report, [4, 7])
+        actual = np.array([.5, 1., 1.5, 2.])
+        self.assertEqual(sum(bool(np.any(abs(actual - c) <= 1/60)) for c in cuts[1:-1]), report[0])
+
+    def test_corroborated_cues_keep_measured_percussion_timestamps(self):
+        cuts, strengths, report = self.cuts(dict(vocal_entries=[10.54], bass_hits=[11.02]))
+        self.assertEqual(cuts, self.cuts()[0])
+        self.assertEqual(strengths[1:3], [1., .95])
+        self.assertEqual(report, [4, 7])
+
+    def test_no_strong_percussion_cannot_be_promoted_by_a_structural_label(self):
+        markers = dict(vocal_entries=[10.54], bass_hits=[11.02])
+        self.assertEqual(self.cuts(markers, strength=.40), self.cuts(strength=.40))
+        # A vocal cue, bass cue, or a nearby hi-hat is not a qualifying
+        # kick/snare hit for this particular snap rule.
+        events = [(10.55, 'hat', 1.)]
+        self.assertEqual(self.cuts(markers, events=events), self.cuts(events=events))
+        self.assertEqual(self.cuts(markers, events=[])[2], [0, 0])

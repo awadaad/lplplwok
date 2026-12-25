@@ -665,3 +665,132 @@ class WholeTimelineChronologyTests(unittest.TestCase):
                 self.assertEqual(measured["frames"],75)
                 self.assertTrue(measured["silent"])
                 self.assertEqual(measured["story_lost"],int(label=="bad"))
+
+
+class SoleSourceChronologyTests(unittest.TestCase):
+    @staticmethod
+    def fixture(starts=(1.,3.,5.,2.,10.)):
+        import editor_ai as e
+        anchors={phase:dict(source=0,at=at) for phase,at in zip(director.STORY_PHASES,(1.5,5.5,10.5))}
+        story=dict(status="directed",anchors=anchors,observed_cards=[(0,t) for t in (1.5,3.5,5.5,7.5,10.5)])
+        ans=[dict(dur=12.,score=np.full(48,2.),motion=np.full(48,2.),
+                  faces=[[]]*48,mx=np.full(48,.5),scene=np.zeros(48))]
+        plan=[e.shot(0,t,1.,t0=float(i),no_track=True,zi=0.,zoom="static",base=1.) for i,t in enumerate(starts)]
+        for i,phase in zip((0,2,4),director.STORY_PHASES):
+            plan[i].update(story_phase=phase,story_target=anchors[phase])
+        return plan,ans,story
+
+    def test_require_observed_strict_increasing_anchors_and_only_one_source(self):
+        import editor_ai as e
+        for reason in ("nonmonotone","missing inspected card","unknown additional source","duplicate timestamp"):
+            plan,ans,story=self.fixture()
+            if reason=="nonmonotone":
+                story["anchors"]["payoff"]["at"]=.5
+                story["observed_cards"].append((0,.5))
+            elif reason=="missing inspected card":
+                story["observed_cards"].remove((0,5.5))
+            elif reason=="unknown additional source":
+                ans.append(ans[0])
+            else:story["anchors"]["payoff"]["at"]=1.5
+            old=[(p["src"],p["s"],p["span"]) for p in plan]
+            if reason!="unknown additional source":
+                self.assertFalse(director.sole_source_anchors(story),reason)
+            self.assertFalse(e.plan_source_progression(plan,ans,story),reason)
+            self.assertEqual(old,[(p["src"],p["s"],p["span"]) for p in plan],reason)
+            self.assertEqual(director.source_progression(plan,story)["status"],"unverified",reason)
+
+    def test_overlap_between_fixed_anchors_cannot_be_repaired_by_invention(self):
+        import editor_ai as e
+        plan,ans,story=self.fixture()
+        # Opening anchor window overlaps the later fixed payoff. Their
+        # exact anchor times are still distinct/increasing and retained.
+        plan[0]["span"]=4.25
+        self.assertTrue(director.sole_source_anchors(story))
+        self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,story)))
+        old=[(p["src"],p["s"],p["span"]) for p in plan]
+        self.assertFalse(e.plan_source_progression(plan,ans,story))
+        self.assertEqual(old,[(p["src"],p["s"],p["span"]) for p in plan])
+        audit=director.source_progression(plan,story)
+        self.assertEqual(audit["status"],"violation")
+        self.assertTrue(any("source time reused" in reason for _,reason in audit["violations"]))
+
+    def test_rendered_sole_source_rewind_repaired_without_moving_anchor_or_cut(self):
+        """Procedural silent timestamp labels test actual reader/decoded order, not taste."""
+        import copy
+        import os
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        import cv2
+        import editor_ai as e
+        from studio import competition
+        plan,ans,story=self.fixture()
+        baseline=copy.deepcopy(plan)
+        nonlinear=copy.deepcopy(plan)
+        nonlinear_story=copy.deepcopy(story)
+        self.assertTrue(director.explicit_chronology("Preserve natural chronology."))
+        self.assertFalse(director.explicit_chronology("Use flashbacks, cut out of order."))
+        self.assertTrue(director.sole_source_anchors(story))
+        anchor_fields=[(p["s"],p["span"],p["dur"],p["t0"],p["story_target"]) for p in plan if p.get("story_target")]
+        slots=[(p["dur"],p["span"],p["t0"]) for p in plan]
+        self.assertTrue(e.plan_source_progression(plan,ans,story))
+        self.assertEqual(story["progression_policy"]["sources"],[0])
+        self.assertEqual(anchor_fields,[(p["s"],p["span"],p["dur"],p["t0"],p["story_target"]) for p in plan if p.get("story_target")])
+        self.assertEqual(slots,[(p["dur"],p["span"],p["t0"]) for p in plan])
+        for p in baseline:p["_audit_progression"]=True
+        with tempfile.TemporaryDirectory() as tmp,mock.patch.dict(os.environ,{"EDITOR_RIFE":"off"}), \
+             mock.patch.multiple(e,W=160,H=96,FPS=15,_ENC="libx264"), \
+             mock.patch.object(e,"master_audio",return_value="audio_master.m4a"):
+            wd=Path(tmp);path=wd/"time-coded.mp4"
+            vid=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(160,96))
+            self.assertTrue(vid.isOpened())
+            for j in range(180):
+                frame=np.full((96,160,3),45,np.uint8)
+                x=8+round(j*.7)
+                cv2.rectangle(frame,(x,8),(x+18,24),(235,235,235),-1)
+                q=24+int(30*np.sin(j/9.))+50; y=57+int(10*np.cos(j/11.))
+                cv2.circle(frame,(q,y),18,(95,95,95),-1)
+                cv2.rectangle(frame,((j*3)%120,75),((j*3)%120+36,93),(155,155,155),-1)
+                cv2.line(frame,(8,39),(152,39),(80,80,80),2)
+                vid.write(frame)
+            vid.release()
+            info=e.media_info(path);self.assertFalse(info["has_audio"])
+            subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t","5",
+                            "-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+            style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                       vignette=False,sharpen=0.)
+            results={};audits={}
+            for name,trial,context,status in (("bad",baseline,story,"violation"),
+                                               ("fixed",plan,story,"consistent"),
+                                               ("nonlinear",nonlinear,nonlinear_story,None)):
+                out=wd/f"{name}.mp4"
+                e.render(trial,[str(path)],[info],wd,"silent.wav",None,out,dict(style),"crop",None,None)
+                cap=cv2.VideoCapture(str(out));times=[]
+                for i,p in enumerate(trial):
+                    cap.set(cv2.CAP_PROP_POS_FRAMES,i*15+7)
+                    ok,image=cap.read();self.assertTrue(ok)
+                    where=np.where(image[3:30].mean(2)>200)[1]
+                    self.assertTrue(where.size)
+                    observed=(float(where.mean())-17)/(.7*15)
+                    self.assertAlmostEqual(observed,p["s"]+7/15,delta=.16)
+                    times.append(observed)
+                cap.release()
+                if name=="fixed":self.assertTrue(all(a<b for a,b in zip(times,times[1:])),times)
+                else:self.assertGreater(times[2]-times[3],2.,times)
+                audit=director.source_progression(trial,context,rendered=True)
+                self.assertEqual(audit["status"] if audit else None,status,audit)
+                align=director.story_alignment(trial,context,rendered=True)
+                self.assertTrue(all(r["retained"] for r in align))
+                qc=e.qc_render(out,trial,[],5.)
+                measured=competition.inspect_render(dict(path=str(out),fps=15,duration=5.,timeline=trial,qc=qc,
+                        intentional_silence=True,story_alignment=align,chronology=audit))
+                self.assertEqual(measured["frames"],75)
+                self.assertTrue(measured["silent"])
+                self.assertFalse(any(measured["faults_s"].values()),measured["faults_s"])
+                self.assertEqual(measured["story_lost"],int(name=="bad"))
+                results[name]=measured;audits[name]=audit
+            self.assertEqual(len({m["audio_hash"] for m in results.values()}),1)
+            self.assertLess(competition.rank(results["fixed"]),competition.rank(results["bad"]))
+            self.assertFalse(director.preserves_progression(audits["fixed"],audits["bad"]))
+            plan[3].pop("_progression_trace")
+            self.assertFalse(director.preserves_progression(audits["fixed"],director.source_progression(plan,story,True)))

@@ -9889,15 +9889,22 @@ def review_edit(plan, ans, srcs, music, progress=None, attacks=()):
 def plan_source_progression(plan, ans, story):
     """Bounded, atomic post-review pass for explicit untimed chronological montages.
 
-    Three distinct model-selected anchor sources establish intended progression,
+    Three distinct model-selected anchor sources, or three strictly increasing
+    observed anchors in the sole input, establish intended source progression,
     not objective event dates. Only offer windows near actual story-sheet cards
     inside the same continuous scene; preserve three exact rendered intentions,
     cut times, speeds, ramps and identity. Unknown sources are not thrown away.
     """
     sources=[(story.get("anchors") or {}).get(k,{}).get("source") for k in director.STORY_PHASES]
     policy=story["progression_policy"]=dict(reason="insufficient grounded anchors")
-    if (story.get("status")!="directed" or len(set(sources))!=3 or set(sources)!=set(range(len(ans)))
+    # A sole source has a factual local timestamp order even when all three
+    # story anchors use that source. Never expand this to mixed/repeated
+    # sources or infer chronology from filenames. Caller remains explicit-only.
+    single=len(ans)==1 and director.sole_source_anchors(story)
+    if (story.get("status")!="directed" or (not single and
+            (len(set(sources))!=3 or set(sources)!=set(range(len(ans)))))
             or len(plan)>16 or len(plan)<3 or not story.get("observed_cards")):return False
+    if single:sources=[0]
     if any(p.get("card") or p.get("dialogue") or p.get("hits") or p.get("beats")
            or any(p.get(k) for k in ("ref_still","censor","eyes","fx3d","loop_tail","echo","ref_dark",
                                       "aura","doodle","pop","reveal_s","layered_treatment","hit_sync"))

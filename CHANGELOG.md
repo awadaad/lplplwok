@@ -388,3 +388,9 @@ For explicitly chronological silent requests, use the three grounded model ancho
   creator caps and all ungrouped behavior.
 - Report distinct measured works, explicit cohorts, grouped/ungrouped work
   counts and potential vote units without treating discovery rows as evidence.
+
+## v10 development checkpoint: strict chronology within a sole source
+
+- Admit the explicitly chronological, untimed silent one-input case only when three grounded source timestamps strictly increase.
+- Reuse the bounded nonoverlapping source-window planner and actual reader audit; preserve immutable anchors, shot clocks and nonlinear treatments.
+- Measure the decoded source marker in correct, reversed, fixed and intentional nonlinear controls, with identical silence and clean mechanical QC.

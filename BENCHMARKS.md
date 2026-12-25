@@ -1247,3 +1247,18 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Sole-source timestamp continuity: decoded before/after and nonlinear control
+
+The recent hosted family pilot [run 51727945560](https://github.com/awadaad/lplplwok/actions/runs/51727945560/job/159909940351) rendered both trials cleanly. The selected source sequence was [1,2,0,0,0]; the selected final source windows started at 0, 2.75 and 7.8861358 seconds in the same late excerpt. All three named anchors were sampled, including the newborn at source 8.619469 seconds, output frame 338. Those observations support the existing three-source check, not an independent viewer preference result or proof that every model call succeeded.
+
+A remaining objective defect appears when the entire edit uses one source: even three valid increasing model anchor timestamps cause the three-distinct-source admission check to abstain. A clean filler rewind and a forward-order control both received the same unverified chronology penalty. A procedural 12-second silent visual contains an independently decoded moving timestamp marker. Both original five-shot controls had 75 output frames, identical silence, all three original anchor samples (output frames 7, 37, 67), and no black, frozen, flashcut, soft or repeat flags.
+
+| Actual decoded shot midpoint marker seconds | Chronology | Story penalty |
+|---|---|---:|
+| Original rewind: 1.429, 3.429, 5.429, 2.476, 10.476 | unverified | 1 |
+| Original forward control: 1.429, 3.429, 5.429, 7.429, 10.476 | unverified | 1 |
+| Bounded corrected edit: 1.429, 3.429, 5.429, 7.048, 10.476 | consistent | 0 |
+| Explicit nonlinear control: 1.429, 3.429, 5.429, 2.476, 10.476 | not requested | 0 |
+
+The new sole-source case requires three actual observed cards with strictly increasing timestamps in the only input and the existing explicit sequential, untimed silent brief gate. It keeps all anchors, shot clocks and fixed windows, and selects eligible nonoverlapping filler using the existing bounded global path. The corrected render again had 75 frames, identical silence, the same sampled anchors and no technical flags. The already ordered control remains unchanged, and the nonlinear control deliberately retains the rewind. Missing, duplicate, non-increasing, unobserved, extra-source and overlapping fixed-anchor inputs fail closed rather than invent chronology. The final gate verifies compact actual source-reader evidence, not just planned intervals. Reproduce in `tests/test_director.py`. No new Qwen inference, real media download, or expert preference claims accompany this test.

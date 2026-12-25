@@ -193,6 +193,30 @@ def explicit_chronology(brief):
         r"(?:tell|show|present|order|arrange|edit) (?:it|the (?:story|events|clips)) chronologically)\b",t))
 
 
+def sole_source_anchors(story):
+    """Three explicitly observed, strictly increasing moments in source zero.
+
+    This validates source-time order only. It cannot prove the events in a
+    pre-edited source actually occurred chronologically.
+    """
+    if not isinstance(story,dict) or story.get("status")!="directed":return False
+    anchors=story.get("anchors") or {}
+    times=[]
+    cards=story.get("observed_cards") or []
+    if not isinstance(anchors,dict) or not isinstance(cards,(list,tuple)):return False
+    for phase in STORY_PHASES:
+        a=anchors.get(phase,{})
+        if not isinstance(a,dict):return False
+        si,at=a.get("source"),a.get("at")
+        if type(si) is not int or si!=0 or type(at) not in (int,float) or not math.isfinite(at) or at<0:
+            return False
+        if not any(isinstance(c,(list,tuple)) and len(c)==2 and type(c[0]) is int and
+                   c[0]==0 and type(c[1]) in (int,float) and c[1]==at for c in cards):
+            return False
+        times.append(at)
+    return times[0]<times[1]<times[2]
+
+
 def ordered_windows(rows, sources):
     """Maximum-value monotone path. Fixed anchor slots have singleton rows.
     Each offer is (source, start, end, score); do not manufacture a feasible path.
@@ -224,7 +248,8 @@ def source_progression(plan, story, rendered=False):
     policy=(story or {}).get("progression_policy")
     if policy is None:return None
     sources=policy.get("sources") or []
-    if len(sources)!=3 or len(set(sources))!=3 or not plan:
+    single=(sources==[0] and sole_source_anchors(story))
+    if (not single and (len(sources)!=3 or len(set(sources))!=3)) or not plan:
         return dict(status="unverified",reason=policy.get("reason","insufficient distinct anchors"))
     rank={si:i for i,si in enumerate(sources)}
     regions=policy.get("regions",())
@@ -248,7 +273,8 @@ def source_progression(plan, story, rendered=False):
         ends[si]=max(ends.get(si,-1),b);last_rank=max(last_rank,rank[si])
     return dict(status="violation" if errors else "unverified" if unknown else "consistent",
                 evidence="source reader" if rendered else "planned windows",
-                scope="model anchor-source order; not independent event semantics",
+                scope=("sole-source timestamp order; not independent event semantics" if single else
+                       "model anchor-source order; not independent event semantics"),
                 sequence=sequence,violations=errors,unverified_shots=unknown)
 
 

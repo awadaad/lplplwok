@@ -315,7 +315,7 @@ visual occlusion by effects and creative preference remain unverified.
 
 ## Explicit chronology is a bounded continuity check
 
-The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent, three-source montages with distinct grounded anchors and up to 16 shots enter the planner. Conflicting nonlinear instructions, unseen material, repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
+The three model-selected anchor **sources** are not ground-truth dates or proof that every nearby image belongs to a particular event. Only clear chronological instructions on untimed, silent montages with up to 16 shots enter the planner: either exactly three input sources with distinct grounded anchor sources or the sole input with three strictly increasing, actually observed anchor timestamps. Source timestamps are not independent evidence of factual event order in pre-edited footage. Conflicting nonlinear instructions, unseen material, mixed repeated anchor sources, dialogue, timed treatments and ambiguous model results are not silently forced into order. A lack of feasible safe windows remains visible in the report. The compact audit measures the primary source reader, not the semantic correctness of composites or what viewers prefer.
 
 ## Reference cohorts are declared, not inferred
 

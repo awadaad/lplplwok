@@ -605,3 +605,7 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Sole-source observed timestamp progression
+
+The narrow chronology pass now also handles a single input with three strictly increasing, observed model anchors. It does not infer factual event order inside an authored film, alter an anchor or impose progression on nonlinear briefs or mixed repeated-source timelines. The independent decoded time-marker control reproduces and fixes a three-second backwards filler move while preserving all anchor samples and timings and a clean technical render.

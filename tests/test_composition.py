@@ -130,6 +130,22 @@ class FramingReviewTests(unittest.TestCase):
         self.assertAlmostEqual(amount,.25)
         self.assertEqual((width,height),(80.,20.))
 
+    def test_transition_loss_requires_all_shutter_views_and_no_reflected_region(self):
+        from studio.composition import transition_region_loss
+        # Normally framed readable region. Effect translates the viewport
+        # fully away while remaining inside the source image.
+        region=(510,145,555,205)
+        normal=np.float32([[.9,0,-342],[0,.9,-2]])
+        clipped=np.float32([[.9,0,-170],[0,.9,-2]])
+        proof=transition_region_loss(region,(180,320),(960,360),[normal],[clipped])
+        self.assertIsNotNone(proof)
+        self.assertEqual(proof["effect_max"],0.)
+        self.assertIsNone(transition_region_loss(region,(180,320),(960,360),
+                         [normal,normal],[clipped,normal]))  # any visible subframe abstains
+        reflected=np.float32([[.9,0,20],[0,.9,-2]])
+        self.assertIsNone(transition_region_loss(region,(180,320),(960,360),[normal],[reflected]))
+        self.assertIsNone(transition_region_loss(region,(180,320),(960,360),[clipped],[normal]))
+
     def test_missing_and_unstable_regions(self):
         self.assertIsNone(self.choose(250,positions=(320,320))[0])
         self.assertEqual(self.choose(240,positions=(180,320,320))[1]['reason'], 'unstable subject')

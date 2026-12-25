@@ -9709,6 +9709,40 @@ def review_bounds(frame, box, fw, fh, face):
     return x*fw/w, y*fh/h, (x+width)*fw/w, (y+height)*fh/h
 
 
+def _anchor_camera_transition(p, pi, count, t, T):
+    if any(p.get(k) for k in ("tmpl","_reveal","fx3d","echo","censor","dutch","layered_treatment","flicker")):
+        return None
+    kinds=("whip","zoom","spin")
+    sides=[]
+    if pi>0 and p.get("tin") in kinds and t<p.get("tr_in",TR):
+        sides.append(("tin",pi,p["tin"]))
+    if pi+1<count and p.get("tout") in kinds and t>T-p.get("tr_out",TR):
+        sides.append(("tout",pi+1,p["tout"]))
+    return sides[0] if len(sides)==1 else None
+
+
+def _anchor_transition_geometry(p, pi, T, img, fw, fh, cw, ch, cx, cy, transition, samples):
+    """Evaluate the actual source raster and all transforms used by the shutter."""
+    if not transition or not samples:return None
+    side,join,kind=transition
+    try:
+        # Same local region check as the bounded composition reviewer; no
+        # model acquisition and no whole-video analysis for an anchor sample.
+        scale=min(1.,320/max(fw,fh))
+        preview=cv2.resize(img,(max(8,round(fw*scale)),max(8,round(fh*scale))),interpolation=cv2.INTER_AREA)
+        bounds=review_bounds(preview,(0.,0.,1.,1.),fw,fh,bool(p.get("face")))
+        if bounds is None:return None
+        clean=dict(p);clean[side]=None
+        normal=[camera_transform(camera(clean,t,T,pi),fw,fh,cw,ch,cx,cy,bool(p.get("face")))
+                for t,_ in samples]
+        evidence=composition.transition_region_loss(bounds,(W,H),(fw,fh),normal,[m for _,m in samples])
+        if evidence is not None:
+            evidence.update(join_index=join,kind=kind,region="face" if p.get("face") else "contrast")
+        return evidence
+    except (cv2.error,ValueError,TypeError,KeyError,ArithmeticError):
+        return None
+
+
 def review_reveal(p, pi, indices, probes, centers, box, fw, fh, cx, cy):
     """Use only the small frames retained by subject_path. Fail closed on missing evidence."""
     clean = dict(p, _reveal=None)
@@ -10059,15 +10093,26 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 if centers is not None:
                     cx = float(centers[i]) * fw
 
+                t = i / FPS
+                anchor_transition=None
+                if not fit and director.near_anchor_sample(p,
+                        float(p["s"])+reader.sample_time if reader.sample_time is not None else None,sfps):
+                    try:
+                        anchor_transition=_anchor_camera_transition(p,pi,len(plan),t,T)
+                    except (TypeError,ValueError,ArithmeticError):
+                        pass  # optional region review cannot prevent rendering
+                anchor_matrices=[] if anchor_transition else None
+
                 def warp(t):
                     motion = camera(p, t, T, pi)
                     matrix = camera_transform(motion, fw, fh, cw0, ch0, cx, cy, p.get("face") and not fit)
+                    if anchor_matrices is not None:
+                        anchor_matrices.append((t,matrix))
                     _, dx, _, ang = motion
                     border = cv2.BORDER_REFLECT if (ang or abs(dx) > 0.05) else cv2.BORDER_REPLICATE
                     return cv2.warpAffine(img, matrix, (W, H),
                                           flags=cv2.INTER_LINEAR, borderMode=border), motion
 
-                t = i / FPS
                 out, c0 = warp(t)
                 # motion blur: when the virtual camera moves fast, average several sub-frame renders
                 c1 = camera(p, t + 0.5 / FPS, T, pi)
@@ -10098,6 +10143,8 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                                 out = cv2.blur(out, (kl_, max(1, kl_ // 12)))
                         elif e_ > 0.15:
                             out = cv2.GaussianBlur(out, (0, 0), e_ ** 1.5 * 5.0 * W / 1920)
+                anchor_erasure=(_anchor_transition_geometry(p,pi,T,img,fw,fh,cw0,ch0,cx,cy,
+                    anchor_transition,anchor_matrices) if anchor_transition else None)
                 if p["_reveal"] and not in_tr:
                     out = p["_reveal"].composite(out, img, t, cx, cy)
                 # Global overlays share the encoder's output frame clock.
@@ -10212,7 +10259,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     out = cv2.addWeighted(out, 1 - a, white, a, 0)
                 elif p.get("flash") and t < 0.18:
                     out = exposure_flash(out, (1 - t / 0.18) ** 1.6, glow=False)
-                erased_anchor_by=None
+                erased_anchor_by="transition-crop" if anchor_erasure is not None else None
                 for h in active:
                     if h[1] == "glitch":
                         out = glitch_fx(out, pi * 1000 + i, 1.0)
@@ -10223,6 +10270,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                         # This effect replaces the entire sampled source
                         # picture. Reader proof alone cannot credit its anchor.
                         erased_anchor_by="strobe"
+                        anchor_erasure=None
                 if p.get("rgb") and t < 0.22:
                     out = chroma_split(out, 0.011 * (1 - t / 0.22) ** 2)
                 if pfx is not None and (p.get("aura") or p.get("pop") or p.get("eyes")):
@@ -10295,7 +10343,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
                 if p.get("story_target") and reader.sample_time is not None:
                     director.observe_rendered_anchor(p,float(p["s"])+reader.sample_time,done,FPS,sfps,
-                                                       erased_by=erased_anchor_by)
+                                                       erased_by=erased_anchor_by,erasure_geometry=anchor_erasure)
                 done += 1
                 if done % 30 == 0 and progress:
                     progress(None, frac=done / max(1, total_frames))

@@ -425,12 +425,26 @@ def observe_progression(p, sample, expected, source_fps):
     tr["last"]=sample;tr["count"]+=1
 
 
-def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None):
+def near_anchor_sample(shot, source_time, source_fps):
+    """Use the same native-time tolerance as rendered anchor evidence."""
+    target=shot.get("story_target") or {}
+    if (target.get("source")!=shot.get("src") or "at" not in target or shot.get("card")
+            or source_time is None or not math.isfinite(source_time) or not math.isfinite(source_fps) or source_fps<=0):
+        return False
+    points=[target["at"]]
+    temporal=target.get("temporal") or {}
+    if temporal.get("source")==target["source"] and temporal.get("measured_impulse") is not None:
+        points.append(temporal["measured_impulse"])
+    return any(abs(source_time-t)<=1./source_fps+.001 for t in points)
+
+
+def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by=None, erasure_geometry=None):
     """Separate reader proof from known full-picture replacement.
 
     The reader reports logical native/interpolated frame time and accounts
     for end-of-source repeats and buffer fallback. A renderer strobe may
-    replace that source picture after retrieval. Keep nearest reader,
+    replace that source picture, or all actual transition shutter views may
+    exclude its normally framed region. Keep nearest reader,
     non-erased and explicitly erased samples separately. Non-erasure is
     not independent proof of semantic visibility through all effects.
     Retain only compact nearest-sample evidence, no pixels or per-frame log.
@@ -452,7 +466,10 @@ def observe_rendered_anchor(shot, source_time, frame, fps, source_fps, erased_by
                       output_frame=frame,output_time_s=frame/fps,tolerance_s=1./source_fps+.001)
         nearest("points",name,evidence)
         if erased_by:
-            nearest("erased_points",name,dict(evidence,erased_by=erased_by))
+            erased=dict(evidence,erased_by=erased_by)
+            if erased_by=="transition-crop" and erasure_geometry is not None:
+                erased["erasure_geometry"]=dict(erasure_geometry)
+            nearest("erased_points",name,erased)
         else:
             nearest("displayed_points",name,evidence)
 
@@ -512,6 +529,8 @@ def story_alignment(plan, story, rendered=False):
                     j,p,r=erased
                     reason="renderer-erased"
                     check["erased_by"]=r["erased_by"]
+                    if r.get("erasure_geometry") is not None:
+                        check["erasure_geometry"]=r["erasure_geometry"]
                 elif within(reader):
                     reason="display evidence unavailable"
                 check.update({k:round(r[k],6) if k!="output_frame" else r[k]
@@ -527,6 +546,8 @@ def story_alignment(plan, story, rendered=False):
                     check["measured_impulse_retained"]=bool(retained and within(shown_impulse))
                     if not within(shown_impulse) and within(erased_impulse):
                         check["measured_impulse_erased_by"]=erased_impulse["erased_by"]
+                        if erased_impulse.get("erasure_geometry") is not None:
+                            check["measured_impulse_erasure_geometry"]=erased_impulse["erasure_geometry"]
             elif has_impulse:
                 check["measured_impulse_retained"]=False
         elif matches:

@@ -327,3 +327,16 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+### Pairwise visual critic scope
+
+Swapped-position confirmation guards simple order effects but cannot
+establish model accuracy or human aesthetics. Final confirmation of a
+nontechnical winner only considers completed candidates within the fixed
+technical-best window, and otherwise retains the deterministic technical
+leader (earliest completed trial breaks exact metric ties). It may abstain
+on useful but conflicting preferences, and does not discover unrendered
+alternatives or prove a global optimum. Four-candidate jobs can require up
+to four extra visual inference requests; the default two-candidate job
+requires none beyond the existing reversed pair. Real Qwen position bias,
+GPU memory, completion time and held-out human preference remain unverified.

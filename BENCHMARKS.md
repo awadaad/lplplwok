@@ -1247,3 +1247,38 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Fixed technical window and multi-candidate visual comparison
+
+A deterministic mock judge exercised the actual `compete`, `review_pair`, and
+`compare_sheets` path, using valid disposable color-marker PNG sheets and
+measured-rank fixtures. The existing swapped-order gate correctly mapped
+images and evidence, but pair-local eligibility allowed cost drift: with
+A=.10, B=.14, C=.18 and identical hard ranks, both orientations confirmed
+B>A then C>B. The old tournament chose C, .08 worse than the technical
+leader and outside the intended .05 margin. With a deterministic cyclic
+judge A>B, B>C, C>A, the old tournament chose C/A/B for orders ABC/BCA/CAB,
+even though every individual pair passed swapped-order confirmation.
+
+The fixed window is always anchored to the best completed technical rank.
+The ratchet control now selects B=.14; C is excluded without a model query.
+All six permutations of the cyclic control select the technical leader A
+(.10); both images and numeric evidence are checked against the mapped trial
+identity in every simulated request. A nontechnical provisional winner
+must have swapped-order confirmed wins over every other eligible completed
+candidate, using cached pairs (including failed/abstained comparisons),
+stopping at the first missing confirmation or loss and selecting the technical
+leader instead. No extra inference when the technical leader already wins.
+The four-way transitive control retains true mocked champion D using at
+most five pairs/ten visual requests (three initial, two confirmations); the
+usual two-candidate comparison still takes at most two requests. No new
+models are loaded; retain only the provisional and technical leaders as full
+render results, with lightweight evidence for other completed candidates.
+
+Explicit null-winner uncertainty and optional reviewer exceptions fall back,
+while cancellation propagates. The hard story/QC controls permit zero
+reviewer calls and reject attempts to override technical gates directly.
+Six focused regression tests passed through this interface. The tests use
+mocked judges and numeric controls, not actual Qwen inference, new media or
+soundtrack generation. This does not measure real positional bias, taste,
+creative superiority, or human preference.

@@ -17,6 +17,28 @@ The editor verifies the manifest against the local API and hashes referenced blo
 
 For optional legacy downloads, EDITOR_ASSETS points to an administrator-maintained JSON object. Keys are yunet, sface, buffalo_l (ZIP), humanseg, rvm and aesthetic. Each maps to an object containing url (direct HTTPS), sha256 (lowercase hexadecimal) and license_approved (boolean true after review). No approved mirror was supplied. Existing locally installed weights are trusted. These checks do not cover every library-managed download.
 
+CLIP and SigLIP development runtime loads now use a complete explicitly
+provisioned local model directory (`EDITOR_SIGLIP` for a custom SigLIP) or
+the standard existing model cache for the selected repository. The
+[Hub cache-only resolver](https://huggingface.co/docs/huggingface_hub/package_reference/file_download)
+returns a specific snapshot, and that same local directory is given to
+both [Transformers loaders](https://huggingface.co/docs/transformers/v4.49.0/en/main_classes/model)
+with local-only resolution, no auth token and remote code disabled. Model
+loading keeps weights-only deserialization; adapter redirects are rejected
+rather than silently selecting another base model. The CLIP aesthetic
+head (`laion_aesthetic_l14.pth` in the local editor cache) must already be
+present; explicitly provision it using the reviewed asset registry/helper
+outside rendering. The approved registry function for other legacy assets
+remains unchanged. There are no automatic CLIP/SigLIP metadata refreshes,
+model or head downloads during an edit. Missing or incompatible local files
+retain the existing technical scoring fallback, and `/diagnostics` reports
+unchecked, unavailable, locally loaded, or last feature-batch status without
+printing local paths. Restart after approved provisioning. A local cache
+presence/load is not a verified model checkpoint digest, rights clearance,
+native GPU inference or creative-quality result. Other legacy optional
+library-managed model paths (such as RTMLib if installed) remain separate.
+
+
 Check [Qwen model card](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct), [Ollama API](https://docs.ollama.com/api), [OpenCV Zoo](https://github.com/opencv/opencv_zoo) and [InsightFace](https://github.com/deepinsight/insightface) before locking versions. Compare challenger models on the same held-out inputs, recording memory, latency, schema validity, action timing, identity errors and blind ratings.
 
 ## 9.26
@@ -210,8 +232,9 @@ color-managed delivery, and artistic benefit remain unvalidated. See
   was tested here. Compare existing SigLIP/CLIP before considering
   OpenCLIP; freeze exact checkpoint, preprocessing, source allowlist and
   annotated frames, use the same held-out queries and quality controls.
-  Existing library-managed weight downloads still require provenance
-  validation. License metadata is not media-use or dataset clearance.
+  Existing CLIP/SigLIP cache contents still require independent provenance
+  validation even though their development runtime will not download weights.
+  License metadata is not media-use or dataset clearance.
 
 Target Windows uses CUDA 12.4 Torch 2.6 and GPU ORT 1.20.2. Keep the CPU
 review process in a separate environment so its ORT package cannot replace

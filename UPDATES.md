@@ -54,6 +54,21 @@ Console diagnostics remain available through the status and doctor commands whil
 
 In the development launcher, the new worker has three minutes to load its native runtime and reach the private startup checkpoint. If it fails there, the supervisor ends and reaps that unaccepted process. On an automatic startup, the next eligible verified candidate (up to five newer releases in total) is tried rather than abandoning all newer builds after the first real cold-start failure. If none start, the saved active build is still checked and started when possible; a first install with no usable build reports failure. A cold-failed candidate is never recorded as active or previous. Its byte-verified, health-checked package can remain in the installed cache after a later build starts, avoiding another large download; it must be verified, health-checked and started normally on any later attempt. A pinned startup never silently changes versions. Telegram pin/latest/rollback confirmation and safe queue drain remain unchanged. This retry is only for a conclusively reaped **pre-recovery** worker. Once a child has accepted start, restored jobs may be running: no automatic cold retry, forced kill or deadline is applied to journal recovery, active edits, queued work or delivery. Failed post-start source verification remains fail-closed. It is not a timeout for downloads or a fix for a hung render. This is a stable `updater.py` launcher change: extract the updated verified launcher once after `/stopbot`; normal future GitHub engine versions and Telegram version controls remain automatic. Existing extracted launchers do not acquire the new retry merely by installing an engine.
 
+## Optional local vision features (development)
+
+Existing CLIP/SigLIP model and processor snapshots are selected from local
+files only, not refreshed on the network during an edit. A custom SigLIP
+may be explicitly provisioned as a complete local directory and selected
+with `EDITOR_SIGLIP`. CLIP's aesthetic head must also be pre-provisioned
+from an independently reviewed asset. The existing verified asset registry
+helper remains available for explicit setup; no CLIP/SigLIP or aesthetic
+head downloads are initiated by the render path. Missing/incomplete files
+skip the optional feature scoring rather than silently substitute a model.
+`/diagnostics` reports observed process readiness and feature-batch status
+without exposing local paths or claiming creative quality. Restart after
+approved provisioning. This does not make every other optional legacy vision
+library cache-only.
+
 ## Windows version compatibility
 
 Use the extracted 9.30 launcher for protocol 3. Older launchers cannot provision the new speech runtime and will skip this build. A fresh Windows install of 9.26 through 9.29 requires a missing onnxruntime-gpu 1.20.1 wheel. The launcher checks historical manifests intact and refuses those fresh installs before downloading CUDA packages. Already installed verified versions may still be selected if they pass health checks. Select 9.32-dev for the repaired Windows package plan. If an older working version is pinned, use /latest with a fresh code to move forward.

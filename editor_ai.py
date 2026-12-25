@@ -4120,11 +4120,57 @@ def _feat(x):
     return x[0] if isinstance(x, (tuple, list)) else x
 
 
+class LocalVisionUnavailable(RuntimeError):
+    pass
+
+
+def local_vision_snapshot(selection):
+    """Resolve one already provisioned full-model snapshot, never a Hub request.
+
+    Use a local directory as-is or the exact snapshot returned from the
+    standard installed Hub cache. Both model and processor use that directory;
+    do not let an adapter silently redirect the model to another base repo.
+    Presence does not establish independent weight digests or license rights.
+    """
+    try:
+        path=Path(selection).expanduser()
+        if not path.is_dir():
+            if path.is_absolute() or selection.startswith((".","~")) or "\\" in selection:
+                raise ValueError("Missing configured local model directory")
+            from huggingface_hub import snapshot_download
+            path=Path(snapshot_download(repo_id=selection,local_files_only=True,token=False))
+        path=path.resolve(strict=True)
+        def present(file):
+            return file.is_file() and file.stat().st_size>0
+        adapter=path/"adapter_config.json"
+        if (not path.is_dir() or adapter.exists() or adapter.is_symlink() or
+                not present(path/"config.json") or not any(present(path/name) for name in
+                ("model.safetensors","model.safetensors.index.json","pytorch_model.bin","pytorch_model.bin.index.json"))):
+            raise ValueError("Incomplete or redirected local model snapshot")
+        return str(path)
+    except Exception as exc:
+        raise LocalVisionUnavailable("Complete local vision snapshot unavailable; no model download attempted.") from exc
+
+
+def optional_vision_report():
+    """Read-only process status; no model lookup, inference, or private paths."""
+    lines=[]
+    off=os.environ.get("EDITOR_VISION", "").lower()=="off"
+    for key,label in (("siglip","SigLIP semantic features"),("aes","CLIP aesthetic features")):
+        if off or (key=="aes" and os.environ.get("EDITOR_AESTHETIC", "").lower()=="off"):
+            status="disabled by configuration"
+        else:
+            status=_VIS.get(key+"_status","not checked in this process")
+        lines.append(label+": "+status+".")
+    return "\n".join(lines)
+
+
 def siglip():
     """SigLIP base (google/siglip-base-patch16-224) via transformers, label text embeddings precomputed."""
     if "siglip" in _VIS:
         return _VIS["siglip"]
     _VIS["siglip"] = None
+    _VIS["siglip_status"]="unavailable; optional semantic scoring skipped"
     torch = ensure_torch()
     if torch is None:
         return None
@@ -4144,16 +4190,22 @@ def siglip():
         from transformers import AutoModel, AutoProcessor
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         name = os.environ.get("EDITOR_SIGLIP", "google/siglip-base-patch16-224")
-        model = AutoModel.from_pretrained(name).to(dev).eval()
-        proc = AutoProcessor.from_pretrained(name)
+        local=local_vision_snapshot(name)
+        # The exact same local snapshot supplies the processor and model.
+        proc = AutoProcessor.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False)
+        model = AutoModel.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False,weights_only=True).to(dev).eval()
         with torch.no_grad():
             ti = proc(text=list(SIGLIP_LABELS.values()), padding="max_length", return_tensors="pt").to(dev)
             te = _feat(model.get_text_features(**ti))
             te = te / te.norm(dim=-1, keepdim=True)
         _VIS["siglip"] = (model, proc, te, dev, torch)
-        log(f"vision: SigLIP on {dev}")
+        _VIS["siglip_status"]="local model loaded; visual observations not yet verified"
+        log(f"vision: local SigLIP on {dev}")
+    except LocalVisionUnavailable:
+        _VIS["siglip_status"]="local snapshot unavailable; optional semantic scoring skipped (no automatic download)"
+        log("SigLIP local snapshot unavailable; continuing without optional semantic features")
     except Exception as e:
-        log("SigLIP unavailable:", e)
+        log("SigLIP unavailable (local-only):",type(e).__name__)
     return _VIS["siglip"]
 
 
@@ -4176,9 +4228,11 @@ def vision_describe(imgs):
                 pr = torch.sigmoid(lg).cpu().numpy()
             out_e.append(ie.cpu().numpy())
             out_l += [{k_: float(p_) for k_, p_ in zip(SIGLIP_LABELS, row)} for row in pr]
+        _VIS["siglip_status"]="local feature batch returned; not a creative-quality judgment"
         return np.vstack(out_e), out_l
     except Exception as e:
-        log("SigLIP failed:", e)
+        _VIS["siglip_status"]="local model loaded but feature batch failed; continuing without optional observations"
+        log("SigLIP failed:",type(e).__name__)
         return None
 
 
@@ -4187,32 +4241,39 @@ def aesthetic():
     if "aes" in _VIS:
         return _VIS["aes"]
     _VIS["aes"] = None
+    _VIS["aes_status"]="unavailable; optional aesthetic scoring skipped"
     if os.environ.get("EDITOR_AESTHETIC", "").lower() == "off":
         return None
     torch = ensure_torch()
     if torch is None or not ensure_pkg("transformers", "transformers"):
         return None
     try:
-        import requests
         from transformers import CLIPModel, CLIPProcessor
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         wf = CACHE / "laion_aesthetic_l14.pth"
-        if not wf.exists():
-            r = fetch_asset("aesthetic", timeout=300)
-            if r.ok and len(r.content) > 100000:
-                wf.write_bytes(r.content)
+        if not wf.is_file() or wf.stat().st_size<=0:
+            # Approved registry-based provisioning remains a separate setup
+            # action; do not download even this optional head during an edit.
+            _VIS["aes_status"]="local aesthetic head unavailable; scoring skipped (no automatic download)"
+            log("CLIP aesthetic head unavailable locally; continuing without aesthetic scoring")
+            return None
+        local=local_vision_snapshot("openai/clip-vit-large-patch14")
+        cproc = CLIPProcessor.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False)
         sd = torch.load(str(wf), map_location="cpu", weights_only=True)
         nn = torch.nn
         mlp = nn.Sequential(nn.Linear(768, 1024), nn.Dropout(0.2), nn.Linear(1024, 128), nn.Dropout(0.2),
                             nn.Linear(128, 64), nn.Dropout(0.1), nn.Linear(64, 16), nn.Linear(16, 1))
         mlp.load_state_dict({k.replace("layers.", ""): v for k, v in sd.items()})
         mlp = mlp.to(dev).eval()
-        clip = CLIPModel.from_pretrained("openai/clip-vit-large-patch14").to(dev).eval()
-        cproc = CLIPProcessor.from_pretrained("openai/clip-vit-large-patch14")
+        clip = CLIPModel.from_pretrained(local,local_files_only=True,token=False,trust_remote_code=False,weights_only=True).to(dev).eval()
         _VIS["aes"] = (clip, cproc, mlp, dev, torch)
-        log(f"vision: LAION aesthetic predictor on {dev}")
+        _VIS["aes_status"]="local model and head loaded; aesthetic observations not yet verified"
+        log(f"vision: local LAION aesthetic predictor on {dev}")
+    except LocalVisionUnavailable:
+        _VIS["aes_status"]="local snapshot unavailable; optional aesthetic scoring skipped (no automatic download)"
+        log("CLIP local snapshot unavailable; continuing without optional aesthetic features")
     except Exception as e:
-        log("aesthetic predictor unavailable:", e)
+        log("aesthetic predictor unavailable (local-only):",type(e).__name__)
     return _VIS["aes"]
 
 
@@ -4231,9 +4292,11 @@ def aesthetic_scores(imgs):
                 e = _feat(clip.get_image_features(**ii))
                 e = e / e.norm(dim=-1, keepdim=True)
                 out += mlp(e.float()).flatten().cpu().numpy().tolist()
+        _VIS["aes_status"]="local aesthetic batch returned; not a creative-quality judgment"
         return np.array(out)
     except Exception as e:
-        log("aesthetic scoring failed:", e)
+        _VIS["aes_status"]="local model loaded but aesthetic scoring failed; continuing without optional observations"
+        log("aesthetic scoring failed:",type(e).__name__)
         return None
 
 
@@ -16415,6 +16478,7 @@ class Bot:
         elif cmd == "/diagnostics":
             self.send(chat, f"EditorAI {VERSION} · launcher {os.environ.get('EDITOR_LAUNCHER_VERSION','older')}\n"
                       + ai_status_report(saved_default=c.get("ai",True),check_service=True)+"\n"
+                      + optional_vision_report()+"\n"
                       + f"Last failure: {c.get('error_site','none recorded')}")
         elif cmd == "/ai":
             if arg=="on":

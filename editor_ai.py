@@ -8634,6 +8634,7 @@ class ShotReader:
         self.hold = {}
         self.blank = np.zeros((dh, dw, 3), np.uint8)
         self.ended = False
+        self.closed = False
         self.hq = False
         self.dense = None
         self.last_frame_index = None
@@ -8651,6 +8652,8 @@ class ShotReader:
         return True
 
     def frame(self, k):
+        if self.closed:
+            raise RuntimeError("ShotReader is closed")
         k = max(0, int(k))
         while self.idx < k and not self.ended:
             self._adv()
@@ -8665,6 +8668,8 @@ class ShotReader:
         return self.buf[self.last_frame_index]
 
     def get(self, tau, smooth, blur=0.0):
+        if self.closed:
+            raise RuntimeError("ShotReader is closed")
         self.sample_time = None
         if self.dense is not None:                      # RIFE frames for this shot
             fr_, dfps = self.dense
@@ -8722,7 +8727,22 @@ class ShotReader:
         return flow_interp(f0, f1, a, self.hold)
 
     def close(self):
-        self.gen.close()
+        """Retire the shot and promptly release its decoder and pixel buffers."""
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            self.gen.close()
+        finally:
+            # The render still holds `reader` during cards and the final mux
+            # wait. Keep only scalar timing evidence, not the finished shot's
+            # recent frames, flow fields or optional dense interpolation.
+            self.ended = True
+            self.buf.clear()
+            self.hold.clear()
+            self.dense = None
+            self.blank = None
+            self.flow_key = None
 
 
 def add_glow(img, strength):

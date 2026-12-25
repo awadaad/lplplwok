@@ -4114,3 +4114,48 @@ recurrence resets per shot. YuNet is currently cached per input dimension;
 actual model weights are not provisioned in this control, so no measured model
 RAM savings or detector replacement is claimed. No protected media, actual
 music, generated non-silent audio or optional model downloads were used.
+
+### Terminal shot-reader buffer release (visual-only landscape)
+
+The active streaming reader still preserves its 24-frame recent history, full
+resolution, source-time sampling, shutter blend, interpolation and optional
+RIFE output. When the shot ends, however, the former `close()` closed only the
+FFmpeg decoder. `_render_once` retains its reader variable while drawing a
+subsequent text card and waiting for the final encoder, so all recent frames,
+flow fields, optional dense in-betweens and fallback image stayed live despite
+being unusable. Terminal close now releases these pixel buffers even if
+closing the decoder raises, is idempotent, preserves scalar source timing
+receipts, and rejects accidental post-close frame retrieval. No active buffer
+is reduced and no model is unloaded between clips.
+
+Two independent Linux CPU processes decoded the same local, audio-free
+FFmpeg `testsrc2` landscape control at 2688×1512, the representative decoded
+size for a 4K native source cropped into a 1080p landscape render. Each reader
+retrieved 36 native frames at 30 fps followed by a real fractional DIS sample
+(35.45/30 seconds). All 37 decoded BGR images and exact source clocks match;
+concatenated BGR SHA-256:
+`aeaebc7637db7b129093df022cb62285ce7ca2c95c254d0245f330cd1b5e05a1`.
+The same 24 recent decoded frames and two dense flow fields exist immediately
+before close. The closed reader object is deliberately kept alive across the
+measurement, matching its render/card/finalization lifetime. After Python GC
+and Linux allocator trim, the process RSS and exact live array size are:
+
+| Local control | Prior terminal close | Release terminal buffers |
+|---|---:|---:|
+| Initial RSS | 55.95 MiB | 55.98 MiB |
+| RSS before close | 419.55 MiB | 419.64 MiB |
+| Exact live reader arrays before close | 352.71 MiB | 352.71 MiB |
+| RSS after close with reader still alive | 407.88 MiB | 66.86 MiB |
+| Exact live reader arrays after close | 352.71 MiB | 0 MiB |
+| Process peak RSS | 491.78 MiB | 491.66 MiB |
+
+Actual landscape render regression independently decodes a 48-frame 192×108
+output with a 36-frame source shot followed by a 12-frame card, comparing the
+former decoder-only close with the production terminal close. Every decoded BGR
+byte and all 36 actual source-time observations match, and the previous 24-frame
+reader buffer is now empty while the card is drawn. Weak-reference controls also
+prove that optional dense interpolation and flow arrays are retired, even on a
+decoder-close exception. The large-control peak is intentionally unchanged:
+useful active work still has full resources. This verifies redundant retention
+only, not Windows system RAM or human creative preference. No actual or generated
+non-silent audio, external media, optional model downloads, or owner PC access.

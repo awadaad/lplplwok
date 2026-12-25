@@ -92,6 +92,102 @@ def announce(*parts, end='\n', flush=False):
         display(' '.join(map(str, parts)) + end)
 
 
+# WinGet Gyan.FFmpeg 9.1 portable package: the official community manifest
+# identifies this nested x64 directory and hashes the ZIP, not the binaries.
+# These two executable fingerprints were observed and tested on the approved
+# installation. They authorize only this exact fallback, never all FFmpeg
+# versions. The ordinary configured PATH remains the normal trusted route.
+FFMPEG_FALLBACK_PARTS=('Microsoft','WinGet','Packages',
+    'Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe','ffmpeg-9.1-full_build','bin')
+FFMPEG_FALLBACK_SHA256={
+    'ffmpeg':'3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf',  # pragma: allowlist secret -- observed executable checksum
+    'ffprobe':'ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed',  # pragma: allowlist secret -- observed executable checksum
+}
+
+
+def _regular_native(path,directory=False):
+    info=path.lstat()
+    if (getattr(info,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT or
+            not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        raise ValueError('Unexpected native program path')
+    return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+
+
+def recover_ffmpeg_path(environ=None):
+    """Use ordinary PATH, or recover the exact known WinGet pair in this process only.
+
+    Never crawl package caches, choose a newer unknown executable, alter system
+    settings or fetch a binary. Verify *both* expected bytes before executing
+    either version probe. A verified installed source package is not proof of
+    its publisher signature; the fallback is restricted to the observed pair.
+    """
+    env=os.environ if environ is None else environ
+    original=env.get('PATH','')
+    tools=('ffmpeg','ffprobe')
+    try:
+        if all(shutil.which(tool,path=original) for tool in tools):
+            return 'configured'
+        raw=env.get('LOCALAPPDATA')
+        if not raw:
+            return 'unavailable'
+        folder=Path(raw)
+        if not folder.is_absolute():
+            return 'unavailable'
+        _regular_native(folder,directory=True)
+        for part in FFMPEG_FALLBACK_PARTS:
+            folder=folder/part
+            _regular_native(folder,directory=True)
+        programs={tool:folder/(tool+'.exe') for tool in tools}
+        records={}
+        for tool,exe in programs.items():
+            before=_regular_native(exe)
+            if not 0<before[2]<=512*1024*1024:
+                return 'unavailable'
+            with exe.open('rb') as binary:
+                digest=hashlib.file_digest(binary,'sha256').hexdigest()
+            if digest!=FFMPEG_FALLBACK_SHA256[tool] or _regular_native(exe)!=before:
+                return 'unavailable'
+            records[tool]=before
+        # Prepend the pair atomically only after both resolve to the checked
+        # directory, rather than a stale alias, CWD executable or different
+        # tool. Windows path case/spelling can differ: use same-file identity.
+        proposed=str(folder)+(os.pathsep+original if original else '')
+        for tool,exe in programs.items():
+            resolved=shutil.which(tool,path=proposed)
+            if not resolved or not Path(resolved).samefile(exe):
+                return 'unavailable'
+        probe_env={k:v for k,v in env.items() if not k.upper().startswith(
+            ('GH_','GITHUB_','GIT_','TELEGRAM_','PYTHON','EDITOR_','SSH_'))}
+        probe_env['PATH']=proposed
+        for tool,exe in programs.items():
+            if _regular_native(exe)!=records[tool]:
+                return 'unavailable'
+            result=subprocess.run([str(exe),'-version'],cwd=folder,env=probe_env,
+                       stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                       timeout=10,check=False,creationflags=NO_CONSOLE)
+            banner=result.stdout.splitlines()[:1] if isinstance(result.stdout,bytes) else []
+            expected=tool.encode()+b' version 9.1-full_build-www.gyan.dev'
+            if (result.returncode or not banner or
+                    not re.match(re.escape(expected)+rb'(?:\s|$)',banner[0]) or
+                    _regular_native(exe)!=records[tool]):
+                return 'unavailable'
+        env['PATH']=proposed
+        return 'recovered'
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        return 'unavailable'
+
+
+def require_windows_media_tools():
+    if not WINDOWS:
+        return
+    state=recover_ffmpeg_path()
+    if state=='recovered':
+        announce('Recovered the verified installed Gyan FFmpeg 9.1 and ffprobe for this session. No new download.',flush=True)
+    elif state!='configured':
+        raise Failure('FFmpeg and ffprobe are not on PATH and the known installed package could not be verified. '
+                      'Repair the WinGet aliases or put your trusted FFmpeg bin on PATH, then retry. No editor runtime download started.')
+
+
 @contextlib.contextmanager
 def buffered_display(write):
     """Bound stale output while Windows is holding a selection or Pause."""
@@ -850,6 +946,8 @@ def main(argv=None,source=None,home=None):
         root=safe(home/'EditorAI-versions')
         check(not data.is_relative_to(root) and not root.is_relative_to(data),'Keep data and versions separate')
         with locked(root):
+            if action in ('run','doctor'):
+                require_windows_media_tools()
             if action in ('doctor','status'):
                 manage(action,None,source or Github(),root,data)
                 return 0

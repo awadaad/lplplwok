@@ -20,6 +20,16 @@ before this change still check the old name and private visibility. They cannot
 discover future updates through the renamed repository until replaced by a
 validated launcher that contains the updated repository checks.
 
+### Existing Windows tool installation with a stale PATH
+
+A stale Windows terminal PATH need not force another installation: the launcher uses the normal configured FFmpeg/ffprobe when present. If either is missing, it can reuse the exact reviewed Gyan FFmpeg 9.1 full-build WinGet install in `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.1-full_build\bin`.
+
+Both executables must be regular files under the expected non-reparse directories and match the jointly observed local executable SHA-256 fingerprints before either version probe runs. Both 9.1 full-build version banners and same-file resolution are then required. The [official WinGet package manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/Gyan/FFmpeg/9.1/Gyan.FFmpeg.installer.yaml) documents the nested x64 paths and the archive checksum; it does not independently authenticate the two extracted binary hashes.
+
+No archive or installer is downloaded by this rescue. It only prepends the verified directory to the current process PATH, inherited by runtime health checks and the worker; no registry, system PATH or version selection changes. The prerequisite checker shares the fallback, so the reviewed installed pair is not unnecessarily reinstalled. Other approved FFmpeg versions continue to work on their normal PATH; the rescue does not search arbitrary caches, trust changed bytes or guess another version. A missing/unrecognized pair reports a clear startup failure before larger editor dependency downloads.
+
+The Windows batch launcher also checks the existing per-user Python312 interpreter directly if neither the py launcher nor PATH Python supplies 64-bit 3.12. Ollama's existing installed-location handling is unchanged. This fix requires extracting the updated verified launcher once; ordinary subsequent engine updates remain automatic.
+
 ## Ordinary launch
 
 Double-click start_editor_bot.bat. Approve UAC if prompted. With no pin, the supervisor checks the latest compatible verified release and starts the editor. It tries up to five newer candidates. A pinned restart uses the installed copy. GitHub outages and failed upgrades leave the verified saved selection available. A first installation needs network access. Telegram requires connectivity for messaging. A second launcher or setup is blocked while the first runs. Stop old copies on other computers and disable conflicting webhooks separately.

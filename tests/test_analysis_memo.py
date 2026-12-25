@@ -593,3 +593,110 @@ class MemoryRetentionTests(unittest.TestCase):
             self.assertFalse(hit)
             self.assertEqual(compute.call_count,2)
             self.assertEqual(list(memo.entries),[key("recent"),key("new")])
+
+
+class RawQualityMemoryTests(unittest.TestCase):
+    """Numeric visual frames, no source acquisition or model inference."""
+
+    def setUp(self):
+        import cv2
+        previous=cv2.getNumThreads()
+        cv2.setNumThreads(1)
+        self.addCleanup(cv2.setNumThreads,previous)
+
+    @staticmethod
+    def pictures(count,w,h,letterbox=False):
+        import cv2
+        x=np.arange(w,dtype=np.int32)[None,:]
+        y=np.arange(h,dtype=np.int32)[:,None]
+        for k in range(count):
+            gray=((3*x+2*y+11*k)%200+20).astype(np.uint8)
+            if letterbox:
+                gray[:h//8]=0;gray[h-h//8:]=0
+            yield cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR)
+
+    @staticmethod
+    def raw_digest(v):
+        import hashlib,json
+        def stable(value):
+            if isinstance(value,np.ndarray):
+                return dict(dtype=str(value.dtype),shape=value.shape,
+                            sha=hashlib.sha256(value.tobytes()).hexdigest())
+            if isinstance(value,dict):return {k:stable(w) for k,w in value.items()}
+            if isinstance(value,(list,tuple)):return [stable(w) for w in value]
+            if isinstance(value,np.generic):return value.item()
+            return value
+        return hashlib.sha256(json.dumps(stable(v),sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+    def run_raw(self,count,duration,letterbox=False):
+        import cv2
+        import editor_ai as e
+        def frames(path,w,h,**kw):
+            self.assertEqual((w,h,kw.get("fps")),(360,640,4))
+            yield from self.pictures(count,w,h,letterbox)
+        with mock.patch.multiple(e,ffmpeg_frames=mock.Mock(side_effect=frames),
+                face_detector=mock.Mock(return_value=None),person_segmenter=mock.Mock(return_value=None),
+                person_size=mock.Mock(return_value=None)):
+            result=e.analyze_video("inert visual fixture",dict(w=1080,h=1920,duration=duration))
+        for k in ("motion","mx","faces","scene","lum","detail","q_ratio","q_lap","q_mf","q_lum","q_p95","q_dark_texture"):
+            self.assertEqual(len(result[k]),count,k)
+        return result
+
+    def old_quality_formula(self,count,box,letterbox=False):
+        """Independent former list/stack calculation for exact sample equivalence."""
+        import cv2
+        import editor_ai as e
+        samples=[]
+        for i,fr in enumerate(self.pictures(count,360,640,letterbox)):
+            if i%2==0 and len(samples)<240:
+                gray=cv2.cvtColor(fr,cv2.COLOR_BGR2GRAY).astype(np.float32)
+                samples.append(cv2.resize(gray,(192,e.even(192*640/360)),interpolation=cv2.INTER_AREA))
+        result=dict(q_content=1.,q_wm=0.,q_border_ui=0.)
+        if len(samples)<6:return result
+        S=np.stack(samples)
+        hh,ww=S.shape[1:]
+        bx=(int(box[0]*ww),int(box[1]*hh),max(int(box[0]*ww)+2,int(box[2]*ww)),
+            max(int(box[1]*hh)+2,int(box[3]*hh)))
+        if (bx[2]-bx[0])*(bx[3]-bx[1])<.9*ww*hh:
+            Mn=S.mean(0)
+            Eo=np.hypot(cv2.Sobel(Mn,cv2.CV_32F,1,0),cv2.Sobel(Mn,cv2.CV_32F,0,1))
+            outside=np.ones((hh,ww),bool);outside[bx[1]:bx[3],bx[0]:bx[2]]=False
+            result["q_border_ui"]=float((Eo[outside]>40).mean())*float(outside.mean())
+        S=S[:,bx[1]:bx[3],bx[0]:bx[2]]
+        std=S.std(0)
+        if np.percentile(std,90)>6:
+            result["q_content"]=float((std>4.).mean())
+            E=np.stack([np.hypot(cv2.Sobel(x,cv2.CV_32F,1,0),cv2.Sobel(x,cv2.CV_32F,0,1)) for x in S])
+            persist=np.percentile(E,15,axis=0)
+            result["q_wm"]=float(((persist>40)&(std>8)).mean())
+        return result
+
+    def test_quality_stack_growth_and_overallocation_preserve_exact_observations(self):
+        for count,bars in ((9,False),(24,False),(24,True)):
+            with self.subTest(count=count,letterbox=bars):
+                # Declared duration is only a capacity hint. Decoder output,
+                # not overestimated allocation or an underestimate, supplies samples.
+                small=self.run_raw(count,.25,bars)
+                large=self.run_raw(count,120.,bars)
+                self.assertEqual(self.raw_digest(small),self.raw_digest(large))
+                expected=self.old_quality_formula(count,small["box"],bars)
+                self.assertEqual({k:small[k] for k in expected},expected)
+                if count>=12:
+                    self.assertGreater(small["q_content"],.5)
+                else:
+                    self.assertEqual((small["q_content"],small["q_wm"]),(1.,0.))
+
+    def test_quality_sampling_cap_does_not_change_raw_observation_count(self):
+        import cv2
+        import editor_ai as e
+        # The decoder yields more than 480 4fps samples. Keep collecting
+        # all raw per-frame observations but retain precisely the former
+        # first 240 every-other-frame quality pictures, even with growth.
+        original=cv2.resize
+        with mock.patch.object(cv2,"resize",wraps=original) as resize:
+            result=self.run_raw(482,.25,False)
+        samples=sum(c.args[1]==(192,e.even(192*640/360)) for c in resize.call_args_list
+                    if len(c.args)>=2)
+        self.assertEqual(samples,240)
+        self.assertEqual(len(result["q_p95"]),482)
+        self.assertGreater(result["q_content"],.5)

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "scope": "Locally authored silent abstract object controls; deterministic independently specified visible marker truth, not actual model inference, real car/artist identity, or editing quality.",
+  "cfr": {
+    "fps": 15,
+    "frames": 60,
+    "target": "red target shape visibly present",
+    "requested_local_seconds": [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25, 3.75],
+    "expected_static_presence": ["yes", "yes", "no", "yes", "yes", "no", "yes", "yes"],
+    "authored_visible_ranges": [[0.0, 1.0], [1.5, 2.5], [3.0, 4.0]],
+    "known_scene_cuts": [2.5, 3.0],
+    "motion_context": "Target moves during first and middle visible ranges; disappears during occlusion; returns static from 3s. Presence alone must never establish requested temporal action."
+  },
+  "vfr": {
+    "marker_gray_levels": [32, 64, 96, 128, 160, 192],
+    "authored_concat_durations": [0.8, 0.2, 1.1, 0.2, 0.9, 0.5],
+    "requested_local_seconds": [0.0, 0.8, 1.0, 2.12, 2.32, 3.2],
+    "nominal_legacy_grid_step": 1.5,
+    "receipt_selection_tolerance_s": 0.09,
+    "material_nominal_native_difference_s": 0.1,
+    "scope": "Actual decoded PTS from ffprobe/FFmpeg, not asserted concat nominal durations; distinct marker levels identify which original frame the legacy fps filter actually selected."
+  },
+  "review_policy": {
+    "static_candidate_max_adjacent_gap_s": 0.75,
+    "temporal_action_direct_intervals": "abstain",
+    "missing_or_unknown_observation": "no interpolation",
+    "cross_cut": "no interval",
+    "runtime_admission": "none; structured model response integrity and decoded packet binding are not independent semantic verification"
+  }
+}

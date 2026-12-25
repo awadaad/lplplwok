@@ -161,6 +161,59 @@ class StoryFactsTests(unittest.TestCase):
             self.assertIsNone(e._decode_story_cards(cardrows+[dict(cardrows[0],n=4,at=7.)],[path],[1.4],fits))
 
 
+    def test_actual_positive_origin_cfr_vfr_and_renderer_relative_clock(self):
+        import editor_ai as e
+        from fractions import Fraction
+        with tempfile.TemporaryDirectory() as td:
+            for variable in (False,True):
+                path=Path(td)/('offset-vfr.mp4' if variable else 'offset-cfr.mp4')
+                vf="setpts=if(lt(N\\,5)\\,N\\,5+(N-5)*2)/(10*TB)+0.4/TB" if variable else 'setpts=PTS+0.4/TB'
+                proc=e.sh([e.FFMPEG,'-v','error','-f','lavfi','-i','testsrc2=s=160x96:r=10:d=1',
+                           '-vf',vf,'-fps_mode','vfr','-an','-c:v','libx264','-threads','1','-y',str(path)],timeout=30)
+                self.assertEqual(proc.returncode,0,proc.stderr)
+                idx=e._story_frame_index(path,e.media_info(path)['duration']);self.assertIsNotNone(idx)
+                tb,ticks=idx;origin=ticks[0]
+                self.assertGreater(origin,0);self.assertEqual(float(tb*origin),.4)
+                relative=[round(float(tb*(x-origin)),2) for x in ticks]
+                if variable:self.assertEqual(relative[:8],[0.,.1,.2,.3,.4,.5,.7,.9])
+                else:self.assertEqual(relative[:8],[0.,.1,.2,.3,.4,.5,.6,.7])
+                times=(.1,.5,.7);cards=[dict(n=i+1,source=0,at=t,fits=list(director.STORY_PHASES),temporal=None)
+                                             for i,t in enumerate(times)]
+                diag={};decoded=e._decode_story_cards(cards,[path],[e.media_info(path)['duration']],lambda *a:True,diag)
+                self.assertEqual(diag['reason'],'exact_source_clocks_verified');self.assertIsNotNone(decoded)
+                samples,actual,_=decoded
+                self.assertEqual([x['source_time_us'] for x in actual],[100000,500000,700000])
+                self.assertTrue(all(x['source_clock_verified']=='indexed_and_relative_seek' and x['source_origin_pts']==origin for x in actual))
+                for x,(card,jpeg) in zip(actual,samples):
+                    self.assertEqual(x['source_pts'],ticks[x['source_frame']]);self.assertEqual(round(tb*(x['source_pts']-origin)*1e6),card.sample.source_time_us)
+                    self.assertEqual(card.sample.image_sha256,digest(base64.b64decode(jpeg)))
+                # Actual relative seek path used by render reader, not nominal
+                # FPS: at 0.7s VFR frame ordinal 6, CFR ordinal 7.
+                a=actual[-1];self.assertEqual(a['source_frame'],6 if variable else 7)
+                image=cv2.imdecode(np.frombuffer(base64.b64decode(samples[-1][1]),np.uint8),cv2.IMREAD_COLOR)
+                reader=e.ShotReader(path,320,192,.7,.2,10)
+                try:
+                    frame=reader.get(0.,False)
+                    self.assertLess(float(np.abs(frame.astype(float)-image.astype(float)).mean()),5.)
+                finally:reader.gen.close()
+                # Deliberately wrong origin would shift a whole visible frame;
+                # matching indexed PTS alone may not certify relative seek.
+                wrong=origin+int(Fraction(1,5)/tb);diag={}
+                self.assertIsNone(e._story_exact_jpeg(path,a['source_frame'],a['source_pts'],tb,wrong,diag))
+                self.assertEqual(diag['reason'],'relative_seek_pts_mismatch')
+
+    def test_actual_container_stream_origin_disagreement_fails_closed(self):
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/'two-video-clocks.mp4'
+            proc=e.sh([e.FFMPEG,'-v','error','-f','lavfi','-i','testsrc2=s=160x96:r=10:d=1',
+                       '-f','lavfi','-i','color=blue:s=160x96:r=10:d=1',
+                       '-filter_complex','[0:v]setpts=PTS+0.4/TB[v]','-map','[v]','-map','1:v:0',
+                       '-fps_mode','passthrough','-an','-c:v','libx264','-threads','1','-y',str(p)],timeout=30)
+            self.assertEqual(proc.returncode,0,proc.stderr)
+            diag={};self.assertIsNone(e._story_frame_index(p,e.media_info(p)['duration'],diag))
+            self.assertEqual(diag['reason'],'container_stream_origin_disagreement')
+
     def test_production_role_seam_uses_exact_anchors_and_preserves_ordinary_route(self):
         import editor_ai as e
         import os, random
@@ -204,6 +257,9 @@ class StoryFactsTests(unittest.TestCase):
             story,order,n,legacy=run(BRIEF,True)
             self.assertEqual(story['status'],'directed',story)
             self.assertEqual((n,legacy),(8,0))
+            self.assertEqual(story['factual_audit']['decoder']['reason'],'exact_source_clocks_verified')
+            self.assertEqual(len(story['factual_audit']['source_clocks']),3)
+            self.assertTrue(all(x['source_origin_pts']==0 for x in story['factual_audit']['source_clocks']))
             self.assertEqual([story['anchors'][p]['source'] for p in director.STORY_PHASES],[1,2,0])
             for phase,slot in story['slots'].items():
                 a=story['anchors'][phase]

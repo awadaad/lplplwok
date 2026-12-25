@@ -1501,7 +1501,9 @@ def analyze_video(path, info, progress=None):
     lit_acc = []
     lums, details = [], []
     fobs = []                                            # every face: (step, fingerprint, (cx, cy, w, h), score)
-    q_ratio, q_lap, q_mf, q_lum, q_p95, q_small, q_dark_texture = [], [], [], [], [], [], []
+    q_ratio, q_lap, q_mf, q_lum, q_p95, q_dark_texture = [], [], [], [], [], []
+    q_small=None
+    q_small_count=0
     expected = max(1, int(info["duration"] * 4))
     for i, fr in enumerate(ffmpeg_frames(path, aw, ah, fps=4)):
         g = cv2.resize(cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY), (aw // 4, ah // 4), interpolation=cv2.INTER_AREA)
@@ -1568,8 +1570,21 @@ def analyze_video(path, info, progress=None):
             q_dark_texture.append(cv2.resize(dark_texture,(8,8),interpolation=cv2.INTER_AREA))
         else:
             q_dark_texture.append(np.zeros((8,8),np.float32))
-        if i % 2 == 0 and len(q_small) < 240:
-            q_small.append(cv2.resize(gq, (192, even(192 * ah / aw)), interpolation=cv2.INTER_AREA))
+        if i % 2 == 0 and q_small_count < 240:
+            small=cv2.resize(gq,(192,even(192*ah/aw)),interpolation=cv2.INTER_AREA)
+            # Store the same sampled frames directly in their eventual
+            # stack. Metadata is only an allocation hint: if the decoder
+            # produces more frames, grow to the same original 240 limit.
+            if q_small is None:
+                q_small=np.empty((min(240,max(1,(expected+1)//2)),*small.shape),dtype=small.dtype)
+            elif q_small_count>=len(q_small):
+                grown=np.empty((min(240,max(q_small_count+1,2*len(q_small))),*small.shape),dtype=small.dtype)
+                grown[:q_small_count]=q_small[:q_small_count]
+                q_small=grown
+                del grown
+            q_small[q_small_count]=small
+            q_small_count+=1
+            del small
         motion.append(m)
         mx.append(cx)
         faces.append(f)
@@ -1579,6 +1594,7 @@ def analyze_video(path, info, progress=None):
     box = (0.0, 0.0, 1.0, 1.0)
     if lit_acc:
         stk = np.stack(lit_acc).astype(np.float32)
+        lit_acc.clear()
         lit = np.percentile(stk, 90, axis=0) > 28
         # a real bar is dark AND featureless (no texture, nothing changes); dark clothes, night scenes and shadows
         # have detail and change over time -> they are picture, not a bar
@@ -1615,6 +1631,7 @@ def analyze_video(path, info, progress=None):
         box = (x0 / ww, y0 / hh, x1 / ww, y1 / hh)
         if (x1 - x0) * (y1 - y0) > 0.97 * ww * hh:
             box = (0.0, 0.0, 1.0, 1.0)
+        del stk,tex,var,lit
     # per frame quality inside the picture area (grid cells within the letterbox crop)
     gx0, gy0 = int(box[0] * 8), int(box[1] * 8)
     gx1, gy1 = max(gx0 + 1, int(math.ceil(box[2] * 8))), max(gy0 + 1, int(math.ceil(box[3] * 8)))
@@ -1635,8 +1652,9 @@ def analyze_video(path, info, progress=None):
     q_mf, q_lap, q_lum = mf_, lap_, lum_
     dark_texture_ = [float(c[gy0:gy1, gx0:gx1].mean()) for c in q_dark_texture]
     q_content, q_wm, q_border_ui = 1.0, 0.0, 0.0
-    if len(q_small) >= 6:
-        S = np.stack(q_small)
+    if q_small_count >= 6:
+        S=q_small[:q_small_count]
+        del q_small
         hh, ww = S.shape[1:]
         bx = (int(box[0] * ww), int(box[1] * hh), max(int(box[0] * ww) + 2, int(box[2] * ww)),
               max(int(box[1] * hh) + 2, int(box[3] * hh)))
@@ -1650,8 +1668,18 @@ def analyze_video(path, info, progress=None):
         std = S.std(0)
         if np.percentile(std, 90) > 6:                   # the picture moves: static parts can be judged
             q_content = float((std > 4.0).mean())        # proportion showing measured motion, not content area
-            E = np.stack([np.hypot(cv2.Sobel(x_, cv2.CV_32F, 1, 0), cv2.Sobel(x_, cv2.CV_32F, 0, 1)) for x_ in S])
-            persist = np.percentile(E, 15, axis=0)       # edges that are there in (almost) every frame
+            # Same Sobel/hypot values and full sequence, without a second
+            # list of all edge frames before allocating their stack.
+            E = np.empty(S.shape,dtype=np.float32)
+            for i_,x_ in enumerate(S):
+                E[i_] = np.hypot(cv2.Sobel(x_,cv2.CV_32F,1,0),cv2.Sobel(x_,cv2.CV_32F,0,1))
+            # The percentile no longer needs the source stack. Release its
+            # final row view too, before allocating percentile workspace.
+            del x_,S
+            # E is no longer needed afterwards; the same percentile can
+            # partition its own storage rather than allocate a full copy.
+            persist = np.percentile(E,15,axis=0,overwrite_input=True)
+            del E
             q_wm = float(((persist > 40) & (std > 8)).mean())   # persistent edges amid change; cause unknown
     return {"motion": np.array(motion), "mx": np.array(mx), "faces": faces, "scene": np.array(scene), "box": box,
             "card": np.array(card_),
@@ -5269,83 +5297,132 @@ def _story_file_digest(path):
     return h.hexdigest()
 
 
-def _story_frame_index(path, duration):
-    """Ordinal and actual decoded presentation ticks, never FPS estimates.
+def _story_frame_index(path, duration, diagnostics=None):
+    """Decoded ordinal/absolute PTS; positive origin only with exact clock agreement.
 
-    This bounded experimental route supports zero-origin sources with strictly
-    increasing decoded PTS. Other sources remain eligible for ordinary editing.
+    FFmpeg's normal input seek is relative to the container start. Admit an
+    initially offset video only if stream start, first actual decoded PTS,
+    and container start agree within the representation's half-microsecond
+    rounding. Exact sample decoding must separately prove relative seek.
     """
     from fractions import Fraction
-    if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
+    def fail(reason):
+        if diagnostics is not None:diagnostics.update(reason=reason)
         return None
-    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams',
-             '-show_entries','stream=time_base,start_pts:frame=best_effort_timestamp',
+    if not isinstance(duration,(int,float)) or not 0 < duration <= 120:
+        return fail('source_duration_out_of_bounds')
+    proc=sh([FFPROBE,'-v','error','-select_streams','v:0','-show_frames','-show_streams','-show_format',
+             '-show_entries','stream=time_base,start_pts:format=start_time:frame=best_effort_timestamp',
              '-of','json',str(path)], timeout=25)
     if proc.returncode or len(proc.stdout)>2*1024*1024:
-        return None
+        return fail('frame_index_probe_failed_or_oversized')
     info=json.loads(proc.stdout)
     streams=info.get('streams',[])
     ticks=[f.get('best_effort_timestamp') for f in info.get('frames',[])]
     if len(streams)!=1 or not 1<=len(ticks)<=7200 or any(type(t) is not int for t in ticks):
-        return None
-    if streams[0].get('start_pts')!=0 or ticks[0]!=0 or any(b<=a for a,b in zip(ticks,ticks[1:])):
-        return None
-    tb=Fraction(streams[0]['time_base'])
-    if tb<=0 or tb>1 or float(tb*ticks[-1])>120.1:
-        return None
+        return fail('missing_or_invalid_decoded_pts')
+    origin=streams[0].get('start_pts')
+    if type(origin) is not int or origin<0 or ticks[0]!=origin or any(b<=a for a,b in zip(ticks,ticks[1:])):
+        return fail('negative_inconsistent_or_nonmonotonic_stream_origin')
+    try:
+        tb=Fraction(streams[0]['time_base'])
+        fmt=Fraction(info['format']['start_time'])
+    except (ValueError,TypeError,KeyError,ZeroDivisionError):
+        return fail('missing_or_invalid_container_origin')
+    if tb<=0 or tb>1 or float(tb*origin)>120. or float(tb*(ticks[-1]-origin))>120.1:
+        return fail('source_clock_out_of_bounds')
+    if abs(fmt-tb*origin)>Fraction(1,2000000):
+        return fail('container_stream_origin_disagreement')
     return tb,ticks
 
 
-def _story_exact_jpeg(path, frame, tick, time_base):
-    """Decode the indexed frame and independently match actual FFmpeg PTS."""
+def _story_exact_jpeg(path, frame, tick, time_base, origin=0, diagnostics=None):
+    """Decode the indexed frame and match actual absolute FFmpeg PTS.
+
+    Positive-offset support additionally performs an independent, ordinary
+    input-relative seek just before the target, preserving absolute PTS via
+    copyts. Both decodes must produce the exact same JPEG and PTS. Thus the
+    renderer's relative clock is verified rather than presumed from FPS.
+    """
     import base64
     from fractions import Fraction
+    def fail(reason):
+        if diagnostics is not None:diagnostics.update(reason=reason)
+        return None
     width=320
     height=f"if(between(sar,0.25,4)*(1-eq(sar,1))*between(dar,0.125,8),max(2,round({width}/dar/2)*2),-2)"
-    vf=f"select=eq(n\\,{frame}),showinfo,scale={width}:'{height}',setsar=1"
-    proc=sh([FFMPEG,'-hide_banner','-v','info','-copyts','-i',str(path),'-map','0:v:0',
-             '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
-             '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
-             '-f','image2pipe','-'],timeout=25)
-    raw=proc.stdout
-    if proc.returncode or not 4<=len(raw)<=1024*1024 or not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
-        return None
-    stderr=proc.stderr.decode('utf-8',errors='replace')
-    bases=re.findall(r'config in time_base:\s*(\d+/\d+)',stderr)
-    found=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',stderr)
-    if len(bases)!=1 or Fraction(bases[0])!=time_base or found!=[str(tick)]:
-        return None
+    scaling=f"scale={width}:'{height}',setsar=1"
+    if type(origin) is not int or not 0<=origin<=tick or type(frame) is not int or frame<0:
+        return fail('invalid_sample_clock')
+    def decode(relative=False):
+        prefix=[FFMPEG,'-hide_banner','-v','info']
+        if relative:
+            # Seek no later than the exact target in integer microseconds.
+            # One extra microsecond covers container start_time rounding;
+            # the observed absolute PTS must still equal the indexed tick.
+            seek_us=max(0,int(time_base*(tick-origin)*1000000)-1)
+            prefix+=['-ss',f'{seek_us//1000000}.{seek_us%1000000:06d}']
+        vf=f"showinfo,{scaling}" if relative else f"select=eq(n\\,{frame}),showinfo,{scaling}"
+        proc=sh(prefix+['-copyts','-i',str(path),'-map','0:v:0',
+                 '-an','-sn','-dn','-filter_threads','1','-vf',vf,'-frames:v','1',
+                 '-fps_mode','passthrough','-threads','1','-c:v','mjpeg','-q:v','3',
+                 '-f','image2pipe','-'],timeout=25)
+        raw=proc.stdout
+        if proc.returncode or not 4<=len(raw)<=1024*1024 or not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
+            return fail('relative_seek_jpeg_failed' if relative else 'indexed_jpeg_failed')
+        stderr=proc.stderr.decode('utf-8',errors='replace')
+        bases=re.findall(r'config in time_base:\s*(\d+/\d+)',stderr)
+        found=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:',stderr)
+        if len(bases)!=1 or Fraction(bases[0])!=time_base or found!=[str(tick)]:
+            return fail('relative_seek_pts_mismatch' if relative else 'indexed_pts_mismatch')
+        return raw
+    raw=decode()
+    if raw is None:return None
+    if origin:
+        proof=decode(relative=True)
+        if proof is None:return None
+        if proof!=raw:return fail('relative_seek_jpeg_mismatch')
     return base64.b64encode(raw).decode('ascii'),hashlib.sha256(raw).hexdigest()
 
 
-def _decode_story_cards(cards, srcs, durations, fits_at):
-    """Keep every shortlisted card or abstain; re-check the real sample window."""
+def _decode_story_cards(cards, srcs, durations, fits_at, diagnostics=None):
+    """Keep every shortlisted card or abstain; verify all actual sample clocks."""
     from studio import factual_constraints as fc, story_facts
+    diag=diagnostics if diagnostics is not None else {}
+    def fail(reason,**kw):
+        diag.update(reason=reason,**kw);return None
     if not 3<=len(cards)<=story_facts.MAX_CARDS:
-        return None
+        return fail('card_budget_or_missing_cards',card_count=len(cards))
     by_source={}; actual=[]; candidates=[]
     for c in cards:
         si=c['source']
         if si not in by_source:
-            if not 0<=si<len(srcs):return None
-            digest=_story_file_digest(srcs[si]); frame_index=_story_frame_index(srcs[si],durations[si])
-            if not digest or frame_index is None:return None
+            if not 0<=si<len(srcs):return fail('invalid_source_index',source=si)
+            digest=_story_file_digest(srcs[si]); info_diag={}
+            frame_index=_story_frame_index(srcs[si],durations[si],info_diag)
+            if not digest:return fail('source_digest_unavailable',source=si)
+            if frame_index is None:return fail(info_diag.get('reason','frame_index_unavailable'),source=si)
             by_source[si]=(digest,frame_index)
-        digest,(tb,ticks)=by_source[si]
-        frame=min(range(len(ticks)),key=lambda i:abs(float(tb*ticks[i])-c['at']))
-        us=round(tb*ticks[frame]*1000000); at=us/1000000
-        if abs(at-c['at'])>.075:return None
-        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb)
-        if not image:return None
+        digest,(tb,ticks)=by_source[si];origin=ticks[0]
+        frame=min(range(len(ticks)),key=lambda i:abs(float(tb*(ticks[i]-origin))-c['at']))
+        us=round(tb*(ticks[frame]-origin)*1000000); at=us/1000000
+        if abs(at-c['at'])>.075:return fail('sample_too_far_from_requested_time',source=si,card_id=c['n'])
+        image_diag={}
+        image=_story_exact_jpeg(srcs[si],frame,ticks[frame],tb,origin,image_diag)
+        if not image:return fail(image_diag.get('reason','exact_image_unavailable'),source=si,card_id=c['n'])
         b64,image_digest=image
         phases=[phase for phase in director.STORY_PHASES if fits_at(c['n'],phase,at)]
         sample=fc.Sample(c['n'],digest,frame,us,image_digest)
         candidates.append((fc.Card(sample,tuple(director.STORY_PHASES.index(phase)+1 for phase in phases)),b64))
         row=dict(c,at=at,fits=phases,source_sha256=digest,source_frame=frame,
-                 source_time_us=us,image_sha256=image_digest)
+                 source_time_us=us,image_sha256=image_digest,source_pts=ticks[frame],
+                 source_origin_pts=origin,source_time_base=str(tb),
+                 source_origin_us=round(tb*origin*1000000),
+                 source_clock_verified='indexed_and_relative_seek' if origin else 'zero_origin_indexed')
         if abs(at-c['at'])>1e-6:row['temporal']=None
         actual.append(row)
-    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return None
+    if any(_story_file_digest(srcs[si])!=digest for si,(digest,_) in by_source.items()):return fail('source_changed_during_decode')
+    diag.update(reason='exact_source_clocks_verified',card_count=len(actual))
     return tuple(candidates),actual,{si:digest for si,(digest,_) in by_source.items()}
 
 
@@ -5360,10 +5437,17 @@ def _factual_story_treatment(cards, context, srcs, durations, fits_at, coverage,
     if not model:
         audit['reason']='unverified_model';return None
     try:
-        decoded=_decode_story_cards(cards,srcs,durations,fits_at)
+        decoder={}
+        audit['decoder']=decoder
+        decoded=_decode_story_cards(cards,srcs,durations,fits_at,decoder)
         if decoded is None:
             audit['reason']='exact_sample_provenance_unavailable';return None
         candidates,actual,digests=decoded
+        # Keep absolute decoded clock and verified origin mapping alongside
+        # the source-relative Sample used by the existing legality solver.
+        audit['source_clocks']=[{key:c[key] for key in ('n','source_sha256','source_frame',
+            'source_pts','source_origin_pts','source_time_base','source_origin_us',
+            'source_time_us','source_clock_verified','image_sha256')} for c in actual]
         def ask(prompt,images,schema,accept,timeout):
             # Both calls use the SAME pinned weights, but are independently
             # issued without the other reply. No imaginary second model.
@@ -16217,7 +16301,15 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         fit_retimed=set()
         # Bounded independent repairs: a bad replacement for one shot must
         # not cancel a good replacement for another, nor erase the story.
-        for attempt in range(4):
+        # Eligibility abstentions are not full renders. Keep the existing
+        # hard four-render cap, and separately bound the eligibility checks so
+        # a later viable defect is not starved by four impossible choices.
+        repair_render_limit=4
+        repair_proposal_limit=12
+        repair_renders=0
+        for _proposal in range(repair_proposal_limit):
+            if repair_renders>=repair_render_limit:
+                break
             pending=[k for k in director.repair_targets(qc,plan) if len(rejected.get(k,[]))<2]
             if not pending: break
             k=pending[0]; old=plan[k]
@@ -16292,7 +16384,8 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             else:
                 if not replace_moment(plan[k],ans,plan,prefer_motion=freeze,avoid_starts=rejected.get(k,())):
                     rejected[k]=[(old["src"],old["s"])]*2
-                    repair_history.append(dict(shot=k,accepted=False,reason="no different eligible window"))
+                    repair_history.append(dict(shot=k,accepted=False,render_attempted=False,
+                                               reason="no different eligible window"))
                     continue
                 kind="replace source window"
             worked=(plan[k]["src"],plan[k]["s"])
@@ -16308,14 +16401,14 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 before_proof=_source_audio_attestation(original_plan,srcs,infos,admitted_audio_sources,source_audio_receipts)
             if needs_remix and before_proof is None:
                 reason="retained source audio or dialogue would need a new mix/captions"
-                repair_history.append(dict(shot=k,accepted=False,kind=kind,reason=reason))
+                repair_history.append(dict(shot=k,accepted=False,render_attempted=False,kind=kind,reason=reason))
                 plan=original_plan
                 rejected.setdefault(k,[]).append(worked)
                 log("QC repair withheld:",reason)
                 continue
-            progress(f"🔁 Testing repair {attempt+1}/4 for shot {k+1} while preserving story evidence…",stage=True)
             shutil.copyfile(tmp_out,original_render)
             repair_error=None
+            render_attempted=False
             remix_path=wd/"proposed_source_remix.wav"
             remix_silence=set()
             remix_receipts={}
@@ -16351,6 +16444,11 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                         raise SourceRemixRejected("replacement source mix changes expected signal presence")
                     write_wav(remix_path,remixed)
                     audio_input=remix_path.name
+                # Admission is after all narrative and audio preflight
+                # checks. Even a failed actual render consumes the hard cap.
+                progress(f"🔁 Testing repair render {repair_renders+1}/{repair_render_limit} for shot {k+1} while preserving story evidence…",stage=True)
+                repair_renders+=1
+                render_attempted=True
                 render(plan,srcs,infos,wd,audio_input,"captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
@@ -16394,7 +16492,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 else:
                     source_silence=remix_silence
                     source_audio_receipts=remix_receipts
-            repair_history.append(dict(shot=k,accepted=accepted,kind=kind,
+            repair_history.append(dict(shot=k,accepted=accepted,render_attempted=render_attempted,kind=kind,
                  reason="measured defects improved" if accepted else repair_error or "measured defects not improved",
                  **({"source_remix":remix_evidence} if accepted and needs_remix else {}),
                  **({"fit_retime":fit_retime[1]} if fit_retime is not None else {})))

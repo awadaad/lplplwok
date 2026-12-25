@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = 'awadaad/lplplwok'
 URL = 'https://github.com/' + REPO + '.git'
 FILES = set("""
+FACTUAL_SOURCE_CLOCK.md REPAIR_PREFLIGHT.md SEMANTIC_PACKET_REVIEW.md evaluation/semantic_packet_review.py evaluation/semantic_pts_holdout.json evaluation/semantic_pts_probe.py evaluation/semantic_pts_results.json tests/test_repair_preflight_budget.py tests/test_semantic_packet_review.py
 COMPONENT_AUDIT.md
 ACQUISITION_COMBINED_PROBE.md evaluation/acquisition_combined_evidence.json evaluation/acquisition_combined_probe.py tests/test_acquisition_combined_evidence.py AUDIO_ONLY_QC.md tests/test_audio_only_qc.py
 FIT_MOTION_GATE.md ACQUISITION_ADAPTIVE.md studio/acquisition.py tests/test_acquisition.py

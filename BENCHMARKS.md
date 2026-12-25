@@ -4295,3 +4295,49 @@ tests pass, including the actual silent decoded boundary, partial worker
 notice, missing local model and explicit talk-mode refusal. This does not
 prove actual speech recognition quality or GPU performance; use a separately
 authorized spoken-dialogue holdout for those questions.
+
+### Raw portrait quality analysis avoids duplicate full frame stacks
+
+On b111012 the raw video quality analyzer retained up to 240 separate
+float32 downsampled quality frames, stacked another complete copy,
+then made another full list and stacked copy of Sobel/hypot edge
+frames. The original source frames and all original sampling and
+quality formulas are needed, but those repeated allocations are not.
+
+Quality samples now go directly into one bounded growable stack at the
+same positions, rate, dtype and resolution. The metadata duration is
+only an allocation hint: if the decoder yields more actual frames,
+grow to the existing 240-sample cap; if it yields fewer, only the filled
+rows enter quality calculations. Release lighting samples after their
+stack/geometry calculation and populate the identical Sobel edge stack
+row by row. Free the original sampled stack and its final row view
+before computing the same percentile in now-discarded edge storage.
+No quality, subject or motion threshold is changed and no source frame
+or quality sample is dropped.
+
+An isolated local process executed the actual raw analyzer with 480
+deterministic 360x640 synthetic visual frames at the original 4-fps
+analysis grid (240 quality pictures). Exact previous vs new results for
+**all** returned raw fields have the same canonical SHA-256
+b47a3d27265ecb94a0485fb0cbe14cd0c9e4acd75c1e293b6e59abeed0399b94,
+including 480 motion/quality observations, q_content 1.0, q_wm
+0.9895833333333334 and the same picture box. Peak process RSS fell
+from 497.44 MiB to 371.48 MiB (approximately 126 MiB lower), with
+near-identical starting RSS (121.19 and 121.23 MiB); times were
+1.762 and 1.631 seconds on that control. A separate exact-formula
+test covers letterboxing, under/overestimated metadata duration,
+fewer than six quality samples, and 482 actual frames with precisely
+the same initial 240 quality-sample cap and all 482 raw observations.
+
+A separate actual local silent portrait render pair uses the exact
+previous and new raw analyzers with identical two sources, fixed
+three-second picture plan and same render settings. Both source
+review rows and selected timeline are identical, both decode 90
+frames, and the complete decoded RGB byte SHA-256 is identical
+(3bb0ea5db1c7671d01602412370c0ae6a0e70f17dcb65a552047c2d8f5ca4a41).
+Decoded silent audio hash is also identical
+(b1407a10b6eb268a871cd104a767f27d3895e5f06208b6c2a8aadef58932c8ec).
+These tests used synthetic silent/visual inputs only; no model,
+recording, external footage or non-silent audio was acquired.
+Memory measurements describe the isolated local process, not the
+owner's machine or universal editing quality.

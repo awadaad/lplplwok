@@ -665,3 +665,150 @@ class WholeTimelineChronologyTests(unittest.TestCase):
                 self.assertEqual(measured["frames"],75)
                 self.assertTrue(measured["silent"])
                 self.assertEqual(measured["story_lost"],int(label=="bad"))
+
+
+class DirectedInsertBudgetTests(unittest.TestCase):
+    def test_decoded_subject_filler_respects_existing_symbolic_insert_budget(self):
+        """Real silent source analysis, real role assignment and decoded output.
+
+        Explicit red-marker identity is checked from pixels, not guessed by a
+        mock vision model. The checked numbered-card reply isolates selection
+        from unavailable model inference; it is not an AI quality score.
+        """
+        import copy
+        import json
+        import os
+        import random
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        def marker(image):
+            signed = image.astype(np.int16)
+            delta = signed[:, :, 2] - signed[:, :, 0]
+            return float((delta > 110).mean()), float((delta < -110).mean())
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"EDITOR_RIFE":"off", "EDITOR_SCENES":"off"}), \
+             mock.patch.multiple(e, W=320, H=192, FPS=15, _ENC="libx264"), \
+             mock.patch.object(e, "face_detector", return_value=None), \
+             mock.patch.object(e, "person_segmenter", return_value=None), \
+             mock.patch.object(e, "person_size", return_value=None), \
+             mock.patch.object(e, "vision_describe", return_value=None), \
+             mock.patch.object(e, "aesthetic_scores", return_value=None), \
+             mock.patch.object(e, "master_audio", return_value="audio_master.m4a"):
+            wd=Path(tmp); paths=[]; infos=[]; ans=[]
+            y,x=np.mgrid[:384,:640]
+            for si in range(4):
+                path=wd/f"marker-{si}.mp4"
+                vw=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(640,384))
+                self.assertTrue(vw.isOpened())
+                rng=np.random.default_rng(10+si)
+                base=np.clip(100+34*np.sin(x/16)+27*np.sin(y/13)+rng.integers(-32,33,size=(384,640)),
+                             30,190).astype(np.uint8)
+                base=cv2.cvtColor(base,cv2.COLOR_GRAY2BGR)
+                for j in range(120):
+                    frame=np.roll(base,j*(2 if si<3 else 4)+int((0 if si<3 else 24)*np.sin(j*.2)),axis=1)
+                    x1=110+int(70*np.sin(j*(.14 if si<3 else .46)+si))
+                    cv2.rectangle(frame,(x1,60+si*26),(x1+100,140+si*26),
+                                  (18,25,240) if si<3 else (240,25,18),-1)
+                    x2=250+int(130*np.sin(j*(.10 if si<3 else .60)+si))
+                    cv2.circle(frame,(x2,250),36+si*8,(225,210,180),-1)
+                    vw.write(frame)
+                vw.release(); paths.append(str(path))
+                info=e.media_info(path); infos.append(info)
+                self.assertFalse(info["has_audio"])
+                an=e.analyze(path,info,None)
+                # Four-per-second independent decoded marker observations,
+                # actual analyzed motion/quality/cut arrays remain unchanged.
+                obs=[marker(f) for f in e.ffmpeg_frames(path,320,192,fps=4)]
+                self.assertGreaterEqual(len(obs),an["n"])
+                self.assertTrue(all((r>.02 and b<.01) if si<3 else (b>.02 and r<.01) for r,b in obs))
+                an.update(broll=(si==3),group=str(si),vis_ok=False)
+                if si<3:
+                    an.update(person_mode=True,id_ref=True,needs_id=True,
+                              main=np.array([r>.02 for r,_ in obs[:an["n"]]],float),other=np.zeros(an["n"]))
+                ans.append(an)
+            self.assertGreaterEqual(sum(e.shot_is_them(ans[si],t,t+1.)[0]
+                                       and e.shot_is_clean(ans[si],t,t+1.)
+                                       and e.window_penalty(ans[si],t,t+1.,False)<1.5
+                                       for si in range(3) for t in range(1,6)),12)
+            def direct(prompt,images=None,**kwargs):
+                self.assertEqual(len(images),1)
+                cards=json.loads(prompt.split("Data: ",1)[1])["cards"]
+                # Known red source identity and requested distinct phases.
+                return dict(intent="Grounded subject-marker arc",**{
+                    phase:next(c["n"] for c in cards if phase in c["fits"] and c["source"]==si)
+                    for si,phase in enumerate(director.STORY_PHASES)})
+            def planned(fraction):
+                st=e.make_style("montage","normal",None,rng=random.Random(1))
+                st.update(_srcs=paths,_story_context={"brief":"Nonlinear red subject montage with limited symbolic inserts."},
+                          _category="cinematic",intent="cinematic",broll=fraction,repeat=0,cards=0,end_card=False,
+                          dialogue=False,breaks=0,slowmo=False,ramps=0,flash=0,shake=0,hits=0,zoom=0,trans=0,
+                          grain=0,glow=0,looks=False,contrast=1.,sat=1.,loop=False,flicker=False,fade_in=0.,
+                          doodle=0,no_flash=True,no_glow=True)
+                # A fixed output cut grid isolates selection; no fake visual
+                # features, candidate scores or motion estimates.
+                with mock.patch.dict(e.AI,{"ok":True}),mock.patch.object(e,"ai_json",side_effect=direct), \
+                     mock.patch.object(e,"montage_cuts",return_value=(list(np.arange(8,dtype=float)),[.5]*8)):
+                    plan,_=e.plan_montage(ans,st,7.,None,random.Random(1))
+                self.assertEqual(st["_story"]["status"],"directed")
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,st["_story"])))
+                return plan,st["_story"]
+            unconstrained,story=planned(.5)
+            self.assertGreaterEqual(sum(ans[p["src"]]["broll"] for p in unconstrained),2)
+            for requested,allowed in ((0.,0),(.1,1)):
+                plan,directed=planned(requested)
+                report=directed["insert_budget"]
+                self.assertEqual(report["allowed"],allowed)
+                self.assertEqual(report["remaining"],allowed)
+                self.assertEqual(directed["anchors"],story["anchors"])
+                self.assertEqual([(p["t0"],p["dur"]) for p in plan],[(p["t0"],p["dur"]) for p in unconstrained])
+                for replacement in report["replaced"]:
+                    p=plan[replacement["shot"]]; a=ans[p["src"]]
+                    self.assertTrue(e.shot_is_them(a,p["s"],p["s"]+p["span"])[0])
+                    self.assertTrue(e.shot_is_clean(a,p["s"],p["s"]+p["span"]))
+                    self.assertLess(e.window_penalty(a,p["s"],p["s"]+p["span"],False),1.5)
+                    self.assertFalse(any(q is not p and q["src"]==p["src"] and q["s"]<p["s"]+p["span"]
+                                         and q["s"]+q["span"]>p["s"] for q in plan))
+                e.enforce_identity(plan,ans)
+                e.review_edit(plan,ans,paths,None,None)
+                e.validate_confirmed_plan(plan,ans)
+                # Neutral rendering exposes actual shot identity instead of
+                # color-grading or effects altering the synthetic labels.
+                for p in plan:
+                    p.update(zoom="static",base=1.,zi=0.,no_track=True,hits=[],flash=False,rgb=False,
+                             tin=None,tout=None,look="film")
+                if not (wd/"audio_master.m4a").exists():
+                    subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","lavfi","-i",
+                                    "anullsrc=r=48000:cl=stereo","-t","7","-c:a","aac",str(wd/"audio_master.m4a")],check=True)
+                style=dict(contrast=1.,sat=1.,grain=0.,loop=True,looks=False,grade=False,glow=0.,
+                           vignette=False,sharpen=0.)
+                out=wd/f"allowed-{allowed}.mp4"
+                e.render(plan,paths,infos,wd,"silent.wav",None,out,style,"crop",None,None)
+                cap=cv2.VideoCapture(str(out)); decoded=[]
+                try:
+                    self.assertEqual(round(cap.get(cv2.CAP_PROP_FRAME_COUNT)),105)
+                    for p in plan:
+                        cap.set(cv2.CAP_PROP_POS_FRAMES,round((p["t0"]+p["dur"]/2)*15))
+                        ok,img=cap.read();self.assertTrue(ok)
+                        r,b=marker(img);self.assertGreater(max(r,b),.02)
+                        decoded.append(b>r)
+                finally:cap.release()
+                self.assertEqual(decoded,[bool(ans[p["src"]]["broll"]) for p in plan])
+                self.assertEqual(sum(decoded),allowed)
+                self.assertTrue(all(r["retained"] for r in director.story_alignment(plan,directed,rendered=True)))
+                self.assertEqual(e.qc_render(out,plan,[],7.)["notes"],[])
+            # With no independently confirmed or clean unused subject window,
+            # retain the explicitly labelled insert and report the shortage.
+            for blocked in (False,True):
+                negative=copy.deepcopy(ans); plan=copy.deepcopy(unconstrained)
+                for a in negative[:3]:
+                    if blocked:a["bad_windows"]=[(0.,a["dur"])]
+                    else:a["needs_id"]=False
+                old=copy.deepcopy(plan)
+                report=e.limit_directed_inserts(plan,negative,0)
+                self.assertEqual(plan,old)
+                self.assertEqual(report["replaced"],[])
+                self.assertEqual(report["remaining"],report["before"])
+            self.assertEqual(len(ans),4)  # no source is discarded

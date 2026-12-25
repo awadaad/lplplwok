@@ -5430,6 +5430,11 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     p_.update(cx=cx_, cy=cy_, face=face_)
                     used_w[i] = (alt[0], alt[1], alt[1] + p_["span"])
         return plan, []
+    # The role assignment replaces the initial quota-aware selection. Restore
+    # its symbolic-insert budget on the realized, directed subject windows,
+    # before any deliberate callbacks or A/B motifs are added.
+    if narrative.get("status") == "directed" and any(a.get("broll") for a in ans):
+        narrative["insert_budget"] = limit_directed_inserts(plan, ans, bcap)
     # call-back: a 3-4 shot sequence from the drop comes back later (same moments, new timing), like the references
     if rng.random() < st.get("repeat", 0) and len(plan) >= 14:
         k0 = next((i for i, p in enumerate(plan) if p.get("is_drop")), None)
@@ -9636,6 +9641,61 @@ def shot_quality(an, p):
         q += 0.2 * min(1.0, float(p["face"]) / 0.25) if isinstance(p.get("face"), (int, float)) else 0.1
     q -= 0.25 * window_penalty(an, p["s"], p["s"] + p["span"], False)
     return q
+
+
+def limit_directed_inserts(plan, ans, budget):
+    """Keep the existing symbolic-insert allowance after role assignment.
+
+    Use only explicit b-roll metadata and genuinely confirmed, unused subject
+    windows. An uncertain subject, unavailable clean window, or intentional
+    timing is not grounds to discard a source or manufacture a replacement.
+    Called before optional callback/flicker motifs, not on templates.
+    """
+    inserts = [i for i, p in enumerate(plan) if not p.get("card") and ans[p["src"]].get("broll")]
+    result = dict(allowed=budget, before=len(inserts), replaced=[], remaining=len(inserts))
+    if len(inserts) <= budget:
+        return result
+    confirmed = [(si, an) for si, an in enumerate(ans)
+                 if not an.get("broll") and an.get("person_mode") and an.get("needs_id")
+                 and an.get("id_ref") and not an.get("own_footage") and "main" in an]
+    while len(inserts) > budget:
+        best = None
+        for i in inserts:
+            p = plan[i]
+            if p.get("story_target") or p.get("dialogue") or p.get("card"):
+                continue
+            need = p["span"]
+            target = win_feats(ans[p["src"]], p["s"], p["s"] + need)["mot_rel"]
+            quality = shot_quality(ans[p["src"]], p)
+            used = [(q["src"], q["s"], q["s"] + q["span"]) for j, q in enumerate(plan)
+                    if j != i and not q.get("card")]
+            for si, an in confirmed:
+                limit = min(an["dur"], an.get("dead_from", an["dur"])) - need - .05
+                for start in np.arange(0., limit + 1e-6, STEP):
+                    end = start + need
+                    if any(si == u and start < b and end > a for u, a, b in used):
+                        continue
+                    if (not shot_is_them(an, start, end)[0] or not shot_is_clean(an, start, end)
+                            or window_penalty(an, start, end, False) >= 1.5):
+                        continue
+                    f = win_feats(an, start, end)
+                    score = (shot_quality(an, dict(s=start, span=need)) - quality
+                             - .35 * abs(f["mot_rel"] - target))
+                    if best is None or score > best[0]:
+                        best = (score, i, si, float(start))
+        if best is None:
+            break  # honest shortage, not an excuse to reuse or show unconfirmed material
+        _, i, si, start = best
+        p = plan[i]
+        old = p["src"]
+        cx, cy, face = crop_center(ans[si], start, start + p["span"])
+        p.update(src=si, s=start, cx=cx, cy=cy, face=face, hit_sync=None)
+        inserts.remove(i)
+        result["replaced"].append(dict(shot=i, previous_source=old, source=si, start=start))
+    result["remaining"] = len(inserts)
+    log(f"directed inserts: {result['before']} planned, {result['remaining']} remain "
+        f"(allowance {budget}, {len(result['replaced'])} clean subject replacements)")
+    return result
 
 
 def review_edit(plan, ans, srcs, music, progress=None, attacks=()):

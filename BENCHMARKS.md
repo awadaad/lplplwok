@@ -1247,3 +1247,37 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Directed subject filler: symbolic insert allowance
+
+On exact baseline `5263a74`, a seven-second silent, non-looping marker montage
+with three independently decoded red subject sources and one clean blue
+symbolic-insert source had 15 confirmed clean one-second subject windows.
+The grounded hook/payoff/resolution selections survived identity enforcement,
+montage review and rendering, but two unanchored shots still used blue inserts
+despite an explicit zero insert allowance. The decoded output sequence was
+`[subject, insert, subject, subject, insert, subject, subject]`: technical
+QC notes were empty. The later role planner had bypassed the original
+quota-aware candidate selection.
+
+Restore that existing allowance on the realized source windows of directed
+subject edits, before intentional callbacks, A/B flicker and looping effects.
+Replace only excess explicitly labelled inserts, and only with independently
+confirmed non-b-roll footage passing full-window identity, cut, quality and
+non-overlap checks. Preserve the actual output durations, story targets, and
+allowed symbolic inserts. Leave any shortage visible in `story.insert_budget`
+without choosing unconfirmed, rejected or reused footage to fill it. This
+is not a generalized semantic relevance or motif detector; it does not claim
+a hard quota after subsequent deliberate motifs or independent repairs.
+
+The matched corrected seven-shot output decoded all red subject markers at
+zero allowance, and retained exactly one blue insert at allowance one. Each
+105-frame output retained all three rendered anchor observations (baseline
+and zero-allowance control: output frames 7, 52 and 97); QC notes were empty.
+Unknown identity and deliberately rejected windows correctly retained the
+existing inserts instead of inventing a substitute. Sources are retained,
+not removed from the candidate pool. The fixed cut grid and bounded known-card
+reply isolate selection from rhythm and unavailable vision inference; all
+motion, quality, source cuts, and red/blue marker identity come from actual
+decoded procedural visuals. No protected media, model downloads, or music
+were used, and this is not a human preference proof.

@@ -5474,6 +5474,7 @@ def plan_montage(ans, st, L, music, rng, dialogue=None):
                     dst["speed"] = min(src_p["speed"], src_p["span"] / max(0.05, dst["dur"]))
                     dst["span"] = dst["dur"] * dst["speed"]
                     dst["ramp"] = False
+                    competition.critic.mark_callback(src_p,dst,k0+q)
     # the four "3D" looks of the reference edits, at most one each: split-screen, 3D photo card, eye strip, wireframe
     if st.get("fx3d", 1) and len(plan) >= 10:
         free = [i for i, p in enumerate(plan) if i > 0 and not p.get("dialogue") and not p.get("card")
@@ -8929,6 +8930,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
             p["anchor_applied"] = False
             p.pop("_story_sample",None)
             p.pop("_progression_trace",None)
+            p.pop("_qc_detail_sample",None)  # never carry a stale render observation into a rerender
             tau, vel = time_map(p, n)
             for h in p.get("hits", ()):                       # stutter / rewind: play with time on a beat
                 hb = int(h[0] * FPS)
@@ -9286,6 +9288,14 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                     fade = min(fade, 0.06)
                 if fade < 0.999:
                     out = (out.astype(np.float32) * fade).astype(np.uint8)
+                if not ass_name and i==n//2 and 0<pi<len(plan)-1 and not (p.get("dialogue") or p.get("ramp")):
+                    try:
+                        # Compare the actual intended picture, including any
+                        # deliberate motion blur/glow, before encoding. A later
+                        # ASS overlay is not in this raster; abstain in that case.
+                        p["_qc_detail_sample"]=competition.critic.detail_reference(out,done,FPS,p)
+                    except (cv2.error,ValueError,TypeError,KeyError,ArithmeticError):
+                        pass  # optional evidence must not prevent rendering
                 if os.environ.get("EDITOR_DBG_SAT") and i == n // 2:
                     log(f"DBG write shot {pi} t {gt:.2f} sat {cv2.cvtColor(cv2.resize(out, (160, 90)), cv2.COLOR_BGR2HSV)[..., 1].mean():.0f} k {p.get('_satk')}")
                 proc.stdin.write(np.ascontiguousarray(out).tobytes())
@@ -9360,7 +9370,7 @@ def freeze_cause(p, t_in, dur, src, held=(), out_ar=16 / 9):
     return "pipeline"                                      # the source moves in that region, the output does not
 
 
-def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None):
+def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=None, held=(), out_ar=None, ans=None, *, black_policy=None):
     """Check the RENDERED edit: frozen pictures (film grain ignored), unplanned black frames, audio peaks /
     loudness / music dropouts, monotone pacing. -> {"frozen": [shot idx], "black": [shot idx], "notes": [...]}"""
     res = {"frozen": [], "black": [], "notes": []}
@@ -9422,22 +9432,11 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
         else:
             i += 1
     dark = (lum < 5) & (F.reshape(len(F), -1).std(1) < 3)      # truly black (a dark shot still has detail)
-    i = 0
-    while i < len(dark):                                 # black frames nobody planned (black source moments)
-        if dark[i]:
-            j = i
-            while j < len(dark) and dark[j]:
-                j += 1
-            t0, dur = i / fps, (j - i) / fps
-            if dur >= 0.2 and not planned_dark(t0 + dur / 2):
-                k = shot_at(t0 + dur / 2)
-                if k is not None and k not in res["black"] and not any(h[1] == "black" for h in plan[k].get("hits", ())) \
-                        and not plan[k].get("ref_dark"):
-                    res["black"].append(k)
-                    res["notes"].append(f"unplanned black {t0:.2f}-{t0 + dur:.2f}s (shot {k})")
-            i = j
-        else:
-            i += 1
+    res["black_spans"]=competition.critic.unexpected_black_spans(dark,plan,fps,total,breaks,end_card,black_policy)
+    for t0,dur,k in res["black_spans"]:
+        if k not in res["black"]:
+            res["black"].append(k)
+            res["notes"].append(f"unplanned black {t0:.2f}-{t0 + dur:.2f}s (shot {k})")
     # unplanned cuts (v9.16): the picture jumps to something else and STAYS different, at a moment where no cut,
     # transition, beat hit or effect was planned -> a cut of the source video inside our shot (a 2-6 frame flash
     # of another scene / another person). That shot gets a new moment and the edit is rendered again.
@@ -9476,50 +9475,62 @@ def qc_render(path, plan, breaks, total, end_card=False, song_quiet=(), srcs=Non
             if j not in res["flashcut"]:
                 res["flashcut"].append(j)
                 res["notes"].append(f"unplanned cut inside shot {j} at {t:.2f}s (a cut of the source video)")
-    # repeated footage IN THE RENDER (v9.18): the middle frame of every shot against every other shot that is not
-    # its neighbour - the same picture twice (another upload of the same video, a mirrored clip) is found here even
-    # when the plan could not see it
+    # Repeated footage needs actual decoded temporal agreement, not only
+    # a shared midpoint. Deliberate, still-valid planner callbacks are not
+    # erroneous duplicates; all other hard QC gates remain independent.
     res["repeat"] = []
-    res["repeat_pairs"] = []
-    mids = []
-    for k, p in enumerate(plan):
-        fi = int((p["t0"] + 0.5 * p["dur"]) * fps)
-        if 0 <= fi < len(F) and not p.get("card") and not p.get("dialogue"):
-            v = F[fi] - F[fi].mean()
-            nv = float(np.linalg.norm(v))
-            if nv > 1e-3:
-                mids.append((k, v.ravel() / nv))
-    for x in range(len(mids)):
-        for y in range(x + 1, len(mids)):
-            ka, va = mids[x]
-            kb, vb = mids[y]
-            if kb - ka >= 2 and float(va @ vb) > 0.96:
-                res["repeat_pairs"].append((ka,kb))
-                if kb not in res["repeat"]:
-                    res["repeat"].append(kb)
-                    res["notes"].append(f"repeated picture: shot {kb} looks like shot {ka}")
-    # sharpness per shot (Laplacian on a 160x90 frame): a soft / blurry shot well below the rest of the edit
+    res["repeat_pairs"],res["repeat_review"]=competition.critic.repeated_shot_evidence(F,plan,fps)
+    for ka,kb in res["repeat_pairs"]:
+        if kb not in res["repeat"]:
+            res["repeat"].append(kb)
+            res["notes"].append(f"repeated decoded sequence: shot {kb} matches shot {ka}")
+    # Sharpness: do not confuse unrelated scene texture with a demonstrated
+    # loss of detail from the renderer's actual intended picture.
     res["soft"] = []
+    res["soft_review"] = []
+    cap=None
     try:
         cap = cv2.VideoCapture(str(path))
-        shp = []
-        for k, p in enumerate(plan):
-            if p.get("card") or p.get("ramp") or p.get("dialogue") or k == 0 or k == len(plan) - 1:
-                continue                                 # (first / last shot: fade-in, title, end card)
-            cap.set(cv2.CAP_PROP_POS_MSEC, (p["t0"] + 0.5 * p["dur"]) * 1000)
-            ok, fr = cap.read()
+        shp=[];offset=0
+        counts=timing.frame_counts([p["dur"] for p in plan],fps) if plan else []
+        for k,(p,count) in enumerate(zip(plan,counts)):
+            index=offset+count//2;offset+=count
+            if p.get("card") or p.get("ramp") or p.get("dialogue") or k==0 or k==len(plan)-1:
+                continue  # preserve intentional speed ramps, dialogue and edge/caption exceptions
+            ref=p.get("_qc_detail_sample")
+            matched=competition.critic.valid_detail_reference(ref,p,index,fps)
+            if matched:
+                seek=cap.set(cv2.CAP_PROP_POS_FRAMES,index)
+                ok,fr=cap.read()
+                matched=(seek and ok and abs(cap.get(cv2.CAP_PROP_POS_FRAMES)-(index+1))<.5
+                         and list(fr.shape[1::-1])==ref["size"])
+            if not matched:
+                # Historical caller or unsupported exact-seek/geometry: retain
+                # the legacy evidence path, never claim an unverified pairing.
+                cap.set(cv2.CAP_PROP_POS_MSEC,(p["t0"]+.5*p["dur"])*1000)
+                ok,fr=cap.read()
             if ok:
-                g = cv2.cvtColor(cv2.resize(fr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-                shp.append((k, float(cv2.Laplacian(g, cv2.CV_32F).var())))
-        cap.release()
-        if len(shp) >= 5:
-            med = float(np.median([v for _, v in shp]))
-            for k, v in shp:
-                if v < 0.2 * med:
-                    res["soft"].append(k)
-                    res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+                detail=competition.critic.picture_detail(fr)
+                review=(dict(shot=k,frame=index,**competition.critic.matched_detail(ref,detail)) if matched else
+                        dict(shot=k,status="legacy relative detail",after={a:round(v,4) for a,v in detail.items()}))
+                shp.append((k,detail["laplacian"],review))
+        med=float(np.median([v for _,v,_ in shp])) if len(shp)>=5 else None
+        for k,v,review in shp:
+            relative=med is not None and v<.2*med
+            review["legacy_relative"]=relative
+            status=review["status"]
+            if status=="severe matched detail loss":
+                res["soft"].append(k)
+                res["notes"].append(f"matched detail loss in shot {k} (retained {review['retention']:.0%})")
+            elif relative and status!="matched detail preserved":
+                res["soft"].append(k)
+                res["notes"].append(f"soft / blurry picture in shot {k} ({v:.0f} vs edit median {med:.0f})")
+            res["soft_review"].append(review)
     except Exception as e:
         res["notes"].append(f"sharpness check failed: {e}")
+    finally:
+        if cap is not None:
+            cap.release()
     # pacing summary (reported, measured on the plan that was rendered)
     durs_ = [p["dur"] for p in plan if not p.get("card")]
     if durs_:
@@ -13938,8 +13949,12 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
             else:
                 k += 1
     out_ar_ = W / H if "W" in globals() else 16 / 9
+    # The ASS end card is only dark when an actual handle is supplied. Loop
+    # renders have no global fades. Pass exact renderer timing to black QC.
+    black_policy=competition.critic.black_timing(style,bool(has_ass and style.get("end_card")
+        and str(o.get("watermark") or WATERMARK or "").lstrip("@")))
     qc = qc_render(tmp_out, plan, breaks, total, bool(style.get("end_card")), song_quiet, srcs,
-                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans)
+                   (style.get("_render_qc") or {}).get("held", ()), out_ar_, ans=ans,black_policy=black_policy)
     for n_ in qc["notes"]:
         log("QC:", n_)
     story_before_repair=director.story_alignment(plan,style.get("_story"),rendered=True)
@@ -14047,7 +14062,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 render(plan,srcs,infos,wd,"audio.wav","captions.ass" if has_ass else None,tmp_out,
                        style,o["layout"],progress,fonts,breaks,titles=tfx)
                 qc2=qc_render(tmp_out,plan,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                              (style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
                 log("QC after the fix:",qc2["notes"])
             except Cancelled:
                 raise
@@ -14089,7 +14104,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         render(edited, srcs, infos, wd, "audio.wav", "captions.ass" if has_ass else None, candidate,
                local_style, o["layout"], progress, fonts, breaks, titles=tfx)
         checked = qc_render(candidate,edited,breaks,total,bool(style.get("end_card")),song_quiet,srcs,
-                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans)
+                            (local_style.get("_render_qc") or {}).get("held",()),out_ar_,ans=ans,black_policy=black_policy)
         current=director.story_alignment(plan,style.get("_story"),rendered=True)
         measured=director.story_alignment(edited,style.get("_story"),rendered=True)
         if not director.preserves_story(current,measured):

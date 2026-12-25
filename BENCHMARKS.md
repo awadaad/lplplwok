@@ -1568,3 +1568,153 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Fixed technical window and multi-candidate visual comparison
+
+A deterministic mock judge exercised the actual `compete`, `review_pair`, and
+`compare_sheets` path, using valid disposable color-marker PNG sheets and
+measured-rank fixtures. The existing swapped-order gate correctly mapped
+images and evidence, but pair-local eligibility allowed cost drift: with
+A=.10, B=.14, C=.18 and identical hard ranks, both orientations confirmed
+B>A then C>B. The old tournament chose C, .08 worse than the technical
+leader and outside the intended .05 margin. With a deterministic cyclic
+judge A>B, B>C, C>A, the old tournament chose C/A/B for orders ABC/BCA/CAB,
+even though every individual pair passed swapped-order confirmation.
+
+The fixed window is always anchored to the best completed technical rank.
+The ratchet control now selects B=.14; C is excluded without a model query.
+All six permutations of the cyclic control select the technical leader A
+(.10); both images and numeric evidence are checked against the mapped trial
+identity in every simulated request. A nontechnical provisional winner
+must have swapped-order confirmed wins over every other eligible completed
+candidate, using cached pairs (including failed/abstained comparisons),
+stopping at the first missing confirmation or loss and selecting the technical
+leader instead. No extra inference when the technical leader already wins.
+The four-way transitive control retains true mocked champion D using at
+most five pairs/ten visual requests (three initial, two confirmations); the
+usual two-candidate comparison still takes at most two requests. No new
+models are loaded; retain only the provisional and technical leaders as full
+render results, with lightweight evidence for other completed candidates.
+
+Explicit null-winner uncertainty and optional reviewer exceptions fall back,
+while cancellation propagates. The hard story/QC controls permit zero
+reviewer calls and reject attempts to override technical gates directly.
+Six focused regression tests passed through this interface. The tests use
+mocked judges and numeric controls, not actual Qwen inference, new media or
+soundtrack generation. This does not measure real positional bias, taste,
+creative superiority, or human preference.
+
+### Decoded black-frame scope and repair regression
+
+Five new visual-only regression tests encode moving 120-frame, 30 fps
+control masters, independently decode every frame, and verify exact black
+frame counts with the existing pixel criterion (mean <5 and standard
+deviation <3). All controls have no audio stream. The prior QC exempted an
+entire dark run by its midpoint, or any blackout in a shot containing one
+planned black hit. A planned six-frame hit plus an unrelated 12-frame
+blackout later in the same shot gave no black, freeze or flashcut flag.
+The corrected QC masks only the planned hit and flags the actual later
+2.10–2.50 s defect. Planned hit alone remains clean. A .9 s black opening
+previously escaped its midpoint exemption; the legacy .5 s allowance now
+leaves a measured .4 s residual. Production passes actual opening/closing
+fade timing (and real end-card interval) from the renderer; loops do not
+invent fades. Breaks and card/reference-dark spans preserve their declared
+scope. Low-light moving detail remains distinct from true black. A six-frame
+unplanned run split across a cut flags both three-frame intersections; a
+five-frame run stays below the existing .2 s threshold. Fractional shot
+boundaries use the same cumulative frame allocation as the renderer.
+
+The matched repair control independently decodes .3 s black on each of two
+shots, then removes the first while worsening the second to 1.1 s. The exact
+prior `qc_render` and `accept_shot_repair` accepted the changed render, because
+only one defective shot remained. The corrected per-shot duration guard
+rejects this regression, and accepts removal of the first defect when the
+second remains .3 s. Existing freeze, flashcut, story and other hard gates
+are unchanged. No model inference, media acquisition or audio generation;
+these are direct rendered-picture and repair-gate controls, not evidence
+of subjective quality or human preference.
+
+### Decoded repeated-shot false-positive control
+
+The old repeat gate compared only one normalized grayscale midpoint. On
+actual silent decoded 45-frame shots, a fixed textured background and
+moving square traversing left-to-right versus right-to-left produced a
+midpoint correlation of .9998. The previous QC reported `(0,2)` as a
+repeat and the existing director targeted the genuinely distinct later
+shot for repair, despite no other faults. The identical A/B/A sequence was
+also (correctly) detected. A second, smaller six-pixel subject control
+produced whole-frame correlations .9785–.9998 at all five temporal samples,
+yet the signed motion residual correlations were only 0.000–.327. Thus
+checking additional stills alone would not distinguish that action.
+
+The corrected gate retains the .96 midpoint prefilter, then checks five
+bounded actual decoded samples using renderer frame allocation. All five
+picture comparisons must agree, and at least two meaningful signed motion
+residuals must match; static or short evidence abstains instead of silently
+ordering source replacement. The 16-pixel opposite-motion control has no
+other faults or repair target, the smaller control also abstains (all
+picture similarities exceed .96), and both true duplicate controls remain
+detected. A mildly regraded exact duplicate is also retained as a positive
+control. This is measured motion evidence only, not inferred actions or
+identity. No additional frame decode or model request.
+
+The existing planner's deliberate 3–4-shot musical callback now records
+its original anchor and actual source-window coordinates. A repeat is
+exempted only for that exact, still-valid pair; stale or duplicate markers
+do not authorize blanket exceptions. Actual decoded intentional callback,
+reassigned source window, duplicated provenance, and a corrupt callback
+with an unrelated true-black fault verify the intended distinction. Hard
+QC and story repair gates remain independent. Four visual-only regression
+tests passed. No source media, model inference, soundtrack generation,
+subjective editing-quality or human-preference claim.
+
+### Matched intended-picture detail versus cross-scene texture
+
+The prior soft-shot QC used a single midpoint's Laplacian variance relative
+to the unrelated edit-wide median. On a clean seven-shot visual-only control,
+the intended moving smooth portrait-like geometric subject had Laplacian
+variance 340.501 and its decoded master 348.444 (no measurable raw detail
+loss). The unrelated textured-shot median was 4456; the old detector flagged
+shot 3 as soft and the director targeted it for replacement, with zero other
+faults. The corrected decoder preserves the shot instead of treating its
+legitimate texture as blur.
+
+The actual renderer records one numeric detail/contrast sample for each
+eligible interior shot after its intended camera, motion blur, glow and
+other in-picture effects, immediately before encoding. It uses the same
+160×90 raster as the existing QC. Compare the exact decoded frame against
+that sample only with verified output frame/geometry and matching source
+window. Contrast-normalised detail distinguishes deliberate contrast changes
+from severe information loss. No source frames are retained, and unresolved
+seeks, stale references, later ASS overlays and existing exclusions keep the
+legacy path. The matched gate vetoes relative softness only when detail is
+preserved, and reports a hard fault for independently demonstrated severe loss.
+
+Paired silent visual controls:
+
+| Intended picture | Raw detail before → after | Contrast-normalized retention | Corrected soft QC |
+| --- | ---: | ---: | --- |
+| Clean low-texture portrait | 340.501 → 348.444 | 1.0216 | preserved |
+| Deliberately softened picture | 41.744 → 53.747 | 1.3001 | preserved |
+| Post-filter contrast scale, no blur | 340.501 → 68.205 | 0.9980 | preserved |
+| Severe injected blur | 4496.468 → 6.153 | 0.0231 | detected |
+
+The severe-loss test has only three shots, hence no legacy five-interior-shot
+median; it still triggers the existing soft-shot repair target. Four decoded
+visual-only tests passed (including invalid frame/source/geometry controls),
+and the existing silent story-render control confirms the actual renderer
+records its correct global midpoint index, while preserving the original
+first/last-shot exemptions. This measures a pixel-level engineering gate,
+not whether a source is inherently well focused, actual model inference, or
+human creative preference.
+
+### Combined rendered-QC and visual-selection review
+
+Integrated the four reviewed changes above onto the 61 measured visual work
+checkpoint `0041a113d552b94002e07ca0e2fff8e7d3279577`, preserving the existing
+full-picture contact-sheet layout, reference observation, creative story gates,
+source chronology, beat and delivery changes. The two merge conflicts were
+adjacent repeated-picture/matched-sharpness code and the independent color
+midpoint/detail helpers; both measured pathways and the full-picture review
+remain intact. Earlier individual benchmark observations remain local engineering
+evidence, not a held-out human preference result.

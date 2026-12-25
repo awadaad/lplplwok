@@ -356,3 +356,52 @@ Time coordinates identify the selected decoder-grid samples. The original
 seed and existing indexed observations remain for audit/retrieval, while
 unobservable motion/effect guesses are excluded from director advice. No
 actual model quality gain or human preference has been demonstrated.
+
+### Pairwise visual critic scope
+
+Swapped-position confirmation guards simple order effects but cannot
+establish model accuracy or human aesthetics. Final confirmation of a
+nontechnical winner only considers completed candidates within the fixed
+technical-best window, and otherwise retains the deterministic technical
+leader (earliest completed trial breaks exact metric ties). It may abstain
+on useful but conflicting preferences, and does not discover unrendered
+alternatives or prove a global optimum. Four-candidate jobs can require up
+to four extra visual inference requests; the default two-candidate job
+requires none beyond the existing reversed pair. Real Qwen position bias,
+GPU memory, completion time and held-out human preference remain unverified.
+
+### Black-frame measurement scope
+
+Unplanned contiguous true-black runs are detected only after removing the
+actual planned black-hit, fade, break and card intervals. The existing
+minimum .2 s duration and low-detail pixel criterion remain. The legacy
+explicit reference-dark shot exemption is retained. The shot-repair guard
+uses measured per-shot black spans when available; the previous behavior
+is retained for historical records without spans. Detection is not semantic
+judgment of low-light composition, and does not guarantee discovery of
+sub-threshold flashes or intentional but unmarked blackouts. Candidate
+visual preference, end-to-end Windows rendering and general perceptual
+quality still require separate validation.
+
+### Repeated-shot evidence limits
+
+Five low-resolution decoded picture samples and signed motion residuals
+conservatively confirm near-duplicate sequences. Shared backgrounds, short
+or near-static shots, and insufficient motion abstain; the separate freeze
+check is unchanged. This may miss re-edited, mirrored, heavily graded or
+retimed duplicates. Exact planner callback provenance protects a single
+validated pair only, not unrelated repeats or corruption in that shot.
+No claim of semantic action recognition, intentionality in unmarked motifs,
+or real-model/human aesthetic calibration follows.
+
+### Matched soft-shot evidence limits
+
+A pre-encode intended-raster sample only validates its corresponding decoded
+frame, not every frame or the original camera's focus. Intended in-picture
+blur and contrast changes may retain the matched evidence even when other
+shots have more texture. Invalid/missing references, uncertain texture or
+retention, unsupported exact seeks and later ASS overlays use the established
+relative-detail path. The separate speed-ramp, dialogue, card and edge-shot
+exceptions remain. New severe-loss checks require strong matched evidence;
+not all visually unappealing sources or brief blur events are identifiable.
+No claim of human aesthetic calibration or model improvement is made.

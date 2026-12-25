@@ -60,6 +60,74 @@ def accept(old,new,index):
             and all(after[i]['cost']<=before[i]['cost']+.05 for i in before))
 
 
+def black_timing(style, end_card=False):
+    """The actual renderer's global fade/break timing, not a whole-shot exemption."""
+    opening=0. if style.get("loop") else float(style.get("fade_in",.35))
+    closing=max(0. if style.get("loop") else .45,1.4 if end_card else 0.)
+    return opening,closing,0.
+
+
+def unexpected_black_spans(dark, timeline, fps, total, breaks, end_card=False, policy=None):
+    """Remove only intended dark frames, then threshold contiguous residual runs.
+
+    Shot ownership uses the same cumulative frame allocation as the renderer;
+    its local clock controls a black hit, and its edit clock controls fades and
+    breaks. Return per-shot intersections of meaningful residual runs, not a
+    single midpoint that can exempt the entire affected interval.
+    """
+    from .timing import frame_counts
+    dark=np.asarray(dark,dtype=bool)
+    if not len(dark) or not timeline:
+        return []
+    opening,closing,pad=policy if policy is not None else (.5,1.5 if end_card else .6,.05)
+    owner=np.full(len(dark),-1,dtype=np.int32)
+    residual=dark.copy()
+    offset=0
+    for k,(shot,count) in enumerate(zip(timeline,frame_counts([p["dur"] for p in timeline],fps))):
+        end=min(len(dark),offset+count)
+        if end<=offset:
+            break
+        local=np.arange(end-offset,dtype=float)/fps
+        gt=float(shot["t0"])+local
+        allowed=np.zeros(len(local),dtype=bool)
+        if opening>0:
+            allowed|=gt<opening
+        if closing>0:
+            allowed|=gt>total-closing
+        for a,b in breaks:
+            allowed|=(gt>=a-pad)&((gt<=b+pad) if pad else (gt<b))
+        if shot.get("card") or shot.get("ref_dark"):
+            allowed[:]=True
+        else:
+            for h in shot.get("hits",()):
+                if isinstance(h,(list,tuple)) and len(h)>=3 and h[1]=="black":
+                    # Precisely the effect renderer's active frame interval.
+                    allowed|=(local>=h[0])&(local<h[0]+h[2]/fps)
+        owner[offset:end]=k
+        residual[offset:end]&=~allowed
+        offset+=count
+    residual[owner<0]=False  # independent frame-count QC handles unmatched frames
+    edges=np.flatnonzero(np.diff(np.r_[False,residual,False]))
+    spans=[]
+    for a,b in edges.reshape(-1,2):
+        if (b-a)/fps+1e-9<.2:
+            continue
+        # Attribute all actual shot intersections of this continuous visible
+        # defect. Do not lose a cut-spanning run whose two sides are <.2s.
+        cuts=np.r_[a,a+1+np.flatnonzero(np.diff(owner[a:b])),b]
+        for start,end in zip(cuts,cuts[1:]):
+            spans.append((round(float(start/fps),4),round(float((end-start)/fps),4),int(owner[start])))
+    return spans
+
+
+def black_lengths(qc):
+    lengths={}
+    for _,duration,k in qc.get("black_spans",()):
+        if k in qc.get("black",()) and np.isfinite(duration) and duration>0:
+            lengths[k]=lengths.get(k,0.)+float(duration)
+    return lengths
+
+
 def accept_shot_repair(before, after):
     """Keep a repaired render only when measured defects improve without new defects."""
     keys = ('frozen', 'black', 'flashcut', 'repeat', 'soft')
@@ -76,6 +144,12 @@ def accept_shot_repair(before, after):
     comparable=old["frozen"]<=before_holds.keys() and new["frozen"]<=after_holds.keys()
     if comparable and any(after_holds[k]>before_holds[k]+.04 for k in new["frozen"]):
         return False
+    # Removing a different black shot must not hide a worsened retained one.
+    # Historical callers without span evidence retain the established gate.
+    old_black,new_black=black_lengths(before),black_lengths(after)
+    black_comparable=old["black"]<=old_black.keys() and new["black"]<=new_black.keys()
+    if black_comparable and any(new_black[k]>old_black[k]+.04 for k in new["black"]):
+        return False
     if any(old[k] - new[k] for k in keys):
         return True
     return comparable and any(before_holds[k]-after_holds[k]>=.15 for k in new["frozen"])
@@ -87,6 +161,97 @@ def freeze_lengths(qc):
         if k in qc.get("frozen",()) and cause!="intentional" and np.isfinite(d) and d>0:
             lengths[k]=lengths.get(k,0.)+float(d)
     return lengths
+
+
+def mark_callback(origin, callback, slot):
+    """Record only an actual planner-created reuse of the same source start."""
+    try:
+        start=float(origin["s"]);span=float(origin["span"]);reprise=float(callback["span"])
+        if (type(slot) is not int or origin["src"]!=callback["src"] or start!=float(callback["s"])
+                or not all(np.isfinite(v) for v in (start,span,reprise)) or min(span,reprise)<=0):
+            return False
+        origin["_callback_anchor"]=slot
+        callback["_callback_origin"]=(slot,int(origin["src"]),start,span,reprise)
+        return True
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def _planned_callback(a,b,ka,kb,anchors,callbacks):
+    marker=b.get("_callback_origin")
+    if not isinstance(marker,(list,tuple)) or len(marker)!=5 or type(marker[0]) is not int:
+        return False
+    token,source,start,span,reprise=marker
+    if (anchors.get(token)!=[ka] or callbacks.get(token)!=[kb] or a.get("src")!=source
+            or b.get("src")!=source):
+        return False  # never exempt an ambiguous or reassigned origin
+    try:
+        return all(abs(float(x)-float(y))<=1e-6 for x,y in
+                   ((a["s"],start),(b["s"],start),(a["span"],span),(b["span"],reprise)))
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def repeated_shot_evidence(frames,timeline,fps):
+    """Confirm midpoint resemblance with bounded decoded temporal evidence.
+
+    Shared backgrounds and matching static poses do not prove reused motion.
+    Ambiguous or too-short shots abstain rather than trigger a source repair.
+    A validated planner callback exempts only its exact intended reuse pair.
+    """
+    from .timing import frame_counts
+    report=dict(midpoint_candidates=0,unconfirmed=0,intentional_callbacks=[])
+    if not len(frames) or not timeline:
+        return [],report
+    signatures=[];offset=0;anchors={};callbacks={}
+    for k,(shot,count) in enumerate(zip(timeline,frame_counts([p["dur"] for p in timeline],fps))):
+        token=shot.get("_callback_anchor")
+        if type(token) is int:
+            anchors.setdefault(token,[]).append(k)
+        marker=shot.get("_callback_origin")
+        if isinstance(marker,(list,tuple)) and len(marker)==5 and type(marker[0]) is int:
+            callbacks.setdefault(marker[0],[]).append(k)
+        end=min(len(frames),offset+count)
+        n=end-offset
+        if n>0 and not shot.get("card") and not shot.get("dialogue"):
+            indices=[offset+round((n-1)*f) for f in (.1,.3,.5,.7,.9)]
+            images=np.asarray(frames[indices],dtype=np.float32).reshape(5,-1)
+            centered=images-images.mean(1,keepdims=True)
+            norms=np.linalg.norm(centered,axis=1)
+            if norms[2]>1e-3:
+                # Preserve a midpoint prefilter even for a sparse signature;
+                # a single frame never authorizes a duplicate repair.
+                midpoint=centered[2]/norms[2]
+                temporal=None
+                if n>=5 and len(set(indices))==5 and np.all(norms>1e-3):
+                    picture=centered/norms[:,None]
+                    motion=np.diff(images,axis=0)
+                    motion-=motion.mean(1,keepdims=True)  # global exposure is not movement
+                    magnitudes=np.abs(motion).mean(1)
+                    mnorm=np.linalg.norm(motion,axis=1)
+                    motion/=np.maximum(mnorm[:,None],1e-6)
+                    temporal=(picture,motion,magnitudes)
+                signatures.append((k,midpoint,temporal))
+        offset+=count
+    pairs=[]
+    for x,(ka,mid_a,a) in enumerate(signatures):
+        for y in range(x+1,len(signatures)):
+            kb,mid_b,b=signatures[y]
+            if kb-ka<2 or float(mid_a@mid_b)<=.96:
+                continue
+            report["midpoint_candidates"]+=1
+            # The original midpoint threshold still applies to every sampled
+            # picture; motion changes must independently agree in direction.
+            if a is None or b is None or np.any(np.sum(a[0]*b[0],axis=1)<=.96):
+                report["unconfirmed"]+=1;continue
+            active=np.maximum(a[2],b[2])>=.5  # existing QC stillness scale
+            if (int(active.sum())<2 or np.any(np.minimum(a[2],b[2])[active]<.5)
+                    or np.any(np.sum(a[1]*b[1],axis=1)[active]<.8)):
+                report["unconfirmed"]+=1;continue
+            if _planned_callback(timeline[ka],timeline[kb],ka,kb,anchors,callbacks):
+                report["intentional_callbacks"].append((ka,kb));continue
+            pairs.append((ka,kb))
+    return pairs,report
 
 
 def shot_bounds(timeline, fps, n):
@@ -191,6 +356,55 @@ def color_midpoint_sheet(video,entries,path,fallback_fps=30):
         tiles.append(empty)
     sheet=np.vstack([np.hstack(tiles[k:k+cols]) for k in range(0,len(tiles),cols)])
     return str(path) if cv2.imwrite(str(path),sheet,[cv2.IMWRITE_JPEG_QUALITY,85]) else None
+
+
+def picture_detail(frame):
+    """The existing QC raster and Laplacian, with contrast for matched comparison."""
+    import cv2
+    small=cv2.resize(frame,(160,90),interpolation=cv2.INTER_AREA)
+    gray=cv2.cvtColor(small,cv2.COLOR_BGR2GRAY) if small.ndim==3 else small
+    return dict(laplacian=float(cv2.Laplacian(gray,cv2.CV_32F).var()),contrast=float(gray.var()))
+
+
+def detail_reference(frame, output_frame, fps, shot):
+    """Numeric sample of the actual intended raster, after creative effects."""
+    h,w=frame.shape[:2]
+    return dict(picture_detail(frame),frame=int(output_frame),fps=float(fps),size=[int(w),int(h)],
+                source=int(shot["src"]),start=float(shot["s"]),span=float(shot["span"]))
+
+
+def valid_detail_reference(ref, shot, frame, fps):
+    if not isinstance(ref,dict) or type(ref.get("frame")) is not int or ref["frame"]!=frame:
+        return False
+    try:
+        return (ref["fps"]==fps and ref["source"]==shot["src"] and
+                abs(ref["start"]-float(shot["s"]))<=1e-6 and abs(ref["span"]-float(shot["span"]))<=1e-6
+                and isinstance(ref["size"],list) and len(ref["size"])==2 and all(type(x) is int and x>0 for x in ref["size"])
+                and all(type(ref[k]) in (int,float) and np.isfinite(ref[k]) and ref[k]>=0 for k in ("laplacian","contrast")))
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
+def matched_detail(ref, decoded):
+    """Compare only a verified same-frame pair; contrast is not sharpness.
+
+    Keep uncertain or textureless measurements separate from demonstrated
+    preservation or severe loss. Thresholds are engineering checks, not a
+    score of the artwork, and do not claim the source itself was in focus.
+    """
+    review=dict(before={k:round(ref[k],4) for k in ("laplacian","contrast")},
+                after={k:round(decoded[k],4) for k in ("laplacian","contrast")})
+    if min(ref["contrast"],decoded["contrast"])<16 or ref["laplacian"]<=1:
+        return dict(review,status="insufficient matched texture",retention=None)
+    retention=(decoded["laplacian"]/decoded["contrast"])/(ref["laplacian"]/ref["contrast"])
+    review["retention"]=round(retention,4)
+    if retention>=.75:
+        review["status"]="matched detail preserved"
+    elif ref["laplacian"]>=25 and retention<.2 and decoded["laplacian"]<.3*ref["laplacian"]:
+        review["status"]="severe matched detail loss"
+    else:
+        review["status"]="uncertain matched detail"
+    return review
 
 
 def temporal_sheet(frames,fps,timeline,path,max_rows=12,*,display_aspect=None):

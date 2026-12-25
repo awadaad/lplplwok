@@ -5,6 +5,120 @@ import numpy as np
 from studio import score,critic
 
 
+class DecodedDetailQCTests(unittest.TestCase):
+    """Paired exact intended/decoded visual samples; no audio or model."""
+    def setUp(self):
+        from pathlib import Path
+        import tempfile
+        import cv2
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30;self.n=30
+        rng=np.random.default_rng(42);self.pictures=[]
+        for j in range(7):
+            if j==3:
+                yy,xx=np.mgrid[:128,:128];fs=[]
+                for i in range(self.n):
+                    x=44+i;g=40+25*xx/127+10*yy/127
+                    mask=((xx-x)/29)**2+((yy-64)/42)**2<1
+                    g[mask]=160+20*yy[mask]/127
+                    f=np.clip(g,0,255).astype(np.uint8)
+                    cv2.circle(f,(x-8,56),2,55,-1);cv2.circle(f,(x+8,56),2,55,-1)
+                    fs.append(f)
+                seq=np.stack(fs)
+            else:
+                tex=rng.integers(30,220,(32,32),dtype=np.uint8).repeat(4,0).repeat(4,1)
+                seq=np.stack([np.roll(np.roll(tex,k*3,axis=1),k,axis=0) for k in range(self.n)])
+            self.pictures.append(seq)
+
+    def plan(self, intended, matched=True):
+        plan=[dict(t0=float(i),dur=1.,src=i,s=0.,span=1.,speed=1.,zoom="static") for i in range(len(intended))]
+        if matched:
+            for k,shot in enumerate(plan):
+                if 0<k<len(plan)-1:
+                    shot["_qc_detail_sample"]=critic.detail_reference(intended[k][self.n//2],k*self.n+self.n//2,self.fps,shot)
+        return plan
+
+    def check(self,name,pictures,plan):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        combined=np.concatenate(pictures)
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=combined.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan,[],float(len(plan)),ans=[dict(cut_times=[])]*len(plan))
+        return qc
+
+    def test_same_picture_preserves_clean_low_texture_subject(self):
+        from studio import director
+        legacy=self.plan(self.pictures,False)
+        old=self.check("legacy-clean-low-texture",self.pictures,legacy)
+        self.assertEqual(old["soft"],[3])
+        self.assertEqual(director.repair_targets(old,legacy),[3])
+        plan=self.plan(self.pictures)
+        qc=self.check("matched-clean-low-texture",self.pictures,plan)
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertEqual(row["frame"],105)
+        self.assertTrue(row["legacy_relative"])
+        self.assertGreater(row["retention"],.95)
+        self.assertEqual(qc["soft"],[])
+        self.assertEqual(director.repair_targets(qc,plan),[])
+
+    def test_severe_same_picture_loss_without_cross_shot_median(self):
+        import cv2
+        from studio import director
+        intended=[self.pictures[i] for i in (0,1,2)]
+        degraded=list(intended)
+        degraded[1]=np.stack([cv2.GaussianBlur(frame,(21,21),5.) for frame in intended[1]])
+        plan=self.plan(intended)
+        qc=self.check("actual-degraded-decode",degraded,plan)
+        row=qc["soft_review"][0]
+        self.assertEqual(row["status"],"severe matched detail loss")
+        self.assertFalse(row["legacy_relative"])  # fewer than five comparable shots
+        self.assertLess(row["retention"],.2)
+        self.assertEqual(qc["soft"],[1])
+        self.assertIn(1,director.repair_targets(qc,plan))
+        self.assertEqual(self.check("actual-clean-decode",intended,plan)["soft"],[])
+
+    def test_intended_motion_softness_and_contrast_change_do_not_become_faults(self):
+        import cv2
+        # First control: intentionally softened final picture, before encode.
+        intended=list(self.pictures)
+        intended[3]=np.stack([cv2.GaussianBlur(frame,(11,11),2.5) for frame in self.pictures[2]])
+        plan=self.plan(intended)
+        plan[3]["tin"]="blur"
+        qc=self.check("intentional-soft-effect",intended,plan)
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertTrue(row["legacy_relative"])
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertNotIn(3,qc["soft"])
+        # Second control: an intentional post-encode-input contrast scale
+        # substantially lowers raw edge variance without new blur.
+        intended=list(self.pictures);graded=list(intended)
+        graded[3]=(intended[3].astype(float)*.45+65).astype(np.uint8)
+        qc=self.check("contrast-not-blur",graded,self.plan(intended))
+        row=next(x for x in qc["soft_review"] if x["shot"]==3)
+        self.assertLess(row["after"]["laplacian"],.3*row["before"]["laplacian"])
+        self.assertGreater(row["retention"],.75)
+        self.assertEqual(row["status"],"matched detail preserved")
+        self.assertNotIn(3,qc["soft"])
+
+    def test_unverified_reference_does_not_authorise_preservation(self):
+        for key,value in (("frame",106),("source",99),("size",[1920,1080])):
+            plan=self.plan(self.pictures)
+            plan[3]["_qc_detail_sample"][key]=value
+            qc=self.check("unverified-"+key,self.pictures,plan)
+            row=next(x for x in qc["soft_review"] if x["shot"]==3)
+            self.assertEqual(row["status"],"legacy relative detail")
+            self.assertNotIn("frame",row)
+            self.assertEqual(qc["soft"],[3])
+
+
 class CriticTests(unittest.TestCase):
     def test_selected_excerpt_not_just_any_sound(self):
         rng=np.random.default_rng(42)
@@ -54,6 +168,120 @@ class CriticTests(unittest.TestCase):
         self.assertGreater(report['weak']['accent'],.9)
 
 
+class DecodedRepeatQCTests(unittest.TestCase):
+    """Independently decoded visual controls; never render or fetch audio."""
+    def setUp(self):
+        from pathlib import Path
+        import tempfile
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30;self.n=45
+        rng=np.random.default_rng(42)
+        self.texture=rng.integers(30,200,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        other=rng.integers(30,225,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        self.middle=np.stack([np.roll(other,i*3,axis=1) for i in range(self.n)])
+
+    def movement(self,size):
+        frames=[]
+        for i in range(self.n):
+            fr=self.texture.copy();x=12+round(80*i/(self.n-1))
+            fr[56:56+size,x:x+size]=245
+            frames.append(fr)
+        return np.stack(frames)
+
+    def plan(self,count=3):
+        return [dict(t0=1.5*i,dur=1.5,src=i,s=0.,span=1.5,speed=1.) for i in range(count)]
+
+    def check(self,name,pictures,plan=None):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        combined=np.concatenate(pictures)
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=combined.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        decoded=np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                     "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"]),np.uint8).reshape(-1,42,24).astype(float)
+        self.assertEqual(len(decoded),len(combined))
+        plan=plan if plan is not None else self.plan(len(pictures))
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan,[],len(combined)/self.fps,ans=[dict(cut_times=[])]*len(pictures))
+        return decoded,qc,plan
+
+    @staticmethod
+    def cosine(a,b):
+        a=(a-a.mean()).ravel();b=(b-b.mean()).ravel()
+        return float(a@b/(np.linalg.norm(a)*np.linalg.norm(b)))
+
+    def test_decoded_same_midpoint_is_not_repeated_motion(self):
+        from studio import director
+        a=self.movement(16)
+        distinct,qc,plan=self.check("opposite-direction",[a,self.middle,a[::-1]])
+        self.assertGreater(self.cosine(distinct[22],distinct[112]),.999)
+        self.assertEqual(qc["repeat"],[])
+        self.assertEqual(qc["repeat_review"]["midpoint_candidates"],1)
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        self.assertEqual(director.repair_targets(qc,plan),[])
+        # True duplicate must still be detected, including a mild grade change.
+        for label,b in (("exact",a),("graded",(a.astype(float)*.8+20).astype(np.uint8))):
+            _,qc,plan=self.check(label,[a,self.middle,b])
+            self.assertEqual(qc["repeat_pairs"],[(0,2)])
+            self.assertEqual(director.repair_targets(qc,plan),[2])
+
+    def test_small_subject_motion_cannot_be_overruled_by_background(self):
+        a=self.movement(6)
+        frames,qc,_=self.check("small-opposite-direction",[a,self.middle,a[::-1]])
+        positions=np.array([round((self.n-1)*f) for f in (.1,.3,.5,.7,.9)])
+        first,second=frames[positions],frames[positions+2*self.n]
+        # Whole-picture similarity at every selected time is misleading.
+        self.assertTrue(all(self.cosine(x,y)>.96 for x,y in zip(first,second)))
+        self.assertTrue(all(self.cosine(x,y)<.4 for x,y in zip(np.diff(first,axis=0),np.diff(second,axis=0))))
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        _,same,_=self.check("small-true-repeat",[a,self.middle,a])
+        self.assertEqual(same["repeat_pairs"],[(0,2)])
+
+    def test_exact_planner_callback_exemption_and_hard_fault(self):
+        from studio import director
+        a=self.movement(16);plan=self.plan()
+        plan[2]["src"]=0
+        self.assertTrue(critic.mark_callback(plan[0],plan[2],0))
+        _,qc,plan=self.check("chosen-callback",[a,self.middle,a],plan)
+        self.assertEqual(qc["repeat"],[])
+        self.assertEqual(qc["repeat_review"]["intentional_callbacks"],[(0,2)])
+        self.assertEqual(director.repair_targets(qc,plan),[])
+        # A stale marker cannot exempt a reassigned source window.
+        stale=copy.deepcopy(plan);stale[2]["s"]=.2
+        _,bad,_=self.check("stale-callback",[a,self.middle,a],stale)
+        self.assertEqual(bad["repeat_pairs"],[(0,2)])
+        # An actually corrupted deliberate callback still enters hard repair.
+        broken=a.copy();broken[6:17]=0
+        _,fault,plan=self.check("broken-callback",[a,self.middle,broken],plan)
+        self.assertIn(2,fault["black"])
+        self.assertIn(2,director.repair_targets(fault,plan))
+
+    def test_ambiguous_stills_short_samples_and_duplicate_markers_abstain(self):
+        a=self.movement(16);static=np.repeat(a[22:23],self.n,axis=0)
+        _,qc,_=self.check("same-pose-hold",[static,self.middle,static])
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        short=[dict(t0=0.,dur=.1,src=0,s=0.,span=.1),dict(t0=.1,dur=1.5,src=1,s=0.,span=1.5),
+               dict(t0=1.6,dur=.1,src=2,s=0.,span=.1)]
+        _,qc,_=self.check("three-frame-hold",[static[:3],self.middle,static[:3]],short)
+        self.assertEqual(qc["repeat_pairs"],[])
+        self.assertEqual(qc["repeat_review"]["unconfirmed"],1)
+        # Copied origin tokens cannot accidentally whitelist other repetitions.
+        plan=self.plan(4);plan[2]["src"]=plan[3]["src"]=0
+        self.assertTrue(critic.mark_callback(plan[0],plan[2],0))
+        plan[3]["_callback_origin"]=plan[2]["_callback_origin"]
+        _,qc,_=self.check("ambiguous-marker",[a,self.middle,a,a],plan)
+        self.assertEqual(qc["repeat_review"]["intentional_callbacks"],[])
+        self.assertIn((0,2),qc["repeat_pairs"])
+        self.assertIn((0,3),qc["repeat_pairs"])
+
+
 class ShotRepairTests(unittest.TestCase):
     def test_repair_must_improve_without_new_defects(self):
         from studio.critic import accept_shot_repair
@@ -72,6 +300,122 @@ class ShotRepairTests(unittest.TestCase):
         self.assertFalse(accept_shot_repair(before,dict(shorter,freeze_causes=[(2,.5,0,"static"),(4,.9,1,"pipeline")])))
         self.assertFalse(accept_shot_repair(before,dict(before,freeze_causes=[(2,1.25,0,"static"),(4,.8,1,"pipeline")])))
         self.assertFalse(accept_shot_repair(before,dict(before,frozen=[1],freeze_causes=[(4,1.6,1,"pipeline")])))
+
+
+class DecodedBlackQCTests(unittest.TestCase):
+    """Visual-only decoded matched controls, with no audio stream or model."""
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.fps=30
+        rng=np.random.default_rng(42)
+        texture=rng.integers(30,220,(16,16),dtype=np.uint8).repeat(8,0).repeat(8,1)
+        self.frames=np.stack([np.roll(np.roll(texture,k*3,axis=1),k,axis=0) for k in range(120)])
+        self.single=[dict(t0=0.,dur=4.,src=0,s=0.,speed=1.)]
+
+    def check(self,name,black,plan=None,breaks=(),policy=None,pixels=None):
+        import subprocess
+        from unittest import mock
+        import editor_ai as e
+        path=self.root/(name+".mp4")
+        data=(self.frames if pixels is None else pixels).copy()
+        for a,b in black:
+            data[a:b]=0
+        subprocess.run([e.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","gray","-s","128x128",
+                        "-r",str(self.fps),"-i","pipe:0","-an","-c:v","libx264","-pix_fmt","yuv420p",str(path)],
+                       input=data.tobytes(),check=True,timeout=60)
+        self.assertFalse(subprocess.check_output([e.FFPROBE,"-v","error","-select_streams","a","-show_entries",
+                                                  "stream=index","-of","csv=p=0",str(path)]).strip())
+        # Independently confirm the intended defect really survived encoding.
+        decoded=np.frombuffer(subprocess.check_output([e.FFMPEG,"-v","error","-i",str(path),"-vf",
+                     "scale=24:42:flags=area","-f","rawvideo","-pix_fmt","gray","-"]),np.uint8).reshape(-1,42,24)
+        self.assertEqual(len(decoded),len(data))
+        true_black=(decoded.mean((1,2))<5)&(decoded.reshape(len(decoded),-1).std(1)<3)
+        expected=np.zeros(len(data),dtype=bool)
+        for a,b in black:expected[a:b]=True
+        np.testing.assert_array_equal(true_black,expected)
+        # No source cuts in this fixture: inserted darkness is an output defect,
+        # not a newly introduced source cut that would separately block repair.
+        with mock.patch.object(e,"FPS",self.fps):
+            qc=e.qc_render(path,plan if plan is not None else self.single,breaks,4.,
+                           ans=[dict(cut_times=[])],black_policy=policy)
+        return qc
+
+    def test_planned_hit_does_not_hide_unrelated_blackout(self):
+        plan=[dict(self.single[0],hits=[(1.,"black",6,None)])]
+        good=self.check("planned-hit",[(30,36)],plan)
+        bad=self.check("unplanned-later",[(30,36),(63,75)],plan)
+        self.assertEqual(good["black"],[])
+        self.assertEqual(bad["black"],[0])
+        self.assertEqual(bad["black_spans"],[(2.1,.4,0)])
+        self.assertEqual(bad["frozen"],[])
+        self.assertEqual(bad["flashcut"],[])
+
+    def test_fade_overrun_and_explicit_loop_policy(self):
+        # Legacy caller uses its existing .5/.6s protected edge allowances.
+        before=self.check("opening-overrun",[(0,27)])
+        self.assertEqual(before["black_spans"],[(.5,.4,0)])
+        self.assertEqual(self.check("legacy-intended-edges",[(0,12),(105,120)])["black"],[])
+        # Production passes the actual style-specific renderer timing.
+        fade=critic.black_timing(dict(loop=False,fade_in=.35))
+        self.assertEqual(fade,(.35,.45,0.))
+        self.assertEqual(self.check("actual-fades",[(0,10),(107,120)],policy=fade)["black"],[])
+        self.assertEqual(self.check("fade-spill",[(0,27)],policy=fade)["black_spans"],[(.3667,.5333,0)])
+        loop=critic.black_timing(dict(loop=True))
+        self.assertEqual(loop,(0.,0.,0.))
+        self.assertEqual(self.check("loop-has-no-fades",[(0,12)],policy=loop)["black_spans"],[(0.,.4,0)])
+        self.assertEqual(critic.black_timing(dict(loop=True),True),(0.,1.4,0.))
+
+    def test_card_break_and_template_darkness_respects_exact_scope(self):
+        plan=[dict(t0=0.,dur=1.2,src=0,s=0.),dict(t0=1.2,dur=1.2,src=0,s=0.,card="intentional"),
+              dict(t0=2.4,dur=1.6,src=0,s=0.)]
+        self.assertEqual(self.check("planned-card",[(36,72)],plan)["black"],[])
+        bad=self.check("card-spill",[(25,83)],plan)
+        self.assertEqual(bad["black"],[0,2])
+        self.assertEqual(bad["black_spans"],[(.8333,.3667,0),(2.4,.3667,2)])
+        policy=critic.black_timing(dict(loop=True))
+        self.assertEqual(self.check("planned-break",[(36,54)],breaks=[(1.2,1.8)],policy=policy)["black"],[])
+        bad=self.check("break-spill",[(24,66)],breaks=[(1.2,1.8)],policy=policy)
+        self.assertEqual(bad["black_spans"],[(.8,.4,0),(1.8,.4,0)])
+        self.assertEqual(self.check("intentional-ref-dark",[(0,120)],[dict(self.single[0],ref_dark=True)])["black"],[])
+
+    def test_low_light_detail_and_cut_spanning_duration_threshold(self):
+        # Moving dark textured subject is intentionally dim but not uniform.
+        dim=np.zeros_like(self.frames)
+        for k in range(len(dim)):
+            start=8+k%72
+            dim[k,:,start:start+32]=14
+        self.assertEqual(self.check("dark-visible-detail",[],pixels=dim)["black"],[])
+        pair=[dict(t0=0.,dur=2.,src=0,s=0.),dict(t0=2.,dur=2.,src=0,s=0.)]
+        self.assertEqual(self.check("short-cut-spill",[(58,63)],pair)["black"],[])
+        bad=self.check("threshold-cut-spill",[(57,63)],pair)
+        self.assertEqual(bad["black"],[0,1])
+        self.assertEqual(bad["black_spans"],[(1.9,.1,0),(2.,.1,1)])
+        # Fractional planned cut uses the actual cumulative frame allocation.
+        fractional=[dict(t0=0.,dur=1.23,src=0,s=0.),dict(t0=1.23,dur=1.07,src=0,s=0.,
+                     hits=[(.18,"black",6,None)]),dict(t0=2.3,dur=1.7,src=0,s=0.)]
+        good=self.check("fractional-hit",[(43,49)],fractional)
+        self.assertEqual(good["black"],[])
+        self.assertEqual(self.check("fractional-hit-spill",[(43,49),(50,56)],fractional)["black_spans"],
+                         [(1.6667,.2,1)])
+
+    def test_decoded_shot_repair_rejects_longer_retained_blackout(self):
+        pair=[dict(t0=0.,dur=2.,src=0,s=0.),dict(t0=2.,dur=2.,src=0,s=0.)]
+        before=self.check("repair-before",[(33,42),(72,81)],pair)
+        worse=self.check("repair-worse",[(63,96)],pair)
+        good=self.check("repair-good",[(72,81)],pair)
+        self.assertEqual(before["black"],[0,1])
+        self.assertEqual(worse["black"],[1])
+        self.assertEqual(good["black"],[1])
+        self.assertAlmostEqual(critic.black_lengths(before)[1],.3)
+        self.assertAlmostEqual(critic.black_lengths(worse)[1],1.1)
+        # The previous index-only rule sees no new defects and one removed
+        # defect, yet the residual black duration increased by .8s.
+        for key in ("black","frozen","flashcut","repeat","soft"):
+            self.assertFalse(set(worse[key])-set(before[key]))
+        self.assertFalse(critic.accept_shot_repair(before,worse))
+        self.assertTrue(critic.accept_shot_repair(before,good))
 
 
 class TemporalEvidenceTests(unittest.TestCase):

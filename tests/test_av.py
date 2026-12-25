@@ -431,6 +431,16 @@ class RenderedStoryEvidenceTests(unittest.TestCase):
                 e.render(plan,[str(src)],[info],root,"silent.wav",None,out,
                          dict(style),"crop",None,None)
                 qc=e.qc_render(out,plan,[],3.)
+                # Actual renderer instrumentation, not a separately invented
+                # reference frame. Exact decoder seek may abstain on a codec.
+                from studio import critic
+                sample=plan[1].get("_qc_detail_sample")
+                self.assertTrue(critic.valid_detail_reference(sample,plan[1],45,30),sample)
+                self.assertNotIn("_qc_detail_sample",plan[0])
+                self.assertNotIn("_qc_detail_sample",plan[2])
+                reviewed=next(row for row in qc["soft_review"] if row["shot"]==1)
+                if "frame" in reviewed:
+                    self.assertEqual(reviewed["frame"],sample["frame"])
                 evidence=director.story_alignment(plan,story,rendered=True)
                 m=competition.inspect_render(dict(path=str(out),fps=30,duration=3.,
                      timeline=plan,qc=qc,intentional_silence=True,story_alignment=evidence))

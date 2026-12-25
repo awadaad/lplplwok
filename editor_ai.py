@@ -1224,6 +1224,45 @@ def _ramp(x, pts):
     return float(np.interp(x, xs, ys))
 
 
+def _local_smooth_cadence(path, duration):
+    """Bounded actual playback-clock evidence for mixed-cadence short clips.
+
+    A clip-wide duplicate rate is not proof every shot is choppy. Sample the
+    actual local playback timeline at the writer's 30fps clock, and recover a
+    bin only when both its own motion and a full one-second neighbourhood
+    independently show >=22 distinct moving frames/sec. Missing/truncated
+    decodes, quiet ambiguity and actual repeated cadence do not recover.
+    """
+    if not math.isfinite(duration) or not 1<=duration<=20:
+        return None
+    fps=30
+    frames=list(ffmpeg_frames(path,64,36,fps=fps))
+    if abs(len(frames)-duration*fps)>1 or len(frames)<fps:
+        return None
+    d=np.array([float(np.abs(b.astype(np.int16)-a).mean()) for a,b in zip(frames,frames[1:])])
+    if not np.all(np.isfinite(d)):
+        return None
+    def moving(a,b):
+        # Both endpoints of each counted difference must lie in the actual
+        # requested interval (not a neighbour or a source-tail pad).
+        left=max(0,int(math.ceil(a*fps-1e-8)))
+        right=min(len(d),int(math.floor(b*fps+1e-8)))
+        return d[left:right]
+    result=[]
+    for i in range(int(math.floor(duration/STEP+1e-8))):
+        a,b=i*STEP,(i+1)*STEP
+        center=(a+b)/2
+        own=moving(a,b)
+        surrounding=moving(center-.5,center+.5)
+        # 6+ transitions in a .25s bin, ≥29 in a full 1s interval (one
+        # boundary transition may be omitted by the exact frame lattice).
+        # The existing duplicate and moving thresholds are retained.
+        def smooth(x,n):
+            return bool(len(x)>=n and (x>=.25).mean()>=22/fps and np.median(x)>1.2)
+        result.append(bool(smooth(own,6) and smooth(surrounding,29)))
+    return result
+
+
 def clip_extra_quality(path, info):
     """Things measured on the original file: real resolution, codec blocking (full-res frames), effective frame
     rate (duplicate frames = choppy / dropped frames). Long videos: three 5 s windows only."""
@@ -1265,6 +1304,18 @@ def clip_extra_quality(path, info):
                 out["eff_fps"] = float((1.0 - dup) * info.get("fps", 30))
     except Exception:
         pass
+    # Extra decode only when the existing global check found low cadence and
+    # the complete playback clock can be bounded without a long-video scan.
+    if out["eff_fps"]<22 and 1<=info["duration"]<=20:
+        try:
+            local=_local_smooth_cadence(path,info["duration"])
+            if local is not None:
+                out["local_smooth_cadence"]=local
+        except Cancelled:
+            raise
+        except (OSError,ValueError,TypeError,subprocess.SubprocessError,cv2.error):
+            # No local evidence: keep the original global quality factor.
+            pass
     return out
 
 
@@ -1308,8 +1359,19 @@ def quality_scores(v, extra, box=(0.0, 0.0, 1.0, 1.0)):
     for k_, f_ in list(clip_f.items()) + [("sharpness", det_c), ("lighting", light_c)]:
         if f_ < 0.6:
             reasons.append(k_)
+    # Keep clip-wide qclip/reasons intact. Only independently supported
+    # local motion-clock bins escape the global cadence deduction; every
+    # other factor (resolution/compression/lighting/detail) remains hard.
     cmin = min(clip_f.values())
     qbin = 0.65 * np.minimum(np.minimum(det, light), cmin) + 0.35 * (det + light + sum(clip_f.values())) / 7.0
+    local=extra.get("local_smooth_cadence")
+    if f_fps<1. and isinstance(local,(list,tuple)):
+        ids=[i for i,verified in enumerate(local[:len(det)]) if verified is True]
+        if ids:
+            # Leave every non-supported bin byte-identical to the old score.
+            local_min=min(v_ for k_,v_ in clip_f.items() if k_!="frame rate")
+            local_sum=sum(clip_f.values())-f_fps+1.
+            qbin[ids]=0.65*np.minimum(np.minimum(det[ids],light[ids]),local_min)+0.35*(det[ids]+light[ids]+local_sum)/7.0
     return np.clip(qbin, 0, 1), float(np.clip(qclip, 0, 1)), reasons
 
 

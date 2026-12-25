@@ -3953,3 +3953,44 @@ These controls do not establish native recognition of real people,
 nonhuman semantic coverage, creative preference, or human-level editing.
 No downloads, audio, generated music, new dependencies or external model
 calls were involved.
+
+
+### Acquired footage: independently smooth local chapter in a mixed-cadence source
+
+The global effective-frame-rate estimate previously applied one minimum
+cadence factor to every quality bin, including genuinely smooth later
+footage. A directly encoded 640×480, 30 fps, 12-second silent H.264
+authored control has visually moving material throughout, with repeated
+five-frame cadence for the first 9 s and distinct moving frames over
+the last 3 s. Actual decoded 360-frame playback showed early duplicate
+transition share 0.774468 and late 0.0, with clean blockiness approximately
+1.006 and meaningful late motion. Global effective FPS 9.50495 and qclip
+0.495 correctly flag the mixed source, but formerly every qbin inherited
+0.495. The independently annotated clean late interval [9.25,10.5] had
+zero verified usable seconds; the strict local window also carried a +1
+quality deduction despite no duplicate frames there.
+
+Only when the existing global check detects low cadence and the actual
+short source is at most 20 s, the new bounded fixed-30fps playback decode
+measures local motion. The expected full decoded playback sample count
+must agree with the source duration (one-frame tolerance). Each recovered
+quarter-second bin independently needs at least six actual differences
+and enough distinct motion, supported by a full one-second neighbourhood
+with at least 29 actual differences, at least 22 distinct frames/sec and
+meaningful median motion using the existing repeat/motion thresholds.
+There is no inferred recovery for quiet pictures, missing/truncated
+decodes, partial edge support, or genuinely repeated frames. The whole
+clip quality and reason stay unchanged; the existing resolution,
+compression, detail and lighting factors still apply. Every unsupported
+qbin is byte-identical to the original score, preserving actual choppiness.
+
+On the exact authored compressed control the real early qbins remained
+0.495, global qclip 0.495 and effective FPS 9.50495 unchanged. Observed
+smooth late bins changed 0.495 → 0.79, strict penalty 1 → 0 and the
+verified receipt counted exactly [9.25,10.5] = 1.25 seconds instead of
+0; no original-source offset or additional raw duration was counted.
+Actual truncated/quiet sample controls could not qualify; fake numeric
+flags, low resolution, blocking, murky light and blur did not escape the
+quality floor. This is measured local temporal quality, not semantic
+verification or artistic preference. No remote media/model downloads,
+audio, generated music, new dependencies or external inference used.

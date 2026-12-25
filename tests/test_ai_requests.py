@@ -147,5 +147,25 @@ class LocalRequestTests(unittest.TestCase):
         self.assertEqual(self.bodies(post)[1]['format'],schema)
 
 
+    def test_explicit_coverage_retries_repeated_response_and_accepts_explicit_abstention(self):
+        cards=[dict(n=n,source=si,at=at,fits=fits) for n,si,at,fits in (
+            (1,1,4.125,['hook','payoff','resolution']), (2,0,.875,['hook','payoff','resolution']),
+            (5,2,.375,['payoff','resolution']), (6,0,8.625,['resolution']))]
+        coverage=director.chronological_coverage(cards,3,True)
+        schema=director.story_schema(cards,coverage)
+        repeated=dict(hook=1,payoff=2,resolution=6,intent='Repeat an earlier source.')
+        supported=dict(repeated,payoff=5)
+        abstain=dict(hook=0,payoff=0,resolution=0,intent='insufficient visual evidence')
+        for valid in (supported,abstain):
+            with patch.object(requests,'post',side_effect=[response(json.dumps(repeated)),
+                                                          response(json.dumps(valid))]) as post:
+                got=editor.ai_json('chronological story',['image'],schema=schema,
+                                   accept=lambda x:director.story_response_valid(x,cards,coverage))
+            self.assertEqual(got,valid)
+            self.assertEqual(post.call_count,2)
+            self.assertEqual([body['format'] for body in self.bodies(post)],[schema,schema])
+        self.assertIsNone(director.story_cards_reply(abstain,cards,coverage))
+
+
 if __name__=='__main__':
     unittest.main()

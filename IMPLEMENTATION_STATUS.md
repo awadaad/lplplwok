@@ -690,3 +690,13 @@ Optional title failure cannot suppress subsequent creative direction.
 See BENCHMARKS.md for actual synthetic response counts and limits. Full
 creative pipeline reachability and independent preference still require
 separate verification.
+
+## Compact native story instruction
+
+A real identical-card comparison on the installed 8B produced a validated
+final story answer only after shortening the instruction, without changing
+any image, candidate metadata, schema or independent eligibility checks.
+Hosted/fixture story request recognition accepts both historical and compact
+prefixes. The earlier native render still lost two requested source-time
+anchors before rendering; measured response validity is separate from
+retention and creative preference. See BENCHMARKS.md.

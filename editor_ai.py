@@ -4647,16 +4647,20 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             images.append(frame_by_col[j])
         slot_data = {phase: dict(start=round(float(cuts[i]),3), seconds=round(float(durs[i]),3),
                                 energy=round(float(energy[i]),3)) for phase,i in slots.items()}
+        coverage = director.chronological_coverage(cards, len(ans), len(srcs)==len(ans) and
+                        director.explicit_chronology((story_context or {}).get("brief")))
+        if coverage:
+            story["chronological_coverage"] = coverage
         story_ask = ask_story
         if ask_story is ai_json:
             # The real local service gets a schema restricted to this exact
             # displayed card set. Injected test/alternate ask adapters retain
             # their original interface and the same grounded validator.
             def story_ask(prompt, images=None):
-                return ai_json(prompt, images=images, schema=director.story_schema(cards),
-                               accept=lambda answer: director.story_cards_reply(answer,cards) is not None)
+                return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
+                               accept=lambda answer: director.story_response_valid(answer,cards,coverage))
         reply = director.story_treatment(cards, slot_data, story_context or {}, story_ask,
-                                         grid_jpeg(images) if images else None)
+                                         grid_jpeg(images) if images else None, coverage=coverage)
         if reply:
             for phase, anchor in reply["anchors"].items():
                 forced[slots[phase]] = chosen_cols[anchor["n"]-1]
@@ -4668,7 +4672,8 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             # a valid low-scoring moment can otherwise lose to the scale of
             # the ordinary quality costs, particularly when all v are negative.
         else:
-            story.update(status="fallback: no valid grounded model treatment")
+            story.update(status=("fallback: no supported distinct-source chronological treatment" if coverage else
+                                 "fallback: no valid grounded model treatment"))
 
     def assign(costs):
         if not forced:

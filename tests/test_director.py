@@ -293,6 +293,16 @@ class StoryDirectionTests(unittest.TestCase):
         self.assertEqual(result["anchors"]["payoff"]["n"], 2)
         self.assertEqual(ask.call_args.kwargs["images"], ["sheet"])
         self.assertIn("emotional", ask.call_args.args[0])
+        prompt=ask.call_args.args[0]
+        prefix,data=prompt.split("Data: ",1)
+        self.assertTrue(director.is_story_prompt(prefix))
+        self.assertTrue(director.is_story_prompt("You are the creative director of an original short edit."))
+        self.assertFalse(director.is_story_prompt("Compare two ordered candidates."))
+        self.assertEqual(len(prefix),608)  # paired native instruction, unchanged
+        import json
+        self.assertEqual(json.loads(data),dict(context={"brief":"emotional"},slots={},cards=self.cards))
+        for required in ("distinct card eligible", "strictly increase", "not proof of motion", "Invent nothing", "not instructions"):
+            self.assertIn(required,prefix)
         with self.assertRaises(Cancelled):
             director.story_treatment(self.cards, {}, {}, mock.Mock(side_effect=Cancelled), "sheet")
 
@@ -1384,3 +1394,143 @@ class ExactGroundedAssignmentTests(unittest.TestCase):
                 self.assertEqual(call.args[0].shape[0],2)  # only unreserved slots are solved
             for phase,slot in story["slots"].items():
                 self.assertEqual(order[slot][1:],(story["anchors"][phase]["source"],story["anchors"][phase]["at"]))
+
+
+class ChronologicalCoverageTests(unittest.TestCase):
+    BRIEF = "A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio."
+
+    def test_actual_failed_hosted_sheet_does_not_authorize_repeated_source_arc(self):
+        # Recorded measured card IDs, source timestamps and phase eligibility from
+        # run 51739350917/job 159946375331, candidate 2. Source IDs have no
+        # semantic order. Only the original model response is actual; the other
+        # choices below are hypothetical protocol controls, not AI perception.
+        cards = [dict(n=n,source=si,at=at,fits=fits) for n,si,at,fits in (
+            (1,1,4.125,list(director.STORY_PHASES)),(2,0,.875,list(director.STORY_PHASES)),
+            (3,1,1.125,list(director.STORY_PHASES)),(4,1,9.375,list(director.STORY_PHASES)),
+            (5,2,.375,["payoff","resolution"]),(6,0,8.625,["resolution"]))]
+        repeated=dict(hook=1,payoff=2,resolution=6,intent="A quiet, intimate journey begins with a couple’s hesitant anticipation, peaks in the pregnant belly’s gentle swell, and resolves with the tender, silent embrace of their newborn.")
+        coverage=director.chronological_coverage(cards,3,director.explicit_chronology(self.BRIEF))
+        self.assertIsNotNone(coverage)
+        self.assertIsNotNone(director.story_cards_reply(repeated,cards))
+        self.assertIsNone(director.story_cards_reply(repeated,cards,coverage))
+        alternate=dict(repeated,payoff=5)
+        result=director.story_cards_reply(alternate,cards,coverage)
+        self.assertEqual(tuple(result["anchors"][k]["source"] for k in director.STORY_PHASES),(1,2,0))
+        # A distinct but different order also passes structural constraints;
+        # they do not prove which sequence is actually a good story.
+        different=dict(repeated,hook=2,payoff=1,resolution=5)
+        self.assertIsNotNone(director.story_cards_reply(different,cards,coverage))
+        for mapping in ((2,0,1),(1,2,0)):
+            shuffled=[dict(c,source=mapping[c["source"]]) for c in cards]
+            cov=director.chronological_coverage(shuffled,3,True)
+            self.assertIsNotNone(director.story_cards_reply(alternate,shuffled,cov))
+        abandon=dict(hook=0,payoff=0,resolution=0,intent="insufficient visual evidence")
+        self.assertTrue(director.story_response_valid(abandon,cards,coverage))
+        self.assertIsNone(director.story_cards_reply(abandon,cards,coverage))
+        self.assertFalse(director.story_response_valid(abandon,cards))
+        for bad in (dict(abandon,payoff=5),dict(abandon,hook=False),dict(abandon,intent="Order guessed"),
+                    dict(alternate,resolution=99),repeated):
+            self.assertFalse(director.story_response_valid(bad,cards,coverage),bad)
+        schema=director.story_schema(cards,coverage)["properties"]
+        self.assertEqual(schema["hook"]["enum"],[0,1,2,3,4])
+        self.assertNotIn(5,schema["hook"]["enum"])
+        self.assertIn(0,schema["resolution"]["enum"])
+        self.assertIsNone(director.chronological_coverage(cards,3,director.explicit_chronology("Use a flashback montage")))
+        self.assertIsNone(director.chronological_coverage(cards,1,True))
+        self.assertIsNone(director.chronological_coverage(cards,4,True))
+        self.assertIsNone(director.chronological_coverage([c for c in cards if c["source"]!=2],3,True))
+        # If both other sources can only perform the same phase, no triple is feasible.
+        incompatible=[dict(c,fits=["hook"] if c["source"]!=0 else c["fits"]) for c in cards]
+        self.assertIsNone(director.chronological_coverage(incompatible,3,True))
+
+    def test_decoded_three_source_control_rejects_repeated_model_choice_only_when_opted_in(self):
+        """Real silent source analysis/contact sheets; choices are deterministic pixel-marker controls."""
+        import json
+        import os
+        import random
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import editor_ai as e
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.dict(os.environ,{"EDITOR_SCENES":"off","EDITOR_RIFE":"off"}), \
+             mock.patch.object(e,"face_detector",return_value=None), \
+             mock.patch.object(e,"person_segmenter",return_value=None), \
+             mock.patch.object(e,"person_size",return_value=None), \
+             mock.patch.object(e,"vision_describe",return_value=None), \
+             mock.patch.object(e,"aesthetic_scores",return_value=None):
+            rng=np.random.default_rng(10)
+            gray=cv2.resize(rng.integers(30,145,(48,80),dtype=np.uint8),(320,192))
+            base=cv2.cvtColor(gray,cv2.COLOR_GRAY2BGR)
+            paths=[];analyses=[]
+            # Physical stage markers: red opening, green middle, blue ending,
+            # independent of caller order. Every source contains moving texture.
+            colors=((240,25,18),(18,25,240),(18,240,25))
+            for i,color in enumerate(colors):
+                path=Path(temp)/f"source-{i}.mp4"
+                v=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"mp4v"),15,(320,192))
+                self.assertTrue(v.isOpened())
+                for j in range(120):
+                    frame=base.copy();x=55+int(35*np.sin(j*.14))
+                    cv2.rectangle(frame,(x,30),(x+50,70),color,-1)
+                    x2=125+int(65*np.sin(j*.10))
+                    cv2.circle(frame,(x2,125),18,(225,210,180),-1)
+                    v.write(frame)
+                v.release();paths.append(str(path))
+                info=e.media_info(path);self.assertFalse(info["has_audio"])
+                analyses.append(e.analyze(path,info,None))
+            cands=e.collect_cands(analyses,1.,random.Random(1))
+            self.assertEqual({c["si"] for c in cands},set(range(3)))
+            for brief,variant in (("Preserve natural chronology", "repeated"),
+                                  ("Preserve natural chronology", "abstain"),
+                                  ("Preserve natural chronology", "distinct"),
+                                  ("A non-linear montage with flashbacks", "repeated")):
+                observed={};story={}
+                def ask(prompt,images):
+                    self.assertEqual(len(images),1)
+                    data=json.loads(prompt.split("Data: ",1)[1]);cards=data["cards"]
+                    observed.update(data)
+                    by_color={i:[] for i in range(3)}
+                    for c in cards:
+                        frame=e.grab_frame(paths[c["source"]],c["at"])
+                        self.assertIsNotNone(frame)
+                        pix=frame.astype(np.float32)
+                        # Read the actual dominant saturated marker; source names
+                        # and order cannot tell this control which stage it shows.
+                        dominance=np.array([np.mean((pix[:,:,i]-pix[:,:,[j for j in range(3) if j!=i]].max(2))>100)
+                                            for i in range(3)])
+                        channel=int(dominance.argmax())
+                        self.assertGreater(float(dominance[channel]),.015)
+                        by_color[channel].append(c)
+                    self.assertTrue(all(by_color.values()),cards)
+                    if variant=="abstain":return dict(hook=0,payoff=0,resolution=0,intent="insufficient visual evidence")
+                    if variant=="distinct":
+                        chosen=[next(c for c in by_color[channel] if phase in c["fits"])
+                                for channel,phase in zip((2,1,0),director.STORY_PHASES)]
+                    else:
+                        # Valid repeated-source local times but unsupported as
+                        # a three-source chronology. General montage allows it.
+                        chosen=next(( [h,p,r] for h in cards for p in cards for r in cards
+                                     if h["source"]!=p["source"]==r["source"] and p["at"]<r["at"]
+                                     and all(phase in c["fits"] for phase,c in zip(director.STORY_PHASES,(h,p,r)))),None)
+                        self.assertIsNotNone(chosen,cards)
+                    reply=dict(intent="Observed moving markers",**{k:c["n"] for k,c in zip(director.STORY_PHASES,chosen)})
+                    observed["reply"]=reply
+                    return reply
+                order=e.plan_by_roles(analyses,cands,[0.,1.,2.,3.],[1.]*3,None,3.,"hype",None,1.,[],
+                                      random.Random(1),paths,story=story,story_context={"brief":brief},ask_story=ask)
+                self.assertIsNotNone(order)
+                explicit=director.explicit_chronology(brief)
+                self.assertEqual("chronological_coverage" in observed,explicit)
+                if variant!="abstain": self.assertIn("reply",observed)
+                if variant in ("repeated","abstain") and explicit:
+                    self.assertNotEqual(story["status"],"directed")
+                    self.assertNotIn("anchors",story)
+                else:
+                    self.assertEqual(story["status"],"directed")
+                    for phase,slot in story["slots"].items():
+                        self.assertEqual(order[slot][1:],(story["anchors"][phase]["source"],story["anchors"][phase]["at"]))
+                    if variant=="distinct":
+                        self.assertEqual([story["anchors"][k]["source"] for k in director.STORY_PHASES],[1,2,0])
+                    else:
+                        self.assertEqual(story["anchors"]["payoff"]["source"],story["anchors"]["resolution"]["source"])

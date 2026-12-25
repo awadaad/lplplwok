@@ -100,7 +100,7 @@ def run(root):
         # Controlled local-model answer. No model download, speech, network or
         # creative-quality claim. Exercise actual candidate selection/render.
         def fixture_ai(prompt, **kwargs):
-            if prompt.startswith('You are the creative director'):
+            if editor.director.is_story_prompt(prompt):
                 data=json.loads(prompt.split('Data: ',1)[1])
                 from itertools import product
                 groups=[[x for x in data['cards'] if phase in x['fits']] for phase in editor.director.STORY_PHASES]

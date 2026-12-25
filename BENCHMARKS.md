@@ -2635,3 +2635,65 @@ human preference. The visual fixture is local synthetic imagery and the
 only audio is silence. No music, recordings or effects were acquired or
 generated. Native hardware and actual music break perception remain
 separate validation requirements.
+
+### Native production story request: paired compact equivalent
+
+An isolated actual two-alternative 9 s silent production replay on source
+checkpoint `670e1abf` (integrated `ab8f3c7` plus typed request and installed
+model readiness reviews) produced two clean NVENC renders at 480×854/30 fps.
+Four of ten model calls returned complete final JSON, two of six explicitly
+typed calls passed their validators; sixteen actual requests included twelve
+length stops. Both story requests failed after bounded 3000/5800 budgets,
+although initial footage labeling and style selection succeeded on retries.
+No global pause occurred. Comparative review was unavailable; the chosen
+270-frame silent master won technical QC only. Both story treatments
+honestly fell back. This replay used the same three constructed silent clips
+as the earlier 3/10 baseline, but not a proven identical earlier brief/seed;
+no strictly matched end-to-end preference or speed claim is made.
+
+A fresh paired native story probe recreated the failed second-trial setup
+(seed43, cinematic/slow), its observed empty label/temporal/effect/title
+outcomes, and actual production card generation. The original and compact
+instructions used the exact same three cards (all six feasible arcs), image
+and Data hashes, structured schema and independent validator. No candidate
+or measured evidence was removed. Original instructions 918 chars / 1495
+prompt tokens, compact 608 chars / 1443 prompt tokens:
+
+| Tested request | First cap3000 | Retry cap5800 | Total |
+|---|---|---|---:|
+| Original | length, 0 final chars | length, 0 final chars | 85.05s, invalid |
+| Compact | length, 0 final chars | stop at3860 completion tokens, valid final | 68.94s, valid |
+
+Only the instruction text is changed; exact source-card metadata, image,
+eligibility, distinctness, within-source order and final-response validation
+remain authoritative. The real accepted compact reply selected hook source1
+at .875s, payoff source2 at1.125s, resolution source0 at2.125s. Actual render
+source order [1,2,0], all270 frames, silent and clean decoded QC. However the
+first two planned source windows started at1.632986s and1.852743s,
+respectively, already excluding the chosen events. Independent source-reader
+checks therefore retained only the resolution (2.132136s, output frame231,
+.007136s error). This is a separate downstream planning loss on that earlier
+base, not proof of successfully realized narrative. The compact response is
+one actual paired success, not general model reliability or human quality.
+The model was unloaded after the isolated test. No raw internal reasoning,
+private media, weights, or soundtrack was retained or downloaded.
+
+### Explicit multi-source chronological coverage
+
+Hosted family pilot run 51739350917/job 159946375331 retained its three
+selected source-time anchors, but the selected candidate repeated source 0
+for payoff and resolution despite a distinct, eligible source 2 contact-sheet
+card. Its observed timeline `[1,0,2,0,0]` failed the independent narrative gate;
+source progression had no complete three-source anchor order. For an explicit
+chronological brief with exactly three input sources, eligible displayed cards
+now enable a distinct-source assignment constraint only when feasible. The
+schema and independent validator reject repeated-source answers; all-zero IDs
+with `insufficient visual evidence` are a valid abstention but never a directed
+story. Feasible source permutations are not chronology evidence; the visual
+model must establish the meaning/order from pictures and brief. Nonlinear,
+sole-source, larger or ineligible source sets retain the ordinary validator.
+The recorded candidate's card/response control, local transport retry replay,
+and actual decoded silent three-source moving-marker controls cover repeated,
+valid distinct, abstained and nonlinear choices. These deterministic controls
+verify eligibility/assignment, not visual-model perception or human preference;
+the hosted real-family gate must be rerun before claiming creative improvement.

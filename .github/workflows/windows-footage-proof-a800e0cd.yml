@@ -1,0 +1,207 @@
+name: Windows exact footage admission diagnostic (not a release gate)
+on:
+  push:
+    branches:
+      - review/windows-footage-proof-a800e0cd
+    paths:
+      - .github/workflows/windows-footage-proof-a800e0cd.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    env:
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      EDITOR_AI: 'off'
+      EDITOR_OFFLINE: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Extract exact public pilot ZIP in a path with spaces
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'pilot.zip'
+          $unpack = Join-Path $env:RUNNER_TEMP 'Editor AI pilot'
+          Invoke-WebRequest -Uri 'https://github.com/awadaad/lplplwok/archive/f81aa4fca195c2fc3de3b9d03f49f98d14342e39.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $folders = @(Get-ChildItem -LiteralPath $unpack -Directory)
+          if ($folders.Count -ne 1) { throw 'Unexpected archive layout' }
+          $dir = $folders[0].FullName
+          if (!(Test-Path -LiteralPath (Join-Path $dir 'SHA256SUMS')) -or !(Test-Path -LiteralPath (Join-Path $dir 'pilot.py'))) { throw 'Incomplete pilot' }
+          $manifest=(Get-FileHash -LiteralPath (Join-Path $dir 'SHA256SUMS') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($manifest -ne '170fa2936dbd82e3fc3c3eef1947119159d3621a40bec327c1c6a5fabf37a516') { throw 'Unexpected exact source manifest' }
+          Write-Host 'SOURCE COMMIT f81aa4fca195c2fc3de3b9d03f49f98d14342e39 TREE a800e0cdfa032cf1d054bdef5e4f1c4859b4a4f5'
+          Write-Host ('SOURCE MANIFEST SHA256 '+$manifest)
+          $records = @(Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS'))
+          if ($records.Count -ne 223) { throw 'Unexpected exact manifest file count' }
+          $verified = @{}
+          foreach ($line in $records) {
+            if ($line -notmatch '^(?<digest>[a-f0-9]{64})  (?<path>[A-Za-z0-9_./-]+)$') { throw 'Malformed checksum entry' }
+            $name=$Matches.path; $expected=$Matches.digest
+            if ($name.StartsWith('/') -or ($name.Split('/') -contains '..') -or $verified.ContainsKey($name)) { throw 'Invalid checksum path' }
+            $item=Get-Item -LiteralPath (Join-Path $dir $name)
+            if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected file type' }
+            if ((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Source file hash mismatch' }
+            $verified[$name]=$true
+          }
+          if (@(Get-ChildItem -LiteralPath $dir -File -Recurse -Force).Count -ne 224) { throw 'Unexpected archive file set' }
+          Write-Host 'All 223 manifest file digests and complete archive file count verified before running source.'
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('PILOT_DIR=' + $dir) -Encoding utf8
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value ('EDITOR_DATA=' + (Join-Path $env:RUNNER_TEMP 'bootstrap-test-data')) -Encoding utf8
+          Write-Host "Runner: $env:ImageOS $env:ImageVersion"
+          Write-Host ('Temporary drive free GiB: ' + [math]::Round((Get-Item $env:RUNNER_TEMP).PSDrive.Free / 1GB, 2))
+      - name: Inventory before setup and run existing prerequisite tests
+        run: |
+          foreach ($n in 'winget','py','git','gh','ffmpeg','ffprobe','deno','ollama') {
+            $available = $null -ne (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue)
+            Write-Host "$n present before setup: $available"
+          }
+          if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version }
+          Set-Location -LiteralPath $env:PILOT_DIR
+          py -3.12 -B -m unittest discover -s tests -p test_prerequisites.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          py -3.12 -B -m unittest discover -s tests -p test_pilot.py
+          exit $LASTEXITCODE
+      - name: Actual prerequisite batch
+        shell: cmd
+        run: |
+          pushd "%PILOT_DIR%"
+          if errorlevel 1 exit /b 1
+          call install_prerequisites.bat <nul > "%RUNNER_TEMP%\pilot-prereq.log" 2>&1
+          set "smoke_rc=%errorlevel%"
+          popd
+          findstr /B /C:"Installing " /C:"Still unavailable:" /C:"External programs are available." /C:"Windows Package Manager is unavailable." /C:"Python 3.12 64-bit could not be located." "%RUNNER_TEMP%\pilot-prereq.log"
+          echo Installer exit: %smoke_rc%
+          exit /b %smoke_rc%
+      - name: Compare ordinary shell resolution
+        if: always()
+        run: |
+          foreach ($n in 'ffmpeg','ffprobe') {
+            $command = Get-Command $n -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($command) { Write-Host "$n ordinary shell: found" } else { Write-Host "$n ordinary shell: missing" }
+          }
+          exit 0
+      - name: Silent video-only round trip with exact launcher PATH (no global PATH change)
+        shell: cmd
+        run: |
+          set "PATH=%LOCALAPPDATA%\Microsoft\WinGet\Links;%LOCALAPPDATA%\Programs\Ollama;%LOCALAPPDATA%\Programs\Python\Python312;%PATH%"
+          where ffmpeg
+          set "media_ffmpeg=%errorlevel%"
+          where ffprobe
+          set "media_ffprobe=%errorlevel%"
+          echo Launcher PATH ffmpeg exit=%media_ffmpeg% ffprobe exit=%media_ffprobe%
+          if not "%media_ffmpeg%"=="0" exit /b 1
+          if not "%media_ffprobe%"=="0" exit /b 1
+          ffmpeg -hide_banner -loglevel error -nostdin -y -f lavfi -i "color=c=blue:s=160x90:r=30" -t 1 -c:v mpeg4 -an "%RUNNER_TEMP%\pilot-smoke.mp4"
+          if errorlevel 1 exit /b 1
+          ffmpeg -hide_banner -loglevel error -xerror -nostdin -i "%RUNNER_TEMP%\pilot-smoke.mp4" -f null NUL
+          if errorlevel 1 exit /b 1
+          ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "%RUNNER_TEMP%\pilot-smoke.mp4" > "%RUNNER_TEMP%\pilot-streams.txt"
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"video" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if errorlevel 1 exit /b 1
+          findstr /x /c:"audio" "%RUNNER_TEMP%\pilot-streams.txt" >nul
+          if not errorlevel 1 exit /b 1
+          echo Encoded and decoded the silent video-only fixture using launcher PATH.
+          exit /b 0
+      - name: Diagnose exact original Windows receipt and open-file proof (synthetic only)
+        run: |
+          $env:PATH = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:LOCALAPPDATA\Programs\Ollama;$env:LOCALAPPDATA\Programs\Python\Python312;$env:PATH"
+          $env:TELEGRAM_BOT_TOKEN = ''; $env:GH_TOKEN = ''; $env:GITHUB_TOKEN = ''
+          Set-Location -LiteralPath $env:PILOT_DIR
+          @'
+          import ast,ctypes,hashlib,json,math,msvcrt,os,secrets,shutil,subprocess,sys,tempfile,threading
+          from pathlib import Path
+          from ctypes import wintypes
+          from studio.analysis_memo import stat_signature
+          assert sys.platform=='win32' and sys.version_info[:2]==(3,12)
+          print('PYTHON',sys.version,flush=True)
+          def no_network(event,args):
+              if event in {'socket.connect','socket.connect_ex','socket.getaddrinfo','socket.gethostbyname','socket.gethostbyname_ex','socket.sendto'}:
+                  raise RuntimeError('No network during footage diagnosis')
+          sys.addaudithook(no_network)
+          FFMPEG=shutil.which('ffmpeg');FFPROBE=shutil.which('ffprobe')
+          assert FFMPEG and FFPROBE
+          CANCEL=threading.Event();DL_ERRORS=[]
+          class Cancelled(Exception):pass
+          def sh(cmd,timeout=None,cwd=None):
+              result=subprocess.run([str(x) for x in cmd],capture_output=True,creationflags=0x08000000,timeout=timeout,cwd=cwd)
+              print('NATIVE_PROBE',Path(str(cmd[0])).name,'rc',result.returncode,'stdout_bytes',len(result.stdout),'stderr_bytes',len(result.stderr),flush=True)
+              return result
+          # Exact original source bodies, without importing model/application dependencies.
+          compiled_source=Path('editor_ai.py').read_text('utf-8');tree=ast.parse(compiled_source)
+          names={'_remote_cancel_check','_remote_receipt_rows','_remote_stage_file','_remote_receipts','_remote_clip_duration','_remote_clip_unchanged','_remote_clip_fingerprint','_remote_clip_proof','_remote_clip_commit'}
+          nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in names]
+          assert {n.name for n in nodes}==names
+          for n in nodes:print('EXACT_FUNCTION',n.name,hashlib.sha256(ast.get_source_segment(compiled_source,n).encode()).hexdigest())
+          exec(compile(ast.Module(body=nodes,type_ignores=[]),'exact_f81_transport_functions','exec'),globals())
+          fields=('dev','ino','size','mtime_ns','ctime_ns')
+          def sig(s):return (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+          class FILE_ID_INFO(ctypes.Structure):
+              _fields_=[('volume',ctypes.c_ulonglong),('identifier',ctypes.c_ubyte*16)]
+          def native_id(handle):
+              get=ctypes.WinDLL('kernel32',use_last_error=True).GetFileInformationByHandleEx
+              get.argtypes=[wintypes.HANDLE,ctypes.c_int,ctypes.c_void_p,wintypes.DWORD];get.restype=wintypes.BOOL
+              data=FILE_ID_INFO()
+              if not get(msvcrt.get_osfhandle(handle.fileno()),18,ctypes.byref(data),ctypes.sizeof(data)):
+                  return {'error':ctypes.get_last_error()}
+              return {'volume':data.volume,'ino':int.from_bytes(bytes(data.identifier),'little')}
+          def meta(path,label):
+              before=stat_signature(path)
+              with path.open('rb') as f:
+                  opened=sig(os.fstat(f.fileno()));opened_stat=sig(os.stat(f.fileno()));native=native_id(f)
+                  digest=hashlib.file_digest(f,'sha256').hexdigest();after_handle=sig(os.fstat(f.fileno()))
+                  while_open=stat_signature(path)
+              after=stat_signature(path)
+              print('DIAG',json.dumps({'label':label,'path':dict(zip(fields,before)),'handle':dict(zip(fields,opened)),
+                    'fd_stat':dict(zip(fields,opened_stat)),'native_id':native,'fields_mismatch':[k for k,a,b in zip(fields,before,opened) if a!=b],
+                    'path_before_during_after_same':before==while_open==after,'handle_before_after_same':opened==after_handle,
+                    'fd_and_fstat_same':opened_stat==opened,'native_matches_path_id':(native.get('volume'),native.get('ino'))==before[:2],
+                    'native_matches_handle_id':(native.get('volume'),native.get('ino'))==opened[:2],'sha256':digest}),flush=True)
+              return before,digest
+          with tempfile.TemporaryDirectory(prefix='actual-footage-proof-') as td:
+              root=Path(td).resolve();dest=root/'results';dest.mkdir()
+              with tempfile.TemporaryDirectory(prefix='.footage-',dir=dest) as folder:
+                  stage=Path(folder);source=stage/'moment_5.0.mp4'
+                  subprocess.run([FFMPEG,'-v','error','-y','-f','lavfi','-i','testsrc2=size=128x72:rate=15','-t','8','-an','-c:v','libx264','-pix_fmt','yuv420p',str(source)],check=True,timeout=20,capture_output=True)
+                  (stage/'receipts.tsv').write_text('\t'.join(map(json.dumps,['fixtureID',5.,13.,str(source)]))+'\n',encoding='utf-8')
+                  receipts=_remote_receipts(stage,'fixtureID',{5.:13.})
+                  print('EXACT_RECEIPT_MATCH',5. in receipts and receipts[5.].samefile(source),flush=True)
+                  path_sig,digest=meta(source,'actual_staged_silent_video')
+                  print('EXACT_UNCHANGED',_remote_clip_unchanged(source,path_sig),flush=True)
+                  print('EXACT_FINGERPRINT',repr(_remote_clip_fingerprint(source)),flush=True)
+                  duration=_remote_clip_duration(source,8.)
+                  print('EXACT_DURATION_INDEPENDENT',repr(duration),flush=True)
+                  proof=_remote_clip_proof(source,8.)
+                  print('EXACT_FULL_PROOF',repr(proof),'diagnostics',DL_ERRORS,flush=True)
+                  # Same-byte independent file must not share identity with the original.
+                  separate=stage/'independent.mp4';shutil.copyfile(source,separate)
+                  distinct_sig,distinct_sha=meta(separate,'independent_copy_same_bytes')
+                  print('INDEPENDENT_COPY',digest==distinct_sha,'identity_distinct',path_sig[:2]!=distinct_sig[:2],flush=True)
+                  # Observe filesystem rename behavior, without inventing a proof or admitting an asset.
+                  moved=dest/'diagnostic_move.mp4'
+                  with moved.open('xb'):pass
+                  os.replace(separate,moved)
+                  moved_sig,moved_sha=meta(moved,'independent_copy_after_actual_replace')
+                  print('RENAME_SIGNATURE_EQUAL_FIRST_FOUR',distinct_sig[:4]==moved_sig[:4],'digest_same',distinct_sha==moved_sha,flush=True)
+                  print('EXACT_MOVED_FINGERPRINT',repr(_remote_clip_fingerprint(moved)),flush=True)
+                  if proof is not None:print('ACTUAL_ORIGINAL_COMMIT',bool(_remote_clip_commit(source,dest,'fixtureID',5.,proof)),flush=True)
+                  else:print('ACTUAL_ORIGINAL_COMMIT_NOT_ATTEMPTED_WITHOUT_PROOF',flush=True)
+                  print('DIAGNOSTIC_COMPLETE_NOT_A_RELEASE_PASS',flush=True)
+          '@ | py -3.12 -B -
+          exit $LASTEXITCODE
+      - name: Verify no live pairing or managed selection was used
+        if: always()
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pilot-home\EditorAI-versions'
+          foreach ($n in 'telegram.json','selection.json') {
+            if (Test-Path -LiteralPath (Join-Path $root $n)) { throw "Unexpected managed state: $n" }
+          }
+          Write-Host 'No Telegram binding or managed selection created in the disposable profile.'

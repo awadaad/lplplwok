@@ -1247,3 +1247,32 @@ two fixture-only failures: canonical paths compared unequal to their
 identity assertions preserve the security and digest checks without
 changing production code or relaxing the gate. The corrected exact
 snapshot must pass Windows before promotion.
+
+### Prevent false exclusion from a coarse scene-bin boundary
+
+Matched 720p silent procedural sources contain the same visible red event
+at 1.625 seconds, in the intended [1.125, 2.125] source window. They differ
+only in hard full-picture cut timing. The actual dense decoder measures
+2.200 seconds for the cut wholly after the window and 2.067 for the cut
+inside the matched negative. Both candidate locations have per-step
+quality .944 and strong measured movement; the red event occupies about
+0.9% of the decoded observation frame. A separate complete decoded
+window confirms the large picture change occurs inside only the negative.
+
+| Source window | Actual cut time | Exact clean check | Prior penalty / storyboard | Corrected penalty / storyboard |
+|---|---:|---|---|---|
+| Cut wholly after window | 2.200 s | clean | 1.5 / excluded | 0 / observed, eligible |
+| Actual cut inside window | 2.067 s | not clean | 1.5 / excluded | 1.5 / excluded |
+
+Both exact timestamps were quantized into analysis bin 8. Previously the
+merged coarse-bin penalty contradicted the exact clean-window decision
+and hid the valid picture from all three grounded story phases. The
+corrected path records bins added solely by exact detections, and ignores
+only a marked final partial bin whose entire exact cut evidence is outside
+the queried window by at least 40 ms. Independently observed coarse flags,
+unverified provenance, near and interior cuts, bad windows, stillness and
+person identity exclusions remain conservative. The same actual card
+images and candidate set reach the story adapter; a bounded fixture reply
+can now choose the correct marker payoff, while the actual-cut control
+cannot. No new model inference, soundtrack, final creative preference,
+or population-level semantic accuracy is claimed.

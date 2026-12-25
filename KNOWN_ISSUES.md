@@ -327,3 +327,12 @@ techniques or inventing a missing measurement. Metadata search and explicit
 individual review may still expose related works. A large measured query
 with declared groups scans all matching rows rather than letting an event
 consume the pre-ranking cap; test larger corpora before index optimization.
+
+## Source-cut provenance and time quantization
+
+The corrected window penalty bypasses only a trailing partial bin added
+solely by a sufficiently later exact cut. If coarse observations overlap,
+exact timing is missing or uncertain, or an actual cut lies inside the
+window, the prior conservative penalty remains. This does not certify
+that every scene transition is detected or that every good source moment
+is selected.

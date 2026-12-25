@@ -665,3 +665,123 @@ class WholeTimelineChronologyTests(unittest.TestCase):
                 self.assertEqual(measured["frames"],75)
                 self.assertTrue(measured["silent"])
                 self.assertEqual(measured["story_lost"],int(label=="bad"))
+
+
+class ExactCutWindowEvidenceTests(unittest.TestCase):
+    @staticmethod
+    def make_source(path,cut_frame):
+        """Matched 720p procedural visual; only full-frame cut timing changes."""
+        import editor_ai as e
+        import cv2
+        import subprocess
+        w,h=1280,720
+        rng=np.random.default_rng(42)
+        texture=rng.integers(-32,33,size=(h,w),dtype=np.int16)
+        y,x=np.mgrid[:h,:w]
+        base=np.clip(100+34*np.sin(x/16)+27*np.sin(y/13)+texture,30,190).astype(np.uint8)
+        alt=np.clip(185+23*np.sin(x/23)+18*np.cos(y/19)+texture,80,240).astype(np.uint8)
+        cmd=[e.FFMPEG,"-v","error","-nostdin","-y","-f","rawvideo","-pix_fmt","bgr24","-s",f"{w}x{h}",
+             "-r","30","-i","-","-an","-c:v","libx264","-preset","ultrafast","-crf","17","-pix_fmt","yuv420p",str(path)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+            try:
+                for j in range(210):
+                    a=np.roll(base if j<cut_frame else alt,j*4,axis=1)
+                    if j<cut_frame:
+                        frame=cv2.merge((a,np.clip(a.astype(np.int16)+12,0,255).astype(np.uint8),a))
+                    else:
+                        frame=cv2.merge((np.clip(a.astype(np.int16)-25,0,255).astype(np.uint8),a,
+                                         np.clip(a.astype(np.int16)+8,0,255).astype(np.uint8)))
+                    # Marker is visible at only the requested candidate's
+                    # sampled center (not another candidate's picture).
+                    if 45<=j<=51:cv2.rectangle(frame,(600,320),(700,400),(25,25,245),-1)
+                    proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+            finally:proc.stdin.close()
+            if proc.wait()!=0:raise AssertionError("Silent visual control encode failed")
+
+    def test_exact_outside_cut_recovers_observed_event_but_actual_inside_cut_rejects(self):
+        import json
+        import random
+        import tempfile
+        from pathlib import Path
+        import editor_ai as e
+        a,b,target=1.125,2.125,1.625
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            for name,cut_frame,clean in (("after",66,True),("inside",62,False)):
+                path=root/f"{name}.mp4"
+                self.make_source(path,cut_frame)
+                info=e.media_info(path)
+                self.assertTrue(info["has_video"])
+                self.assertFalse(info["has_audio"])
+                # Only optional identity models are absent, not source
+                # pixel, sharpness, motion or exact cut observations.
+                with mock.patch.object(e,"face_detector",return_value=None), \
+                     mock.patch.object(e,"person_segmenter",return_value=None), \
+                     mock.patch.object(e,"person_size",return_value=None):
+                    analysis=e.analyze(path,info,None)
+                self.assertEqual(len(analysis["cut_times"]),1)
+                self.assertAlmostEqual(analysis["cut_times"][0],cut_frame/30,delta=.035)
+                self.assertEqual(e.shot_is_clean(analysis,a,b),clean)
+                self.assertGreater(float(np.min(analysis["qbin"][4:9])),.7)
+                self.assertGreater(float(np.min(analysis["motion"][4:9])),2.)
+                frame=e.grab_frame(path,target,w=320)
+                self.assertIsNotNone(frame)
+                red=float(((frame[:,:,2].astype(float)-frame[:,:,1])>110).mean())
+                self.assertGreater(red,.006)
+                # Independent full-window decode: only the matched negative
+                # actually includes the full-picture cut.
+                pictures=list(e.ffmpeg_frames(path,160,90,start=a,dur=1.,fps=30))
+                self.assertGreaterEqual(len(pictures),29)
+                delta=abs(float(pictures[-1].mean())-float(pictures[0].mean()))
+                if clean:
+                    self.assertLess(delta,15.)
+                    self.assertIn(8,analysis["exact_only_cut_bins"])
+                    self.assertEqual(e.window_penalty(analysis,a,b,False),0.)
+                else:
+                    self.assertGreater(delta,30.)
+                    self.assertGreaterEqual(e.window_penalty(analysis,a,b,False),1.5)
+                measured=e.collect_cands([analysis],1.,np.random.default_rng(919),False)
+                chosen=[c for c in measured if c["t"] in (.625,1.625,3.625,5.625)]
+                self.assertEqual(len(chosen),4)
+                story={};cards=[]
+                def ask(prompt,images):
+                    self.assertEqual(len(images),1)
+                    cards.extend(json.loads(prompt.split("Data: ",1)[1])["cards"])
+                    ids={c["at"]:c["n"] for c in cards}
+                    if all(t in ids for t in (.625,target,5.625)):
+                        return dict(hook=ids[.625],payoff=ids[target],resolution=ids[5.625],
+                                    intent="Keep the observed red marker.")
+                    return None
+                with mock.patch.object(e,"shot_desc",return_value=None), \
+                     mock.patch.object(e,"vision_describe",return_value=None), \
+                     mock.patch.object(e,"aesthetic_scores",return_value=None):
+                    order=e.plan_by_roles([analysis],chosen,[0.,1.,2.,3.],[1.]*3,None,3.,"hype",None,1.,[],
+                                          random.Random(1),[str(path)],story=story,
+                                          story_context={"brief":"Observed marker payoff"},ask_story=ask)
+                self.assertEqual(any(c["at"]==target for c in cards),clean,cards)
+                if clean:
+                    self.assertEqual(story["status"],"directed")
+                    self.assertEqual(story["anchors"]["payoff"]["at"],target)
+                    self.assertEqual(order[story["slots"]["payoff"]][1:],(0,target))
+                else:self.assertNotEqual(story["status"],"directed")
+
+                if clean:
+                    # Do not bypass unverified or independent coarse evidence,
+                    # uncertainty near the boundary, or any other exclusion.
+                    stale=dict(analysis);stale.pop("exact_only_cut_bins")
+                    self.assertGreaterEqual(e.window_penalty(stale,a,b,False),1.5)
+                    other=dict(analysis,scene=np.array(analysis["scene"],copy=True))
+                    other["scene"][6]=1.
+                    self.assertGreaterEqual(e.window_penalty(other,a,b,False),1.5)
+                    uncertain=dict(analysis,cut_times=[b+.01])
+                    self.assertGreaterEqual(e.window_penalty(uncertain,a,b,False),1.5)
+                    interior=dict(analysis,cut_times=[1.8,2.2])
+                    self.assertGreaterEqual(e.window_penalty(interior,a,b,False),1.5)
+                    rejected=dict(analysis,bad_windows=[(1.4,1.8)])
+                    self.assertGreaterEqual(e.window_penalty(rejected,a,b,False),4.)
+                    static=dict(analysis,motion=np.zeros_like(analysis["motion"]))
+                    self.assertGreaterEqual(e.window_penalty(static,a,b,False),3.)
+                    wrong=dict(analysis,person_mode=True,id_ref=True,needs_id=True,
+                               main=np.zeros_like(analysis["motion"]),other=np.ones_like(analysis["motion"]))
+                    self.assertFalse(e.shot_is_them(wrong,a,b)[0])
+                    self.assertGreaterEqual(e.window_penalty(wrong,a,b,False),5.)

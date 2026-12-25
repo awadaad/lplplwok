@@ -605,3 +605,11 @@ library; only style selection and general inspiration diversify by explicit
 group. Existing ungrouped references remain independent potential vote units
 without any assertion of statistical independence. No group is inferred from
 titles, tags or creator resemblance, and no discovery-only data can set one.
+
+## Boundary-aware source window eligibility
+
+An actual measured clean candidate was hidden by a coarse final scene bin
+marked solely for an exact cut after the window. The narrow fix preserves
+exact marker provenance and recovers that observed picture for the
+creative director; a matched actual interior-cut source, unknown evidence,
+bad windows, stillness and wrong identity remain excluded.

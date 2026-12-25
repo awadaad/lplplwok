@@ -1364,8 +1364,15 @@ def analyze(path, info, progress):
         cuts_ = [c_ for i_, c_ in enumerate(cuts_) if i_ == 0 or c_ - cuts_[i_ - 1] > 0.06]
         if cuts_ and len(scene):
             scene = np.array(scene, float)
+            exact_only = set()
             for c_ in cuts_:
-                scene[min(len(scene) - 1, int(c_ / STEP))] = 1.0
+                j=min(len(scene) - 1, int(c_ / STEP))
+                if scene[j]<=0:
+                    exact_only.add(j)
+                scene[j]=1.0
+            # Retain which coarse bins were added solely by exact timestamps.
+            # An independently observed coarse cut in that bin stays evidence.
+            an["exact_only_cut_bins"]=tuple(sorted(exact_only))
             an["cut_times"] = [float(c_) for c_ in cuts_]     # exact, for "no source cut inside a shot"
             log(f"scene cuts: {len(cuts_)} in {Path(path).name}")
     except Exception as e_:
@@ -3621,7 +3628,19 @@ def window_penalty(an, s, e, strict=True):
         pen += 1.0
     sc = an["scene"][i0 + 1:i1]
     if len(sc) and sc.max() > 0:
-        pen += 1.5
+        # A partial final 0.25s bin may have been marked solely because
+        # its known exact cut is AFTER this window. Do not charge a false
+        # interior cut. Keep genuine interior cuts and independent coarse
+        # observations (including uncertainty in old analysis without this
+        # provenance). A >=40ms gap guards exact detector/frame tolerance.
+        last=i1-1
+        exact=an.get("cut_times") or ()
+        outside=False
+        if (i1<=len(an["scene"]) and sc[-1]>0 and not np.any(sc[:-1]>0)
+                and last in an.get("exact_only_cut_bins",())):
+            tail=[c for c in exact if math.isfinite(c) and int(c/STEP)==last]
+            outside=bool(tail and min(tail)>=e+.04 and not any(s<c<e for c in exact))
+        if not outside:pen += 1.5
     cd_ = an.get("card")
     if cd_ is not None and len(cd_):
         j0 = int(i0 * len(cd_) / max(1, len(an["motion"])))
@@ -13055,7 +13074,7 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                 assets.append((path.name,st.st_size,st.st_mtime_ns))
             except OSError:
                 continue
-        return ("terminal-picture-evidence-v1",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
+        return ("terminal-picture-and-exact-cut-evidence-v2",STEP,tuple(inf.get(k) for k in ("w","h","duration","fps","has_audio","has_video")),
                 tuple(assets),AI_MODE,bool(AI.get("ok")),
                 tuple(os.getenv(k) for k in ("EDITOR_VISION","EDITOR_POSE","EDITOR_SEGMENT","EDITOR_MATTE")))
     for k, (p, inf) in enumerate(pairs):

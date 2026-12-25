@@ -388,3 +388,12 @@ For explicitly chronological silent requests, use the three grounded model ancho
   creator caps and all ungrouped behavior.
 - Report distinct measured works, explicit cohorts, grouped/ungrouped work
   counts and potential vote units without treating discovery rows as evidence.
+
+## v10 development checkpoint: avoid false source-window exclusions
+
+- Preserve provenance distinguishing coarse observations from bins added
+  solely by exact cut timestamps.
+- Correct a trailing partial-bin penalty only when its verified exact cut
+  lies wholly outside the queried time window; keep all other exclusions.
+- Verify matched actual decoded silent sources and observed grounded
+  storyboard cards, including the legitimate interior-cut control.

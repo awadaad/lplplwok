@@ -50,6 +50,18 @@ update automatically.
 
 ## Reading startup progress
 
+The development supervisor now claims its existing single-user launcher lock
+before publishing the shared status file and keeps that lock through the final
+status snapshot. A concurrent elevated launch that loses the lock does not
+publish a false failure, create a second editing worker or replace the active
+supervisor's progress with its own error. The read-only viewer no longer
+removes an existing status file; on a new launch it ignores snapshots started
+before that launch attempt, even if a just-stopped prior process left a fresh
+file. A genuine failure by the actual lock owner still shows its stage and
+error dialog. Reopen the status window to follow the active supervisor. This is
+a stable launcher change, requiring the verified full launcher ZIP once; normal
+engine release updates and Telegram-only version controls are unchanged.
+
 Telegram reports the background launch and active version. A startup error dialog shows recent steps. A clean installation has seven stages. A cached launch skips unnecessary stages.
 
 | Stage | Work |

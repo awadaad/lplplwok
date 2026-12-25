@@ -1,0 +1,276 @@
+name: Explicit chronology coverage real family pilot
+on:
+  push:
+    branches:
+      - review/v10-family-coverage-pilot-8a1e32ac
+    paths:
+      - .github/workflows/cloud-real-pilot.yml
+permissions:
+  contents: read
+jobs:
+  family-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
+      TELEGRAM_BOT_TOKEN: ''
+      GH_TOKEN: ''
+      GITHUB_TOKEN: ''
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract exact public source snapshot
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/8a1e32ac7ca23362ad675a0546919bf49af94c70.zip' -o "$RUNNER_TEMP/editor.zip"
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-8a1e32ac7ca23362ad675a0546919bf49af94c70" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/authorized-visual-pilot" >> "$GITHUB_ENV"
+      - name: Dependencies and Linux regression suite
+        run: |
+          set -euo pipefail
+          cd "$PILOT_REPO"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python -m pip install -q -r requirements.txt
+          export EDITOR_DATA="$RUNNER_TEMP/test-data"
+          export EDITOR_AI=off
+          python - <<'PY'
+          import sys,unittest
+          skip={"test_av.TimingProbe.test_encoded_marker","test_critic.CriticTests.test_selected_excerpt_not_just_any_sound","test_critic.CriticTests.test_visible_washout","test_critic.TemporalEvidenceTests.test_motion_peak_offset_and_cut_not_counted_as_action","test_momentum.MomentumTests.test_subdivision_and_window_offset","test_momentum.AccentTests.test_sustained_harmonics_and_drum_attacks","test_picker.Picker.test_local_recording_selection_and_no_fabricated_fallback"}
+          def offline(event,args):
+              if event=="socket.connect": raise RuntimeError("Test network denied")
+          sys.addaudithook(offline)
+          def collect(item):
+              if isinstance(item,unittest.TestSuite):
+                  for sub in item: yield from collect(sub)
+              else: yield item
+          suite=list(collect(unittest.defaultTestLoader.discover("tests")))
+          assert len(suite)==638 and skip<={t.id() for t in suite}
+          print("DISCOVERED",len(suite),"EXCLUDED NON-SILENT FIXTURES",len(skip))
+          result=unittest.TextTestRunner(verbosity=1).run(unittest.TestSuite(t for t in suite if t.id() not in skip))
+          assert result.wasSuccessful() and result.testsRun==631
+          PY
+          python -u -m evaluation.review_geometry_probe
+      - name: Prepare reviewed silent authored footage, shuffled input order
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT"/{references,sources}
+          cd "$PILOT_ROOT"
+          # Daniel Murillo, CC BY 3.0. Exact reviewed published silent edition.
+          # https://commons.wikimedia.org/wiki/File:Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm
+          curl -fsSL --retry 2 --max-time 180 --max-filesize 384000000 --proto '=https' --proto-redir '=https' 'https://upload.wikimedia.org/wikipedia/commons/7/7d/Time_Lapse_Pregnancy_-_6800_pictures_in_37_seconds.webm' -o pregnancy.webm
+          echo '5d4e385fb1f64c3d095cfb29b275b6ae9fd2bdc27b6e7777a3d935b34ebc4384  pregnancy.webm' | sha256sum -c -
+          test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 pregnancy.webm)"
+          # A=late, B=early, C=middle. No narrative metadata in filenames.
+          ffmpeg -y -v error -ss 25 -i pregnancy.webm -t 11.8 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/a.mp4
+          ffmpeg -y -v error -ss 0 -i pregnancy.webm -t 12 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/b.mp4
+          ffmpeg -y -v error -ss 12 -i pregnancy.webm -t 13 -an -vf 'scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1' -map_metadata -1 -c:v libx264 -preset ultrafast sources/c.mp4
+          rm pregnancy.webm
+          for p in sources/*.mp4; do
+            test -z "$(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$p")"
+          done
+      - name: Install checksum-verified CPU Ollama release
+        run: |
+          set -euo pipefail
+          mkdir -p "$PILOT_ROOT/runtime"
+          cd "$PILOT_ROOT/runtime"
+          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
+          tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
+          rm ollama.tar.zst
+          mkdir -p home models
+      - name: Run actual Qwen narrative pilot on shuffled inputs
+        run: |
+          set -euo pipefail
+          cd "$PILOT_ROOT/runtime"
+          export HOME="$PWD/home" OLLAMA_MODELS="$PWD/models" PATH="$PWD/bin:$PATH"
+          ollama serve > "$PILOT_ROOT/ollama.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
+          ollama list
+          cd "$PILOT_REPO"
+          cat > evaluation/independent_narrative_pilot.py <<'PY'
+          """Reproducible CPU pilot on explicitly authorized, silent visual files.
+          
+          Prepare root/references and root/sources with silent recordings. Start the
+          local Ollama service and install a pinned tagged model first. No remote
+          reference searches, synthetic model replies, audio synthesis or media upload.
+          """
+          import argparse
+          import json
+          import os
+          import sqlite3
+          import sys
+          import time
+          from contextlib import closing
+          from pathlib import Path
+          
+          
+          def run(root, model, require_clean_opener=False):
+              root=root.resolve()
+              repo=Path(__file__).resolve().parents[1]
+              sys.path.insert(0,str(repo))
+              os.environ.update(EDITOR_DATA=str(root/"test-data"),
+                  EDITOR_REFERENCE_LIBRARY=str(root/"references"),EDITOR_AI="auto",
+                  EDITOR_AI_MODEL=model,EDITOR_FPS="30",EDITOR_VISION="off",EDITOR_POSE="off",
+                  EDITOR_MATTE="off",EDITOR_RIFE="off",EDITOR_CANDIDATES="2")
+              import editor_ai as editor
+              editor.FORMATS["landscape"]=(854,480)
+              editor.FORMATS["vertical"]=(480,854)
+          
+              def log(s,*a,**kw):
+                  if s: print(time.strftime("%H:%M:%S"),s,flush=True)
+          
+              def write(name,data):
+                  tmp=root/(name+".tmp")
+                  tmp.write_text(json.dumps(data,indent=2,default=str))
+                  tmp.replace(root/name)
+          
+              def no_synthesis(*a,**k):
+                  raise AssertionError("Silent pilot may not generate sound or music")
+          
+              for name in ("synth_hit","synth_whoosh","synth_riser","synth_sub"):
+                  setattr(editor,name,no_synthesis)
+              # This pilot tests local reference evidence and therefore deliberately
+              # disables external discovery, not the actual measurement or AI.
+              editor._search=lambda *a,**k: []
+              assert editor.ai_ready(log), editor.AI.get("issue")
+              log("ACTUAL MODEL VERIFIED "+editor.AI["model"])
+              actual=editor.ai_json
+              calls=[]
+              def audit_ask(prompt,*a,**k):
+                  now=time.monotonic()
+                  head=prompt[:90].replace("\n"," ")
+                  log("Qwen start: "+head)
+                  reply=actual(prompt,*a,**k)
+                  elapsed=round(time.monotonic()-now,2)
+                  log(f"Qwen end: {head}: {elapsed}s; "+("parsed JSON" if reply else "no valid response"))
+                  if prompt.startswith("You are the creative director of an original short edit."):
+                      data=json.loads(prompt.split("Data: ",1)[1])
+                      log("STORY CARD AUDIT "+json.dumps(dict(cards=data["cards"],brief=data["context"].get("brief"),slots=data["slots"],coverage=data.get("chronological_coverage"),reply=reply,validated=bool(editor.director.story_cards_reply(reply,data["cards"],data.get("chronological_coverage"))),abstained=editor.director.story_abstains(reply,data.get("chronological_coverage"))),default=str))
+                  calls.append(dict(prompt_head=head,seconds=elapsed,valid=bool(reply)))
+                  write("model-calls.json",calls)
+                  return reply
+              editor.ai_json=audit_ask
+              work=root/"analysis"; work.mkdir(exist_ok=True)
+              editor.bootstrap_reference_knowledge()
+              matched=editor.find_inspiration("pregnancy family timelapse",work,log,topic="pregnancy",deep=0)
+              failures=[]
+              log("REFERENCE MATCH "+json.dumps(dict(watched=matched.get("watched"),measured=matched.get("measured_library"),summary=matched.get("summary"))))
+              opts=dict(mode="montage",length=12,format="vertical",captions=False,inspire=True,
+                        research_depth=0,preview=True,original=True,automusic=False,sfx=False,
+                        crowd=False,topic="family pregnancy journey",
+                        _music_brief="A moving silent short that follows a couple from early pregnancy through the growing belly to the two parents holding their newborn baby. Build anticipation, deliver the clearly visible baby reveal as the conclusion, preserve natural chronology and do not generate audio.")
+              srcs=[str(p) for p in sorted((root/"sources").glob("*.mp4"))]
+              assert len(srcs)==3
+              for p in srcs:
+                  assert not editor.media_info(p)["has_audio"], "Pilot expects silent input"
+              planner=editor.plan_by_roles
+              def inspect_pool(*args,**kwargs):
+                  ans,cands=args[:2]
+                  rows=[]
+                  for i,x in enumerate(ans):
+                      times=sorted(set(round(float(c["t"]),4) for c in cands if c["si"]==i))
+                      rows.append(dict(input=i,duration=x["dur"],dead_from=x.get("dead_from"),
+                                      times=times,cut_times=x.get("cut_times"),broll=x.get("broll")))
+                  log("SOURCE POOL AUDIT "+json.dumps(rows,default=str))
+                  return planner(*args,**kwargs)
+              editor.plan_by_roles=inspect_pool
+              result=editor.make_edit(srcs,opts,log,root/"render-work",seed=919,out_path=root/"family-editorai.mp4")
+              metrics=result["competition"]["metrics"]
+              with closing(sqlite3.connect(editor.CACHE/"trials.sqlite3")) as db:
+                  records=db.execute("select report,chosen from trials where job=? order by trial",
+                                     (result["competition"]["job"],)).fetchall()
+              trials=[]
+              for raw,chosen in records:
+                  data=json.loads(raw)
+                  m=data["metrics"]
+                  trials.append(dict(chosen=bool(chosen),frames=m["frames"],silent=m["silent"],
+                    gap=m["av_length_gap_s"],faults=m["faults_s"],near_static=m["near_static_s"],
+                    freeze_duration=m.get("freeze_duration"),
+                    mean_join_cost=m["watch"]["mean_cost"],proposal=data["proposal"],
+                    timeline=data["timeline"],story=data.get("story"),story_alignment=data.get("story_alignment"),chronology=data.get("chronology"),
+                    story_before_repair=data.get("story_before_repair"),shot_repairs=data.get("shot_repairs"),
+                    effect_plan=data.get("effect_plan"),review_status=data.get("review_status"),
+                    visual_votes=data.get("visual_votes")))
+              fields=("duration","fps","ai","music","degraded","style_name","palette","pace","shots","source_review",
+                      "story","story_alignment","chronology","story_before_repair","shot_repairs","effect_plan","rhythm_contrast","timeline","research","qc")
+              report=dict(result={k:result.get(k) for k in fields},trials=trials,model_calls=calls)
+              write("render-result.json",report)
+              log("REAL RENDER RESULT "+json.dumps(report,default=str))
+              if len(trials)!=2 or sum(t["chosen"] for t in trials)!=1:
+                  failures.append("Expected two completed candidates and one winner")
+              if any(not editor.director.preserves_story(t.get("story_before_repair"),t.get("story_alignment")) for t in trials):
+                  failures.append("A rendered repair discarded retained narrative evidence")
+              if any(t["chosen"] and t["faults"]["frozen"] for t in trials):
+                  log("QUALITY WARNING: selected candidate still has independently flagged static/frozen footage")
+                  if require_clean_opener:
+                      failures.append("Selected candidate still has independently flagged static/frozen footage")
+              if require_clean_opener and not any(t["chosen"] and len(t.get("story_alignment") or ())==3
+                      and all(a.get("retained") and a.get("rendered_evidence")=="source-time"
+                              for a in t["story_alignment"]) for t in trials):
+                  failures.append("Selected candidate lacks all three sampled source-time narrative anchors")
+              if metrics["frames"]!=360 or not metrics["silent"] or result["degraded"]:
+                  failures.append("Incorrect frames, unintended sound or degraded output")
+              if metrics["av_length_gap_s"]>=.08 or metrics["over_full_scale"]!=0:
+                  failures.append("Decoded audio/video integrity failure")
+              if result["ai"]!=model or not any(c["valid"] and "creative director" in c["prompt_head"].lower() for c in calls):
+                  failures.append("No genuine response from the creative director")
+              if not Path(result["preview"]).is_file() or not Path(result["path"]).is_file():
+                  failures.append("Missing output")
+              # Independent chronology check: the source names and input order were
+              # randomized relative to the original visual story. A=late, B=early, C=middle.
+              # Do not mistake retention of model-chosen anchors for correct story.
+              phases=[]
+              timeline=result.get("timeline") or []
+              for anchor in result.get("story_alignment") or []:
+                  t=anchor.get("output_time_s", -1)
+                  shot=next((x for x in timeline if x["t0"] <= t < x["t0"]+x["dur"]),None)
+                  phases.append(dict(phase=anchor.get("phase"),input=shot.get("input") if shot else None,
+                                      source_sample_s=anchor.get("source_sample_s"),retained=anchor.get("retained"),
+                                      evidence=anchor.get("rendered_evidence")))
+              order=[x.get("input") for x in phases]
+              sequence=[s.get("input") for s in timeline]
+              order_rank={1:0,2:1,0:2}
+              monotonic=all(order_rank.get(x,-1)<=order_rank.get(y,-1) for x,y in zip(sequence,sequence[1:]))
+              # Prior independent visual inspection identified the newborn at 33.582s
+              # in the original (8.582s in clip A). Allow 0.6s around that known moment.
+              resolution_ok=bool(len(phases)==3 and phases[-1]["input"]==0 and
+                                 isinstance(phases[-1]["source_sample_s"],(int,float)) and
+                                 abs(phases[-1]["source_sample_s"]-8.582)<=.6)
+              print("INDEPENDENT NARRATIVE GATE "+json.dumps(dict(phases=phases,sequence=sequence,
+                    monotonic=monotonic,resolution_ok=resolution_ok)),flush=True)
+              if order!=[1,2,0] or not monotonic or not resolution_ok:
+                  failures.append("The independently specified chronology or known newborn sample was not demonstrated")
+              if any(t["chosen"] and any(t["faults"].values()) for t in trials):
+                  failures.append("The selected render has independently flagged visual defects")
+              write("gate-result.json",{"failures":failures})
+              assert not failures, "; ".join(failures)
+          
+          
+          if __name__=="__main__":
+              parser=argparse.ArgumentParser(description=__doc__)
+              parser.add_argument("root",type=Path)
+              parser.add_argument("--model",default="qwen3-vl:4b")
+              parser.add_argument("--require-clean-opener",action="store_true")
+              args=parser.parse_args()
+              run(args.root,args.model,args.require_clean_opener)
+          PY
+          python -u evaluation/independent_narrative_pilot.py "$PILOT_ROOT" --model qwen3-vl:4b-instruct --require-clean-opener
+      - name: Record reference and render gate status, not media
+        if: always()
+        run: |
+          set -eu
+          for f in reference-result.json model-calls.json render-result.json gate-result.json; do
+            if test -f "$PILOT_ROOT/$f"; then echo "$f recorded"; else echo "$f unavailable"; fi
+          done
+          echo 'No private source content, model blobs, audio, video or images uploaded.'

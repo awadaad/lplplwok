@@ -541,3 +541,142 @@ if __name__=="__main__":
         print(json.dumps(run(),indent=2))
     else:
         unittest.main()
+
+
+class ActivePictureGradeTests(unittest.TestCase):
+    """Actual silent masters: discarded padding is not exposure evidence."""
+
+    @staticmethod
+    def source(editor,path,frames):
+        _,h,w,_=frames.shape
+        subprocess.run([editor.FFMPEG,"-v","error","-nostdin","-f","rawvideo","-pix_fmt","bgr24",
+                        "-s",f"{w}x{h}","-r",str(FPS),"-i","pipe:0","-an","-threads","1",
+                        "-c:v","ffv1","-pix_fmt","bgr0",str(path)],input=frames.tobytes(),
+                       check=True,stderr=subprocess.PIPE,timeout=60)
+
+    @staticmethod
+    def actual_render(editor,root,srcs,infos,plan,label,prior=False):
+        import copy
+        popen,reader,matching=editor.subprocess.Popen,editor.ShotReader,editor.shot_color_luts
+        times,muxes=[],[]
+        class Reader(reader):
+            def get(self,*a,**kw):
+                frame=super().get(*a,**kw)
+                times.append(self.sample_time)
+                return frame
+        def mux(cmd,*args,**kwargs):
+            cmd=list(cmd)
+            if "-map" in cmd and "1:a" in cmd:
+                pos=cmd.index("-i",cmd.index("-i")+1)
+                del cmd[pos:pos+2]
+                for flag,val in (("-map","1:a"),("-c:a","copy")):
+                    i=next(i for i in range(len(cmd)-1) if cmd[i:i+2]==[flag,val])
+                    del cmd[i:i+2]
+                cmd.insert(-1,"-an")
+                assert "unused-no-audio" not in cmd
+                muxes.append(True)
+            return popen(cmd,*args,**kwargs)
+        def grade(plan,srcs,infos=None):
+            # The previous code measured exactly the same decoded
+            # thumbnails but ignored the render's admitted crop.
+            return matching(plan,srcs,None if prior else infos)
+        style=dict(contrast=1.,sat=1.,looks=True,grade=False,sharpen=0.,
+                   vignette=False,grain=0.,loop=True,glow=0.)
+        out=root/(label+".mp4")
+        with patch.object(editor,"master_audio",return_value="unused-no-audio"), \
+             patch.object(editor,"pick_encoder",return_value="libx264"),patch.object(editor,"ShotReader",Reader), \
+             patch.object(editor,"shot_color_luts",side_effect=grade), \
+             patch.object(editor.subprocess,"Popen",side_effect=mux),patch.dict(editor.os.environ,EDITOR_RIFE="off"):
+            editor.render(copy.deepcopy(plan),srcs,infos,root,None,None,out,style,"crop",None,None)
+        assert muxes==[True]
+        assert not subprocess.check_output([editor.FFPROBE,"-v","error","-select_streams","a",
+            "-show_entries","stream=index","-of","csv=p=0",str(out)]).strip()
+        data=subprocess.check_output([editor.FFMPEG,"-v","error","-i",str(out),"-an","-f","rawvideo",
+                                      "-pix_fmt","bgr24","pipe:1"],timeout=60)
+        frames=np.frombuffer(data,np.uint8).reshape(-1,OUT_H,OUT_W,3)
+        assert len(frames)==len(times)==90 and all(t is not None for t in times)
+        return frames,times
+
+    def test_decoded_matching_excludes_admitted_discarded_near_black_pillarbox(self):
+        import hashlib
+        import editor_ai as editor
+        with tempfile.TemporaryDirectory() as td,patch.multiple(editor,W=OUT_W,H=OUT_H,FPS=FPS):
+            root=Path(td)
+            frames=[]
+            # Nonextreme grayscale/chromatic plateaus distinguish exposure
+            # and color without confusing actual matching with compression.
+            colors=[(65,75,90),(95,110,135),(132,148,160),(175,183,194),(213,215,220),(53,56,60)]
+            for i in range(45):
+                frame=np.zeros((OUT_H,OUT_W,3),np.uint8)
+                for j,color in enumerate(colors):
+                    frame[j*53:(j+1)*53 if j<5 else OUT_H]=color
+                cv2.rectangle(frame,(50+i%25,110),(75+i%25,140),(140,145,150),-1)
+                frames.append(frame)
+            active=np.stack(frames)
+            padded=np.pad(active,((0,0),(0,0),(90,90),(0,0)),constant_values=16)
+            a,b=root/"full.mkv",root/"encoded-padding.mkv"
+            self.source(editor,a,active)
+            self.source(editor,b,padded)
+            paths=[a,b];srcs=[str(p) for p in paths]
+            hashes=[hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
+            infos=[editor.media_info(p) for p in srcs]
+            for p,info in zip(srcs,infos):
+                self.assertFalse(info["has_audio"])
+                with patch.object(editor,"face_detector",return_value=None), \
+                     patch.object(editor,"person_segmenter",return_value=None), \
+                     patch.object(editor,"person_size",return_value=None):
+                    analysis=editor.analyze_video(p,info)
+                info["box"]=analysis["box"]
+            self.assertEqual(infos[0]["box"],(0.,0.,1.,1.))
+            # The existing analyzer admits a conservative crop, not hand
+            # annotated ground truth. The camera's centered viewport then
+            # presents the same authored 180px active picture in both.
+            self.assertTrue(.20<infos[1]["box"][0]<.26)
+            self.assertTrue(.74<infos[1]["box"][2]<.80)
+            plan=[editor.shot(si,0.,1.,t0=float(j),zoom="static",base=1.,zi=0.,no_track=True)
+                  for j,si in enumerate([0,1,0])]
+            before,bt=self.actual_render(editor,root,srcs,infos,plan,"before",prior=True)
+            after,at=self.actual_render(editor,root,srcs,infos,plan,"after")
+            self.assertEqual(bt,at)
+            self.assertEqual(hashes,[hashlib.sha256(p.read_bytes()).hexdigest() for p in paths])
+            def mismatch(fr):
+                return float(np.mean(np.abs(fr[:30].astype(np.int16)-fr[30:60].astype(np.int16))))
+            old,new=mismatch(before),mismatch(after)
+            self.assertGreater(old,25.)
+            self.assertLess(new,8.)
+            self.assertLess(new,old*.25)
+            # Other unboxed shots need no corrective new grade. Encoding
+            # context may differ by a rounding level, compare decoded flat
+            # patches instead of compressed container bytes.
+            def swatch(fr,shot,j):
+                return np.median(fr[shot*30+15,j*53+10:j*53+40,40:100],axis=(0,1))
+            for j in (0,1,3,4,5):
+                np.testing.assert_allclose(swatch(before,0,j),swatch(after,0,j),atol=2.)
+                np.testing.assert_allclose(swatch(before,2,j),swatch(after,2,j),atol=2.)
+            old_shadow=swatch(before,1,0);new_shadow=swatch(after,1,0)
+            old_highlight=swatch(before,1,4);new_highlight=swatch(after,1,4)
+            self.assertGreater(float(np.abs(old_shadow-swatch(before,0,0)).mean()),35.)
+            self.assertLess(float(np.abs(new_shadow-swatch(after,0,0)).mean()),12.)
+            self.assertGreater(float(np.abs(old_highlight-swatch(before,0,4)).mean()),20.)
+            self.assertLess(float(np.abs(new_highlight-swatch(after,0,4)).mean()),4.)
+            # Without actual admitted cropping, the original estimator is
+            # unchanged. Intentional dark/film looks remain distinctly
+            # contrasted and must not be homogenized by this correction.
+            plain=[editor.shot(0,0.,1.,t0=float(j),zoom="static",base=1.,zi=0.,no_track=True,look=look)
+                   for j,look in enumerate((None,"dark","film"))]
+            c0,ct0=self.actual_render(editor,root,srcs,infos,plain,"contrast-old",prior=True)
+            c1,ct1=self.actual_render(editor,root,srcs,infos,plain,"contrast-new")
+            self.assertEqual(ct0,ct1)
+            np.testing.assert_array_equal(c0,c1)
+            self.assertGreater(float(swatch(c1,0,0).mean()-swatch(c1,1,0).mean()),15.)
+            # A malformed or too-small crop cannot justify excluding any
+            # pixels. The two-input form remains the exact original path.
+            base=editor.shot_color_luts(plan,srcs)
+            for box in (None,(float("nan"),0,1,1),(-.1,0,1,1),(1,0,.5,1),(.4,.4,.401,.401)):
+                unknown=[infos[0],dict(infos[1],box=box)]
+                for expected,actual in zip(base,editor.shot_color_luts(plan,srcs,unknown)):
+                    np.testing.assert_array_equal(expected,actual)
+            print(json.dumps(dict(old_active_mae=old,new_active_mae=new,crop=infos[1]["box"],frames=len(at),
+                shadow_before=old_shadow.tolist(),shadow_after=new_shadow.tolist(),
+                highlight_before=old_highlight.tolist(),highlight_after=new_highlight.tolist(),
+                contrast_control_identical=True)))

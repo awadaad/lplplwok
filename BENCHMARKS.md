@@ -3478,3 +3478,33 @@ gates. These controls use inert local placeholder bytes and numerical
 analyzer metadata only, not decoded or generated non-silent audio.
 They demonstrate candidate coverage and exact selected-section
 provenance, not preference for any real song or artist.
+
+### Color matching excludes already discarded picture padding
+
+On d4e92cdf, cross-shot color matching sampled the whole decoded source
+thumbnail even when the real render removed the admitted analysis crop.
+Near-black compressed letterbox/pillarbox pixels at 13–17 luma can survive
+its existing extreme-pixel exclusion, making otherwise identical visible
+images receive different exposure and channel gains.
+
+An authored silent control uses identical moving 180×320/30 fps active
+picture in unboxed and 90px-per-side intensity-16 padded lossless sources.
+The existing analyzer independently returned the conservative normalized
+crop (0.229167, 0, 0.770833, 1); real centered portrait writer geometry
+then shows the same active picture. On three one-second shots, decoded
+mean absolute active-channel difference changed from 36.6777 to 5.9959
+levels, an 83.65% reduction. The unboxed dark swatch [63,73,86] (BGR)
+previously jumped to [102,115,133] on the padded shot; it now reads
+[72,82,95]. The highlight [210,213,218] previously became [235,241,251],
+now [212,215,220]. All 90 writer frames, logical source-time traces and
+source byte fingerprints are retained.
+
+The correction scopes the existing thumbnail estimator to the validated
+normalized picture crop already used by the renderer; missing, invalid
+or inadequate-area crop evidence keeps the original sampling. Original
+matching equations, gain limits, camera, tone curves and explicit looks
+are unchanged. Actual unboxed dark/film contrast controls are
+pixel-identical decoded before and after. Residual difference is expected
+with the analyzer's conservative crop and sampling/encoding; the test does
+not claim perfect color matching, HDR tone mapping or human preference.
+No external media, music or learned model was used.

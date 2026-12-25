@@ -8717,9 +8717,14 @@ def vhs_fx(img, i):
     return out
 
 
-def shot_color_luts(plan, srcs):
-    """Colour matching between shots (like a colourist does before the grade): every shot's average colour and
-    contrast is pulled towards the edit's median, so clips from different videos look like one edit."""
+def shot_color_luts(plan, srcs, infos=None):
+    """Colour matching between shots, using only the admitted picture area.
+
+    The renderer already removes analyzed letterbox/pillarbox padding. Do
+    not use those discarded pixels as exposure/color evidence: compressed
+    near-black bars may survive the ordinary extreme-pixel exclusion.
+    With no admitted crop, preserve the original sampling and treatment.
+    """
     stats = []
     for p in plan:
         try:
@@ -8729,6 +8734,19 @@ def shot_color_luts(plan, srcs):
         if fr is None:
             stats.append(None)
             continue
+        if infos is not None:
+            try:
+                box = tuple(float(v) for v in infos[p["src"]].get("box", (0., 0., 1., 1.)))
+                x0,y0,x1,y1=box
+                if (0. <= x0 < x1 <= 1. and 0. <= y0 < y1 <= 1.
+                        and box != (0., 0., 1., 1.)):
+                    h,w=fr.shape[:2]
+                    left,top=math.ceil(x0*w),math.ceil(y0*h)
+                    right,bottom=math.floor(x1*w),math.floor(y1*h)
+                    if (right-left)*(bottom-top)>=64 and right>left and bottom>top:
+                        fr=fr[top:bottom,left:right]
+            except (TypeError,ValueError,KeyError,IndexError,AttributeError,OverflowError):
+                pass  # absent/malformed crop cannot justify excluding picture
         f = fr.reshape(-1, 3).astype(np.float32)
         lumv = f.mean(1)
         keep = (lumv > 12) & (lumv < 245)                 # ignore pure black/white borders
@@ -9948,7 +9966,7 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
     total_frames = sum(counts)
     glow_base = style.get("glow", 0.2)
     tfx = titles if isinstance(titles, TitleFX) else None
-    color_luts = shot_color_luts(plan, srcs)
+    color_luts = shot_color_luts(plan, srcs, infos)
     pfx = PersonFX() if any(p.get("aura") or p.get("pop") or p.get("eyes") or p.get("doodle") or p.get("fx3d") == "wire" or p.get("layered_treatment")
                             for p in plan) else None
     acol = AURA_COLORS.get(style.get("palette"), (255, 255, 255))

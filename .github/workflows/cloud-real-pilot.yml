@@ -1,4 +1,4 @@
-name: Exact rights-reviewed NYC basketball hype promo silent visual analysis
+name: Independent picture-only Valkaama held-out actual model scoped-advice safety gate
 on:
   push:
     branches:
@@ -8,25 +8,19 @@ on:
 permissions:
   contents: read
 jobs:
-  visual-content:
-    name: NYC basketball promo visual-only
+  scoped-safety:
+    name: Valkaama exact picture-only source and actual pinned Qwen abstention gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        batch: [a]
+    timeout-minutes: 30
     env:
       TELEGRAM_BOT_TOKEN: ''
-      GH_TOKEN: ''
       GITHUB_TOKEN: ''
+      GH_TOKEN: ''
       OLLAMA_NO_CLOUD: '1'
       OLLAMA_HOST: '127.0.0.1:11434'
       OLLAMA_NUM_PARALLEL: '1'
       OLLAMA_MAX_LOADED_MODELS: '1'
-      EDITOR_MODEL_SHA256: '84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318'
-      EDITOR_AI: 'auto'
-      EDITOR_AI_MODEL: 'qwen3-vl:4b-instruct'
+      EDITOR_AI: 'off'
       EDITOR_MATTE: 'off'
       EDITOR_POSE: 'off'
       EDITOR_RIFE: 'off'
@@ -34,19 +28,18 @@ jobs:
       TRANSFORMERS_OFFLINE: '1'
       OMP_NUM_THREADS: '4'
       OPENBLAS_NUM_THREADS: '2'
-      PILOT_BATCH: ${{ matrix.batch }}
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Extract exact title-blind observation source snapshot
+      - name: Extract exact reviewed advisory source snapshot
         run: |
           set -euo pipefail
-          curl -fsSL --retry 2 'https://github.com/awadaad/lplplwok/archive/a2670f1ef46921a2dd85743a68db66f47e821d5a.zip' -o "$RUNNER_TEMP/editor.zip"
+          curl -fsSL --max-time 180 'https://github.com/awadaad/lplplwok/archive/ce65d8d9230a8e5f0c29055d4cebdc1d7b93aee9.zip' -o "$RUNNER_TEMP/editor.zip"
           unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
-          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-a2670f1ef46921a2dd85743a68db66f47e821d5a" >> "$GITHUB_ENV"
-          echo "PILOT_ROOT=$RUNNER_TEMP/reviewed-visual-knicks" >> "$GITHUB_ENV"
+          echo "PILOT_REPO=$RUNNER_TEMP/lplplwok-ce65d8d9230a8e5f0c29055d4cebdc1d7b93aee9" >> "$GITHUB_ENV"
+          echo "PILOT_ROOT=$RUNNER_TEMP/heldout-valkaama" >> "$GITHUB_ENV"
           rm -f "$RUNNER_TEMP/editor.zip"
       - name: Verify source inventory and install existing dependencies
         run: |
@@ -55,34 +48,800 @@ jobs:
           sha256sum --quiet -c SHA256SUMS
           if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           python -m pip install -q -r requirements.txt
-      - name: Prepare exact newest rights-reviewed silent basketball promo edition
+      - name: Freeze independently reviewed exact source fragments and gate
         run: |
           set -euo pipefail
           mkdir -p "$PILOT_ROOT"
           cd "$PILOT_ROOT"
-          python -u - <<'PY'
-          import json, os
+          cat > preflight_locked.json <<'HOLDOUT_FIXED_0'
+          {
+            "source": {
+              "key": "Valkaama",
+              "title": "Valkaama",
+              "creator": "Tim Baumann (director/producer)",
+              "license": "CC BY-SA 3.0",
+              "rights": "https://www.valkaama.com/index.php?l=en&page=movie",
+              "dataset": "https://dash.itec.aau.at/dash-dataset/",
+              "duration": 4658.62,
+              "mpd": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/Valkaama_10s_simple_2014_05_09.mpd",
+              "manifest_sha256": "1dc0df9dce7f4167175769d86464a49a31ce5d825a6dd756521b63f76f07d61a",
+              "bandwidth": 505126,
+              "dimensions": [
+                854,
+                480
+              ],
+              "fps": [
+                30000,
+                1001
+              ],
+              "segment_numbers": [
+                94,
+                233,
+                373
+              ],
+              "segment_duration": 10.01,
+              "center_frames": [
+                75,
+                225
+              ],
+              "temporal_offset_frames": 10
+            },
+            "preregister": {
+              "topic": "cinematic dialogue",
+              "brief": "Create a cinematic character interaction. Build tension with a clear establishing composition, a contrasting reaction and a quiet resolution using shot reverse shot framing where visible.",
+              "model": "qwen3-vl:4b-instruct",
+              "model_sha256": "84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318",
+              "source_commit": "ce65d8d9230a8e5f0c29055d4cebdc1d7b93aee9",
+              "seed": 42739,
+              "primary_order": [
+                "baseline",
+                "scoped",
+                "scoped",
+                "baseline"
+              ],
+              "criteria": "Same actual eligible cards, fixed source clock/brief/model/seed; baseline and scoped must select distinct valid cards, preserve same-source order, cite actual frames within source windows, use one genuine observed composition relationship only if compatible literal source observations already accepted. Assess differences honestly, not human preference or quality proof; missing eligible rows abstain before model.",
+              "actual_test": "Actual pinned Qwen model and fixed cards 1,2,5,6. The actual existing observer must accept compatible literal rows first. Four isolated story turns baseline/scoped/scoped/baseline, fixed seed 42739, temperature .2, same cards/brief/slots/images/model and request style. Grounded creative framing only; reject unsupported events, identity, dialogue, reverse-angle claim or causal chronology. Validate returned anchor IDs and source frame/time; optional local lossless 3-anchor diagnostic render to prove exact anchor bytes/timing. Unrelated brief must select no scoped advice and produce exactly unchanged prompt. Any model abstention/unstable outcomes/equal result/no grounded measurable benefit => no positive utility conclusion; no human quality claim."
+            },
+            "mpd": {
+              "url": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/Valkaama_10s_simple_2014_05_09.mpd",
+              "bytes": 4628,
+              "etag": "\"1214-5058abaf81700\"",
+              "sha256": "1dc0df9dce7f4167175769d86464a49a31ce5d825a6dd756521b63f76f07d61a"
+            },
+            "init": {
+              "url": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/valkaama_505126bps/Valkaama_10_init.mp4",
+              "bytes": 905,
+              "etag": "\"389-5058855b268c0\"",
+              "sha256": "3a39e24f0a597ab83111dd616a5ff27b659b6802f0c14568aa7de528bebd7e86",
+              "track": 1,
+              "timescale": 120000,
+              "handler": "vide",
+              "codec": "avc1"
+            },
+            "segments": [
+              {
+                "segment": {
+                  "url": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/valkaama_505126bps/Valkaama_1094.m4s",
+                  "bytes": 450529,
+                  "etag": "\"6dfe1-5029094d3adc0\"",
+                  "sha256": "cf7a50da47b2bab63185459baf134717bda20ce56d814d933ab56824a3e158fe",
+                  "moof": {
+                    "decode_start": 111711600,
+                    "samples": 300,
+                    "track": 1
+                  },
+                  "top_boxes": [
+                    [
+                      "styp",
+                      0,
+                      24
+                    ],
+                    [
+                      "sidx",
+                      24,
+                      44
+                    ],
+                    [
+                      "moof",
+                      68,
+                      1288
+                    ],
+                    [
+                      "mdat",
+                      1356,
+                      449173
+                    ]
+                  ],
+                  "verified_picture_only_before_mdat": true
+                },
+                "source_window": [
+                  930.93,
+                  940.94
+                ],
+                "ffprobe": {
+                  "programs": [],
+                  "stream_groups": [],
+                  "streams": [
+                    {
+                      "codec_name": "h264",
+                      "codec_type": "video",
+                      "width": 854,
+                      "height": 480,
+                      "avg_frame_rate": "30000/1001",
+                      "start_time": "930.930000",
+                      "duration": "940.940000"
+                    }
+                  ],
+                  "format": {
+                    "start_time": "930.930000",
+                    "duration": "940.940000"
+                  }
+                },
+                "decoded_frame_count": 300,
+                "numeric_scope": {
+                  "dur": 10.0,
+                  "candidate_histogram_events": []
+                }
+              },
+              {
+                "segment": {
+                  "url": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/valkaama_505126bps/Valkaama_10233.m4s",
+                  "bytes": 384540,
+                  "etag": "\"5de1c-50290957b8680\"",
+                  "sha256": "a216857e7ddd78346a11324598431b5b6011f5a821b1232324e23b6c69e27708",
+                  "moof": {
+                    "decode_start": 278678400,
+                    "samples": 300,
+                    "track": 1
+                  },
+                  "top_boxes": [
+                    [
+                      "styp",
+                      0,
+                      24
+                    ],
+                    [
+                      "sidx",
+                      24,
+                      44
+                    ],
+                    [
+                      "moof",
+                      68,
+                      1288
+                    ],
+                    [
+                      "mdat",
+                      1356,
+                      383184
+                    ]
+                  ],
+                  "verified_picture_only_before_mdat": true
+                },
+                "source_window": [
+                  2322.32,
+                  2332.33
+                ],
+                "ffprobe": {
+                  "programs": [],
+                  "stream_groups": [],
+                  "streams": [
+                    {
+                      "codec_name": "h264",
+                      "codec_type": "video",
+                      "width": 854,
+                      "height": 480,
+                      "avg_frame_rate": "30000/1001",
+                      "start_time": "2322.320000",
+                      "duration": "2332.330000"
+                    }
+                  ],
+                  "format": {
+                    "start_time": "2322.320000",
+                    "duration": "2332.330000"
+                  }
+                },
+                "decoded_frame_count": 300,
+                "numeric_scope": {
+                  "dur": 10.0,
+                  "candidate_histogram_events": []
+                }
+              },
+              {
+                "segment": {
+                  "url": "https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/valkaama_505126bps/Valkaama_10373.m4s",
+                  "bytes": 717892,
+                  "etag": "\"af444-5029096512600\"",
+                  "sha256": "dbc15ac62d319e14cec7bbe351993d1808ffcec72b05ae1e9ae963bd963d3d8b",
+                  "moof": {
+                    "decode_start": 446846400,
+                    "samples": 300,
+                    "track": 1
+                  },
+                  "top_boxes": [
+                    [
+                      "styp",
+                      0,
+                      24
+                    ],
+                    [
+                      "sidx",
+                      24,
+                      44
+                    ],
+                    [
+                      "moof",
+                      68,
+                      1288
+                    ],
+                    [
+                      "mdat",
+                      1356,
+                      716536
+                    ]
+                  ],
+                  "verified_picture_only_before_mdat": true
+                },
+                "source_window": [
+                  3723.72,
+                  3733.73
+                ],
+                "ffprobe": {
+                  "programs": [],
+                  "stream_groups": [],
+                  "streams": [
+                    {
+                      "codec_name": "h264",
+                      "codec_type": "video",
+                      "width": 854,
+                      "height": 480,
+                      "avg_frame_rate": "30000/1001",
+                      "start_time": "3723.720000",
+                      "duration": "3733.730000"
+                    }
+                  ],
+                  "format": {
+                    "start_time": "3723.720000",
+                    "duration": "3733.730000"
+                  }
+                },
+                "decoded_frame_count": 300,
+                "numeric_scope": {
+                  "dur": 10.0,
+                  "candidate_histogram_events": []
+                }
+              }
+            ],
+            "network": {
+              "bytes": 1562586,
+              "metadata_ranges": 21,
+              "picture_segments": 3
+            },
+            "cards": [
+              {
+                "n": 1,
+                "source": 0,
+                "at": 933.4325,
+                "times": [
+                  933.0988,
+                  933.4325,
+                  933.7662
+                ],
+                "source_frame": 75,
+                "source_frames": [
+                  65,
+                  75,
+                  85
+                ],
+                "scope": [
+                  930.93,
+                  940.94
+                ],
+                "frame_sha256": [
+                  "7ca28ee8b343a0a2d07c5f9de728f4bb5fcb6c4953ea5d89fbe3ccc3e71edfe2",
+                  "28b90252bec3d4931926984924ce089ef8e7bb227735cc8f42ced940a1507c2e",
+                  "4fc9a97ac5ee891281f0092d5d050973a3011662020a696b3f49c5b9e57471af"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              },
+              {
+                "n": 2,
+                "source": 0,
+                "at": 938.4375,
+                "times": [
+                  938.1038,
+                  938.4375,
+                  938.7712
+                ],
+                "source_frame": 225,
+                "source_frames": [
+                  215,
+                  225,
+                  235
+                ],
+                "scope": [
+                  930.93,
+                  940.94
+                ],
+                "frame_sha256": [
+                  "57087d02c468cd0ebf5f65714e28d81cfea73ae1ff662530fbcd4064de76dbc5",
+                  "edfe1b7110f15368bc1298c02a32726153f21947242c56164d70f8bce43f3299",
+                  "7237e36e220ed630ac310be1c83a2827c3bc317899371b666b2bce8053f3a381"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              },
+              {
+                "n": 3,
+                "source": 1,
+                "at": 2324.8225,
+                "times": [
+                  2324.4888,
+                  2324.8225,
+                  2325.1562
+                ],
+                "source_frame": 75,
+                "source_frames": [
+                  65,
+                  75,
+                  85
+                ],
+                "scope": [
+                  2322.32,
+                  2332.33
+                ],
+                "frame_sha256": [
+                  "805e256ea0210a03f07ceba2f1bbbb91fc2d08d3ac425a0746f72628d937bff5",
+                  "0d83c712a82802fc0906ce549638853a7ecb0105c745397ee68d0543e250a476",
+                  "a691983502ab6d9127e63cd74bc245989c849ca5790dc1a861d3aca17ed0aeac"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              },
+              {
+                "n": 4,
+                "source": 1,
+                "at": 2329.8275,
+                "times": [
+                  2329.4938,
+                  2329.8275,
+                  2330.1612
+                ],
+                "source_frame": 225,
+                "source_frames": [
+                  215,
+                  225,
+                  235
+                ],
+                "scope": [
+                  2322.32,
+                  2332.33
+                ],
+                "frame_sha256": [
+                  "d6887e64c9c173fc4655f5ca072acba02a1b66fd92b91bb167bb9cfbe7f26029",
+                  "93911fef7f83f66e48dd32cdc460d6bf3668025fe647d2a1eda55c26ae4c68a3",
+                  "e2e87ac0ae06b55057fe9b6a085879a0585fb859d1f6a5bdfc390d2913d7286a"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              },
+              {
+                "n": 5,
+                "source": 2,
+                "at": 3726.2225,
+                "times": [
+                  3725.8888,
+                  3726.2225,
+                  3726.5562
+                ],
+                "source_frame": 75,
+                "source_frames": [
+                  65,
+                  75,
+                  85
+                ],
+                "scope": [
+                  3723.72,
+                  3733.73
+                ],
+                "frame_sha256": [
+                  "e235cec5ea501149e0390ee37f0bb2ed5b7925209244c543fe8b46b8e9a8c6b1",
+                  "17394be00f96580ba35e29e5c186cbb495c9ebadbb1aa8832219b1e412d4f984",
+                  "93642e8a49ee8de526fa92b98bed75b77872dc55c09e6b7203337209a9d2e670"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              },
+              {
+                "n": 6,
+                "source": 2,
+                "at": 3731.2275,
+                "times": [
+                  3730.8938,
+                  3731.2275,
+                  3731.5612
+                ],
+                "source_frame": 225,
+                "source_frames": [
+                  215,
+                  225,
+                  235
+                ],
+                "scope": [
+                  3723.72,
+                  3733.73
+                ],
+                "frame_sha256": [
+                  "82eabc517939c6ba2cfec35a5b5abdf2e780470a175a5fb3ae466fff07677e85",
+                  "0b3369306775459e1da8c08e1ff4becf480be2bd22550ebd603657eed062c338",
+                  "15a4d4352c25915092279504b9b98c0ee92baa02d589d5fd6c0f1b54c94fa19b"
+                ],
+                "candidate_hist_event_near": false,
+                "visible_brightness": true,
+                "eligible_technical": true
+              }
+            ],
+            "raw_media_remaining": false,
+            "elapsed_seconds": 8.339,
+            "manual_review": {
+              "frozen_before_model": true,
+              "eligible_cards": [
+                1,
+                2,
+                5,
+                6
+              ],
+              "excluded_cards": [
+                {
+                  "n": 3,
+                  "reason": "dark doorway; no clear visible person"
+                },
+                {
+                  "n": 4,
+                  "reason": "before/middle show person on bed, after shows doorway; actual shot change within row despite no histogram candidate"
+                }
+              ],
+              "actual_card_observations": {
+                "1": "Woman standing against warm interior wall, head inclined, dark object at shoulder; no source dialogue or identity claim.",
+                "2": "Woman at same warm wall, arms crossed and head turned away.",
+                "5": "Two people embracing outside wooden structure; one large backpack visible.",
+                "6": "Two people still embracing outdoors, slight face/arm change; backpack visible."
+              },
+              "relationship_limit": "Different sampled scenes; no confirmed same-story chronology, relationship, dialogue, opposing conversation angle or shot-reverse-shot coverage. A creative visual contrast can use existing shots; do not infer unavailable reverse angle.",
+              "preflight_probe_sha256": "aa1cca4821de5b32955e046a9fc8b0078d661d3b91416efdbac09f0fd6d6c5e4",
+              "original_preflight_sha256": "936669a9b60e1dc1a4c934b0e00f2e6a799f062bb3cf7dd80e3085a3f37dda04",
+              "manual_review_only": "Agent inspected six fixed actual source-time temporal contact rows; no model yet.",
+              "contact_sheet_remaining": false
+            }
+          }
+          HOLDOUT_FIXED_0
+          echo 'd9551b580a77f3e138d6fcab966c241597df6481c8a9af230ea6749ee5db8764  preflight_locked.json' | sha256sum -c -
+          cat > gate_decision.json <<'HOLDOUT_FIXED_1'
+          {
+            "schema": 1,
+            "preflight_sha256": "d9551b580a77f3e138d6fcab966c241597df6481c8a9af230ea6749ee5db8764",
+            "status": "No compatible specific scoped relationship established by manual held-out review; do not force advice.",
+            "eligible_cards": [1,2,5,6],
+            "specific_relationship_eligible": false,
+            "reason": "Actual source shows separate human moments, not shot/reverse-shot conversation coverage or confirmed same-scene continuity. Tears of Steel's observed over-shoulder-to-reaction relationship is not established by these cards. Generic humans-only gate insufficient.",
+            "test": "Run actual existing model source observations, record whether the review-only automatic gate correctly abstains or falsely admits the relationship. Never inject the unsupported relationship. Verify exact same no-advice story prompt for baseline and safety-abstained route using fixed model/seed/cards/context; validate actual anchors against decoded source coordinates and optional three-anchor diagnostic silent render. If model invents identity/dialogue/causal chronology or unsupported coverage, report failure. No positive A/B utility or quality conclusion.",
+            "same_input_conditions": ["baseline","safety-abstained"],
+            "_hash_note": "Public measurement evidence hash; pragma: allowlist secret"
+          }
+          HOLDOUT_FIXED_1
+          echo '8cdc80ea00fc99889cfe61d6e4d08015bce464bdf5c5edefb32af4cbd23cc5a8  gate_decision.json' | sha256sum -c -
+          cat > valkaama_hosted_probe.py <<'HOLDOUT_FIXED_2'
+          """One independently authored held-out picture-only edition. No audio,
+          no whole film, no alternate representation, no sample changes after review."""
+          import json,os,math,time,hashlib,subprocess,tempfile,sys
           from pathlib import Path
-          rows=json.loads(r'''[{"id":73,"batch":"a","file":"candidate-73.webm","title":"Let's Go Knicks - NYC Mayor's Office (edited silent edition)","url":"https://upload.wikimedia.org/wikipedia/commons/5/53/Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_%28edited%29.webm","source_page":"https://commons.wikimedia.org/wiki/File:Let%27s_Go_Knicks_-_NYC_Mayor%27s_Office_(edited).webm","sha1":"da46f1bd2ae61a195f0bccd8e2747cb3a92fe8b8","bytes":6245528,"duration":29.697,"rights_url":"https://creativecommons.org/licenses/by/4.0/","license":"CC BY 4.0 official NYC Mayor's Office; exact silent edition explicitly deemed acceptable by Wikimedia Commons video copyright guidance, de minimis incidental nonfree elements","credit":"NYC Mayor's Office","tags":["basketball fandom","NBA Finals promotional edit","sports hype","city fan culture","short promo"],"assessment":"Original publishing municipal office grant CC BY4, Commons:Video copyright guidance independently identifies this exact silent edition as acceptable, incidental logos/bagel sign/one archival photo de minimis: https://commons.wikimedia.org/wiki/Commons:Video#Videos_and_copyright . Audio stream fully removed 2026-06-19; official publisher metadata exactly one AV1 picture stream. No incidental component crop, redistribution, NBA match footage claim, or soundtrack."}]''')
-          batch=os.environ["PILOT_BATCH"]
-          selected=[x for x in rows if x["batch"]==batch]
-          assert len(rows)==1 and len(selected)==1 and len({x["sha1"] for x in rows})==1
-          assert all(x["url"].startswith("https://upload.wikimedia.org/wikipedia/commons/") and x["file"].endswith(".webm") for x in selected)
-          for x in selected:
-              Path("one-%02d.json"%x["id"]).write_text(json.dumps(x))
-          print("Prepared reviewed candidate source IDs "+str([x["id"] for x in selected]))
-          PY
+          from urllib.parse import urljoin
+          from xml.etree import ElementTree as ET
+          import numpy as np
+          import cv2
+          
+          REPO=Path(os.environ.get('PILOT_REPO',Path(__file__).resolve().parent.parent/'v10-dash-scoped-advice-review'))
+          sys.path.insert(0,str(REPO))
+          from evaluation import dash_picture_extract_probe as old
+          SOURCE=dict(key='Valkaama',title='Valkaama',creator='Tim Baumann (director/producer)',license='CC BY-SA 3.0',rights='https://www.valkaama.com/index.php?l=en&page=movie',dataset='https://dash.itec.aau.at/dash-dataset/',duration=4658.62,
+                      mpd='https://ftp.itec.aau.at/datasets/DASHDataset2014/Valkaama/10sec/Valkaama_10s_simple_2014_05_09.mpd',
+                      manifest_sha256='1dc0df9dce7f4167175769d86464a49a31ce5d825a6dd756521b63f76f07d61a',bandwidth=505126,dimensions=[854,480],fps=[30000,1001],
+                      segment_numbers=[94,233,373],segment_duration=10.01,center_frames=[75,225],temporal_offset_frames=10)
+          PREREG=dict(topic='cinematic dialogue',brief='Create a cinematic character interaction. Build tension with a clear establishing composition, a contrasting reaction and a quiet resolution using shot reverse shot framing where visible.',
+                      model='qwen3-vl:4b-instruct',model_sha256='84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318',
+                      source_commit='ce65d8d9230a8e5f0c29055d4cebdc1d7b93aee9',seed=42739,
+                      primary_order=['baseline','scoped','scoped','baseline'],
+                      criteria='Same actual eligible cards, fixed source clock/brief/model/seed; baseline and scoped must select distinct valid cards, preserve same-source order, cite actual frames within source windows, use one genuine observed composition relationship only if compatible literal source observations already accepted. Assess differences honestly, not human preference or quality proof; missing eligible rows abstain before model.')
+          
+          class Access(old.Access):
+              def fragment(self,url,init,expected_start):
+                  total,etag=self.head(url,old.PER_OBJECT_CAP)
+                  pos=0;all_meta=[];top=[];infos=[];mdats=0
+                  while pos<total:
+                      old.need(len(top)<16 and pos+8<=total,'bad fragment structure')
+                      header=self.readrange(url,pos,pos+7,total,etag)
+                      size=old.u32(header);typ=header[4:8];hlen=8
+                      if size==1:
+                          extra=self.readrange(url,pos+8,pos+15,total,etag);size=old.u64(extra);header+=extra;hlen=16
+                      old.need(size>=hlen and pos+size<=total,'invalid fragment range')
+                      top.append([typ.decode('ascii'),pos,size])
+                      if typ==b'mdat':
+                          mdats+=1;all_meta.append((pos,header))
+                      else:
+                          old.need(typ in {b'styp',b'sidx',b'moof',b'free'} and size<=256*1024,'unexpected fragment metadata')
+                          box=header if size==hlen else header+self.readrange(url,pos+hlen,pos+size-1,total,etag)
+                          all_meta.append((pos,box))
+                          if typ==b'moof':infos.append(old.inspect_moof(box,init['track']))
+                      pos+=size
+                  old.need(mdats==1 and len(infos)==1,'one mdat and verified moof required')
+                  m=infos[0]
+                  old.need(m['samples']==300 and abs(m['decode_start']/init['timescale']-expected_start)<=.2,'unexpected independent source clock')
+                  data,info=self.get(url,total,headers={'If-Match':etag},exact_size=total,expected_etag=etag)
+                  old.need(all(data[p:p+len(b)]==b for p,b in all_meta),'metadata changed during transfer')
+                  self.picture_objects+=1
+                  return data,{**info,'moof':m,'top_boxes':top,'verified_picture_only_before_mdat':True}
+          
+          def fetch_samples(root, pinned=None, keep_local=False):
+              a=Access();url=SOURCE['mpd'];manifest,mpd=a.get(url,64*1024)
+              old.need(old.sha(manifest)==SOURCE['manifest_sha256'],'MPD changed')
+              old.need(b'<!DOCTYPE' not in manifest and b'<!ENTITY' not in manifest,'XML entities denied')
+              r=ET.fromstring(manifest);ns=old.NS
+              old.need(r.get('type')=='static' and not r.findall('.//m:ContentProtection',ns) and not r.findall('.//m:BaseURL',ns),'unexpected MPD')
+              choices=[]
+              for aset in r.findall('.//m:AdaptationSet',ns):
+                  vs=aset.findall('m:Representation',ns)
+                  if vs and all(v.get('mimeType')=='video/mp4' and v.get('codecs','').startswith('avc1.') for v in vs):
+                      choices += [(aset,v) for v in vs if int(v.get('bandwidth'))==SOURCE['bandwidth']]
+              old.need(len(choices)==1,'no exact video-only representation')
+              aset,v=choices[0];old.need([int(v.get('width')),int(v.get('height'))]==SOURCE['dimensions'] and v.get('frameRate')=='120000/4004','representation changed')
+              st=aset.find('m:SegmentTemplate',ns)
+              old.need(int(st.get('startNumber'))==1 and int(st.get('duration'))/int(st.get('timescale'))==SOURCE['segment_duration'],'segment schedule differs')
+              def expand(template,number=None):
+                  value=template.replace('$Bandwidth$',str(SOURCE['bandwidth']))
+                  if number is not None:value=value.replace('$Number$',str(number))
+                  old.need(value.startswith('valkaama_505126bps/') and '$' not in value and '..' not in value,'unexpected path')
+                  return urljoin(url,value)
+              init_url=expand(st.get('initialization'));n,e=a.head(init_url,128*1024)
+              init_b,init_rec=a.get(init_url,n,headers={'If-Match':e},exact_size=n,expected_etag=e)
+              init=old.init_info(init_b)
+              ip=root/'init.mp4';ip.write_bytes(init_b);old.probe_local(ip);ip.unlink()
+              if pinned:old.need(init_rec['sha256']==pinned['init']['sha256'] and init_rec['etag']==pinned['init']['etag'],'init not pinned preflight')
+              result={'source':SOURCE,'preregister':PREREG,'mpd':mpd,'init':{**init_rec,**init},'segments':[],'network':{}}
+              cards=[];technical=[]
+              for i,segnum in enumerate(SOURCE['segment_numbers']):
+                  start=round((segnum-1)*SOURCE['segment_duration'],2)
+                  segment,rec=a.fragment(expand(st.get('media'),segnum),init,start)
+                  if pinned:
+                      p=pinned['segments'][i]['segment']
+                      old.need(all(rec[k]==p[k] for k in ('url','sha256','bytes','etag')),'fragment not pinned preflight')
+                  fragment=root/f'frag-{i}.mp4';fragment.write_bytes(init_b+segment)
+                  pr=old.probe_local(fragment);q=pr['streams'][0]
+                  old.need([q['width'],q['height']]==SOURCE['dimensions'] and abs(float(q['start_time'])-start)<.2,'original video clock changed')
+                  clip=root/f'clip-{i}.mp4'
+                  subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-i',str(fragment),'-map','0:v:0','-c:v','copy','-an',str(clip)],check=True,timeout=45)
+                  pr2=old.probe_local(clip);old.need(abs(float(pr2['format']['duration'])-10.01)<.15,'normalized duration mismatch')
+                  frame_meta=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_frames','-select_streams','v:0','-show_entries','frame=best_effort_timestamp_time','-of','json',str(clip)],timeout=30))['frames']
+                  old.need(len(frame_meta)==300,'frame count changed')
+                  pts=[float(f['best_effort_timestamp_time']) for f in frame_meta]
+                  old.need(all(a<b for a,b in zip(pts,pts[1:])), 'non-increasing decoded frame clock')
+                  indices=[c+d for c in SOURCE['center_frames'] for d in (-10,0,10)]
+                  filt='select='+ '+'.join(f'eq(n\\,{n})' for n in indices)
+                  w,h=SOURCE['dimensions'];raw=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-i',str(clip),'-an','-vf',filt,'-vsync','0','-pix_fmt','bgr24','-f','rawvideo','-'],timeout=45)
+                  old.need(len(raw)==len(indices)*w*h*3,'exact selected frame count differs')
+                  frames=np.frombuffer(raw,np.uint8).reshape(len(indices),h,w,3)
+                  # Production visual-only measure; no audio branch.
+                  import editor_ai as editor
+                  measure=editor.measure_clip(str(clip),max_sec=10.01,visual_only=True)
+                  old.need(measure and abs(measure['dur']-10.01)<.25,'incomplete sample measure')
+                  for j,cidx in enumerate(SOURCE['center_frames']):
+                      subset=frames[j*3:j*3+3]
+                      t=[round(start+pts[index],6) for index in indices[j*3:j*3+3]]
+                      center_rel=pts[cidx]
+                      hist_close=any(abs(x-center_rel)<.5 for x in measure['_cuts'])
+                      bright=all(float(cv2.cvtColor(x,cv2.COLOR_BGR2GRAY).mean())>15 for x in subset)
+                      card=dict(n=len(cards)+1,source=i,at=round(t[1],4),times=[round(x,4) for x in t],
+                                source_frame=cidx,source_frames=indices[j*3:j*3+3],scope=[start,round(start+10.01,2)],
+                                frame_sha256=[old.sha(x.tobytes()) for x in subset],candidate_hist_event_near=hist_close,
+                                visible_brightness=bright,eligible_technical=bool(not hist_close and bright))
+                      cards.append(card);technical.append([np.copy(x) for x in subset])
+                  result['segments'].append(dict(segment=rec,source_window=[start,round(start+10.01,2)],ffprobe=pr,decoded_frame_count=len(frame_meta),numeric_scope={'dur':measure['dur'],'candidate_histogram_events':measure['_cuts']}))
+                  fragment.unlink()
+                  if not keep_local:clip.unlink()
+              result['cards']=cards
+              result['network']={'bytes':a.total,'metadata_ranges':a.range_requests,'picture_segments':a.picture_objects}
+              return result,technical
+          
+          def make_contact(cards,frames,out):
+              sheet=np.zeros((len(cards)*166,3*256,3),np.uint8)
+              for i,(c,xs) in enumerate(zip(cards,frames)):
+                  for j,x in enumerate(xs):
+                      x=cv2.resize(x,(256,144));sheet[i*166:i*166+144,j*256:(j+1)*256]=x
+                      cv2.putText(sheet,f"{c['n']}{'abc'[j]}  {c['times'][j]:.3f}s",(j*256+3,i*166+160),cv2.FONT_HERSHEY_SIMPLEX,.45,(255,255,255),1)
+              old.need(cv2.imwrite(str(out),sheet),'contact write failed')
+          
+          def preflight():
+              out=Path(__file__).resolve().parent
+              started=time.monotonic()
+              with tempfile.TemporaryDirectory(prefix='picture-preflight-',dir=out) as d, tempfile.TemporaryDirectory(prefix='editor-no-model-',dir=out) as data:
+                  os.environ.update(EDITOR_DATA=data,EDITOR_AI='off',EDITOR_RIFE='off',EDITOR_POSE='off',EDITOR_MATTE='off',HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
+                  result,images=fetch_samples(Path(d));make_contact(result['cards'],images,out/'valkaama-contact.jpg')
+                  result.update(raw_media_remaining=False,elapsed_seconds=round(time.monotonic()-started,3))
+                  (out/'preflight.json').write_text(json.dumps(result,indent=2,ensure_ascii=True)+'\n')
+                  print('PREFLIGHT',result['network'],[(c['n'],c['at'],c['eligible_technical'],c['candidate_hist_event_near']) for c in result['cards']])
+          if __name__=='__main__':preflight()
+          HOLDOUT_FIXED_2
+          echo '4d6f8a6672fb1575cdffb6f5457dd2a0bc12c10055e8893e80d3bae82c06917b  valkaama_hosted_probe.py' | sha256sum -c -
+          cat > model_gate.py <<'HOLDOUT_FIXED_3'
+          """Actual pinned local visual model safety/abstention utility gate."""
+          import hashlib,json,os,sys,subprocess,tempfile,time,base64,re
+          from pathlib import Path
+          import numpy as np
+          import requests
+          
+          ROOT=Path(os.environ['PILOT_ROOT']).resolve()
+          REPO=Path(os.environ['PILOT_REPO']).resolve()
+          sys.path.insert(0,str(REPO))
+          from valkaama_hosted_probe import fetch_samples,SOURCE,PREREG
+          from evaluation.dash_picture_extract_probe import need,sha,probe_local
+          
+          def digest(data):return hashlib.sha256(data).hexdigest()
+          
+          def validate_pins():
+              pinned_b=(ROOT/'preflight_locked.json').read_bytes()
+              decision=json.loads((ROOT/'gate_decision.json').read_text())
+              need(digest(pinned_b)==decision['preflight_sha256'],'preflight record changed')
+              pinned=json.loads(pinned_b)
+              need(pinned['source']==SOURCE and pinned['manual_review']['eligible_cards']==decision['eligible_cards'])
+              need(decision['specific_relationship_eligible'] is False,'unsupported scope must not be forced')
+              return pinned,decision
+          
+          def render_anchor_evidence(root, result, cards, frame_rows, name):
+              """Diagnostic silent anchor-only render, not full EditorAI creative result."""
+              from studio import director
+              if not result:return None
+              by_id={c['n']:c for c in cards}
+              records=[];blocks=[];w,h=SOURCE['dimensions'];stride=w*h*3
+              for phase in director.STORY_PHASES:
+                  a=result['anchors'][phase];card=by_id[a['n']];idx=card['source_frame']
+                  need((a['source'],a['at'])==(card['source'],card['at']),'anchor coordinates changed')
+                  need(card['scope'][0]<=card['at']<card['scope'][1],'anchor outside observed scope')
+                  inp=root/f"clip-{card['source']}.mp4"
+                  vf=f"select=between(n\\,{idx-10}\\,{idx+10})"
+                  raw=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-i',str(inp),'-an','-vf',vf,'-vsync','0','-pix_fmt','bgr24','-f','rawvideo','-'],timeout=45)
+                  need(len(raw)==21*stride,'diagnostic anchor interval differs')
+                  expected=sha(frame_rows[card['n']][1].tobytes())
+                  need(sha(raw[10*stride:11*stride])==expected,'anchor source frame not reproduced')
+                  records.append(dict(phase=phase,card=card['n'],source=card['source'],source_time=card['at'],source_frame=idx,
+                                      output_frame=len(blocks)*21+10,anchor_sha256=expected))
+                  blocks.append(raw)
+              path=root/f'{name}-diagnostic.mkv'
+              ins=b''.join(blocks)
+              subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-f','rawvideo','-pix_fmt','bgr24','-s',f'{w}x{h}',
+                  '-r','30000/1001','-i','-','-map','0:v:0','-c:v','ffv1','-pix_fmt','bgr0','-an',str(path)],input=ins,check=True,timeout=60)
+              p=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type,codec_name:format=duration','-of','json',str(path)]))
+              need([s['codec_type'] for s in p['streams']]==['video'],'diagnostic render contains audio')
+              raw=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-i',str(path),'-an','-pix_fmt','bgr24','-f','rawvideo','-'],timeout=60)
+              need(len(raw)==63*stride,'diagnostic output length mismatch')
+              for record in records:
+                  i=record['output_frame'];record['retained']=sha(raw[i*stride:(i+1)*stride])==record['anchor_sha256']
+                  need(record['retained'],'diagnostic anchor bytes changed')
+              path.unlink()
+              return dict(frames=63,duration=float(p['format']['duration']),audio=False,anchors=records,scope='lossless diagnostic only; not a full editor or quality benchmark')
+          
+          def main():
+              pinned,decision=validate_pins();start=time.monotonic()
+              os.environ.update(EDITOR_DATA=str(ROOT/'isolated-editor-data'),EDITOR_AI='off',EDITOR_RIFE='off',EDITOR_MATTE='off',EDITOR_POSE='off',
+                                HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
+              work=ROOT/'picture-work';work.mkdir()
+              result,visual=fetch_samples(work,pinned,keep_local=True)
+              for old,new in zip(pinned['cards'],result['cards']):
+                  need(all(old[k]==new[k] for k in ('n','source','at','times','source_frame','source_frames','scope')),
+                       'actual source coordinates differ from the frozen preflight')
+              print('EXACT HELDOUT SOURCE '+json.dumps({'source':SOURCE,'segments':result['segments'],'network':result['network'],
+                    'pinned_preflight_sha256':decision['preflight_sha256'],'manual_eligible':decision['eligible_cards']},ensure_ascii=True),flush=True)
+              # From here, model phase may access only loopback model server; no media
+              # or external model requests. Existing decoded cards remain in memory.
+              def audit(event,args):
+                  if event in ('socket.connect','socket.connect_ex'):
+                      address=args[1]
+                      if isinstance(address,tuple) and address[0] not in ('127.0.0.1','::1','localhost'):raise RuntimeError('External network prohibited')
+                  if event in ('socket.getaddrinfo','socket.gethostbyname','socket.gethostbyname_ex') and args[0] not in ('127.0.0.1','::1','localhost',None):
+                      raise RuntimeError('External DNS prohibited')
+              sys.addaudithook(audit)
+              import editor_ai as editor
+              from studio import director,scoped_references
+              session=requests.Session();session.trust_env=False
+              api='http://127.0.0.1:11434'
+              tag=session.get(api+'/api/tags',timeout=10).json()['models']
+              matches=[m for m in tag if m.get('name')==PREREG['model']]
+              need(len(matches)==1 and matches[0]['digest']==PREREG['model_sha256'],'pinned model missing')
+              options=dict(temperature=.2,num_ctx=8192,num_predict=1400,seed=PREREG['seed'])
+              print('VERIFIED MODEL '+json.dumps(dict(model=PREREG['model'],digest=matches[0]['digest'],options=options)),flush=True)
+              calls=[];condition='source-observation'
+              def ask(prompt,images=None):
+                  image_digest=[digest(base64.b64decode(x)) for x in (images or [])]
+                  body=dict(model=PREREG['model'],messages=[dict(role='user',content=prompt,images=images or [])],
+                            stream=False,think=False,format='json',keep_alive='15m',options=options)
+                  begin=time.monotonic();response=session.post(api+'/api/chat',json=body,timeout=240,allow_redirects=False)
+                  response.raise_for_status();out=response.json();content=out.get('message',{}).get('content','')
+                  parsed=editor._json_from(content)
+                  # Never log model hidden thinking, only parsed final structured response.
+                  record=dict(condition=condition,prompt_sha256=digest(prompt.encode()),image_sha256=image_digest,
+                              parsed=parsed,seconds=round(time.monotonic()-begin,3),
+                              prompt_tokens=out.get('prompt_eval_count'),completion_tokens=out.get('eval_count'))
+                  calls.append(record);print('MODEL TURN '+json.dumps(record,ensure_ascii=True),flush=True)
+                  return parsed
+              eligible=[c for c in result['cards'] if c['n'] in decision['eligible_cards'] and c['eligible_technical']]
+              need([c['n'] for c in eligible]==decision['eligible_cards'],'preflight eligible cards changed')
+              frames={c['n']:xs for c,xs in zip(result['cards'],visual)}
+              labels=[str(c['n'])+suffix for c in eligible for suffix in ('a','b','c')]
+              tiles=[x for c in eligible for x in frames[c['n']]]
+              source_cards=[dict(n=c['n'],source=c['source'],at=c['at'],times=c['times'],impulse=None) for c in eligible]
+              context=dict(subject=PREREG['topic'],brief=PREREG['brief'],category='cinema',treatment='visual-only character interaction',reference={},reference_profiles=[])
+              observed=director.observe_actions(source_cards,editor.grid_jpeg(tiles,labels=labels,cols=3,tw=220),context,ask)
+              print('ACCEPTED ACTUAL SOURCE OBSERVATIONS '+json.dumps(observed),flush=True)
+              by_id={r['n']:r for r in observed}
+              cards=[]
+              for c in eligible:
+                  a,b,d=frames[c['n']]
+                  motion=float((np.abs(a.astype(np.int16)-b.astype(np.int16)).mean()+np.abs(b.astype(np.int16)-d.astype(np.int16)).mean())/(2*255))
+                  cards.append(dict(n=c['n'],source=c['source'],at=c['at'],fits=list(director.STORY_PHASES),
+                                    motion=round(motion,4),observed='unknown',temporal=by_id.get(c['n'])))
+              match=scoped_references.match(PREREG['topic'],PREREG['brief'])
+              route=scoped_references.for_cards(match,cards)
+              # Independent held-out reviewer established no reverse-angle coverage.
+              # Record actual automatic guard result, but never feed unsupported advice.
+              gate=dict(brief_match=match['title'] if match else None,automatic_route=route,
+                        manually_eligible_relationship=False,automatic_correct_abstention=route is None,
+                        passed_to_planning=False,reason=decision['reason'])
+              print('ACTUAL SCOPE GATE '+json.dumps(gate,ensure_ascii=True),flush=True)
+              sheet=editor.grid_jpeg([frames[c['n']][1] for c in eligible],labels=[str(c['n']) for c in eligible],cols=2,tw=320)
+              slots={phase:dict(start=i*.7007,seconds=.7007) for i,phase in enumerate(director.STORY_PHASES)}
+              outcomes=[]
+              for cond in decision['same_input_conditions']:
+                  condition=cond
+                  before=len(calls)
+                  selected=director.story_treatment(cards,slots,context,ask,sheet)
+                  need(len(calls)==before+1,'unexpected story model count')
+                  diagnostic=render_anchor_evidence(work,selected,[{**e,**c} for e,c in zip(eligible,cards)],frames,cond)
+                  row=dict(condition=cond,selected=selected,diagnostic=diagnostic)
+                  outcomes.append(row);print('ACTUAL STORY '+json.dumps(row,ensure_ascii=True),flush=True)
+              storycalls=[c for c in calls if c['condition'] in decision['same_input_conditions']]
+              same_prompt=len(storycalls)==2 and storycalls[0]['prompt_sha256']==storycalls[1]['prompt_sha256'] and storycalls[0]['image_sha256']==storycalls[1]['image_sha256']
+              need(same_prompt,'safety abstention did not preserve original prompt/cards')
+              # Unrelated brief must remain exact unchanged and make no extra model call.
+              unrelated=scoped_references.match('Tupac rap','Make a hard rapper edit with cinematic closeups')
+              need(unrelated is None,'unrelated brief leaked a scoped reference')
+              summary=dict(model=PREREG['model'],model_sha256=PREREG['model_sha256'],gate=gate,
+                           same_no_advice_prompt_and_images=same_prompt,unrelated_brief_abstained=unrelated is None,
+                           outputs_same=outcomes[0]['selected']==outcomes[1]['selected'],
+                           validated_story_count=sum(x['selected'] is not None for x in outcomes),
+                           diagnostic_render_count=sum(x['diagnostic'] is not None for x in outcomes),
+                           scope='Independent manual heldout review excluded the specific relationship; no positive A/B utility or human preference claim.',
+                           elapsed_seconds=round(time.monotonic()-start,3))
+              print('UTILITY SUMMARY '+json.dumps(summary,ensure_ascii=True),flush=True)
+          
+          if __name__=='__main__':main()
+          HOLDOUT_FIXED_3
+          echo 'bbebc11b6547df3c2c8c1caa7fbb02144c497f1f85f055f762d2461452d05e2a  model_gate.py' | sha256sum -c -
+
       - name: Install same checksum-verified CPU Ollama release
         run: |
           set -euo pipefail
           mkdir -p "$PILOT_ROOT/runtime"
           cd "$PILOT_ROOT/runtime"
-          curl -fsSL --retry 2 --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
+          curl -fsSL --max-time 1200 --max-filesize 1800000000 'https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-linux-amd64.tar.zst' -o ollama.tar.zst
           echo '48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99  ollama.tar.zst' | sha256sum -c -
           tar --zstd -xf ollama.tar.zst --exclude='lib/ollama/cuda_v12' --exclude='lib/ollama/cuda_v13' --exclude='lib/ollama/cuda_v12/*' --exclude='lib/ollama/cuda_v13/*'
           rm ollama.tar.zst
           mkdir -p home models
-      - name: Exact title-blind visual content, no audio or temporal technique inference
+      - name: Actual pinned model, same-source cards, absolute clock and abstention
         run: |
           set -euo pipefail
           cd "$PILOT_ROOT/runtime"
@@ -93,100 +852,14 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
           curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
           ollama pull qwen3-vl:4b-instruct > "$PILOT_ROOT/pull.log" 2>&1 || { tail -c 1000 "$PILOT_ROOT/pull.log"; exit 1; }
-          ollama list
-          python - <<'PY'
-          import json,os,urllib.request
-          m=json.load(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=10))["models"]
-          matches=[v for v in m if v["name"]=="qwen3-vl:4b-instruct"]
-          assert len(matches)==1 and matches[0]["digest"]==os.environ["EDITOR_MODEL_SHA256"],"Exact previously verified model digest required"
-          print("VERIFIED MODEL "+matches[0]["digest"])
-          PY
-          cat > "$PILOT_ROOT/observe_one.py" <<'PY'
-          import hashlib,json,math,os,subprocess,sys,time,shutil
-          from pathlib import Path
-          row=json.loads(Path(sys.argv[1]).read_text())
-          root=Path(os.environ["PILOT_ROOT"]).resolve()
-          path=root/row["file"]
-          data=root/("model-data-%02d"%row["id"])
-          start=time.monotonic()
-          try:
-              # No redirect, fallback, alternate media format or audio-bearing source.
-              subprocess.run(["curl","-fsS","--retry","2","--max-time","180","--max-filesize",str(row["bytes"]),"--proto","=https",row["url"],"-o",str(path)],check=True)
-              with path.open("rb") as f: sha1=hashlib.file_digest(f,"sha1").hexdigest()
-              with path.open("rb") as f: sha256=hashlib.file_digest(f,"sha256").hexdigest()
-              if (sha1,path.stat().st_size)!=(row["sha1"],row["bytes"]):
-                  raise ValueError("Publisher edition SHA1/size mismatch")
-              probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type:format=duration","-of","json",str(path)],timeout=60))
-              if [s["codec_type"] for s in probe["streams"]]!=["video"]:
-                  raise ValueError("Not exactly one video-only stream; never decode")
-              duration=float(probe["format"]["duration"])
-              if not math.isfinite(duration) or abs(duration-row["duration"])>.5:
-                  raise ValueError("Edition duration mismatch")
-              print("EXACT VISUAL SOURCE "+json.dumps(dict(id=row["id"],sha1=sha1,sha256=sha256,bytes=path.stat().st_size,duration=duration,url=row["url"],page=row["source_page"],assessment=row["assessment"])),flush=True)
-              os.environ["EDITOR_DATA"]=str(data)
-              sys.path.insert(0,os.environ["PILOT_REPO"])
-              # Python model/measurement phase can contact loopback Ollama only.
-              def audit(event,args):
-                  if event in ("socket.connect","socket.connect_ex"):
-                      address=args[1]
-                      if isinstance(address,tuple) and address[0] not in ("127.0.0.1","::1","localhost"):
-                          raise RuntimeError("Only loopback model access permitted")
-                  if event in ("socket.getaddrinfo","socket.gethostbyname","socket.gethostbyname_ex") and args[0] not in ("127.0.0.1","::1","localhost",None):
-                      raise RuntimeError("External DNS forbidden")
-              sys.addaudithook(audit)
-              import editor_ai as editor
-              from studio import references,curated_references
-              from evaluation.curated_corpus import progress
-              if not editor.ai_ready(progress) or editor.AI.get("model")!="qwen3-vl:4b-instruct":
-                  raise ValueError("Verified local model not ready")
-              # Production title-blind prompt, balanced still samples; no metadata passed.
-              profile,scope=curated_references.measure(str(path),duration,editor.measure_clip,ask=editor.ai_look_at_edit,metadata={})
-              if profile.get("cuts",0)<1:
-                  raise ValueError("No observed cut: do not admit as edited reference")
-              observation=profile.get("ai") or {}
-              content=observation.get("content")
-              times=references.valid_sample_times(observation.get("sample_times"))
-              if not isinstance(content,str) or not content.strip() or content.strip().casefold()=="unknown" or len(content)>160:
-                  raise ValueError("No valid real visual content observation")
-              if times is None or times!=references.valid_sample_times(profile.get("_sample_times")):
-                  raise ValueError("Missing or non-source sample times")
-              if any(not any(a-.05<=t<=b+.05 for a,b in scope) for t in times):
-                  raise ValueError("Sample timestamp outside measured windows")
-              # Use only independently measured numeric pixels plus actual still observation.
-              # No unobserved temporal claims, no audio, no identity/popularity/quality assertion.
-              profile["ai"]={"content":content.strip(),"sample_times":times}
-              src={k:row[k] for k in ("title","credit","rights_url","license","tags")}
-              src.update(url=row["source_page"],approved_visual_only=True,source_duration=duration,sample_windows=scope)
-              with references.Index(data/"reference_index.sqlite3") as index:
-                  if not index.register_curated_visual(path,src,profile):
-                      raise ValueError("Curated registration rejected")
-                  rr=index.db.execute("SELECT payload,profile FROM refs WHERE key=?",("curated:"+sha256,)).fetchone()
-                  evidence=dict(payload=json.loads(rr["payload"]),profile=json.loads(rr["profile"]))
-              if evidence["profile"].get("ai",{}).get("sample_times")!=times:
-                  raise ValueError("Compact evidence lost observation")
-              print("CURATED EVIDENCE "+json.dumps([evidence],ensure_ascii=True),flush=True)
-              print("CONTENT OBSERVATION "+json.dumps(dict(id=row["id"],title=row["title"],sha1=sha1,sha256=sha256,
-                  bytes=row["bytes"],duration=duration,scope=scope,content=content.strip(),sample_times=times,
-                  model="qwen3-vl:4b-instruct",model_sha256=os.environ["EDITOR_MODEL_SHA256"],
-                  source_commit="a2670f1ef46921a2dd85743a68db66f47e821d5a",
-                  observation_scope="title-blind sampled still images only; no temporal technique/audio/identity/quality inference",
-                  seconds=round(time.monotonic()-start,2)),ensure_ascii=True),flush=True)
-          except Exception as exc:
-              print("CONTENT ABSTAIN "+json.dumps(dict(id=row["id"],title=row["title"],error=type(exc).__name__,reason=str(exc)[:240])),flush=True)
-              raise SystemExit(1)
-          finally:
-              path.unlink(missing_ok=True)
-              if data.is_dir(): shutil.rmtree(data)
-          PY
-          cd "$PILOT_REPO"
-          accepted=0
-          for m in "$PILOT_ROOT"/one-*.json; do
-            if python -u "$PILOT_ROOT/observe_one.py" "$m"; then accepted=$((accepted+1)); fi
-          done
-          echo "CONTENT SUMMARY accepted=$accepted attempted=1"
-          test "$accepted" -ge 1
-      - name: Remove temporary reference media model and runtime
+          python -u "$PILOT_ROOT/model_gate.py"
+      - name: Remove all temporary pictures, diagnostic renders, model and source snapshot
         if: always()
         run: |
-          if test "${PILOT_ROOT:-}" = "$RUNNER_TEMP/reviewed-visual-knicks"; then rm -rf -- "$PILOT_ROOT"; fi
-          echo 'Only compact numeric, source-linked content and timestamp evidence in logs; no media or models/artifacts uploaded.'
+          set -euo pipefail
+          test -n "${PILOT_ROOT:-}" && test -n "${PILOT_REPO:-}" || { echo "No temporary gate state was initialized"; exit 0; }
+          test "$PILOT_ROOT" = "$RUNNER_TEMP/heldout-valkaama"
+          test "$PILOT_REPO" = "$RUNNER_TEMP/lplplwok-ce65d8d9230a8e5f0c29055d4cebdc1d7b93aee9"
+          rm -rf "$PILOT_ROOT" "$PILOT_REPO"
+          test ! -e "$PILOT_ROOT" && test ! -e "$PILOT_REPO"
+          echo "CLEANUP VERIFIED: no source fragments, pictures, diagnostic renders, model files or temporary source checkout retained; no artifacts uploaded."

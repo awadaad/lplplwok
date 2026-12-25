@@ -157,7 +157,8 @@ class Updates(unittest.TestCase):
 
     def test_post_start_source_reverification_failure_is_fail_closed(self):
         self.source.add('9.28-dev');self.source.add('9.29-dev')
-        def tamper(slot,version):
+        def tamper(slot,version,*,record):
+            self.assertEqual((record[0],record[1]),(version,slot.name))
             (slot/'app'/'launch.py').write_bytes(b'tampered after ready')
         self.start.side_effect=tamper
         self.call('run',ok=False)

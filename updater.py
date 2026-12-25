@@ -910,7 +910,7 @@ def manage(action,version,source,root,data,activate=None):
         if retry_cold:
             try:
                 with phase(7,v,'Launch editor and wait for readiness'):
-                    activate(slot,v)
+                    activate(slot,v,record=tuple(record))
                     # If the child has started, any source re-verification
                     # failure is NOT a retryable cold-start failure. Let the
                     # supervisor restore the saved engine or fail closed.
@@ -943,7 +943,7 @@ def manage(action,version,source,root,data,activate=None):
             announce('Local fallback. Keeping' if not online or candidates else 'Up to date. Keeping',active,flush=True)
         if activate:
             with phase(7,target,'Launch editor and wait for readiness'):
-                activate(slot,target)
+                activate(slot,target,record=tuple(installed[target]))
                 local(root,installed[target])
     if active!=target:
         state.update(active=target,previous=active)
@@ -1259,15 +1259,35 @@ class Control:
         finally:
             self.drain_target=None
 
-    def activate(self,slot,version,*,responsive=True):
+    def activate(self,slot,version,*,record,responsive=True):
+        # Bind the original checked record, not a fresh digest computed from
+        # files after the (possibly long) wait for the editing queue. A changed
+        # but self-consistent manifest is still not the selected release.
+        expected=tuple(record)
+        def verified_slot():
+            try:
+                check(len(expected)==3 and expected[0]==version and expected[1]==slot.name,
+                      'Selected installation record mismatch')
+                current=local(self.root,expected)
+                check(current.samefile(slot),'Selected installation directory changed')
+                return current
+            except (Failure,OSError,ValueError,TypeError,KeyError,AttributeError):
+                raise Failure('Candidate source verification failed before launch. Selection unchanged.') from None
         if self.engine and slot==self.slot:
+            verified_slot()
             return
         if self.engine:
             if responsive:
                 self.wait_idle(version)
+            # Recheck after the last idle acknowledgement, before closing a
+            # working editor. Do not stop it for a now-invalid candidate.
+            slot=verified_slot()
             # No further normal updates go to this worker after its private
             # idle response, so normal EOF drain cannot race queued admissions.
             self.close()
+        # Close may wait for process termination. Check again at the actual
+        # launch boundary. Keep the existing post-start recheck as well.
+        slot=verified_slot()
         self.engine=Engine(slot,self.data,self.api.token,self.owner)
         self.slot=slot
 
@@ -1288,7 +1308,7 @@ class Control:
             if active and (not self.engine or self.slot.name!=state['installed'][active][1]):
                 slot=local(self.root,state['installed'][active])
                 with phase(7,active,'Local fallback to saved editor'):
-                    self.activate(slot,active,responsive=False)
+                    self.activate(slot,active,record=tuple(state['installed'][active]),responsive=False)
             if action=='run' and self.engine:
                 announce('Update unavailable. Running the verified saved selection.')
                 return state
@@ -1378,7 +1398,8 @@ class Control:
             # local paths, private credentials or untrusted service responses.
             known=('No previous verified build','Update check failed. Selection unchanged.',
                    'Pinned version unavailable. Selection unchanged.',
-                   'Worker queue could not be verified. No version switch performed.')
+                   'Worker queue could not be verified. No version switch performed.',
+                   'Candidate source verification failed before launch. Selection unchanged.')
             reason=str(err) if isinstance(err,Failure) and str(err) in known else (
                 file_issue(err) if isinstance(err,OSError) else 'Check the launcher status for the failed stage.')
             self.send('Change failed. The saved version remains active. '+reason+' Send /versions to try again.'+

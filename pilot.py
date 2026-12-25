@@ -57,7 +57,11 @@ class PilotControl(u.Control):
 
     def switch(self, action, version=None):
         u.check(action == 'run', 'Pilot version changes are disabled.')
-        self.activate(self.source, 'v10 pilot')
+        marker=u.safe(self.root/('pilot-'+self.source.name+'.json'))
+        record=json.loads(marker.read_text(encoding='utf-8'))
+        u.check(isinstance(record,list) and len(record)==3 and record[1]==self.source.name,
+                'Unexpected pilot activation record.')
+        self.activate(self.source,record[0],record=tuple(record))
         return self.source.name[:12]
 
     def describe(self, state):

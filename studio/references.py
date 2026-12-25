@@ -240,7 +240,7 @@ class Index:
         seed=Path(__file__).with_name("reference_seed.json")
         raw=seed.read_bytes()
         digest=hashlib.sha256(raw).hexdigest()
-        if digest!="118d6c41a46709d55ca4792016174d697d7838cfe7ea7b19302fbdb603fd4048":  # pragma: allowlist secret
+        if digest!="f8d97b87476955b74d1c830e1b1506bfe9c77e117ed88a096ee44b0df30ddc96":  # pragma: allowlist secret
             raise ValueError("Bundled reference evidence checksum mismatch")
         manifest=json.loads(raw)
         if manifest.get("schema")!=2 or not 1<=len(manifest.get("records",[]))<=10000:
@@ -393,10 +393,18 @@ class Index:
         clause=" AND r.profile IS NOT NULL" if measured else ""
         rows=self.db.execute(f"""SELECT r.*,count(*) matches FROM terms t JOIN refs r USING(key)
             WHERE t.token IN ({marks}) {clause} GROUP BY r.key
-            ORDER BY matches DESC,r.updated DESC LIMIT 2000""",words)
+            ORDER BY matches DESC,r.updated DESC LIMIT 2000""",words).fetchall()
         scored=[]
+        # When a measured example matches several brief terms, a lone
+        # shared adjective (e.g. "bright") is not comparable evidence.
+        # Such examples can still inspire through general_profiles, but
+        # must not silently change the measured style or pacing prior.
+        strongest=rows[0]["matches"] if rows else 0
+        min_matches=max(2, math.ceil(strongest/2)) if measured and strongest>=2 else 1
         for r in rows:
             data=json.loads(r["payload"]); matches=r["matches"]
+            if matches<min_matches:
+                continue
             # Raw views are only a weak proxy. Relevance dominates popularity.
             views=finite(data.get("views")); likes=finite(data.get("likes"))
             try:

@@ -300,3 +300,8 @@ visual occlusion by effects and creative preference remain unverified.
   whether source media is a screen capture or contains an unwanted
   watermark. Treat their observations as advisory; a calibrated semantic
   classifier and independently labeled diverse controls remain needed.
+
+- Even real model responses to sparse frame contact sheets may mistake
+  the diagnostic grid for the editor's visual layout. The seven new
+  profiles retain only subject description from the model, plus independent
+  measured visual features. All seven abstain on full-work pacing.

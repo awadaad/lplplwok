@@ -563,3 +563,14 @@ treated as proven UI or overlay defects. Source review records separate
 quality advisories without letting ambiguous clues bias every source
 window. Real NASA source excerpts and lower-resolution paired controls
 verify the distinction. This does not claim semantic overlay detection.
+
+### Reviewed visual breadth
+
+The bundled library now contains 22 real measured visual works, including
+seven newly measured creator works with actual Qwen subject descriptions.
+The other inferred model technique claims were withheld, and insufficient
+bounded-shot evidence yields no tempo prior. The exact source edition and
+review provenance are retained without storing any source videos.
+Measured retrieval excludes weak one-term matches when stronger evidence
+exists. The remaining major gaps include much larger stylistic coverage,
+valid musical timing evidence, and matched independent viewing tests.

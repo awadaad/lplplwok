@@ -971,6 +971,454 @@
         "observation_run": null,
         "observation_commit": null
       }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "A 4K Video Reel by Bright Side Network Inc.",
+        "credit": "Bright Side Network Inc.; producer Hrvoje Simic; camera Goran Legovic",
+        "license": "CC BY 3.0; Commons review 3 February 2013; published video-only edition",
+        "site": "curated",
+        "source_duration": 96.84,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            42.42,
+            54.42
+          ],
+          [
+            84.84,
+            96.84
+          ]
+        ],
+        "tags": [
+          "commercial showreel",
+          "demo reel",
+          "technology",
+          "smartphones",
+          "visual production"
+        ],
+        "sha256": "334dbe8c28d8a609ef89bcdc2db5601d6095031e84170b812de7b5394554b9a4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0.01667,
+        "lum": 67.09895,
+        "sat": 84.02404,
+        "hue": 79.794,
+        "aspect": 1.77778,
+        "pace_shots": 1,
+        "pace_coverage": 0.15,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "tech, nature, architecture, luxury scenes"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/b/b9/A_4K_Video_Reel_by_Bright_Side_Network_Inc..webm",
+        "source_sha1": "525658ddc06593659a28a5ae908b8b8324ea1ecf", "source_sha256": "334dbe8c28d8a609ef89bcdc2db5601d6095031e84170b812de7b5394554b9a4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "authored production showreel"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "The Himalayan - Mt. Everest Base Camp trek HD Time Lapse",
+        "credit": "Amit Haware",
+        "license": "CC BY 3.0; Commons license verification 10 December 2019; published video-only edition",
+        "site": "curated",
+        "source_duration": 237.542,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            112.771,
+            124.771
+          ],
+          [
+            225.542,
+            237.542
+          ]
+        ],
+        "tags": [
+          "Himalayan",
+          "Mount Everest",
+          "mountain trekking",
+          "time lapse documentary",
+          "nature cinematography"
+        ],
+        "sha256": "45a0a8953d97552b126113aa9d388538bd26820a89a47a831b823d0688667841", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0.8,
+        "lum": 23.85792,
+        "sat": 46.57995,
+        "hue": 100.9953,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.13889,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "mountain landscapes and quote"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/c/cc/The_Himalayan_-_Mt.Everest_Base_Camp_trek_HD_Time_Lapse.webm",
+        "source_sha1": "7e185eb6660370e01449e9b3675845aa451565bd", "source_sha256": "45a0a8953d97552b126113aa9d388538bd26820a89a47a831b823d0688667841", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons featured media and Media of the Day 17 January 2020; not preference of short edits"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm",
+        "rights_url": "https://commons.wikimedia.org/wiki/File:Biking_the_Great_Wall_(no_audio).webm",
+        "title": "Biking the Great Wall (no audio)",
+        "credit": "Lucas Brunelle",
+        "license": "Public domain dedication by copyright holder; published no-audio edition",
+        "site": "curated",
+        "source_duration": 70.039,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            29.02,
+            41.02
+          ],
+          [
+            58.039,
+            70.039
+          ]
+        ],
+        "tags": [
+          "Lucas Brunelle",
+          "Great Wall of China",
+          "mountain biking",
+          "cycling action",
+          "sports adventure"
+        ],
+        "sha256": "507ab05c98763e5ea3f0ca701e6a04529149bee59ce8f16eeeba31636050302f", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 5,
+        "bw": 0.04167,
+        "lum": 130.92618,
+        "sat": 38.14426,
+        "hue": 43.16389,
+        "aspect": 1.33333,
+        "pace_shots": 2,
+        "pace_coverage": 0.35,
+        "observed_hold_max": 6.2,
+        "cut_density": 0.13889,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "Biking through city and Great Wall"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/d/d0/Biking_the_Great_Wall_%28no_audio%29.webm",
+        "source_sha1": "7afcbb3d9749115ea92efbee68db2c0d8a3129a7", "source_sha256": "545c766cb4a6bcd2b6b2633e1fe44bdbcf0488b2064e484407fb62deee1ae644", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 2 February 2017"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:After_Storm_(4K_Resolution).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "After Storm (4K Resolution)",
+        "credit": "Dhilung Kirat",
+        "license": "CC BY 3.0; Commons review 3 February 2013; published video-only edition",
+        "site": "curated",
+        "source_duration": 54,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            21,
+            33
+          ],
+          [
+            42,
+            54
+          ]
+        ],
+        "tags": [
+          "After Storm",
+          "Santa Barbara",
+          "coastal scenery",
+          "time lapse",
+          "weather montage"
+        ],
+        "sha256": "a3bc8ee0f3f50ff2c41ff2fd450c401a3e70d066bb0b683c58bda68e83af39a4", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0.08333,
+        "cuts": 20,
+        "bw": 0,
+        "lum": 136.91737,
+        "sat": 133.92591,
+        "hue": 94.32068,
+        "aspect": 1.77778,
+        "pace_shots": 8,
+        "pace_coverage": 0.48611,
+        "observed_hold_max": 11.9,
+        "cut_density": 0.55556,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "ocean, sky, storm, rainbow, sunset"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/3/3c/After_Storm_%284K_Resolution%29.webm",
+        "source_sha1": "7d00c197adebd3331627fb763fe6cd2bce6c9e64", "source_sha256": "a3bc8ee0f3f50ff2c41ff2fd450c401a3e70d066bb0b683c58bda68e83af39a4", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 13 July 2018"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:Yellow-eyed_Penguins_(no_audio).webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "Yellow-eyed Penguins (no audio)",
+        "credit": "RoutineRebel",
+        "license": "CC BY 3.0; Commons review 9 January 2015; published audio-removed edition",
+        "site": "curated",
+        "source_duration": 52.805,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            20.402,
+            32.403
+          ],
+          [
+            40.805,
+            52.805
+          ]
+        ],
+        "tags": [
+          "yellow eyed penguins",
+          "wildlife",
+          "Curio Bay",
+          "New Zealand",
+          "animal documentary"
+        ],
+        "sha256": "bae3d63d409e61f3d80399983e6b7a6f926542c7aa47ac360038bbc400b9ff0e", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 2,
+        "bw": 0,
+        "lum": 81.80153,
+        "sat": 54.97478,
+        "hue": 38.29202,
+        "aspect": 1.77778,
+        "pace_shots": 0,
+        "pace_coverage": 0,
+        "observed_hold_max": 12,
+        "cut_density": 0.05556,
+        "palette": "film",
+        "format": "landscape",
+        "ai": {
+          "content": "Yellow-eyed penguins in forest and rocky areas"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/9/96/Yellow-eyed_Penguins_%28no_audio%29.webm",
+        "source_sha1": "a449522a3c4e3066b33ef923554a5bc51b34c5c5", "source_sha256": "960de4f445825a2b691da01d1baa03d8f5c309b65a22c6bc6303a75811570d95", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 28 January 2015"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "2 Weeks In Italy - A Cinematic Travel Film",
+        "credit": "DreamDuo Films",
+        "license": "CC BY 3.0; Commons review 10 August 2021; audiovisual edition replaced by mute edition; Commons 720p VP9 visual-only transcode",
+        "site": "curated",
+        "source_duration": 270.4,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            129.2,
+            141.2
+          ],
+          [
+            258.4,
+            270.4
+          ]
+        ],
+        "tags": [
+          "Italy",
+          "cinematic travel",
+          "urban architecture",
+          "mountain landscapes",
+          "travel compilation"
+        ],
+        "sha256": "c9e9c8fcecea1411c4f4178c88cb900d947bd5071bbbc610c5667e2f4d83cd13", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 6,
+        "bw": 0.05,
+        "lum": 92.83331,
+        "sat": 104.73234,
+        "hue": 91.40803,
+        "aspect": 1.77778,
+        "pace_shots": 4,
+        "pace_coverage": 0.10278,
+        "observed_hold_max": 12,
+        "cut_density": 0.16667,
+        "palette": "violet",
+        "format": "landscape",
+        "ai": {
+          "content": "mountains, tunnel, cathedral, stars, lake, town"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/transcoded/d/d7/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm/2_Weeks_In_Italy_-_A_Cinematic_Travel_Film.webm.720p.vp9.webm",
+        "source_sha1": "42b7493a53999872feabb8c85d706b575f05f7e2", "source_sha256": "c9e9c8fcecea1411c4f4178c88cb900d947bd5071bbbc610c5667e2f4d83cd13", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "Commons Media of the Day 7 July 2021; not a human preference score"
+      }
+    },
+    {
+      "payload": {
+        "url": "https://commons.wikimedia.org/wiki/File:10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm",
+        "rights_url": "https://creativecommons.org/licenses/by/3.0/",
+        "title": "10 Things to Eat at Rot Fai Night Market in Bangkok",
+        "credit": "SETHLUI.com",
+        "license": "CC BY 3.0; Commons license verification 12 February 2020; video-only edition",
+        "site": "curated",
+        "source_duration": 134.8,
+        "sample_windows": [
+          [
+            0,
+            12
+          ],
+          [
+            61.4,
+            73.4
+          ],
+          [
+            122.8,
+            134.8
+          ]
+        ],
+        "tags": [
+          "Bangkok",
+          "street food",
+          "night market",
+          "food compilation",
+          "food cinematography"
+        ],
+        "sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "_hash_note": "public content digest; pragma: allowlist secret"
+      },
+      "profile": {
+        "dur": 36,
+        "hits": 0,
+        "cuts": 9,
+        "bw": 0,
+        "lum": 146.19951,
+        "sat": 109.12866,
+        "hue": 24.86396,
+        "aspect": 1.77778,
+        "pace_shots": 6,
+        "pace_coverage": 0.36944,
+        "observed_hold_max": 9.4,
+        "cut_density": 0.25,
+        "palette": "gold",
+        "format": "landscape",
+        "ai": {
+          "content": "Rot Fai night market food samples"
+        }
+      },
+      "origin": {
+        "measured_on": "2026-12-25",
+        "model": "qwen3-vl:4b-instruct",
+        "validation_run": 51696226720,
+        "source_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "source_commit_note": "public Git commit; pragma: allowlist secret",
+        "scope": "visual-only sampled windows, bounded-shot measurements; independent numeric pass and actual model subject description only; unverified grid, effect and pacing claims excluded",
+        "observation_run": 51696226720,
+        "observation_commit": "31f7fba7ba7267830fa02fcfeaa47edbb4549e90", "observation_commit_note": "public Git commit; pragma: allowlist secret",
+        "source_edition": "https://upload.wikimedia.org/wikipedia/commons/0/0c/10_Things_to_Eat_at_Rot_Fai_Night_Market_in_Bangkok.webm",
+        "source_sha1": "794aa29c0691f17bf1a9eaca798362c87102ab32", "source_sha256": "dead96545468a524b83b14822200220b2ec7c8f58493f2622822240747870b17", "source_hash_note": "public source digests; pragma: allowlist secret",
+        "assessment": "authored food/travel compilation"
+      }
     }
   ]
 }

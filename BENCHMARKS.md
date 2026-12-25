@@ -880,3 +880,45 @@ measured compression, sharpness, exposure, effective frame rate and
 picture-area resolution deductions remain. This is a conservative
 abstention, not a validated watermark or UI classifier. Actual final
 render validation remains a separate gate.
+
+## Diverse authored visual references and relevance controls
+
+The source-quality checkpoint passed exact hosted Linux run 51691742555
+and Windows run 51691749840. All 327 tests passed. Four full-resolution
+NASA excerpts were assessed without false layout/overlay deductions;
+each paired 240p control still received a lower physical-quality score.
+The actual model's selected 360-frame silent edit retained all three
+sampled story anchors with no flagged visual defects; 17 genuine
+Qwen model requests parsed.
+
+Hosted reference measurement run 51696226720 expanded the reviewed
+creator corpus from 15 to 22 distinct works. Seven complete independent
+numeric passes and seven genuine Qwen3-VL:4b-instruct observations matched
+the exact same temporary video-only hashes and sample windows. The
+additional works cover cinematic travel (DreamDuo Films), production
+showreel (Bright Side Network), food montage (SETHLUI.com), mountain
+documentary (Amit Haware), coastal timelapse (Dhilung Kirat), sports
+adventure (Lucas Brunelle), and wildlife (RoutineRebel). Source edition,
+credit, license, checksums, and selection provenance are in the seed.
+The Italy source is the 720p silent transcode, and the two explicitly
+audio-removed clips had nominal tracks verified sample-for-sample zero
+before lossless video-only remux. No source footage is bundled.
+
+Each work used three 12-second visual windows. All seven abstained from
+a shot-duration prior: bounded-shot coverage was 0–48.611%, below the
+required 50% or minimum shot count. All seven real model descriptions
+were parsed, but each also misidentified the diagnostic contact sheet
+as a grid layout, so the seed retains only their content descriptions,
+not guessed effects, transitions, text, or grid structures. This is
+compact measured visual evidence, not proof of popularity, auditory
+timing, complete source structure, human preference or superior taste.
+
+As the real corpus grows, incidental term overlap can corrupt prior
+selection: "Bright Side Network showreel" matched an unrelated nature
+montage solely on "bright" and inherited its pace; "Guadeloupe fortress
+architecture" matched two additional works solely on "architecture".
+A measured candidate now needs at least two matching terms and half
+of the strongest match whenever a multi-term match exists. Weak
+examples remain available as cross-style inspiration, not as measured
+brief-match priors. The previously matched single-term cases remain
+available when no stronger match exists.

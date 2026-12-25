@@ -350,3 +350,12 @@ Added start_v10.bat for running the extracted development source without GitHub 
   scenery edges resemble an overlay. Surface observations separately.
 - Keep measured physical quality penalties and test real same-source
   lower-resolution controls.
+
+### Expanded creator reference library and precise relevance (development)
+
+- Add seven independently measured silent visual works across travel,
+  showreel, food, action and wildlife; keep 22 compact unique works.
+- Store actual visual-model subject descriptions only when contact-sheet
+  results do not reliably distinguish real editing structure.
+- Exclude incidental one-term overlaps from a stronger measured brief
+  match, preventing unrelated examples from altering the style prior.

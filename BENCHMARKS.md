@@ -1568,3 +1568,28 @@ byte before their assertions. Production bootstrap already reads JSON
 bytes and validates the exact digest. The corrected fixtures use explicit
 UTF-8; the source seed and all runtime files remain unchanged. The exact
 corrected candidate must rerun the native Windows gate.
+
+### Retained dialogue priority over opted-in sound effects
+
+On 0041a113 the soundtrack used a 50 ms attack / 400 ms release speech
+sidechain, but optional whoosh, hit, riser and sub effects bypassed it.
+With sustained measured foreground RMS >= .04, montage music's settled
+relative gain was .23/.85 (−11.35 dB) while the effect gain remained 1
+relative to its requested level. A .38 nominal hit peak at the existing
+.5 montage effect level implied .19 before final mastering, compared to
+.05141 at the same relative foreground attenuation now. This is arithmetic
+on existing code constants and measured-RMS controls, not audible evidence.
+The correction uses the existing speech detector's gain envelope on the
+same edit sample clock for all four effects, keeping their requested gains
+in gaps and retaining their original timing. Talk edits work even without
+music; original-sound montages sidechain only successfully retained marked
+dialogue, not unrelated source sound. Silence, no-effects preference, the
+voice signal itself and soundtrack gain law are unchanged.
+
+Five focused controls use only numerical RMS/gain arrays, silent mocked
+media and effect-call spies: attack/recovery, all four effect paths, absolute
+pre-roll/tail gain clipping, actual accepted dialogue intervals, and talk
+without music. The existing silent-source/no-effect test also passes. No
+recording was accessed, no sound generated, and no new dependency added.
+Real speech intelligibility, overlapping music/effects and device playback
+quality remain to be judged on authorized recordings, not these tests.

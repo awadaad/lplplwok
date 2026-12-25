@@ -5794,10 +5794,49 @@ def synth_sub(dur=1.3, f_hi=95.0, f_lo=38.0):
 AUDIO_EXTRAS = {"sfx": False, "bed": False}
 
 
+def _speech_duck_from_rms(frames, samples, hop):
+    """Existing foreground priority: 50 ms attack, 400 ms release, sample clock."""
+    tgt = np.clip(frames / 0.04, 0, 1)
+    sm = np.zeros(len(tgt))
+    a_up, a_dn = 1 - math.exp(-1 / 5.0), 1 - math.exp(-1 / 40.0)
+    cur = 0.0
+    for q, level in enumerate(tgt):
+        cur += (level - cur) * (a_up if level > cur else a_dn)
+        sm[q] = cur
+    return np.interp(np.arange(samples), np.arange(len(sm)) * hop + hop / 2, sm) if len(sm) else np.zeros(samples)
+
+
+def _speech_duck_curve(voice, windows=None):
+    v = np.abs(voice).mean(1)
+    if windows is not None:
+        # Original-only montages also retain non-dialogue source sound. It
+        # must not be interpreted as a known foreground speech interval.
+        keep = np.zeros(len(v), dtype=bool)
+        for lo, hi in windows:
+            keep[lo:hi] = True
+        v[~keep] = 0
+    hop = SR // 100
+    nf = len(v) // hop
+    frames = np.sqrt((v[:nf * hop].reshape(nf, hop) ** 2).mean(1)) if nf else np.zeros(0)
+    return _speech_duck_from_rms(frames, len(v), hop)
+
+
+def _add_sound_effect(mix, fx, offset, gain=1.0, speech_gain=None):
+    """Apply effect gain on the absolute edit clock, after clipping pre-roll."""
+    a0 = max(0, offset)
+    fx = fx[a0 - offset:]
+    n = min(len(fx), len(mix) - a0)
+    if n > 0:
+        if speech_gain is not None:
+            gain = gain * speech_gain[a0:a0 + n, None]
+        mix[a0:a0 + n] += fx[:n] * gain
+
+
 def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=True, drop_fx=None, loop=False):
     N = int(round(total * SR)) + SR // 5
     voice = np.zeros((N, 2), np.float32)
     bed = np.zeros((N, 2), np.float32)                  # original crowd / ambience sound, under the music
+    speech_windows = [] if music is None and mode != "talk" else None
     for p in plan:
         ak_ = infos[p["src"]].get("audio_kind") or {}
         pt_ = ak_.get("parts") or {}
@@ -5828,29 +5867,25 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
         m = min(n_out, N - o)
         if m > 0:
             voice[o:o + m] += a[:m] * gain
+            if speech_windows is not None and p.get("dialogue"):
+                speech_windows.append((o, o + m))
     mix = voice.copy()
+    has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
+    # All optional sound effects respect the same measured foreground priority
+    # as music, even for talk edits without a soundtrack. Voice is unchanged.
+    duck = (_speech_duck_curve(voice, speech_windows)
+            if has_voice and (music is not None or AUDIO_EXTRAS.get("sfx")) else None)
+    speech_gain = None
+    if duck is not None and AUDIO_EXTRAS.get("sfx"):
+        attenuation = 0.22 / 0.30 if mode == "talk" else 0.62 / 0.85
+        speech_gain = (1.0 - attenuation * duck).astype(np.float32)
     if music is not None:
         ms = round(music["start"] * SR)
         m = music["audio"][ms: ms + N]
         m = np.vstack([m, np.zeros((N - len(m), 2), np.float32)]) if len(m) < N else m.copy()
         m = m / (np.abs(m).max() + 1e-9) * 0.9
-        has_voice = mode == "talk" or any(p.get("dialogue") for p in plan)
-        if has_voice:
-            # sidechain-style ducking: fast attack (~50 ms) so the first word is clear, slow release (~400 ms)
-            # so the music comes back smoothly between sentences
-            v = np.abs(voice).mean(1)
-            hop = SR // 100                                        # 10 ms frames
-            nf = len(v) // hop
-            fr_ = np.sqrt((v[:nf * hop].reshape(nf, hop) ** 2).mean(1)) if nf else np.zeros(0)
-            tgt = np.clip(fr_ / 0.04, 0, 1)
-            sm = np.zeros(nf)
-            a_up, a_dn = 1 - math.exp(-1 / 5.0), 1 - math.exp(-1 / 40.0)   # 50 ms attack, 400 ms release
-            cur = 0.0
-            for q in range(nf):
-                cur += (tgt[q] - cur) * (a_up if tgt[q] > cur else a_dn)
-                sm[q] = cur
-            duck = np.interp(np.arange(len(v)), np.arange(nf) * hop + hop / 2, sm) if nf else np.zeros(len(v))
-            g = (0.30 - 0.22 * duck) if mode == "talk" else (0.85 - 0.62 * duck)   # talk: song clear in gaps, low under words
+        if duck is not None:
+            g = (0.30 - 0.22 * duck) if mode == "talk" else (0.85 - 0.62 * duck)
             m = m * g.astype(np.float32)[:, None]
         fi = int(0.03 * SR)
         m[:fi] *= np.linspace(0, 1, fi)[:, None]
@@ -5893,25 +5928,18 @@ def build_audio(plan, srcs, infos, music, mode, total, rng, breaks=(), outro=Tru
             if rd > 0.5:
                 r_ = synth_riser(rng, rd) * (0.55 if soft else 1.0)
                 o_ = int((gap0 - rd) * SR)
-                mm = min(len(r_), N - o_)
-                if o_ >= 0 and mm > 0:
-                    mix[o_:o_ + mm] += r_[:mm]
+                if o_ >= 0:
+                    _add_sound_effect(mix, r_, o_, speech_gain=speech_gain)
             sb = synth_sub() * (0.6 if soft else 1.0)
             o_ = int(drop_t * SR)
-            mm = min(len(sb), N - o_)
-            if mm > 0:
-                mix[o_:o_ + mm] += sb[:mm]
+            _add_sound_effect(mix, sb, o_, speech_gain=speech_gain)
     for p in plan:
         if not p.get("sfx") or not AUDIO_EXTRAS.get("sfx"):
             continue
         fx = synth_whoosh(rng) if p["sfx"] == "whoosh" else synth_hit(rng)
         gain = 0.5 if (music is not None and mode != "talk") else 1.0
         o = int((p["t0"] - (0.7 * 0.4 if p["sfx"] == "whoosh" else 0.0)) * SR)
-        a0 = max(0, o)
-        fx = fx[a0 - o:]
-        m = min(len(fx), N - a0)
-        if m > 0:
-            mix[a0:a0 + m] += fx[:m] * gain
+        _add_sound_effect(mix, fx, o, gain, speech_gain)
     mix = mix[: int(round(total * SR))]
     peak = np.abs(mix).max()
     if peak > 0.98:

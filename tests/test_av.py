@@ -532,3 +532,127 @@ class TerminalPictureEvidenceTests(unittest.TestCase):
         self.assertEqual(closing_observation_candidates([an],cands,1.478,blocked=[(0,8.625)]),[])
         self.assertEqual(closing_observation_candidates([dict(an,qadvisories=[])],cands,1.478),[])
         self.assertEqual(closing_observation_candidates([dict(an,broll=True)],cands,1.478),[])
+
+
+class DialogueEffectPriorityTests(unittest.TestCase):
+    """Numeric detector envelopes and all-zero mocked media, no generated sound."""
+
+    def test_numeric_voice_envelope_preserves_attack_release_and_silent_gaps(self):
+        import editor_ai as e
+        hop = e.SR // 100
+        rms = np.r_[np.zeros(50), np.full(100, 0.08), np.zeros(200)]
+        duck = e._speech_duck_from_rms(rms, len(rms) * hop, hop)
+        self.assertEqual(duck[0], 0.)
+        self.assertEqual(duck[int(.4 * e.SR)], 0.)
+        self.assertGreater(float(duck[e.SR]), .999)
+        self.assertGreater(float(duck[int(1.55 * e.SR)]), .8)
+        self.assertLess(float(duck[-1]), .01)
+        self.assertTrue(np.all((duck >= 0.) & (duck <= 1.)))
+        self.assertLess(float(np.max(abs(np.diff(duck)))), .001)
+        self.assertFalse(np.any(e._speech_duck_curve(np.zeros((e.SR, 2), np.float32))))
+
+    def test_all_four_opted_in_effects_use_the_foreground_gain(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        sr = e.SR
+        total = 4.
+        N = int(total * sr) + sr // 5
+        plan = [dict(src=0, t0=0., s=0., dur=1., span=1., dialogue=True),
+                dict(src=0, t0=1., s=1., dur=2., span=2., dialogue=True, sfx='whoosh'),
+                dict(src=0, t0=3., s=3., dur=1., span=1., dialogue=True, sfx='hit', is_drop=True)]
+        # Feed measured RMS evidence only, not a synthesized speech signal.
+        rms = np.r_[np.zeros(20), np.full(340, .08), np.zeros(60)]
+        duck = e._speech_duck_from_rms(rms, N, sr // 100)
+        expected = (1 - (.62 / .85) * duck).astype(np.float32)
+        zero = lambda dur: np.zeros((int(dur * sr), 2), np.float32)
+        with patch.dict(e.AUDIO_EXTRAS, {'sfx': True, 'bed': False}), \
+             patch.object(e, 'load_audio', return_value=zero(3)), \
+             patch.object(e, '_speech_duck_curve', return_value=duck), \
+             patch.object(e, 'synth_whoosh', return_value=zero(.4)), \
+             patch.object(e, 'synth_hit', return_value=zero(.5)), \
+             patch.object(e, 'synth_riser', return_value=zero(2.2)), \
+             patch.object(e, 'synth_sub', return_value=zero(1.3)), \
+             patch.object(e, '_add_sound_effect', wraps=e._add_sound_effect) as add:
+            out = e.build_audio(plan, ['silent'], [{'has_audio': True}],
+                                {'start': 0., 'audio': zero(total + .2)}, 'montage', total,
+                                np.random.default_rng(1), breaks=[(2.8, 3.)], outro=False, drop_fx='hard')
+        self.assertEqual(len(add.call_args_list), 4)
+        offsets = []
+        for call in add.call_args_list:
+            offsets.append(call.args[2])
+            env = call.kwargs.get('speech_gain', call.args[4] if len(call.args) > 4 else None)
+            np.testing.assert_array_equal(env, expected)
+            self.assertLess(float(env[int(2 * sr)]), .28)
+        self.assertEqual(offsets, [int((2.8-2.2)*sr), int(3*sr),
+                                   int((1-.7*.4)*sr), int(3*sr)])
+        self.assertEqual(out.shape, (4 * sr, 2))
+        self.assertFalse(np.any(out))
+        self.assertAlmostEqual(float(expected[2*sr]), .23/.85, places=5)
+
+    def test_effect_gain_uses_edit_clock_after_preroll_and_tail_clipping(self):
+        import editor_ai as e
+        gains = []
+        class GainSpy(np.ndarray):
+            def __mul__(self, value):
+                gains.append(np.asarray(value).copy())
+                return super().__mul__(value)
+        zero = np.zeros((6, 2), np.float32).view(GainSpy)
+        mix = np.zeros((8, 2), np.float32)
+        priority = np.linspace(.27, 1., len(mix), dtype=np.float32)
+        e._add_sound_effect(mix, zero, -2, .5, priority)
+        e._add_sound_effect(mix, zero, 6, .5, priority)
+        e._add_sound_effect(mix, zero, 9, .5, priority)
+        self.assertEqual(len(gains), 2)
+        np.testing.assert_array_equal(gains[0], .5 * priority[0:4, None])
+        np.testing.assert_array_equal(gains[1], .5 * priority[6:8, None])
+        self.assertFalse(np.any(mix))
+
+    def test_original_only_dialogue_windows_are_not_all_source_sound(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        sr = e.SR
+        plan = [dict(src=0, t0=0., s=0., dur=1., span=1., sfx='whoosh'),
+                dict(src=1, t0=1., s=1., dur=1., span=1., dialogue=True, sfx='hit'),
+                dict(src=2, t0=2., s=0., dur=1., span=1., dialogue=True)]
+        infos = [{'has_audio': True}, {'has_audio': True}, {'has_audio': False}]
+        load = np.zeros((sr + 1000, 2), np.float32)
+        with patch.dict(e.AUDIO_EXTRAS, {'sfx': True, 'bed': False}), \
+             patch.object(e, 'load_audio', return_value=load), \
+             patch.object(e, '_speech_duck_curve', wraps=e._speech_duck_curve) as curve, \
+             patch.object(e, 'synth_hit', return_value=np.zeros((100, 2), np.float32)), \
+             patch.object(e, 'synth_whoosh', return_value=np.zeros((100, 2), np.float32)), \
+             patch.object(e, '_add_sound_effect', wraps=e._add_sound_effect) as add:
+            for mode in ('montage', 'talk'):
+                out = e.build_audio(plan, ['silent']*3, infos, None, mode, 3., np.random.default_rng(2))
+                self.assertFalse(np.any(out))
+                self.assertEqual(curve.call_args.args[1], [(sr, 2*sr)] if mode=='montage' else None)
+                self.assertEqual(add.call_args.args[3], 1.)
+                np.testing.assert_array_equal(add.call_args.args[4], np.ones(3*sr+sr//5))
+        with patch.dict(e.AUDIO_EXTRAS, {'sfx': False, 'bed': False}), \
+             patch.object(e, 'load_audio', return_value=load), \
+             patch.object(e, '_speech_duck_curve', side_effect=AssertionError('unneeded sidechain')), \
+             patch.object(e, 'synth_hit', side_effect=AssertionError('unrequested effect')), \
+             patch.object(e, 'synth_whoosh', side_effect=AssertionError('unrequested effect')):
+            out=e.build_audio(plan, ['silent']*3, infos, None, 'montage', 3., np.random.default_rng(2))
+            self.assertFalse(np.any(out))
+
+    def test_talk_without_music_retains_requested_gain_in_gaps_and_ducks_speech(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        sr=e.SR
+        N=2*sr+sr//5
+        plan=[dict(src=0,t0=0.,s=0.,dur=1.,span=1.,sfx='hit'),
+              dict(src=0,t0=1.,s=1.,dur=1.,span=1.,sfx='hit')]
+        duck=e._speech_duck_from_rms(np.r_[np.zeros(50),np.full(150,.08),np.zeros(20)],N,sr//100)
+        with patch.dict(e.AUDIO_EXTRAS, {'sfx': True, 'bed': False}), \
+             patch.object(e, 'load_audio', return_value=np.zeros((sr+1000,2),np.float32)), \
+             patch.object(e, '_speech_duck_curve', return_value=duck), \
+             patch.object(e, 'synth_hit', return_value=np.zeros((sr//2,2),np.float32)), \
+             patch.object(e, '_add_sound_effect', wraps=e._add_sound_effect) as add:
+            out=e.build_audio(plan,['silent'],[{'has_audio':True}],None,'talk',2.,np.random.default_rng(2))
+        self.assertEqual(add.call_count,2)
+        self.assertEqual(add.call_args_list[0].args[3],1.)
+        g=add.call_args_list[0].args[4]
+        self.assertEqual(g[0],1.)
+        self.assertAlmostEqual(float(g[sr]),.08/.30,places=4)
+        self.assertFalse(np.any(out))

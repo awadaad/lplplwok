@@ -395,3 +395,57 @@ duration and rendered pixels on the target machine. Keep this isolated
 default-off prototype until matched decoded output and actual artistic
 benefit justify integrating it. No human-preference, masking-model,
 real-footage, audio or GPU-capacity claim is made.
+
+### Reference typography: keep the complete text block visible
+
+The actual TypeLayer renderer previously constrained horizontal width but
+allowed reference-derived line centers to extend beyond the picture after
+wrapping or adapting the same text to another aspect. This could truncate
+entire words, even though the underlying video and timings were correct.
+
+Run `python -m tests.test_typography_bounds --probe` and
+`python -m unittest tests.test_typography_bounds`. The control executes the
+production TypeLayer class and its exact font/animation helpers with the
+built-in Pillow font, a plain constructed picture, and three independently
+colored generic words. A legacy control bypasses only the new vertical fit.
+The centered control has the same font size, words, reveal timing and
+styling. Frames are encoded and decoded as ephemeral silent H.264 masters.
+Color masks count visible glyph cores per word rather than trusting a
+planned text position, artistic score or OCR result. The lower-aligned
+three-line block at normalized center 0.86 loses the last word as follows:
+
+| Native format | Font size (unchanged) | Final word peak core pixels, old → new | Minimum decoded word retention, old → new |
+| --- | ---: | ---: | ---: |
+| 180×320 portrait | 46 | 956 → 1410 | 67.80% → 100.00% |
+| 240×240 square | 62 | 260 → 2358 | 11.03% → 100.04% |
+| 320×180 landscape | 46 | 201 → 1471 | 13.65% → 99.93% |
+
+Retention is relative to the fully visible centered reference of the
+same text/font and may slightly exceed 100% due to decoded codec/color
+threshold variation. The already-safe centered raw output is
+byte-identical. Exact reveal timestamps, relative integer line spacings,
+font size and order are unchanged for these measured controls. Actual
+scaled glyph envelopes at five animation instants are in frame and
+disjoint. An additional raw-output 1080×1920 control verifies safe
+byte-identity and complete, disjoint upper/lower-aligned glyph bands.
+
+The correction fits the whole block vertically using actual nonzero
+glyph-ink extents, the existing maximum pop scale, and a small rounding
+guard. If possible it only translates the block, not individual lines.
+If it is physically too tall, font size is reduced only as required
+within the existing minimum-size constraint; at the floor, excessive
+line spacing may be compacted without overlap. Tiny-frame controls
+verify complete disjoint ink at the floor and explicitly reject an
+impossible block before any frame is produced, including repeated
+preflight. Optional reference lyric styling preflights before replacing
+the existing subtitle fallback; on a layout failure those selected
+lyrics stay in the subtitle lane. Automatically generated optional
+template name/topic typography may be omitted with a progress warning,
+while explicitly requested hook/reference text fails with a clear
+UserError rather than being silently clipped or removed. No new font,
+music, model, protected media, or mandatory dependency is used.
+
+This is a specific actual-output correctness improvement; it is not
+evidence of chosen typography taste, general subtitle readability,
+safe social-media UI overlay zones, or human preference. Horizontal
+line behavior outside this vertical-fit defect remains unchanged.

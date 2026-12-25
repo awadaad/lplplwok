@@ -12129,6 +12129,20 @@ class TypeLayer:
         self.cache[key] = out
         return out
 
+    def _event_px(self,e):
+        if "_px" not in e:
+            # Measured letter size travels relative to the intended frame width.
+            ar_out=self.W/float(self.H)
+            size_h=min(.22,e["size"]*(ar_out/e["ref_ar"]) if e.get("ref_ar") else e["size"])
+            self._layout(e,max(1,int(size_h*.85*self.H/.72)))
+        return e["_px"]
+
+    def prepare(self):
+        """Check layout before rendering, so callers may keep a text fallback."""
+        if self.ok:
+            for e in self.events:
+                self._event_px(e)
+
     def apply(self, frame, t):
         if not self.ok:
             return frame
@@ -12136,14 +12150,7 @@ class TypeLayer:
         for e in self.events:
             if not (e["t0"] <= t < e["t1"]):
                 continue
-            # measured line height includes glow / outline (~15 %); cap height -> font size (display faces ~0.72)
-            # text size travels relative to the frame WIDTH (a portrait reference's titles on a landscape edit
-            # keep their share of the line, not of the height)
-            ar_out = self.W / float(self.H)
-            size_h = min(0.22, e["size"] * (ar_out / e["ref_ar"]) if e.get("ref_ar") else e["size"])
-            px = e.get("_px") or int(size_h * 0.85 * self.H / 0.72)
-            if "_px" not in e:
-                px = self._layout(e, px)
+            px=self._event_px(e)
             line_h = int(px * 0.72 * 1.25)
             ys_ = e.get("line_cy")
             for li, line in enumerate(e["lines"]):
@@ -12199,7 +12206,6 @@ class TypeLayer:
             lh = px * 0.72 * 1.22 / self.H
             e["line_cy"] = [e["cy"] + (li - (len(new_lines) - 1) / 2) * lh for li in range(len(new_lines))]
         e["lines"] = new_lines
-        e["_px"] = px
         ys = e.get("line_cy")
         if ys and len(ys) == len(new_lines) and len(ys) > 1:     # never closer than the letters need
             gap = px * 0.72 * 1.18 / self.H
@@ -12208,7 +12214,66 @@ class TypeLayer:
                 ys[k] = max(ys[k], ys[k - 1] + gap)
             sh_ = (ys[-1] + ys[0]) / 2 - e["cy"]
             e["line_cy"] = [y - sh_ for y in ys]
-        return px
+        e["_px"]=self._fit_vertical(e,px)
+        return e["_px"]
+
+    def _fit_vertical(self,e,px):
+        """Keep the complete ink block in frame; preserve its reference spacing.
+
+        Use actual raster glyph bounds, not the padded shadow/glow texture.
+        Reserve the existing pop's maximum scale and a small rounding guard.
+        Move the complete block only as far as necessary, never clamp its
+        individual lines into an overlapping pile.
+        """
+        lines=e["lines"]
+        ys=e.get("line_cy")
+        if ys and len(ys)==len(lines):
+            centers=[int(y*self.H) for y in ys]
+        else:
+            line_h=int(px*.72*1.25)
+            start=int(e["cy"]*self.H-line_h*(len(lines)-1)/2)
+            centers=[start+i*line_h for i in range(len(lines))]
+        midpoint=(centers[0]+centers[-1])/2
+        scale=1.18 if e.get("pop",True) else 1.
+        size=px
+        while True:
+            placed=centers if size==px else [round(midpoint+(y-midpoint)*size/px) for y in centers]
+            bounds=[]
+            for line in lines:
+                lower,upper=0,0
+                for word in line:
+                    mask=self._word_img(word["w"],size,word.get("color",e["color"]),0,e.get("font","condensed"))["a"]
+                    ink=np.flatnonzero(np.any(mask>0,axis=1))
+                    if len(ink):
+                        lower=min(lower,math.floor((ink[0]-mask.shape[0]/2)*scale)-2)
+                        upper=max(upper,math.ceil((ink[-1]+1-mask.shape[0]/2)*scale)+2)
+                bounds.append((lower,upper))
+            top=min(y+lo for y,(lo,_) in zip(placed,bounds))
+            bottom=max(y+hi for y,(_,hi) in zip(placed,bounds))
+            if top>=1 and bottom<=self.H-1 and size==px:
+                return px  # Already safe: keep precisely the original coordinates and font.
+            lo,hi=1-top,self.H-1-bottom
+            if lo>hi and size<=12:
+                # At the font floor, compact excessive reference spacing as a
+                # last resort, keeping each actual animated ink band disjoint.
+                packed=[0]
+                for i in range(1,len(bounds)):
+                    packed.append(packed[-1]+bounds[i-1][1]-bounds[i][0]+1)
+                packed_mid=(packed[0]+packed[-1])/2
+                placed=[round(midpoint+y-packed_mid) for y in packed]
+                top=min(y+a for y,(a,_) in zip(placed,bounds))
+                bottom=max(y+b for y,(_,b) in zip(placed,bounds))
+                lo,hi=1-top,self.H-1-bottom
+                if lo>hi:
+                    # Do not silently deliver an unreadable or missing word.
+                    raise UserError("Typography block cannot fit at the minimum font size.")
+            if lo<=hi:
+                shift=max(lo,min(hi,0))
+                # The small subpixel bias preserves the exact integer centers
+                # through apply's normalized-coordinate int conversion.
+                e["line_cy"]=[(y+shift+.001)/self.H for y in placed]
+                return size
+            size=max(12,min(size-1,int(size*(self.H-2)/max(1,bottom-top))))
 
     def _blend(self, frame, im, cx, cy, sc, al):
         a, rgb, sh, gl = im["a"], im["rgb"], im["sh"], im["glow"]
@@ -13717,10 +13782,16 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
                     try:
                         tl_l = TypeLayer(evs_l, W, H)
                         if tl_l.ok:
+                            tl_l.prepare()
                             style["_lyr_typo"] = tl_l
                             log(f"lyrics: {len(evs_l)} punch word moment(s) in the typography of {ty_st['ref']} "
                                 f"({ty_st.get('font')} font, glow {ty_st.get('glow')})")
                             lyric_words = LyrList()               # drawn in the picture, not as subtitles
+                    except UserError as e_tl:
+                        # Keep lyric_words: build_ass will display the existing
+                        # selected words instead of an unfit optional treatment.
+                        progress("Reference typography cannot fit; retaining lyric subtitles.")
+                        log("lyric typography:",e_tl)
                     except Exception as e_tl:
                         log("lyric typography:", e_tl)
         if lyric_words and lyr_mode_ == "full":
@@ -13793,9 +13864,19 @@ def render_candidate(srcs, opts, progress, wd, seed=0, meta_title="", music_path
         if evs_:
             tl_ = TypeLayer(evs_, W, H)
             if tl_.ok:
-                style["_typo"] = tl_
-                log(f"typography like the reference: {len(evs_)} text moments, {tm_['typo_style']['font']} font, "
-                    f"colour {tm_['typo_style']['main']}")
+                try:
+                    tl_.prepare()
+                except UserError:
+                    # Do not silently drop explicitly requested text. An
+                    # automatically added decorative name/topic treatment is
+                    # optional and may leave the existing titles/captions intact.
+                    if o.get("hook") or o.get("typo_text")=="reference":
+                        raise
+                    progress("Optional reference typography cannot fit; keeping existing titles and captions.")
+                else:
+                    style["_typo"] = tl_
+                    log(f"typography like the reference: {len(evs_)} text moments, {tm_['typo_style']['font']} font, "
+                        f"colour {tm_['typo_style']['main']}")
     if mode == "montage" and not tm_:
         timing.align(plan, srcs, infos, music, FPS, visual_impulses)
         composition.direct(plan, infos, style.get("_reveal_events"), FPS, style.get("intent"),

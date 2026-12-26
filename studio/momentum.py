@@ -349,3 +349,54 @@ def shape_rhythm(cuts,strengths,period,sections=(),phrases=(),drop=None,protecte
         return cuts,strengths,dict(before=before,after=before,holds=[])
     audit["after"]=after
     return new,weights,audit
+
+
+def corrections(history, note):
+    """Keep only recognized corrections from the last eight ratings."""
+    vocabulary = {"too fast":"slow", "slower":"slow", "too slow":"fast", "faster":"fast",
+                  "too many flashes":"no_flash", "no flashes":"no_flash", "less flashing":"no_flash",
+                  "too much glow":"no_glow", "no glow":"no_glow"}
+    return (history + [vocabulary.get(note.casefold().strip().rstrip(".!"), "")])[-8:]
+
+
+def learned_defaults(history):
+    votes = history[-8:]
+    result = {k:True for k in ("no_flash","no_glow") if votes.count(k)>=2}
+    diff = votes.count("fast") - votes.count("slow")
+    if abs(diff)>=2:
+        result["pace"] = "fast" if diff>0 else "slow"
+    return result
+
+
+def apply_defaults(opts, prefs):
+    if any(opts.get(k) for k in ("ref_style","style_profile","template")):
+        return {}
+    applied = {}
+    learned = prefs.get("learned_defaults") or {}
+    if (opts.get("pace") in (None,"auto") and not opts.get("preset") and not opts.get("intent")
+            and learned.get("pace") in ("slow","fast")):
+        applied["pace"] = learned["pace"]
+    requested = {"no_flash":opts.get("flicker"),
+                 "no_glow":opts.get("aura_on") or opts.get("intent")=="aura"}
+    for k in ("no_flash","no_glow"):
+        if (learned.get(k) is True and k not in opts and not requested[k]
+                and k[3:] not in (opts.get("_music_brief") or "").lower()):
+            applied[k] = True
+    opts.update(applied)
+    return applied
+
+
+def payoffs(energy, threshold, drop):
+    """Reserve the musical drop before spacing secondary climaxes."""
+    n = len(energy)
+    if not n:
+        return []
+    chosen = [drop] if drop is not None else []
+    if np.ptp(energy) < 1e-5:
+        return chosen or [round((n-1)*.7)]
+    for i in sorted(range(n), key=lambda k:-energy[k]):
+        if energy[i]<threshold:
+            break
+        if all(abs(i-j)>=3 for j in chosen):
+            chosen.append(i)
+    return sorted(chosen)

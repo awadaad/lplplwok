@@ -463,3 +463,32 @@ class AnticipationPickupEvidenceTests(unittest.TestCase):
             self.assertIn(60,after);self.assertIn(75,after)
             self.assertEqual(sorted(set(before)-set(after)),[30])
             self.assertEqual(sorted(set(after)-set(before)),[60])
+
+class FeedbackTests(unittest.TestCase):
+    def test_drop_wins_and_silence_has_one_climax(self):
+        from studio.momentum import payoffs
+        self.assertEqual(payoffs([1,.8,.6,.1,.2,.9],.7,2),[2,5])
+        self.assertEqual(payoffs([0]*11,0,None),[7])
+
+    def test_corrections_expire_and_respect_explicit_requests(self):
+        from studio.momentum import learned_defaults,apply_defaults,corrections
+        history=[]
+        for note in ['too fast','slower','no flashes','Less flashing!']:
+            history=corrections(history,note)
+        prefs=dict(learned_defaults=learned_defaults(history))
+        self.assertEqual(apply_defaults({},prefs),dict(pace='slow',no_flash=True))
+        self.assertFalse(apply_defaults(dict(pace='fast',_music_brief='flash'),prefs))
+        self.assertFalse(apply_defaults(dict(template='x'),prefs))
+        self.assertFalse(learned_defaults(history+['']*8))
+
+    def test_aura_does_not_reuse_full_person_matte(self):
+        import editor_ai as e
+        from unittest.mock import patch
+        fx=e.PersonFX.__new__(e.PersonFX)
+        fx.last=None
+        mask=np.zeros((100,100),np.float32)
+        mask[10:60,2:20]=mask[10:60,40:60]=1
+        fx.rvm=lambda img,shot:mask
+        with patch.multiple(e,W=100,H=100):
+            self.assertEqual(fx.mask(None,(1,0),isolate=False)[30,10],1)
+            self.assertEqual(fx.mask(None,(1,0),isolate=True)[30,10],0)

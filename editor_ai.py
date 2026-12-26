@@ -2189,7 +2189,7 @@ def _payload_digest(body):
     return hashlib.sha256(json.dumps(body,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
 
 
-def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, partial_score=None, optional=False, _request_evidence=None):
+def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, partial_score=None, optional=False, _request_evidence=None, retry_hint=None):
     """Bound local JSON requests; distinguish service failures from bad answers.
 
     Callers retain their own grounded validators. A partial observation batch
@@ -2255,6 +2255,8 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
                 fmt = "json" if schema is not None else None
                 think = None
                 suffix = "\n\nReply with the requested JSON only."
+                if retry_hint and attempt+1 < attempts:
+                    suffix += retry_hint()
                 continue
             transport_failed = True
             break
@@ -2303,6 +2305,8 @@ def ai_json(prompt, images=None, timeout=300, *, schema=None, accept=None, parti
             budget = retry_budget
         else:
             suffix = "\n\nReply with the requested complete JSON only, matching the listed fields and limits."
+            if retry_hint and attempt+1 < attempts:
+                suffix += retry_hint()
     check_cancel()
     if responsive:
         # A reachable model that produced an invalid/unfinished answer cannot
@@ -5983,6 +5987,7 @@ def plan_by_roles(ans, cands, cuts, durs, music, L, world, drop_t, typical, bloc
             # their original interface and the same grounded validator.
             def story_ask(prompt, images=None):
                 return ai_json(prompt, images=images, schema=director.story_schema(cards, coverage),
+                               retry_hint=lambda: director.story_retry_hint(cards,coverage,nonlinear),
                                accept=lambda answer: director.story_response_valid(answer,cards,coverage,nonlinear))
         if (os.getenv("EDITORAI_EXPLICIT_FACTUAL_STORY")=="1" and ask_story is ai_json
                 and director.explicit_chronology((story_context or {}).get("brief"))):
@@ -6112,17 +6117,12 @@ def slot_roles(cuts, music, L, world, drop_t=None):
     for i in range(n):
         roles.append("build" if se[i] >= hi else ("breathe" if se[i] <= lo else "build"))
     # payoffs: local energy maxima of the high part, at least 3 slots apart (not every shot can be the climax)
-    order_ = sorted(range(n), key=lambda i: -se[i])
-    pays = []
-    for i in order_:
-        if se[i] < hi or any(abs(i - j) < 3 for j in pays):
-            continue
-        pays.append(i)
     drop_i = None
-    if drop_t is not None and music is not None:
-        drop_i = next((i for i in range(n) if abs(cuts[i] - drop_t) < 0.08), None)
-        if drop_i is not None and drop_i not in pays:
-            pays.append(drop_i)
+    if music is not None:
+        drop = drop_t or music.get("drop")  # 0.0 is also the planner’s no-drop sentinel
+        if drop is not None:
+            drop_i = next((i for i in range(n) if abs(cuts[i]-drop)<.08), None)
+    pays = momentum.payoffs(se, hi, drop_i)
     for i in pays:
         roles[i] = "payoff"
         if i + 1 < n and roles[i + 1] != "payoff" and world in ("football", "basketball", "gym", "rap"):
@@ -6223,6 +6223,8 @@ def feedback_record(entry):
             f_.write(json.dumps(entry) + "\n")
     except Exception as e:
         log("feedback store:", e)
+        return False
+    return True
 
 
 def feedback_rows():
@@ -10548,11 +10550,11 @@ class TitleFX:
         if not continuing:
             self.place_for[key] = self.place(img, word, info)
         yc = self.place_for[key]
-        out_f = bezier_ease(min(1.0, max(0.0, (a1 - gt) / 0.12)), 0.4, 0.0, 0.6, 1.0)
+        out_f = bezier_ease(min(1.0, max(0.0, (a1 - gt) / min(.12, dur*.2))), 0.4, 0.0, 0.6, 1.0)
         if self.strobe and t < 0.2:
             out_f *= 1.0 if int(t * FPS / 2) % 2 == 0 else 0.15
         nL = max(1, len(info["letters"]))
-        stagger = min(0.045, 0.32 / nL)
+        stagger = min(.045, .32 / nL, .32 * dur / nL)
         track = 1.0 + 0.16 * (1 - bezier_ease(min(1.0, t / max(0.4, dur * 0.9)), 0.2, 0.0, 0.1, 1.0))
         bump = 1.0
         for bt in self.beats:
@@ -10566,7 +10568,7 @@ class TitleFX:
         shad_L = np.zeros((H, W), np.float32)
         size = info["size"]
         for k, L_ in enumerate(info["letters"]):
-            q = (t - k * stagger) / 0.16
+            q = (t - k * stagger) / min(.16, .30 * dur)
             if q <= 0:
                 continue
             q = min(1.0, q)
@@ -10612,15 +10614,18 @@ class TitleFX:
                 m = self.seg(small)
                 if m is not None:
                     m = np.asarray(m, np.float32)
-                    if self.mask_prev is not None and self.mask_prev.shape == m.shape and self.mask_word == word:
-                        m = 0.55 * m + 0.45 * self.mask_prev
-                    self.mask_prev, self.mask_word = m, word
+                    if self.mask_prev is not None and self.mask_prev.shape == m.shape and self.mask_word == key:
+                        blend = np.maximum(0., .45 - 1.5 * np.abs(m - self.mask_prev))
+                        m = m + blend * (self.mask_prev - m)
+                    self.mask_prev, self.mask_word = m, key
                     cover = float((m > 0.5).mean())
                     on = (0.02 < cover < 0.8) if self.mask_on else (0.04 < cover < 0.7)
                     self.mask_on = on
                     if on:
                         m = cv2.GaussianBlur(cv2.resize(m, (W, H)), (0, 0), 3)
                         m = np.clip((m - 0.35) / 0.3, 0, 1)[..., None]
+                        covered = float(np.sum(m[...,0] * core_L)) / max(1e-6,float(core_L.sum()))
+                        m *= min(1., .30/max(covered,1e-6))
                         f = f * (1 - m) + base * m
             except Exception:
                 self.seg = None
@@ -10701,6 +10706,11 @@ class PersonFX:
         self.aura_state = {}
 
     def mask(self, img, key, *, isolate=True):
+        # Foreground compositing and aura use different clocks and masks.
+        # Reuse an inference only within the same request mode.
+        return self._mask(img, (*key,isolate) if isinstance(key,tuple) else (key,isolate), isolate)
+
+    def _mask(self, img, key, isolate):
         if self.rvm is not None:
             if self.last and self.last[0] == key:
                 return self.last[1]
@@ -11649,6 +11659,8 @@ def _render_once(plan, srcs, infos, wd, audio_name, ass_name, out_path, style, l
                                                                "pop","eyes","doodle","censor","layered_treatment"))
                                     and (p["src"]!=prev["src"] or
                                          abs(p["s"]-(prev["s"]+prev["span"]))>max(.08,1.5/sfps)))
+                    if i == 0:
+                        tfx.mask_prev, tfx.mask_on = None, False
                     out = tfx.apply(out, gt, plain_join=plain_join)
                 if style.get("_typo") is not None:
                     out = style["_typo"].apply(out, gt)
@@ -17915,6 +17927,9 @@ class Bot:
             for k in ("song","song_at","style_profile","template","watermark"):
                 prefs[k]=scalar(c.get(k))
             prefs["ai"]=c.get("ai",True) is not False
+            learned = momentum.learned_defaults(c.get("corrections", []))
+            if learned:
+                prefs["learned_defaults"] = learned
             style=c.get("ref_style")
             if isinstance(style,dict):
                 prefs["ref_style"]={k:scalar(style[k]) for k in
@@ -18066,11 +18081,34 @@ class Bot:
         mr_ = re.fullmatch(r"\s*([1-5])(?:\s*/\s*5)?(?:(?:\s+|\s*[.!,:-]\s+)(.*)|\s*[.!])?\s*",text or "",re.S)
         notes=(mr_.group(2) or "").strip() if mr_ else ""
         media=any(msg.get(k) for k in ("document","audio","voice","video","photo","animation","video_note"))
-        if mr_ and c.get("rate_edit") and not media and len(text)<160 and \
+        if mr_ and (c.get("rate_edit") or c.get("rating_targets")) and not media and len(text)<160 and \
                 not re.search(r"(?i)\bedits?\b|\bsong\b|https?://|\bs\b|sec",notes) and \
                 not re.match(r"^\s*[1-5]\s*(s|sec|seconds?)\b",text,re.I):
-            feedback_record({"kind": "rating", "edit": c["rate_edit"], "rating": int(mr_.group(1)),
+            target = None if c.get("rating_targets") else c.get("rate_edit")
+            targets = c.get("rating_targets", {})
+            reply = msg.get("reply_to_message") or {}
+            trial = None
+            if targets:
+                try:
+                    receipt = self.outbox.latest_receipt(chat,self.bot_key,reply.get("message_id",0) if reply else None)
+                except (OSError,ValueError,TypeError,sqlite3.Error):
+                    receipt = None
+                if receipt:
+                    trial = receipt["review"]["trial"]
+                    target = targets.get(trial)
+                else:
+                    target = None
+            if not target:
+                self.send(chat,"Reply directly to a delivered, unrated video to rate it.")
+                return
+            saved = feedback_record({"kind": "rating", "edit": target, "rating": int(mr_.group(1)),
                              "notes": notes[:250], "t": time.time()})
+            if saved is False:
+                self.send(chat,"Could not save your rating. Check disk space and try again.")
+                return
+            c["corrections"] = momentum.corrections(c.get("corrections", []), notes)
+            if trial:
+                targets.pop(trial,None)
             c.pop("rate_edit", None)
             save_cfg(self.cfg)
             n_ = len([r for r in feedback_rows() if isinstance(r.get("rating"), (int, float))])
@@ -18741,10 +18779,11 @@ class Bot:
                             "(or “template name”) to add one; /template name to use one; /template off.")
         elif cmd == "/style":
             if arg == "reset":
+                c.pop("corrections", None)
                 c.pop("ref_style", None)
                 c.pop("refs", None)
                 save_cfg(self.cfg)
-                self.send(chat, "🧹 Forgot your reference edits. Back to the built-in cinematic style.")
+                self.send(chat, "🧹 Forgot your reference edits and recent corrections. Back to the built-in cinematic style.")
             elif c.get("ref_style"):
                 r = c["ref_style"]
                 self.send(chat, f"📚 Learned from {len(c.get('refs', []))} reference edits: {r['shot']:.2f}s shots, "
@@ -18864,6 +18903,9 @@ class Bot:
             fw_ = feedback_weights()
             msg_ += ("Your ratings steer: " + ", ".join(f"{k} x{v:.2f}" for k, v in fw_.items()) if fw_
                      else "Not enough ratings yet to steer choices (needs 8+ per transition type).") + "\n"
+            learned = momentum.learned_defaults(c.get("corrections", []))
+            if learned:
+                msg_ += "Recent corrections: " + ", ".join(str(v) if k=="pace" else k.replace("_"," ") for k,v in learned.items()) + "\n"
             if db_.ok:
                 sm_ = db_.summary()
                 msg_ += (f"📚 Reference database: {sm_['references']} edits, {sm_['cuts']} cuts - "
@@ -19394,6 +19436,10 @@ class Bot:
                 opts["template"] = prefs["template"]
                 if parse_opts(job["text"]).get("length"):
                     opts["length_set"] = True
+            if not completed:
+                applied = momentum.apply_defaults(opts, prefs)
+                if applied:
+                    progress("Using your feedback: " + ", ".join(str(v) if k=="pace" else k.replace("_"," ") for k,v in applied.items()))
             if prefs.get("watermark"):
                 opts["watermark"] = prefs["watermark"]
             if completed or parse_opts(job["text"]).get("song") or opts.get("original"):
@@ -19612,6 +19658,24 @@ class Bot:
                     except (OSError,sqlite3.Error,ValueError,TypeError):
                         raise UserError("Could not durably start the exact verified upload. No preview was sent; the HQ edit stays on the PC.") from None
                 send_kwargs["before_send"]=before_send
+            # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
+            registered = False
+            try:
+                eid = f"{int(time.time())}_{oid}"
+                registered = feedback_record({"kind": "edit", "trial_job": res["competition"]["job"], "edit": eid, "t": time.time(), "version": VERSION,
+                                 "style": res.get("style_name"), "shots": res.get("shots"),
+                                 "transitions": res.get("transitions") or {}, "pace": res.get("pace"),
+                                 "song": (res.get("sound") or {}).get("title"), "review": res.get("review"),
+                                 "qc": (res.get("qc") or {}).get("notes", [])[:6] if isinstance(res.get("qc"), dict) else None})
+                if registered and evidence is not None:
+                    targets = c.setdefault("rating_targets", {})
+                    targets[evidence["trial"]] = eid
+                    while len(targets)>100:
+                        targets.pop(next(iter(targets)))
+                    c.pop("rate_edit",None)
+                    save_cfg(self.cfg)
+            except Exception as e_fb:
+                log("feedback registration:", e_fb)
             sent_now=False if already_queued else self.send_preview(chat, res["preview"], "\n".join(lines)[:1000],
                                          res.get("w", 1280), res.get("h", 720), int(res["duration"]), kb, res["path"],
                                          **send_kwargs)
@@ -19619,21 +19683,17 @@ class Bot:
                 try: cp.save("delivered",request,dict(master=res["path"]),[],roots=())
                 except (OSError,ValueError,TypeError):
                     log("Preview handoff checkpoint unavailable.")
-            # feedback: what was decided for this edit, then the user's rating (learning what works for THIS user)
             try:
-                eid = f"{int(time.time())}_{oid}"
-                feedback_record({"kind": "edit", "trial_job": res["competition"]["job"], "edit": eid, "t": time.time(), "version": VERSION,
-                                 "style": res.get("style_name"), "shots": res.get("shots"),
-                                 "transitions": res.get("transitions") or {}, "pace": res.get("pace"),
-                                 "song": (res.get("sound") or {}).get("title"), "review": res.get("review"),
-                                 "qc": (res.get("qc") or {}).get("notes", [])[:6] if isinstance(res.get("qc"), dict) else None})
-                c["rate_edit"] = eid
-                save_cfg(self.cfg)
-                if sent_now:
-                    acquisition_note=self.acquisition_note(job)
+                if sent_now and registered and evidence is None and not bot_key:
+                    c["rate_edit"] = eid
+                    save_cfg(self.cfg)
+                acquisition_note=self.acquisition_note(job) if sent_now else ""
+                if sent_now and registered and (evidence is not None or not bot_key):
                     self.send(chat, (acquisition_note+"\n\n" if acquisition_note else "")+
-                                    "⭐ How good is this edit? Reply with 1-5, optionally with what to change "
+                                    "⭐ How good is this edit? Send 1-5 or reply to the video. Add what to change "
                                     "(e.g. “3 too slow”, “5 great transitions”, “2 wrong person”).")
+                elif acquisition_note:
+                    self.send(chat,acquisition_note)
             except Exception as e_fb:
                 log("feedback:", e_fb)
             if res.get("sheet") and Path(res["sheet"]).exists():

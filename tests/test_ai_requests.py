@@ -216,11 +216,24 @@ class LocalRequestTests(unittest.TestCase):
             with patch.object(requests,'post',side_effect=[response(json.dumps(repeated)),
                                                           response(json.dumps(valid))]) as post:
                 got=editor.ai_json('chronological story',['image'],schema=schema,
+                                   retry_hint=lambda: director.story_retry_hint(cards,coverage),
                                    accept=lambda x:director.story_response_valid(x,cards,coverage))
             self.assertEqual(got,valid)
             self.assertEqual(post.call_count,2)
             self.assertEqual([body['format'] for body in self.bodies(post)],[schema,schema])
+            first,second=[b["messages"][0]["content"] for b in self.bodies(post)]
+            self.assertNotIn("triples",first)
+            self.assertIn("[1,5,6]",second)
+            self.assertNotIn("[1,2,6]",second)
+            self.assertIn("insufficient visual evidence",second)
+            self.assertNotIn(repeated["intent"],second)
         self.assertIsNone(director.story_cards_reply(abstain,cards,coverage))
+
+    def test_story_retry_respects_brief_and_never_truncates_choices(self):
+        cards=[dict(n=i,source=0,at=float(i),fits=list(director.STORY_PHASES)) for i in range(1,6)]
+        self.assertNotIn('[3,1,2]',director.story_retry_hint(cards[:3]))
+        self.assertIn('[3,1,2]',director.story_retry_hint(cards[:3],nonlinear=True))
+        self.assertEqual(director.story_retry_hint(cards,nonlinear=True),'')
 
 
     def test_explicit_nonlinear_transport_accepts_reverse_only_in_requested_mode(self):

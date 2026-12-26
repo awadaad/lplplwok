@@ -5193,3 +5193,22 @@ python benchmark.py (two synthetic renders). No live model or Telegram.
 The prior family failure did not expose raw rejected answers. Its exact cause
 is unknown. Rerun the frozen family and visual checks with the real local model
 to test schema support and actual chronology before promotion.
+
+## Delivery, direction and compositing review
+
+Based on f83adb43. Linux CPU, Python 3.12, isolated EDITOR_DATA directories,
+OPENBLAS_NUM_THREADS=1 and OMP_NUM_THREADS=1. No NVIDIA device, Ollama or
+live Telegram. Commands and results follow.
+
+- python -m unittest discover -s tests ran 1027 tests in 878.559 seconds,
+  1024 passed and 3 skipped. Includes simulated delivery failure, restart,
+  acknowledgment and rating of the recorded trial, bounded story retry,
+  short word visibility, matte isolation and drop spacing.
+- python reference_benchmark.py scored 198/240 versus 161/240 on synthetic cuts.
+- python benchmark.py rendered two synthetic candidates. Selected output
+  had 180 frames, zero video duration error, 16 ms A/V duration difference,
+  zero samples over full scale and -1.9 dBTP measured true peak.
+
+These fixtures do not establish native Qwen acceptance, real footage quality,
+target PC throughput, live delivery or human preference. Rerun the family
+story case and verify source fixture hashes before promotion.

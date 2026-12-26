@@ -253,3 +253,9 @@ and real render (remaining static opener), now expand genuine reference
 coverage beyond two raw b-roll clips. Test multiple edited silent works,
 provenance and compact replay after media removal. Continue diverse
 authorized creative examples and independent matched human evaluation.
+
+Work log for review/feedback-delivery from f83adb43. Receipt-linked feedback,
+bounded automatic preferences, story retry guidance, payoff spacing, matte
+isolation and short title readability. Next, rerun held-out family chronology
+with real Qwen and verified source fixtures, then evaluate on the target
+Windows GPU and private Telegram. Matched independent preference remains open.

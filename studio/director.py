@@ -220,6 +220,29 @@ def story_schema(cards, coverage=None):
     return dict(anyOf=alternatives + [json_object_schema(abstain)])
 
 
+def story_retry_hint(cards, coverage=None, nonlinear=False):
+    """Bounded, exhaustive legal choices for a retry. Never suggest a guessed order."""
+    from itertools import product
+    if not 3 <= len(cards) <= 12:
+        return ""
+    options = [[c["n"] for c in cards if phase in c["fits"]] for phase in STORY_PHASES]
+    triples = []
+    for ids in product(*options):
+        candidate = dict(zip(STORY_PHASES, ids), intent="validation")
+        if story_cards_reply(candidate, cards, coverage, nonlinear):
+            triples.append(ids)
+            if len(triples) > 16:
+                return ""  # A truncated menu would bias the order.
+    if not triples:
+        return ""
+    hint = (" Eligible [hook,payoff,resolution] ID triples in arbitrary order: "
+            + json.dumps(triples,separators=(",",":")) +
+            ". Judge the images independently. Eligibility does not establish chronology.")
+    if coverage:
+        hint += " If uncertain use all zeros and intent 'insufficient visual evidence'."
+    return hint
+
+
 def story_abstains(reply, coverage):
     return bool(coverage and isinstance(reply,dict) and set(reply)==set(STORY_PHASES)|{"intent"}
                 and all(type(reply[k]) is int and reply[k]==0 for k in STORY_PHASES)

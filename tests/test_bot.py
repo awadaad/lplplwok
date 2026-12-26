@@ -108,6 +108,33 @@ class CommandAuditTests(unittest.TestCase):
             msg['text']=text
         self.b.handle(msg)
 
+    def test_only_delivered_edits_train_future_jobs(self):
+        self.b.bot_key='123456'
+        self.b.outbox=Mock()
+        lookup=self.b.outbox.latest_receipt
+        self.c['rating_targets']={'a':'editA','b':'editB'}
+        with patch.object(self.e,'feedback_record') as record,patch.object(self.e,'feedback_rows',return_value=[]):
+            lookup.return_value=None
+            self.message('3 too slow')
+            record.assert_not_called()
+            lookup.return_value={'review':{'trial':'a'}}
+            record.return_value=False
+            self.message('3 too slow')
+            self.assertIn('a',self.c['rating_targets'])
+            record.return_value=True
+            self.message('3 too slow',reply_to_message={'message_id':17})
+            lookup.assert_called_with(1,'123456',17)
+            self.assertEqual(record.call_args.args[0]['edit'],'editA')
+            self.assertNotIn('learned_defaults',self.b.snapshot_settings(1))
+            self.message('3 too slow')
+            self.assertEqual(record.call_count,2)
+            lookup.return_value={'review':{'trial':'b'}}
+            self.message('2 faster')
+            frozen=self.b.snapshot_settings(1)
+            self.message('/style reset')
+            self.assertNotIn('learned_defaults',self.b.snapshot_settings(1))
+            self.assertEqual(frozen['learned_defaults'],{'pace':'fast'})
+
     def test_numeric_subject_and_video_caption_do_not_consume_rating(self):
         self.c['rate_edit']='fixture'
         with patch.object(self.e,'feedback_record') as record,patch.object(self.e,'feedback_rows',return_value=[]):

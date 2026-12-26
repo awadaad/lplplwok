@@ -50,3 +50,27 @@ class TitleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortTitleTests(unittest.TestCase):
+    def test_short_word_fully_reveals_before_fade_and_survives_foreground(self):
+        import editor_ai as e
+        import numpy as np
+        with mock.patch.multiple(e,W=320,H=180,ensure_pkg=lambda *_:True,
+                                 find_font_file=lambda *_:'fixture',person_segmenter=lambda:None):
+            title=e.TitleFX([(0,.2,'ABCDEFGH')],None)
+            core=np.ones((20,16),np.float32)
+            letters=[dict(x=i*24,core=core,shadow=core*0,glow=core*0) for i in range(8)]
+            title.letters=lambda word:dict(letters=letters,width=184,h=20,size=20)
+            title.place=lambda *args:.5
+            black=np.zeros((180,320,3),np.uint8)
+            plain=title.apply(black,.13)
+            self.assertGreater(plain[:,230:].max(),245)
+            mask=np.zeros((180,320),np.float32)
+            mask[60:120,:]=1
+            title.seg=lambda _:mask
+            layered=title.apply(black,.13)
+            self.assertIsNotNone(title.seg)
+            self.assertGreater(layered.sum(),.69*plain.sum())
+            self.assertLess(layered.sum(),.8*plain.sum())
+            self.assertFalse(title.apply(black,.2).any())

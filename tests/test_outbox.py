@@ -231,6 +231,10 @@ class VerifiedReviewTests(unittest.TestCase):
         self.bot.retry_deliveries(now=10**9*2+31)
         self.assertEqual(self.bot.outbox.count(),0)
         latest=self.bot.outbox.latest_receipt(1,self.bot.bot_key)
+        receipt=self.bot.outbox.latest_receipt
+        self.assertEqual(receipt(1,self.bot.bot_key,12)["review"],newer_review)
+        self.assertIsNone(receipt(2,self.bot.bot_key,12))
+        self.assertIsNone(receipt(1,self.bot.bot_key,10))
         self.assertEqual(latest["review"],old_review);self.assertEqual(latest["message"],13)
         self.assertIn("b"*32,self.report())
         # A delayed local commit for a lower Telegram message ID cannot silently
@@ -312,13 +316,19 @@ class VerifiedReviewTests(unittest.TestCase):
             master=out/"master.mp4";Path(res["path"]).rename(master);res["path"]=str(master)
             return res
         with mock.patch.multiple(e,WORK=work,OUT_DIR=out,INBOX=inbox,LAST=last,CACHE=self.root,LIBRARY_DIR=self.root/"library",AI_MODE="off",RUNNING_JOB=self.root/"running.json"), \
-             mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"feedback_record"):
+             mock.patch.object(e,"make_edit",side_effect=render) as make,mock.patch.object(e,"save_cfg"),mock.patch.object(e,"FEEDBACK_PATH",self.root/"feedback.jsonl"):
             bot.worker()
+            message={"chat":{"id":1},"from":{"id":1},"text":"3 too slow"}
+            bot.handle(message)
+            self.assertNotIn("rating",e.feedback_rows()[0])
+            self.assertIn("a"*32,bot.chat_cfg(1)["rating_targets"])
         make.assert_called_once()
         self.assertEqual(bot.outbox.count(),1)
         self.assertIn("not proof of delivery",self.report())
         self.assertFalse((work/("job_"+job["_queue_id"])).exists())
         self.bot=self.new_bot()
+        import json
+        self.bot.cfg=json.loads(json.dumps(bot.cfg))
         self.bot.call.return_value=self.ack(31)
         self.bot.retry_deliveries(now=2*10**9)
         self.assertEqual(self.bot.outbox.count(),0)
@@ -327,6 +337,11 @@ class VerifiedReviewTests(unittest.TestCase):
         self.assertEqual(latest["review"]["trial"],"a"*32)
         self.assertEqual(latest["review"]["preview_sha"],hashlib.sha256(b"preview-a").hexdigest())
         self.assertIn("Message #31",self.report())
+        with mock.patch.object(e,"FEEDBACK_PATH",self.root/"feedback.jsonl"),mock.patch.object(e,"save_cfg"):
+            self.bot.handle(dict(message,reply_to_message={"message_id":31}))
+            row,=e.feedback_rows()
+            self.assertEqual((row["trial_job"],row["rating"],row["notes"]),("a"*32,3,"too slow"))
+            self.assertEqual(self.bot.chat_cfg(1)["corrections"],["fast"])
 
     def test_already_acknowledged_render_resume_does_not_send_duplicate_before_handoff_checkpoint(self):
         from studio import checkpoints

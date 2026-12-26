@@ -331,12 +331,18 @@ class PreviewOutbox:
             pass
         return False
 
-    def latest_receipt(self, chat, bot):
+    def latest_receipt(self, chat, bot, message_id=None):
         if type(chat) is not int or chat <= 0 or not isinstance(bot, str) or not _BOT.fullmatch(bot):
             return None
+        sql = "SELECT message,accepted,job,evidence FROM deliveries WHERE bot=? AND chat=? "
+        args = (bot,chat)
+        if message_id is not None:
+            if type(message_id) is not int or message_id <= 0:
+                return None
+            sql += "AND message=? "
+            args += (message_id,)
         with closing(self.connect()) as db:
-            row = db.execute("SELECT message,accepted,job,evidence FROM deliveries WHERE bot=? AND chat=? "
-                             "ORDER BY message DESC LIMIT 1", (bot, chat)).fetchone()
+            row = db.execute(sql+"ORDER BY message DESC LIMIT 1",args).fetchone()
         if row is None:
             return None
         message, accepted, job, encoded = row

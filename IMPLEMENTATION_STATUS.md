@@ -703,3 +703,18 @@ Hosted/fixture story request recognition accepts both historical and compact
 prefixes. The earlier native render still lost two requested source-time
 anchors before rendering; measured response validity is separate from
 retention and creative preference. See BENCHMARKS.md.
+
+## Delivered preview feedback and creative fixes
+
+Review branch review/feedback-delivery. New verified preview ratings use
+the bot, chat and acknowledged message to resolve the exact trial. Registration
+precedes upload so retries can be rated after restart. Recognized corrections
+are bounded per chat and frozen at queue admission. Existing transition
+statistics remain separate. Free-form notes do not retrain the local model.
+
+The director can show all legal ID triples on its existing retry when the
+menu has at most 16 choices. Larger menus are omitted to avoid truncation.
+The story validator remains authoritative. The timeline reserves the drop
+before secondary peaks. Short titles use duration-relative animation and
+limit foreground occlusion. Full and single-person matte requests have
+distinct cache keys.

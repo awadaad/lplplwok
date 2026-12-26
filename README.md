@@ -46,6 +46,20 @@ Fast montages now use attack-aware cuts and multi-frame opening review. See [the
 
 The Telegram editor and local CLI now share a candidate comparison pipeline. Read [limitations](KNOWN_ISSUES.md) before connecting accounts. This build is for private evaluation.
 
+## Rating delivered previews
+
+Send a score from 1 to 5 for the latest delivered preview, or reply directly
+to an older video. A queued upload becomes eligible only after Telegram
+acknowledges it. An explicit reply to an unrelated message cannot rate a video.
+The bot tracks up to 100 pending ratings for verified previews per chat.
+
+Try `3 too slow`, `2 too fast`, `2 no flashes` or `3 no glow`. Repeated
+corrections among the last eight ratings can adjust future automatic edits.
+Two more faster than slower requests (or the reverse) set pace. Two matching
+effect exclusions suppress that effect. Explicit settings take priority.
+Use `/feedback` to see active corrections. `/style reset` clears corrections
+**and reference edits**. It leaves rating history and queued settings intact.
+
 ## Telegram briefs on v10-creative-engine
 
 - `Keva Mist edit` uses the full subject name. The editor checks available occupation and footage evidence. When those are inconclusive, music and motion can guide the edit.

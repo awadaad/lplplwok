@@ -201,11 +201,23 @@ def chronological_coverage(cards, source_count, explicit):
 
 
 def story_schema(cards, coverage=None):
-    fields = {phase:dict(type="integer",enum=([0]+coverage["phase_candidates"][phase] if coverage else
-                    sorted({c["n"] for c in cards if phase in c["fits"]})))
-              for phase in STORY_PHASES}
-    fields["intent"] = dict(type="string",minLength=1,maxLength=300)
-    return json_object_schema(fields)
+    def branch(order=None):
+        fields = {}
+        for i,phase in enumerate(STORY_PHASES):
+            choices = sorted({c["n"] for c in cards if phase in c["fits"]
+                              and (order is None or c["source"] == order[i])})
+            fields[phase] = dict(type="integer",enum=choices)
+        fields["intent"] = dict(type="string",minLength=1,maxLength=300)
+        return json_object_schema(fields)
+
+    if not coverage:
+        return branch()
+    # Correlate phase choices during decoding. Independent enums allowed
+    # the same source twice and partial abstentions. Keep the validator too.
+    alternatives = [branch(order) for order in coverage["feasible_source_assignments"]]
+    abstain = {phase:dict(type="integer",enum=[0]) for phase in STORY_PHASES}
+    abstain["intent"] = dict(type="string",enum=["insufficient visual evidence"])
+    return dict(anyOf=alternatives + [json_object_schema(abstain)])
 
 
 def story_abstains(reply, coverage):

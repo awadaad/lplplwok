@@ -1489,10 +1489,23 @@ class ChronologicalCoverageTests(unittest.TestCase):
         for bad in (dict(abandon,payoff=5),dict(abandon,hook=False),dict(abandon,intent="Order guessed"),
                     dict(alternate,resolution=99),repeated):
             self.assertFalse(director.story_response_valid(bad,cards,coverage),bad)
-        schema=director.story_schema(cards,coverage)["properties"]
-        self.assertEqual(schema["hook"]["enum"],[0,1,2,3,4])
-        self.assertNotIn(5,schema["hook"]["enum"])
-        self.assertIn(0,schema["resolution"]["enum"])
+        from itertools import product
+        branches = director.story_schema(cards,coverage)["anyOf"]
+        allowed = set()
+        for branch in branches:
+            fields = branch["properties"]
+            self.assertFalse(branch["additionalProperties"])
+            self.assertEqual(set(branch["required"]),set(director.STORY_PHASES)|{"intent"})
+            allowed.update(product(*(fields[k]["enum"] for k in director.STORY_PHASES)))
+            if 0 in fields["hook"]["enum"]:
+                self.assertEqual(fields["intent"]["enum"],["insufficient visual evidence"])
+        self.assertEqual(sorted({a for a,b,c in allowed}),[0,1,2,3,4])
+        self.assertIn((0,0,0),allowed)
+        self.assertNotIn((1,2,6),allowed)
+        for ids in product(range(7),repeat=3):
+            reply=dict(zip(director.STORY_PHASES,ids))
+            reply["intent"]="insufficient visual evidence" if not any(ids) else "Test progression"
+            self.assertEqual(ids in allowed,director.story_response_valid(reply,cards,coverage),ids)
         self.assertIsNone(director.chronological_coverage(cards,3,director.explicit_chronology("Use a flashback montage")))
         self.assertIsNone(director.chronological_coverage(cards,1,True))
         self.assertIsNone(director.chronological_coverage(cards,4,True))

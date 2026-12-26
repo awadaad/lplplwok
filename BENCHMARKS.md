@@ -5178,3 +5178,18 @@ The new exact corrected hosted targeted gate remains required; no production
 reader/render code has changed and no human-preference claim is made. All
 sources are procedural video-only and audio all-zero; no external media,
 model or generated non-silent/protected music.
+
+## Three-source chronological story constraints
+
+Review branch review/story-constraints, based on c4ecaef4. Per-phase choices
+could combine into an invalid repeated-source response. The model schema now
+groups choices by feasible source permutation and separately permits explicit
+abstention. Independent validation remains mandatory. All 343 ID combinations
+on the recorded six-card fixture matched the validator for the tested intents.
+
+Linux CPU, Python 3.12. Ran python -m unittest discover -s tests (1018 passed,
+3 skipped), python reference_benchmark.py (synthetic 198/240 vs 161/240) and
+python benchmark.py (two synthetic renders). No live model or Telegram.
+The prior family failure did not expose raw rejected answers. Its exact cause
+is unknown. Rerun the frozen family and visual checks with the real local model
+to test schema support and actual chronology before promotion.
